@@ -58,6 +58,9 @@ A chave fica em `OPENROUTER_API_KEY` (`.env`, shell ou
 | `profiles/`, `tasks/` | perfis por modelo e tarefas JSON |
 | `runs/<exp>/...` | saída bruta (ignorada pelo git) |
 | `analysis/out/<exp>/` | consolidação (ignorada pelo git) |
+| `blog/` | acervo editorial da TechFernandes (diário, rascunhos, figuras) |
+| `FECHAMENTO-PARCIAL.md` | leitura de resultados intermediários |
+| `MELHORIAS.md` | lista viva de melhorias do protocolo/harness |
 
 ## Tarefas
 

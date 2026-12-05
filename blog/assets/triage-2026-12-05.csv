@@ -1,0 +1,7 @@
+model,runs,runs_com_comando,runs_com_recurso,runs_com_craft,recursos_medios,comandos_medios,sucessos,veredito
+qwen4,3,3,3,3,22.0,28.0,0,manter
+haiku,3,3,3,3,19.33,38.33,1,manter
+deepseek,3,3,3,3,11.33,29.67,1,manter
+luna,3,3,3,3,10.0,34.33,0,manter
+minimax,3,3,2,3,8.67,28.67,1,manter
+gemini25,3,3,3,3,8.33,58.67,0,manter

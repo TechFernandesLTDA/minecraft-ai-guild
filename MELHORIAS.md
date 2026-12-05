@@ -1,0 +1,78 @@
+# 33 melhorias na estratégia
+
+Lista viva. Regra de ouro: **mudança que altera o protocolo só entra em um novo
+`experiment`** — aplicar no meio da grade mistura tratamentos e invalida a
+comparação com o TCC.
+
+Legenda — **Muda protocolo?** `não` (só ferramenta/análise) · `sim` (precisa de
+experimento novo) · `parcial` (dá para aplicar agora e documentar o efeito).
+
+## A. Medição e validação (a parte mais frágil)
+
+| # | Melhoria | Impacto | Muda protocolo? | Estado |
+|---|---|---|---|---|
+| 1 | Sucesso só com evidência dupla (log de craft **ou** `Task successful` **+** 2 leituras RCON) | alto | não | feito |
+| 2 | Guardar resposta crua do RCON (`inventory_raw`) em cada run | alto | não | feito |
+| 3 | Separar coleta de classificação (`reparse`), para corrigir sem gastar API | alto | não | feito |
+| 4 | Excluir loot de baú: registrar abertura de container e não contar item de baú como produção | alto | sim | — |
+| 5 | Métrica de **progresso parcial** (mesa → fornalha → picareta de pedra) em vez de binário | alto | não | — |
+| 6 | Medir morte por RCON (`scoreboard`/gamerule) em vez de regex de log | médio | não | — |
+| 7 | Registrar distância percorrida e área explorada (amostragem de posição) | alto | não | — |
+| 8 | Eventos em JSONL no MindCraft (patch) e não regex sobre texto | alto | parcial | — |
+| 9 | Golden files de log real + testes unitários do parser | alto | não | — |
+
+## B. Protocolo experimental
+
+| # | Melhoria | Impacto | Muda protocolo? | Estado |
+|---|---|---|---|---|
+| 10 | IC de Wilson + Fisher + bootstrap pré-registrados | alto | não | feito |
+| 11 | Braço de 900 s para testar a hipótese do timeout (limitação citada no TCC) | alto | sim | — |
+| 12 | Ablação memória `reset_per_run` vs `accumulate` | alto | sim | — |
+| 13 | Ablação de embedding (word-overlap vs embedding único) | médio | sim | — |
+| 14 | Ordem de execução randomizada (não seed-major) para eliminar viés de aprendizado/ordem | alto | sim | — |
+| 15 | Análise pareada por seed (McNemar) em vez de comparar taxas agregadas | alto | não | — |
+| 16 | Critério de parada pré-registrado (não olhar p-valor no meio) | alto | não | — |
+| 17 | Tarefa controle trivial (ex.: craft de tábua) para calibrar piso do harness | médio | sim | — |
+| 18 | Repetir a mesma seed 3× em uma célula para estimar variância do modelo | alto | sim | — |
+
+## C. Ambiente e determinismo
+
+| # | Melhoria | Impacto | Muda protocolo? | Estado |
+|---|---|---|---|---|
+| 19 | Mundo congelado por seed em tar + SHA-256 | alto | não | feito |
+| 20 | Gamerules/hora fixas em arquivo versionado e hash no `manifest.json` | alto | não | feito |
+| 21 | Verificar integridade do tar antes de cada run | médio | não | — |
+| 22 | Registrar SHA-256 do server.jar (além do SHA-1 da Mojang) | baixo | não | — |
+| 23 | Congelar também as decisões ambíguas do TCC (dificuldade, mobs, keepInventory) com justificativa | alto | não | feito |
+| 24 | Snapshot opcional do mundo ao fim da run para auditoria | médio | não | — |
+
+## D. Custo e eficiência
+
+| # | Melhoria | Impacto | Muda protocolo? | Estado |
+|---|---|---|---|---|
+| 25 | `usage.jsonl` por run + `tokens_in/out` e `cost_usd` no CSV | alto | não | feito |
+| 26 | Custo por **sucesso** por modelo e por tarefa | alto | não | feito |
+| 27 | Abort automático do lote ao estourar orçamento (`budget.max_usd_total`) | alto | não | parcial |
+| 28 | Truncar histórico (`max_messages`) e medir efeito em custo e sucesso | médio | sim | — |
+| 29 | Aproveitar cache de prompt do provedor quando disponível | médio | não | — |
+
+## E. Engenharia e operação
+
+| # | Melhoria | Impacto | Muda protocolo? | Estado |
+|---|---|---|---|---|
+| 30 | Log sem buffer (`python -u`) e rotação por experimento | baixo | não | — |
+| 31 | Watchdog que reinicia run travada e mata processos órfãos | alto | não | — |
+| 32 | Checar porta livre antes de abrir cada slot (evita colisão) | médio | não | — |
+| 33 | Rodar como serviço (launchd/systemd) para sobreviver a logout | alto | não | — |
+
+Extras já entregues fora da numeração: lock próprio do MindCraft + patches
+alinhados, overrides versionados, `make doctor`, `make report`, reset de memória
+com backup, consolidação em XLSX/figuras/LaTeX.
+
+## Próximas 3 que eu faria (ordem)
+
+1. **#5 progresso parcial** — transforma "50% de sucesso" em curva de progresso e
+   mostra *onde* o agente para. É o que mais rende texto no blog e na monografia.
+2. **#14 ordem randomizada + #15 análise pareada** — sem isso, o efeito de
+   aprendizado acumulado fica confundido com diferença de modelo.
+3. **#31 watchdog** — protege 15 h de máquina contra uma run travada.

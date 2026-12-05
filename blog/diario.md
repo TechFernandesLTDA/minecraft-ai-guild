@@ -1,0 +1,55 @@
+# Diário de bordo
+
+Registro append-only do que foi feito e medido. Cada entrada tem data, o que
+mudou e a evidência (arquivo/commit). Serve de matéria-prima para os posts.
+
+## 05/12/2026 — dia 1
+
+**Contexto.** Repositório nasce de um TCC (UTFPR, 2026) que comparou três LLMs
+como agentes autônomos no Minecraft, com 270 runs e 4,81% de sucesso. A meta
+aqui é reproduzir o protocolo **e** modernizar o painel de modelos.
+
+**Construção (F0–F3).**
+- Servidor dedicado headless substitui a automação de GUI (PyAutoGUI) usada no
+  TCC. Boot em 4–10 s; mundo extraído de um `.tar.gz` por seed.
+- 30 seeds geradas com RNG determinístico e congeladas com SHA-256
+  (`infra/worlds/seeds.manifest.json`).
+- MindCraft clonado no commit `e1c1fc3`, Node 20, `package-lock.json` gerado por
+  nós (o upstream não versiona) e 5 patches alinhados.
+- Painel validado no catálogo do OpenRouter; custo estimado US$ 6–15 para 360 runs.
+
+**Descobertas técnicas.**
+- PaperMC descontinuou a API v2 → vanilla 1.21.6 com SHA-1 conferido.
+- Patch do `mineflayer` quebrava silenciosamente no postinstall (patch 4.33 vs
+  lock 4.39); regenerado. Patch do `minecraft-data` ficou obsoleto.
+- Passo de porta entre slots paralelos era 10 e caía no RCON do slot vizinho → 100.
+
+**Virada de chave na medição.** O MindCraft usa a mesma linha de log para
+desfecho bom e ruim (`Task finished: Task successful` vs `... Task timeout
+reached`). O piloto aparecia com 9/12 sucessos; o número real era 5/12. Além
+disso, uma leitura isolada de RCON se mostrou ambígua — agora o sucesso exige
+evidência dupla e guarda a resposta crua.
+
+**Números (snapshot).** Triagem 3/18 (16,7%) · Piloto 4/12 (33,3%) · Grade
+principal 32/360 com 16 sucessos (50,0%), IC95% [33,6%; 66,4%], custo US$ 0,57.
+
+**Estatística.** Nenhuma diferença entre tarefas (p=0,264) ou modelos (Fisher
+p≥0,62) é detectável ainda. O único efeito sólido: runs que falham usam mais
+comandos (58,6 vs 35,0; IC95% da diferença [+9,6; +39,7]).
+
+## como usar
+
+```
+make blog-snapshot     # acrescenta um snapshot datado abaixo
+```
+
+<!-- snapshots automáticos abaixo -->
+
+### 05/12/2026 18:56 — snapshot `principal`
+
+- runs: **33** · sucessos: **16 (48.5%)** · IC95% [32.5%; 64.8%]
+- custo: US$ 0.59 · por run US$ 0.0179 · por sucesso US$ 0.0368
+- por tarefa: iron_pickaxe 8/12 · book 4/12 · flower_pot 4/9
+- por modelo: deepseek 5/8 · luna 5/9 · haiku 3/8 · qwen4 3/8
+- comandos: sucesso 35.0 vs falha 58.5
+

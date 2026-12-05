@@ -81,6 +81,10 @@ run-all:
 
 report:
 	@$(PY) -m orchestrator.consolidate --experiment principal
+	@$(PY) -m orchestrator.stats --experiment principal
+
+blog-snapshot:
+	@$(PY) -m orchestrator.blog snapshot --experiment $(or $(EXP),principal)
 
 clean-check:
 	@find . -path ./mindcraft -prune -o -path ./.venv -prune -o -name '*.pyc' -print -delete
