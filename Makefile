@@ -31,6 +31,8 @@ mindcraft:
 	@if [ ! -d mindcraft/.git ]; then git clone $(MINDCRAFT_REPO) mindcraft; fi
 	@cd mindcraft && git fetch --depth 1 origin $(MINDCRAFT_SHA) 2>/dev/null || true
 	@cd mindcraft && git checkout -q $(MINDCRAFT_SHA)
+	@if [ -d infra/mindcraft/patches ]; then \
+		mkdir -p mindcraft/patches && cp -f infra/mindcraft/patches/*.patch mindcraft/patches/; fi
 	@if [ -f $(MINDCRAFT_LOCK) ]; then cp $(MINDCRAFT_LOCK) mindcraft/package-lock.json; fi
 	@cd mindcraft && $(NVM) && { test -d node_modules/.bin || { \
 		if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; \
@@ -42,6 +44,12 @@ mindcraft:
 
 server:
 	@$(PY) infra/server/fetch_server.py
+
+worlds:
+	@$(PY) infra/worlds/build_worlds.py
+
+smoke:
+	@$(PY) -m orchestrator.smoke --seconds 150
 
 models-check:
 	@$(PY) -m orchestrator.models check
