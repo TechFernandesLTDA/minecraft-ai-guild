@@ -81,7 +81,7 @@ python -m orchestrator.memory status
 
 - `git` guarda só código/config/patches: `runs/`, mundos e `node_modules` ficam
   fora (reproduzíveis pelos scripts).
-- Custo de API é medido por run no CSV (`cost_usd` entra na F5); orçamento teto
-  definido em `infra/config/experiment.yaml`.
+- Custo de API é **medido** por run (`usage.jsonl` → `tokens_in`, `tokens_out`,
+  `cost_usd` no CSV); teto em `infra/config/experiment.yaml`.
 - O protocolo oficial usa `memory_mode: accumulate`; a memória é zerada
   **entre** experimentos, nunca dentro da grade.

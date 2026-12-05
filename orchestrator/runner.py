@@ -36,6 +36,7 @@ CSV_FIELDS = [
     "execution_time", "goal_completion_time", "total_resources", "unique_resources",
     "total_crafts", "craft_attempts", "total_commands", "unique_commands",
     "craft_errors", "mining_errors", "api_errors", "deaths",
+    "tokens_in", "tokens_out", "cost_usd",
     "exit_reason", "inventory_target", "model_id", "started_at", "run_dir",
 ]
 FOUND_RE = re.compile(r"Found\s+(\d+)\s+matching item", re.IGNORECASE)
@@ -77,6 +78,9 @@ class RunResult:
             "mining_errors": m.mining_errors,
             "api_errors": m.api_errors,
             "deaths": m.deaths,
+            "tokens_in": self.extra.get("tokens_in", ""),
+            "tokens_out": self.extra.get("tokens_out", ""),
+            "cost_usd": self.extra.get("cost_usd", ""),
             "exit_reason": self.exit_reason,
             "inventory_target": self.inventory_target,
             "model_id": self.extra.get("model_id", ""),
@@ -209,6 +213,10 @@ def run_one(
         env = os.environ.copy()
         env["OPENROUTER_API_KEY"] = api_key() or ""
         env["SETTINGS_JSON"] = json.dumps(settings)
+        usage_file = run_dir / "usage.jsonl"
+        if usage_file.exists():
+            usage_file.unlink()
+        env["USAGE_LOG"] = str(usage_file)
 
         proc = subprocess.Popen(  # noqa: S603
             [str(_node_binary()), "main.js", "--task_path", str(resolve(f"tasks/{task_id}.json")),
@@ -280,6 +288,8 @@ def run_one(
     result.success = bool(result.inventory_target > 0 or result.metrics.success_log)
     if result.metrics.task_finished and result.exit_reason in {"bot_exited", "success_inventory"}:
         result.exit_reason = "task_finished"
+
+    _attach_usage(result, run_dir / "usage.jsonl", model)
     result.metrics.target_crafted = max(result.metrics.target_crafted, result.inventory_target)
 
     payload = result.row() | {
@@ -302,6 +312,37 @@ def run_one(
 
 
 _CSV_LOCK = threading.Lock()
+
+
+def _attach_usage(result: RunResult, usage_file: Path, model: dict[str, Any]) -> None:
+    """Soma tokens do usage.jsonl e converte em custo com o preço do painel."""
+    if not usage_file.exists():
+        return
+    tokens_in = tokens_out = calls = errors = 0
+    for line in usage_file.read_text(errors="replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if entry.get("error"):
+            errors += 1
+            continue
+        calls += 1
+        tokens_in += int(entry.get("prompt_tokens") or 0)
+        tokens_out += int(entry.get("completion_tokens") or 0)
+    cost = (
+        tokens_in / 1_000_000 * float(model["price_in_usd_per_mtok"])
+        + tokens_out / 1_000_000 * float(model["price_out_usd_per_mtok"])
+    )
+    result.extra.update(
+        {
+            "tokens_in": tokens_in,
+            "tokens_out": tokens_out,
+            "cost_usd": round(cost, 6),
+            "llm_calls": calls,
+            "llm_errors": errors,
+        }
+    )
 
 
 def append_csv(result: RunResult) -> None:

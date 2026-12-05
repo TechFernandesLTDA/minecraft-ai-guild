@@ -33,6 +33,11 @@ mindcraft:
 	@cd mindcraft && git checkout -q $(MINDCRAFT_SHA)
 	@if [ -d infra/mindcraft/patches ]; then \
 		mkdir -p mindcraft/patches && cp -f infra/mindcraft/patches/*.patch mindcraft/patches/; fi
+	@if [ -d infra/mindcraft/overrides ]; then \
+		cd infra/mindcraft/overrides && find . -type f | while read -r f; do \
+			mkdir -p "../../../mindcraft/$$(dirname "$$f")"; \
+			cp -f "$$f" "../../../mindcraft/$$f"; \
+		done; fi
 	@if [ -f $(MINDCRAFT_LOCK) ]; then cp $(MINDCRAFT_LOCK) mindcraft/package-lock.json; fi
 	@cd mindcraft && $(NVM) && { test -d node_modules/.bin || { \
 		if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; \

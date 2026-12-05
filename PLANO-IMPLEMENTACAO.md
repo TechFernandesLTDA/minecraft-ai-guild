@@ -430,11 +430,17 @@ logs antigos sem gastar API (foi assim que 2 runs viraram sucesso).
 | tarefa | sucessos / runs | leitura |
 |---|---|---|
 | `book` | 3/4 | exploração (cana + couro) é o caminho mais curto |
-| `iron_pickaxe` | 2/4 | precisa da cadeia completa: madeira → pedra → ferro → fornalha |
-| `flower_pot` | 0/4 | 1–3 mortes por run (qwen4 teve mortes repetidas por afogamento) |
+| `iron_pickaxe` | 1/4 | cadeia completa: madeira → pedra → ferro → fornalha |
+| `flower_pot` | 0/4 | 1–3 mortes por run; qwen4 com afogamentos repetidos |
 
-**Taxa após correção das métricas: 5/12 (41,7%)** — bem acima dos 4,81% do TCC,
-com a mesma natureza de falha no `flower_pot` (argila submersa).
+Por modelo (3 tarefas cada): qwen4 2/3 · haiku 1/3 · luna 1/3 · deepseek 0/3.
+**Taxa oficial: 4/12 (33,3%)** — ainda muito acima dos 4,81% do TCC, com a mesma
+assinatura de falha no `flower_pot` (argila submersa). A triagem, recontada com a
+mesma regra, fica em **3/18 (16,7%)**.
+
+Ressalva metodológica: o piloto tem 1 seed por célula. As diferenças por modelo
+(2/3 vs 0/3) estão dentro do ruído e **não** devem ser lidas como ranking — só a
+grade de 30 seeds permite isso.
 
 ### Dois erros de medição corrigidos (afetam a taxa de sucesso)
 
@@ -445,7 +451,21 @@ com a mesma natureza de falha no `flower_pot` (argila submersa).
    como sucesso por inventário sem `Successfully crafted <alvo>` no log — uma delas
    terminou enquanto aguardava a resposta da API. Agora o sucesso por inventário
    exige **duas leituras positivas consecutivas**, a resposta crua do RCON é gravada
-   no `metrics.json` (`inventory_raw`) e as duas células suspeitas foram reexecutadas.
+   no `metrics.json` (`inventory_raw`), e as três células suspeitas foram reexecutadas.
+   Duas não se reproduziram (o que **não** prova que eram falsas — LLM é estocástico —
+   apenas que não tinham corroboração). A classificação final só aceita evidência dupla.
+
+### Instrumentação de custo (testada)
+Override em `src/models/openrouter.js` grava o `usage` de cada chamada em
+`usage.jsonl` por run; o orquestrador soma tokens e converte em `cost_usd` usando o
+preço do painel. Teste real: 1 chamada = 2.588 tokens de entrada / 60 de saída →
+US$ 0,00027 por chamada, US$ 0,0018 numa run de 60 s.
+
+### Estimativa de tempo corrigida
+O plano falava em "~6,5 dias" para a F5. Com a medição do piloto (12 runs em 0,8 h
+com 2 slots), a grade de **360 runs leva ~24–30 h** — 2 dias no pior caso, com
+sucesso encerrando antes do timeout. Custo de API estimado segue na casa de
+**US$ 8–15**.
 
 ### Próximo
 - Fechar a reexecução das 3 células ambíguas (2 do piloto + 1 da triagem)
