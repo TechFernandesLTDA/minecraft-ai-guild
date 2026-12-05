@@ -366,20 +366,44 @@ Em vez de decidir no chute, 18 runs baratos decidem o painel:
 
 ## 11. Status da implementação
 
-### F0 — em andamento
-- [x] `git init` + `.gitignore` (PDF e texto extraído movidos para `tcc/`)
-- [x] venv Python 3.11 via `uv` + `requirements.txt` (RCON com `rcon==2.4.9`)
-- [x] MindCraft clonado em `mindcraft/` no commit `e1c1fc3` (pinado no `Makefile`)
-- [x] 30 seeds congeladas em `infra/worlds/seeds.json` (gerador determinístico)
-- [x] Painel de 4 modelos validado contra o OpenRouter; `infra/config/models.lock.json` gravado
-- [x] `infra/config/experiment.yaml`, 4 perfis e 3 tasks JSON
-- [ ] Node 20 ativo (`nvm use 20`) e `npm ci` no MindCraft
-- [ ] `.env` com `OPENROUTER_API_KEY` (hoje só existe em `~/.config/brazuka/openrouter.env`)
-- [ ] Espaço em disco ≥ 50 GB livres (hoje: 23 GB) — bloqueia F1
-- [ ] Smoke test: 1 bot conectando em servidor local e executando `!getCraftingPlan`
+### F0 — concluída
+- [x] `git init` + `.gitignore`; PDF e texto extraído em `tcc/`
+- [x] venv Python 3.11 (`uv`) + `requirements.txt` (RCON via `rcon==2.4.9`)
+- [x] MindCraft em `e1c1fc3`, Node 20, `package-lock.json` próprio em `infra/mindcraft/`
+- [x] 30 seeds congeladas (`infra/worlds/seeds.json`, gerador determinístico)
+- [x] Painel de 4 modelos validado + `infra/config/models.lock.json`
+- [x] `.env` **sem cópia de segredo**: `orchestrator.config` lê do cofre do usuário
+- [x] Disco: 23 GB → **67 GB livres** (Caches + Xcode DerivedData + Lixeira)
+- [x] `make doctor` cobre toolchain, painel, seeds, jar, disco e chave
+
+### F1 — concluída
+- [x] `server.jar` 1.21.6 baixado do manifesto da Mojang com SHA-1 conferido
+- [x] `orchestrator.server`: boot (5–10 s), RCON, gamerules, hora fixa, shutdown
+- [x] `infra/worlds/build_worlds.py`: gera e congela um tar por seed + manifesto SHA-256
+- [x] 30 mundos gerados (ver `infra/worlds/seeds.manifest.json`)
+
+### F2 — validada de ponta a ponta
+- [x] Perfil → MindCraft → Mineflayer → servidor 1.21.6, com OpenRouter
+- [x] Smoke reproduziu o fluxo da Figura 8: `!getCraftingPlan("iron_pickaxe", 1)`
+      → `!searchForBlock("oak_log", 64)` → `!moveAway(32)` → coleta → craft de tábuas
+- [x] `orchestrator.smoke` automatiza o teste e devolve código de saída
+
+### F3 — em andamento
+- [x] `orchestrator.metrics`: parser das 11 métricas do Quadro 5 sobre log real
+      (validado: 2 recursos, 5 crafts, 13 tentativas, 23 comandos, 7 comandos únicos)
+- [ ] runner com prefixo de timestamp (`[+12.3s]`) para `goal_completion_time`
+- [ ] validação de sucesso por inventário via RCON
+- [ ] `matrix.py` com grade retomável + `results.csv` incremental
+- [ ] consolidação (`consolidate.py`) + LaTeX
 
 ### Decisões registradas na implementação
-- `mcrcon==0.7.2` não existe no PyPI (última é 0.7.0); usado `rcon==2.4.9`.
-- Perfis nomeados por modelo (`luna`, `haiku`, `deepseek`, `qwen4`) e não por fornecedor, para não confundir o painel com o trio original do TCC.
-- `narrate_behavior: false` e `chat_ingame: false` reduzem ruído de log sem alterar a decisão do agente.
-
+- `mcrcon==0.7.2` não existe no PyPI (última é 0.7.0) → `rcon==2.4.9`.
+- **PaperMC**: API v2 descontinuada; servidor vanilla 1.21.6 (RCON e gamerules nativos).
+- **Patches do MindCraft**: o de `minecraft-data` já foi corrigido a montante (checksum
+  `u8` na 3.119) e foi removido; o de `mineflayer` continua necessário
+  (`incorrect_for_wooden_tool`) e foi regenerado para `4.39.0`. Os 5 patches aplicam
+  limpos a partir de `npm ci`.
+- **Lock do MindCraft**: o repositório upstream não versiona `package-lock.json`;
+  o lock foi gerado com Node 20 e passou a ser nosso artefato de pin.
+- Perfis nomeados por modelo (`luna`, `haiku`, `deepseek`, `qwen4`).
+- `narrate_behavior: false` e `chat_ingame: false` reduzem ruído de log sem alterar decisão.
