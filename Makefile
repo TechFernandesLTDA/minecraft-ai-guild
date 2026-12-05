@@ -16,7 +16,7 @@ help:
 	@echo "make server        baixa e verifica o server.jar da versão pinada"
 	@echo "make seeds         gera as 30 seeds (idempotente)"
 	@echo "make doctor        checa toolchain, chave, disco e versões"
-	@echo "make pilot         monta a grade de triagem/piloto (dry-run)"
+	@echo "make pilot         piloto F4b: 4 modelos x 3 tarefas x seed 1, 600 s"
 	@echo "make run-all       executa a grade principal (360 runs, 2 em paralelo)"
 	@echo "make report        consolida CSV/XLSX, figuras e trechos LaTeX"
 
@@ -51,6 +51,17 @@ worlds:
 smoke:
 	@$(PY) -m orchestrator.smoke --seconds 150
 
+memory:
+	@$(PY) -m orchestrator.memory status
+
+memory-reset:
+	@$(PY) -m orchestrator.memory reset --experiment $(or $(EXP),principal)
+
+pilot:
+	@$(PY) -m orchestrator.matrix --experiment pilot \
+		--models $${MODELS:-luna,haiku,deepseek,qwen4} \
+		--tasks iron_pickaxe,book,flower_pot --seeds 1 --parallel 2 --fresh-memory
+
 models-check:
 	@$(PY) -m orchestrator.models check
 
@@ -59,9 +70,6 @@ seeds:
 
 doctor:
 	@$(PY) -m orchestrator.doctor
-
-pilot:
-	@$(PY) -m orchestrator.matrix --experiment pilot --dry-run
 
 run-all:
 	@$(PY) -m orchestrator.matrix --experiment principal --parallel 2

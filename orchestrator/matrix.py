@@ -74,6 +74,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=None, help="sobrescreve o timeout do protocolo")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--fresh-memory",
+        action="store_true",
+        help="arquiva a memória dos bots antes de começar (evita contaminação entre experimentos)",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config()
@@ -116,6 +121,12 @@ def main(argv: list[str] | None = None) -> int:
     if not pending:
         print("nada a fazer.")
         return 0
+
+    if args.fresh_memory:
+        from .memory import reset
+
+        moved = reset(args.experiment)
+        print(f"memória zerada: {', '.join(moved) if moved else 'já estava limpa'}")
 
     work: queue.Queue[Cell] = queue.Queue()
     for cell in pending:
