@@ -96,14 +96,19 @@ def _pump(stream: Any, log_path: Path, t0: float, stop: threading.Event) -> None
     stream.close()
 
 
-def inventory_count(server: MinecraftServer, player: str, item: str) -> int:
-    """Conta itens no inventário sem removê-los (`clear <player> <item> 0`)."""
+def inventory_count(server: MinecraftServer, player: str, item: str) -> tuple[int, str]:
+    """Conta itens no inventário sem removê-los (`clear <player> <item> 0`).
+
+    Devolve (quantidade, resposta crua). A resposta crua vai para o
+    `metrics.json` para auditoria: a taxa de sucesso é o número principal do
+    estudo e precisa ser rastreável.
+    """
     try:
         out = server.rcon(f"clear {player} {item} 0")
-    except Exception:  # noqa: BLE001
-        return 0
+    except Exception as exc:  # noqa: BLE001
+        return 0, f"rcon_error: {type(exc).__name__}"
     match = FOUND_RE.search(out)
-    return int(match.group(1)) if match else 0
+    return (int(match.group(1)) if match else 0), out.strip()[:200]
 
 
 def _node_binary() -> Path:
@@ -223,12 +228,22 @@ def run_one(
 
         deadline = t0 + timeout_s
         result.exit_reason = "timeout"
+        confirmed = 0
         while time.monotonic() < deadline:
-            time.sleep(3)
-            result.inventory_target = inventory_count(server, bot_name, task_cfg["item"])
-            if result.inventory_target > 0:
-                result.exit_reason = "success_inventory"
-                break
+            time.sleep(2)
+            count, raw = inventory_count(server, bot_name, task_cfg["item"])
+            result.extra["inventory_raw"] = raw
+            if count > 0:
+                # Exige duas leituras positivas consecutivas: uma leitura
+                # isolada em RCON já se mostrou ambígua (run que terminou
+                # esperando a API e ainda assim "encontrou" o item).
+                confirmed += 1
+                result.inventory_target = max(result.inventory_target, count)
+                if confirmed >= 2:
+                    result.exit_reason = "success_inventory"
+                    break
+            else:
+                confirmed = 0
             if proc.poll() is not None:
                 result.exit_reason = "bot_exited"
                 break
@@ -253,10 +268,9 @@ def run_one(
         # O bot já foi morto: a checagem final pode falhar. Nunca rebaixar um
         # sucesso já detectado durante a execução.
         try:
-            result.inventory_target = max(
-                result.inventory_target,
-                inventory_count(server, bot_name, task_cfg["item"]),
-            )
+            final_count, final_raw = inventory_count(server, bot_name, task_cfg["item"])
+            result.extra.setdefault("inventory_raw_final", final_raw)
+            result.inventory_target = max(result.inventory_target, final_count)
         except Exception:  # noqa: BLE001
             pass
         server.stop()

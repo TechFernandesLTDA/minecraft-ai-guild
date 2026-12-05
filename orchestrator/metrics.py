@@ -121,11 +121,17 @@ def parse_log(path: Path, target: str) -> Metrics:
 
         tf = TASK_FINISHED_RE.search(line)
         if tf:
-            m.task_finished = True
-            m.task_message = tf.group(1).strip()
-            if not m.success_log:
-                m.success_log = True
-                m.goal_completion_time = m.goal_completion_time or ts
+            # O MindCraft usa a MESMA linha para desfecho bom e ruim:
+            #   "Task finished: Task successful"
+            #   "Task finished: Task timeout reached"
+            # Só a primeira conta como sucesso.
+            message = tf.group(1).strip()
+            m.task_message = message
+            if "success" in message.lower():
+                m.task_finished = True
+                if not m.success_log:
+                    m.success_log = True
+                    m.goal_completion_time = m.goal_completion_time or ts
 
         if TASK_END_RE.search(line):
             sc = TASK_END_RE.search(line).group(1)  # type: ignore[union-attr]
