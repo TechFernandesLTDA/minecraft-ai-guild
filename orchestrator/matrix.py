@@ -21,7 +21,10 @@ from dataclasses import dataclass
 from .config import ROOT, load_config
 from .runner import run_one
 
-BASE_PORT_STEP = 10  # cada slot paralelo usa uma faixa de portas própria
+# Cada slot paralelo usa uma faixa própria. Precisa ser > distância entre a
+# porta do jogo e a do RCON (25565 → 25575), senão a porta do slot 1 cai no
+# RCON do slot 0.
+BASE_PORT_STEP = 100
 
 
 @dataclass(frozen=True)

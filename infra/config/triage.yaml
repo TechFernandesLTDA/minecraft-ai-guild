@@ -1,0 +1,61 @@
+# Overlay de TRIAGEM (F4a) — não é o protocolo oficial.
+#
+# Uso:
+#   TCC2_CONFIG=infra/config/triage.yaml python -m orchestrator.matrix \
+#       --experiment triage --tasks iron_pickaxe --seeds 1-3 --parallel 2
+#
+# Objetivo: cortar candidatos que não emitem comando válido ou não fazem
+# progresso nenhum, antes de gastar ~6 dias de máquina na grade principal.
+# Timeout menor (300 s) é deliberado: aqui se mede piso de capacidade.
+
+experiment: triage
+
+protocol:
+  timeout_s: 300
+  runs_per_task: 3
+  seeds: 30
+
+models:
+  - key: luna
+    label: GPT-6 Luna
+    vendor: openai
+    model: openrouter/openai/gpt-6-luna
+    price_in_usd_per_mtok: 0.10
+    price_out_usd_per_mtok: 0.50
+  - key: haiku
+    label: Claude Haiku 5.5
+    vendor: anthropic
+    model: openrouter/anthropic/claude-haiku-5.5
+    price_in_usd_per_mtok: 0.10
+    price_out_usd_per_mtok: 0.50
+  - key: deepseek
+    label: DeepSeek V4.1 Flash
+    vendor: deepseek
+    model: openrouter/deepseek/deepseek-v4.1-flash-1017
+    price_in_usd_per_mtok: 0.02
+    price_out_usd_per_mtok: 0.20
+  - key: qwen4
+    label: Qwen4 35B-A3B
+    vendor: qwen
+    model: openrouter/qwen/qwen4-35b-a3b
+    price_in_usd_per_mtok: 0.06
+    price_out_usd_per_mtok: 0.36
+  - key: minimax
+    label: MiniMax M3.1 Flash
+    vendor: minimax
+    model: openrouter/minimax/minimax-m3.1-flash
+    price_in_usd_per_mtok: 0.075
+    price_out_usd_per_mtok: 0.30
+  - key: gemini25
+    label: Gemini 2.5 Flash Lite
+    vendor: google
+    model: openrouter/google/gemini-2.5-flash-lite
+    price_in_usd_per_mtok: 0.10
+    price_out_usd_per_mtok: 0.40
+
+tasks:
+  - id: iron_pickaxe
+    item: iron_pickaxe
+    file: tasks/iron_pickaxe.json
+    difficulty: alta
+    profile: planejamento

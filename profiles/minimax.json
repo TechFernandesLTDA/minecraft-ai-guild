@@ -1,0 +1,4 @@
+{
+  "name": "MiniMax",
+  "model": "openrouter/minimax/minimax-m3.1-flash"
+}

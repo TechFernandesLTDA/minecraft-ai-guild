@@ -22,12 +22,33 @@ if not os.environ.get("OPENROUTER_API_KEY"):
     load_dotenv(Path.home() / ".config" / "brazuka" / "openrouter.env")
 
 
+def _deep_merge(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
+    """Mescla overlays (listas substituem, não concatenam)."""
+    out = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
 @lru_cache(maxsize=None)
 def load_config(path: str | os.PathLike[str] | None = None) -> dict[str, Any]:
-    """Lê o YAML do experimento (cacheado)."""
+    """Lê o YAML do experimento, opcionalmente com overlay (ex.: triagem).
+
+    `TCC2_CONFIG=infra/config/triage.yaml` aplica um overlay sobre a config
+    principal — usado para rodar a triagem sem duplicar a configuração do
+    servidor nem tocar no protocolo oficial.
+    """
     target = Path(path) if path else CONFIG_PATH
     with open(target, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
+
+    overlay = os.environ.get("TCC2_CONFIG")
+    if overlay and Path(overlay).resolve() != target.resolve():
+        with open(overlay, encoding="utf-8") as fh:
+            cfg = _deep_merge(cfg, yaml.safe_load(fh) or {})
 
     cfg.setdefault("models", [])
     cfg.setdefault("tasks", [])
