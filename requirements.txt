@@ -1,0 +1,12 @@
+# Orquestração e coleta
+PyYAML==6.0.2
+python-dotenv==1.0.1
+requests==2.32.3
+
+# RCON do servidor Minecraft
+rcon==2.4.9
+
+# Consolidação e análise
+pandas==2.2.3
+openpyxl==3.1.5
+matplotlib==3.9.2

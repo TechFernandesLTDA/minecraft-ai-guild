@@ -1,0 +1,18 @@
+{
+  "iron_pickaxe": {
+    "goal": "You are an autonomous agent. If you are unable to find the necessary resources within your current field of view or progress stalls, move in a consistent direction for a fixed number of blocks to explore new areas and avoid getting stuck in the same location while continuing toward your objective: Craft an iron pickaxe.",
+    "initial_inventory": {},
+    "agent_count": 1,
+    "target": "iron_pickaxe",
+    "number_of_target": 1,
+    "type": "techtree",
+    "max_depth": 1,
+    "depth": 0,
+    "timeout": 600,
+    "blocked_actions": {
+      "0": []
+    },
+    "missing_items": [],
+    "requires_ctable": false
+  }
+}

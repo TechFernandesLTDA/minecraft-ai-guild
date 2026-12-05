@@ -1,0 +1,109 @@
+# Configuração congelada do experimento (ver PLANO-IMPLEMENTACAO.md §5).
+# Qualquer alteração aqui invalida a comparabilidade com as runs já feitas:
+# registre a mudança e crie um novo `experiment` (ver F7).
+
+experiment: principal
+description: >
+  Protocolo do TCC (3 tarefas de crafting x 30 seeds x 600 s), painel de 4
+  modelos baratos escolhidos por triagem, MindCraft + Mineflayer sobre servidor
+  dedicado headless.
+
+minecraft:
+  version: "1.21.6"
+  # paper = server.jar com RCON estável; vanilla também funciona (sem plugins)
+  flavor: paper
+  server_jar: infra/server/jars/server-1.21.6.jar
+  ram_mb: 4096
+  port: 25565
+  rcon:
+    enabled: true
+    port: 25575
+  online_mode: false
+  difficulty: normal
+  spawn_monsters: true
+  keep_inventory: false
+  gamerules:
+    doDaylightCycle: false
+    doWeatherCycle: false
+    doMobSpawning: true
+    randomTickSpeed: 3
+    naturalRegeneration: true
+    logAdminCommands: false
+  # hora do mundo fixada ao abrir cada execução (meio-dia)
+  fixed_time_ticks: 6000
+  # distancia de renderizacao baixa: menos RAM e mundo cresce mais devagar
+  view_distance: 6
+  simulation_distance: 4
+
+protocol:
+  timeout_s: 600
+  spawn_grace_s: 20          # espera a conexao do bot antes de armar o timeout
+  runs_per_task: 30
+  seeds: 30
+  memory_mode: accumulate    # accumulate | reset_per_run
+  execute_order: seed_major  # seed_major | model_major
+  parallel_worlds: 2
+
+mindcraft:
+  # commit pinado (ver Makefile: MINDCRAFT_SHA)
+  max_messages: 15
+  num_examples: 2
+  narrate_behavior: false     # menos ruido em log; não altera decisão
+  chat_ingame: false
+  allow_insecure_coding: false
+  allow_vision: false
+  render_bot_view: false
+  auto_open_ui: false
+  show_command_syntax: full
+  # modos automáticos do MindCraft: mantidos no padrão (fidelidade ao TCC,
+  # que relata conflitos entre autodefesa/desstuck e o objetivo)
+  modes_overrides: {}
+
+models:
+  # slugs verificados contra /api/v1/models em 2026-12-05
+  - key: luna
+    label: GPT-6 Luna
+    vendor: openai
+    model: openrouter/openai/gpt-6-luna
+    price_in_usd_per_mtok: 0.10
+    price_out_usd_per_mtok: 0.50
+  - key: haiku
+    label: Claude Haiku 5.5
+    vendor: anthropic
+    model: openrouter/anthropic/claude-haiku-5.5
+    price_in_usd_per_mtok: 0.10
+    price_out_usd_per_mtok: 0.50
+  - key: deepseek
+    label: DeepSeek V4.1 Flash
+    vendor: deepseek
+    model: openrouter/deepseek/deepseek-v4.1-flash-1017
+    price_in_usd_per_mtok: 0.02
+    price_out_usd_per_mtok: 0.20
+  - key: qwen4
+    label: Qwen4 35B-A3B
+    vendor: qwen
+    model: openrouter/qwen/qwen4-35b-a3b
+    price_in_usd_per_mtok: 0.06
+    price_out_usd_per_mtok: 0.36
+
+tasks:
+  - id: iron_pickaxe
+    item: iron_pickaxe
+    file: tasks/iron_pickaxe.json
+    difficulty: alta        # cadeia hierárquica longa (madeira→pedra→ferro)
+    profile: planejamento
+  - id: book
+    item: book
+    file: tasks/book.json
+    difficulty: media       # exploração (cana + vaca)
+    profile: exploracao
+  - id: flower_pot
+    item: flower_pot
+    file: tasks/flower_pot.json
+    difficulty: media       # exploração + fornalha (argila→tijolo)
+    profile: hibrida
+
+# custo/tokens são medidos por chamada; estes valores servem só de alerta
+budget:
+  max_usd_total: 25.0
+  abort_on_api_error_rate: 0.30   # aborta o lote se >30% das runs falharem por API

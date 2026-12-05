@@ -1,0 +1,42 @@
+{
+  "checked_at": "2026-12-05T16:49:09+00:00",
+  "catalog": "https://openrouter.ai/api/v1/models",
+  "models": [
+    {
+      "key": "luna",
+      "label": "GPT-6 Luna",
+      "model": "openrouter/openai/gpt-6-luna",
+      "resolved_id": "openai/gpt-6-luna",
+      "context_length": 1050000,
+      "price_in_usd_per_mtok": 0.1,
+      "price_out_usd_per_mtok": 0.5
+    },
+    {
+      "key": "haiku",
+      "label": "Claude Haiku 5.5",
+      "model": "openrouter/anthropic/claude-haiku-5.5",
+      "resolved_id": "anthropic/claude-haiku-5.5",
+      "context_length": 1000000,
+      "price_in_usd_per_mtok": 0.1,
+      "price_out_usd_per_mtok": 0.5
+    },
+    {
+      "key": "deepseek",
+      "label": "DeepSeek V4.1 Flash",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+      "resolved_id": "deepseek/deepseek-v4.1-flash-1017",
+      "context_length": 1048576,
+      "price_in_usd_per_mtok": 0.02,
+      "price_out_usd_per_mtok": 0.2
+    },
+    {
+      "key": "qwen4",
+      "label": "Qwen4 35B-A3B",
+      "model": "openrouter/qwen/qwen4-35b-a3b",
+      "resolved_id": "qwen/qwen4-35b-a3b",
+      "context_length": 1048576,
+      "price_in_usd_per_mtok": 0.06,
+      "price_out_usd_per_mtok": 0.36
+    }
+  ]
+}

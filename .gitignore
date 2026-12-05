@@ -1,0 +1,21 @@
+.DS_Store
+.env
+keys.json
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# framework clonado por `make mindcraft` (commit pinado em Makefile)
+mindcraft/
+
+# dados de execução (grandes e reproduzíveis)
+runs/
+infra/worlds/seeds/
+infra/server/jars/
+infra/server/world/
+infra/server/logs/
+infra/server/*.jar
+
+# artefatos de análise gerados
+analysis/out/
