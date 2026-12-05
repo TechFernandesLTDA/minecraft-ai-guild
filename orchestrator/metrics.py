@@ -43,7 +43,11 @@ MINING_ERROR_RE = re.compile(
     r"(Failed to collect|Digging aborted|Unable to dig|can't dig|block is too hard)",
     re.IGNORECASE,
 )
-TASK_END_RE = re.compile(r"Task ended(?: with score:\s*([0-9.]+))?", re.IGNORECASE)
+TASK_END_RE = re.compile(r"Task ended(?: with score\s*:?\s*([0-9.]+))?", re.IGNORECASE)
+# O MindCraft encerra o MindServer inteiro quando a tarefa termina
+# (agent.checkTaskDone -> killAll -> serverProxy.shutdown). Ou seja:
+# `Task finished: Task successful` é a evidência mais forte de sucesso.
+TASK_FINISHED_RE = re.compile(r"Task finished:\s*(.+)$", re.IGNORECASE)
 
 
 @dataclass
@@ -60,6 +64,8 @@ class Metrics:
     mining_errors: int = 0
     api_errors: int = 0
     deaths: int = 0
+    task_finished: bool = False
+    task_message: str = ""
     task_score: float | None = None
     target: str = ""
     target_crafted: int = 0
@@ -112,6 +118,14 @@ def parse_log(path: Path, target: str) -> Metrics:
             m.total_commands += 1
             if CRAFT_CMD_RE.search(line):
                 m.craft_attempts += 1
+
+        tf = TASK_FINISHED_RE.search(line)
+        if tf:
+            m.task_finished = True
+            m.task_message = tf.group(1).strip()
+            if not m.success_log:
+                m.success_log = True
+                m.goal_completion_time = m.goal_completion_time or ts
 
         if TASK_END_RE.search(line):
             sc = TASK_END_RE.search(line).group(1)  # type: ignore[union-attr]

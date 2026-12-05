@@ -399,10 +399,36 @@ Em vez de decidir no chute, 18 runs baratos decidem o painel:
       timeout de validação): goal correto, fallback de embedding ativo, CSV gravado
 - [ ] `consolidate.py` (tabelas/figuras/LaTeX)
 
+### F4a — triagem concluída (18 runs, 300 s, iron_pickaxe × 3 seeds)
+
+| modelo | runs | recursos/run | comandos/run | sucessos | veredito |
+|---|---|---|---|---|---|
+| haiku | 3 | 21,3 | 29,3 | 2 | manter |
+| deepseek | 3 | 11,3 | 29,7 | 1 | manter |
+| minimax | 3 | 8,7 | 28,7 | 1 | manter (reserva F7) |
+| qwen4 | 3 | 22,0 | 28,0 | 0 | manter |
+| luna | 3 | 10,0 | 34,3 | 0 | manter |
+| gemini25 | 3 | 8,3 | 58,7 | 0 | manter (reserva F7) |
+
+- Nenhum candidato falhou no piso de capacidade → **painel oficial permanece o de 4**
+  (`luna`, `haiku`, `deepseek`, `qwen4`). Trocar com base em 3 seeds seria *overfitting*.
+- 4/18 sucessos (22%) a 300 s, contra 4,81% do TCC a 600 s — diferença compatível com
+  uma geração de modelos; vira um dos achados da discussão.
+- `gemini25` repetiu o padrão "muita atividade, pouca conversão" (58,7 comandos/run, 0 sucesso).
+- Cadeia auditada nos sucessos: mesa → picareta de madeira → pedra → minério → fornalha →
+  picareta de ferro. Sem falso positivo.
+
+### Descoberta que mudou o harness
+O MindCraft **desliga o MindServer inteiro** quando a tarefa termina
+(`agent.checkTaskDone → killAll → serverProxy.shutdown`). Runs bem-sucedidas
+apareciam como `bot_exited`. Correções: o parser reconhece `Task finished: Task successful`,
+o inventário nunca é rebaixado após o kill do bot, e `orchestrator.reparse` reprocessa
+logs antigos sem gastar API (foi assim que 2 runs viraram sucesso).
+
 ### Próximo
-- F4a — triagem dos 6 candidatos (18 runs curtas) para fechar o painel definitivo
-- F4b — piloto do pipeline nos modelos aprovados
+- F4b — piloto de 12 runs com o timeout oficial (600 s) nas 3 tarefas
 - F5 — grade principal (360 runs, 2 em paralelo)
+- Antes da F5: zerar a memória dos bots (a triagem contaminaria o acumulado)
 
 ### Decisões registradas na implementação
 - `mcrcon==0.7.2` não existe no PyPI (última é 0.7.0) → `rcon==2.4.9`.

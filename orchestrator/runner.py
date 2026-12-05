@@ -250,8 +250,13 @@ def run_one(
         pump_stop.set()
         if pump_thread is not None:
             pump_thread.join(timeout=5)
+        # O bot já foi morto: a checagem final pode falhar. Nunca rebaixar um
+        # sucesso já detectado durante a execução.
         try:
-            result.inventory_target = inventory_count(server, bot_name, task_cfg["item"])
+            result.inventory_target = max(
+                result.inventory_target,
+                inventory_count(server, bot_name, task_cfg["item"]),
+            )
         except Exception:  # noqa: BLE001
             pass
         server.stop()
@@ -280,15 +285,24 @@ def run_one(
     return result
 
 
+_CSV_LOCK = threading.Lock()
+
+
 def append_csv(result: RunResult) -> None:
+    """Anexa uma linha; header só quando o arquivo está vazio.
+
+    A checagem é feita por tamanho e sob lock: com 2 slots paralelos,
+    `path.exists()` sozinho fazia as duas threads escreverem o header.
+    """
     path = ROOT / "runs" / result.experiment / "results.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
-    exists = path.exists()
-    with open(path, "a", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS)
-        if not exists:
-            writer.writeheader()
-        writer.writerow(result.row())
+    with _CSV_LOCK:
+        need_header = (not path.exists()) or path.stat().st_size == 0
+        with open(path, "a", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS)
+            if need_header:
+                writer.writeheader()
+            writer.writerow(result.row())
 
 
 def main(argv: list[str] | None = None) -> int:
