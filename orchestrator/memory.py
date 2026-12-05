@@ -63,12 +63,52 @@ def reset(experiment: str, names: list[str] | None = None) -> list[str]:
     return moved
 
 
+def pause(experiment: str) -> Path:
+    """Arquiva apenas os diretórios de bot (nunca templates do MindCraft)."""
+    if not BOTS.is_dir():
+        raise SystemExit(f"{BOTS} não existe")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest = ROOT / "runs" / experiment / f"memory_pause_{stamp}"
+    moved: list[str] = []
+    for path in sorted(BOTS.iterdir()):
+        if path.is_dir():
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(path), str(dest / path.name))
+            moved.append(path.name)
+    (dest / "_meta.json").write_text(
+        json.dumps({"experiment": experiment, "paused_bots": moved, "at": stamp}, indent=2) + "\n"
+    )
+    return dest
+
+
+def resume(experiment: str) -> tuple[Path, list[str]]:
+    """Restaura o pause mais recente do experimento."""
+    candidates = sorted((ROOT / "runs" / experiment).glob("memory_pause_*"))
+    if not candidates:
+        raise SystemExit(f"nenhum memory_pause_* em runs/{experiment}")
+    src = candidates[-1]
+    BOTS.mkdir(parents=True, exist_ok=True)
+    moved: list[str] = []
+    for path in sorted(src.iterdir()):
+        if path.is_dir():
+            target = BOTS / path.name
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.move(str(path), str(target))
+            moved.append(path.name)
+    return src, moved
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m orchestrator.memory")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     p_reset = sub.add_parser("reset")
     p_reset.add_argument("--experiment", default="principal")
+    p_pause = sub.add_parser("pause")
+    p_pause.add_argument("--experiment", required=True)
+    p_resume = sub.add_parser("resume")
+    p_resume.add_argument("--experiment", required=True)
     args = parser.parse_args(argv)
 
     if args.cmd == "status":
@@ -77,6 +117,16 @@ def main(argv: list[str] | None = None) -> int:
             print("nenhum bot com estado salvo")
         for row in rows:
             print(f"{row['bot']:<10} {row['memory_bytes']:>6} B  {row['last_modified'] or '-'}")
+        return 0
+
+    if args.cmd == "pause":
+        dest = pause(args.experiment)
+        print(f"memória pausada em {dest.relative_to(ROOT)} (somente diretórios de bot)")
+        return 0
+
+    if args.cmd == "resume":
+        src, moved = resume(args.experiment)
+        print(f"memória restaurada de {src.name}: {', '.join(moved) or 'nada'}")
         return 0
 
     moved = reset(args.experiment)

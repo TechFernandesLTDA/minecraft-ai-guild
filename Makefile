@@ -62,6 +62,12 @@ memory:
 memory-reset:
 	@$(PY) -m orchestrator.memory reset --experiment $(or $(EXP),principal)
 
+memory-pause:
+	@$(PY) -m orchestrator.memory pause --experiment $(or $(EXP),principal)
+
+memory-resume:
+	@$(PY) -m orchestrator.memory resume --experiment $(or $(EXP),principal)
+
 pilot:
 	@$(PY) -m orchestrator.matrix --experiment pilot \
 		--models $${MODELS:-luna,haiku,deepseek,qwen4} \

@@ -21,7 +21,10 @@ tempo sempre visíveis, e o erro faz parte da história.
 - `infra/config/experiment.yaml` é congelado. Mudança que afeta o comportamento
   do agente exige **novo `experiment`** (ver `MELHORIAS.md`, coluna "muda protocolo?").
 - Memória dos bots: `accumulate` dentro do experimento, zerada entre experimentos
-  (`--fresh-memory`, que arquiva em `runs/<exp>/memory_backup_*`).
+  (`--fresh-memory`, que arquiva em `runs/<exp>/memory_backup_*`). Para pausar e
+  retomar sem perder o acúmulo use `make memory-pause` / `make memory-resume` —
+  **nunca** mova `mindcraft/bots/*` na mão: `execTemplate.js` e `lintTemplate.js`
+  moram ali e o agente morre no boot sem eles.
 - Sucesso exige evidência dupla: log de craft/`Task successful` **ou** duas
   leituras RCON consecutivas. Resposta crua vai para `metrics.json`.
 - Versões: MindCraft pinado no `Makefile`, lock e patches em `infra/mindcraft/`,

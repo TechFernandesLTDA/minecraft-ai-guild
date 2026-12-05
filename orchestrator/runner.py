@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -117,6 +118,25 @@ def inventory_count(server: MinecraftServer, player: str, item: str) -> tuple[in
     return (int(match.group(1)) if match else 0), out.strip()[:200]
 
 
+def _port_free(port: int) -> bool:
+    """Porta livre tanto em IPv4 quanto em IPv6 (o MindServer escuta em ::1)."""
+    for family, addr in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind((addr, port))
+        except OSError:
+            return False
+    return True
+
+
+def _free_port(start: int, attempts: int = 30) -> int:
+    for port in range(start, start + attempts):
+        if _port_free(port):
+            return port
+    raise RuntimeError(f"nenhuma porta livre a partir de {start}")
+
+
 def _node_binary() -> Path:
     candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
     if candidates:
@@ -209,7 +229,7 @@ def run_one(
             "max_messages": int(cfg["mindcraft"]["max_messages"]),
             "num_examples": int(cfg["mindcraft"]["num_examples"]),
             "log_all_prompts": True,
-            "mindserver_port": 8090 + port_offset,
+            "mindserver_port": _free_port(8090 + port_offset),
             "spawn_timeout": 90,
         }
         env = os.environ.copy()
