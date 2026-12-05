@@ -425,10 +425,32 @@ apareciam como `bot_exited`. Correções: o parser reconhece `Task finished: Tas
 o inventário nunca é rebaixado após o kill do bot, e `orchestrator.reparse` reprocessa
 logs antigos sem gastar API (foi assim que 2 runs viraram sucesso).
 
+### F4b — piloto executado (12 runs, 600 s, seed 1, memória zerada)
+
+| tarefa | sucessos / runs | leitura |
+|---|---|---|
+| `book` | 3/4 | exploração (cana + couro) é o caminho mais curto |
+| `iron_pickaxe` | 2/4 | precisa da cadeia completa: madeira → pedra → ferro → fornalha |
+| `flower_pot` | 0/4 | 1–3 mortes por run (qwen4 teve mortes repetidas por afogamento) |
+
+**Taxa após correção das métricas: 5/12 (41,7%)** — bem acima dos 4,81% do TCC,
+com a mesma natureza de falha no `flower_pot` (argila submersa).
+
+### Dois erros de medição corrigidos (afetam a taxa de sucesso)
+
+1. **`Task finished: Task timeout reached` contava como sucesso.** O MindCraft usa a
+   mesma linha de log para desfecho bom e ruim. Só `Task successful` conta.
+   Sem a correção, o piloto reportava 9/12; o número real era 5/12.
+2. **Leitura isolada de inventário por RCON é ambígua.** Duas runs foram marcadas
+   como sucesso por inventário sem `Successfully crafted <alvo>` no log — uma delas
+   terminou enquanto aguardava a resposta da API. Agora o sucesso por inventário
+   exige **duas leituras positivas consecutivas**, a resposta crua do RCON é gravada
+   no `metrics.json` (`inventory_raw`) e as duas células suspeitas foram reexecutadas.
+
 ### Próximo
-- F4b — piloto de 12 runs com o timeout oficial (600 s) nas 3 tarefas
-- F5 — grade principal (360 runs, 2 em paralelo)
-- Antes da F5: zerar a memória dos bots (a triagem contaminaria o acumulado)
+- Fechar a reexecução das 3 células ambíguas (2 do piloto + 1 da triagem)
+- F5 — grade principal (360 runs, 2 em paralelo), com `make run-all` e memória zerada
+- Checkpoint em ~25% da grade: custo acumulado e taxa de erro de infraestrutura
 
 ### Decisões registradas na implementação
 - `mcrcon==0.7.2` não existe no PyPI (última é 0.7.0) → `rcon==2.4.9`.
