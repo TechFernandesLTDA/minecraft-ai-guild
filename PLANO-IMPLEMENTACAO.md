@@ -380,7 +380,7 @@ Em vez de decidir no chute, 18 runs baratos decidem o painel:
 - [x] `server.jar` 1.21.6 baixado do manifesto da Mojang com SHA-1 conferido
 - [x] `orchestrator.server`: boot (5–10 s), RCON, gamerules, hora fixa, shutdown
 - [x] `infra/worlds/build_worlds.py`: gera e congela um tar por seed + manifesto SHA-256
-- [x] 30 mundos gerados (ver `infra/worlds/seeds.manifest.json`)
+- [x] 30 mundos congelados em `infra/worlds/seeds/` + `seeds.manifest.json` (SHA-256 por seed)
 
 ### F2 — validada de ponta a ponta
 - [x] Perfil → MindCraft → Mineflayer → servidor 1.21.6, com OpenRouter
@@ -388,13 +388,21 @@ Em vez de decidir no chute, 18 runs baratos decidem o painel:
       → `!searchForBlock("oak_log", 64)` → `!moveAway(32)` → coleta → craft de tábuas
 - [x] `orchestrator.smoke` automatiza o teste e devolve código de saída
 
-### F3 — em andamento
+### F3 — concluída
 - [x] `orchestrator.metrics`: parser das 11 métricas do Quadro 5 sobre log real
-      (validado: 2 recursos, 5 crafts, 13 tentativas, 23 comandos, 7 comandos únicos)
-- [ ] runner com prefixo de timestamp (`[+12.3s]`) para `goal_completion_time`
-- [ ] validação de sucesso por inventário via RCON
-- [ ] `matrix.py` com grade retomável + `results.csv` incremental
-- [ ] consolidação (`consolidate.py`) + LaTeX
+- [x] `orchestrator.runner`: run completa (mundo → servidor → bot → timeout →
+      validação de inventário via RCON → métricas → `metrics.json` + `results.csv`)
+- [x] log prefixado por tempo (`[+  83.85s]`), permitindo `goal_completion_time`
+- [x] `orchestrator.matrix`: grade retomável, seed-major, N slots paralelos com
+      faixas de porta próprias, `--dry-run` e `--overwrite`
+- [x] primeira run real ponta a ponta (`deepseek/iron_pickaxe/seed_01`, 90 s de
+      timeout de validação): goal correto, fallback de embedding ativo, CSV gravado
+- [ ] `consolidate.py` (tabelas/figuras/LaTeX)
+
+### Próximo
+- F4a — triagem dos 6 candidatos (18 runs curtas) para fechar o painel definitivo
+- F4b — piloto do pipeline nos modelos aprovados
+- F5 — grade principal (360 runs, 2 em paralelo)
 
 ### Decisões registradas na implementação
 - `mcrcon==0.7.2` não existe no PyPI (última é 0.7.0) → `rcon==2.4.9`.

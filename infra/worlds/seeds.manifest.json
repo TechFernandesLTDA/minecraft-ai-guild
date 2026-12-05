@@ -1,4 +1,84 @@
 {
+  "1125878967": {
+    "archive": "infra/worlds/seeds/1125878967.tar.gz",
+    "build_seconds": 6.1,
+    "bytes": 1077001,
+    "minecraft_version": "1.21.6",
+    "seed": 1125878967,
+    "sha256": "89bb8eebfad03908ae0b37dccab1efc489dddb5c32e82f723ddef3d369e227d6"
+  },
+  "1187294398": {
+    "archive": "infra/worlds/seeds/1187294398.tar.gz",
+    "build_seconds": 6.0,
+    "bytes": 1021034,
+    "minecraft_version": "1.21.6",
+    "seed": 1187294398,
+    "sha256": "7ddedeedcec5dab2ec15e58ad4c1fc68ae7904093c39999cdbdc8abf355de905"
+  },
+  "1194432323": {
+    "archive": "infra/worlds/seeds/1194432323.tar.gz",
+    "build_seconds": 5.8,
+    "bytes": 849848,
+    "minecraft_version": "1.21.6",
+    "seed": 1194432323,
+    "sha256": "83993100b3d7633e44b26932527a5c75afa519672de20cf730315ec73c79421b"
+  },
+  "1217405737": {
+    "archive": "infra/worlds/seeds/1217405737.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 888916,
+    "minecraft_version": "1.21.6",
+    "seed": 1217405737,
+    "sha256": "15e54f6a5e9bd053e6947f6ead5d439b62936fe9076453b4f77a9dd034f789cb"
+  },
+  "1338395914": {
+    "archive": "infra/worlds/seeds/1338395914.tar.gz",
+    "build_seconds": 6.0,
+    "bytes": 967905,
+    "minecraft_version": "1.21.6",
+    "seed": 1338395914,
+    "sha256": "de5be5fa580220db6d2987ba5636c988ac7ef8309b9dc39ccb250c8e1a8ba10a"
+  },
+  "1343065768": {
+    "archive": "infra/worlds/seeds/1343065768.tar.gz",
+    "build_seconds": 7.0,
+    "bytes": 1025541,
+    "minecraft_version": "1.21.6",
+    "seed": 1343065768,
+    "sha256": "d6c1e0a1036da40c8716aebd0894d6891f97f993035a31290127aa930e2c72f4"
+  },
+  "1366767997": {
+    "archive": "infra/worlds/seeds/1366767997.tar.gz",
+    "build_seconds": 6.6,
+    "bytes": 1203702,
+    "minecraft_version": "1.21.6",
+    "seed": 1366767997,
+    "sha256": "8c247dd691e3f9205628a0556ced9cc0a69faf0c91559129cfa4ffbeacff18fd"
+  },
+  "1408709566": {
+    "archive": "infra/worlds/seeds/1408709566.tar.gz",
+    "build_seconds": 7.0,
+    "bytes": 919362,
+    "minecraft_version": "1.21.6",
+    "seed": 1408709566,
+    "sha256": "1c9a51857c09a186c54f4eb54a36cd83515c96e5a91b88dd262dc0d08282a2fb"
+  },
+  "1467996929": {
+    "archive": "infra/worlds/seeds/1467996929.tar.gz",
+    "build_seconds": 7.1,
+    "bytes": 1051125,
+    "minecraft_version": "1.21.6",
+    "seed": 1467996929,
+    "sha256": "94965a37edf491c2adcedbea9a85ffb9d1657813e0d88c9048900b267c58ca0c"
+  },
+  "1476218893": {
+    "archive": "infra/worlds/seeds/1476218893.tar.gz",
+    "build_seconds": 6.6,
+    "bytes": 974876,
+    "minecraft_version": "1.21.6",
+    "seed": 1476218893,
+    "sha256": "c5e12212f81ccaa9a79add50b4ccecc984a8b01d2e768048bfa58399e596243a"
+  },
   "1558645107": {
     "archive": "infra/worlds/seeds/1558645107.tar.gz",
     "build_seconds": 5.9,
@@ -6,6 +86,78 @@
     "minecraft_version": "1.21.6",
     "seed": 1558645107,
     "sha256": "43d4bf2389d4b9de0766a07823eadaf2f53b8e5a0f7c55f3a6e937ea556fbbac"
+  },
+  "162768014": {
+    "archive": "infra/worlds/seeds/162768014.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 754289,
+    "minecraft_version": "1.21.6",
+    "seed": 162768014,
+    "sha256": "af19f81f08f0fb83db32e9bcd95dca420650181fd6b4f7d1f55e5fb340e8679a"
+  },
+  "1762032410": {
+    "archive": "infra/worlds/seeds/1762032410.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 990925,
+    "minecraft_version": "1.21.6",
+    "seed": 1762032410,
+    "sha256": "73c64521e626cbf4575f82a4b91e097886b19ad5dbbc9b609192c5952b5debe4"
+  },
+  "1765458136": {
+    "archive": "infra/worlds/seeds/1765458136.tar.gz",
+    "build_seconds": 6.1,
+    "bytes": 1483217,
+    "minecraft_version": "1.21.6",
+    "seed": 1765458136,
+    "sha256": "ef33af2901964bf6aeeff50bc1cec42bb1cde56934c9c2c591046102f6d2a34c"
+  },
+  "1967462522": {
+    "archive": "infra/worlds/seeds/1967462522.tar.gz",
+    "build_seconds": 5.9,
+    "bytes": 903056,
+    "minecraft_version": "1.21.6",
+    "seed": 1967462522,
+    "sha256": "4aaefc388aec1efc7226ea199359ce4d0e40cc91e9e5f8a34f763e7038a5d56c"
+  },
+  "1981429225": {
+    "archive": "infra/worlds/seeds/1981429225.tar.gz",
+    "build_seconds": 8.0,
+    "bytes": 1053943,
+    "minecraft_version": "1.21.6",
+    "seed": 1981429225,
+    "sha256": "12d963fcda6920373be6ae602f1b9e65a8ac14d442b862abc3af5aeb679f9a0d"
+  },
+  "2031052655": {
+    "archive": "infra/worlds/seeds/2031052655.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 769820,
+    "minecraft_version": "1.21.6",
+    "seed": 2031052655,
+    "sha256": "22bca3497c5803c8b03b4a492e361b36b3d385f77b0a697ad63ef0954ec6b25e"
+  },
+  "2105811184": {
+    "archive": "infra/worlds/seeds/2105811184.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 741237,
+    "minecraft_version": "1.21.6",
+    "seed": 2105811184,
+    "sha256": "72bb15a58b96972aeee6e96bf6924dcb41aac257bd9649637a1604c7a0ea712e"
+  },
+  "227643669": {
+    "archive": "infra/worlds/seeds/227643669.tar.gz",
+    "build_seconds": 6.5,
+    "bytes": 809033,
+    "minecraft_version": "1.21.6",
+    "seed": 227643669,
+    "sha256": "5058abf9d0913862e701211e398c9a7dee9447213d75b81e0b8112e435f4013a"
+  },
+  "303366034": {
+    "archive": "infra/worlds/seeds/303366034.tar.gz",
+    "build_seconds": 6.0,
+    "bytes": 1004770,
+    "minecraft_version": "1.21.6",
+    "seed": 303366034,
+    "sha256": "b28048e912f557b9c0ce3ce7821f70e87c8a1a8c76aa0864b9bda4fbf2255b70"
   },
   "31055538": {
     "archive": "infra/worlds/seeds/31055538.tar.gz",
@@ -15,6 +167,62 @@
     "seed": 31055538,
     "sha256": "bbfa982a385c0a5439d6d35b7f6c89094a28493891decf88594c5bd7e9d5f071"
   },
+  "396033780": {
+    "archive": "infra/worlds/seeds/396033780.tar.gz",
+    "build_seconds": 7.5,
+    "bytes": 895995,
+    "minecraft_version": "1.21.6",
+    "seed": 396033780,
+    "sha256": "d70f3b670784c58c48a564b8080738664df65e4bc2ff5d3033555c7e57aaba2d"
+  },
+  "40757502": {
+    "archive": "infra/worlds/seeds/40757502.tar.gz",
+    "build_seconds": 6.0,
+    "bytes": 1105951,
+    "minecraft_version": "1.21.6",
+    "seed": 40757502,
+    "sha256": "32c8b9459ece914d0b57b8d10561af977f4f2bb1c0f1bed2052040618f798724"
+  },
+  "48743970": {
+    "archive": "infra/worlds/seeds/48743970.tar.gz",
+    "build_seconds": 6.2,
+    "bytes": 768160,
+    "minecraft_version": "1.21.6",
+    "seed": 48743970,
+    "sha256": "d414bcefd6877f14d7ad15fc93ad6c7ba6585ca13a9a96713ec537bac54764d4"
+  },
+  "55773825": {
+    "archive": "infra/worlds/seeds/55773825.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 808764,
+    "minecraft_version": "1.21.6",
+    "seed": 55773825,
+    "sha256": "2b551bc112e6f12f6d063fc29b4d759d6eaf71e0dfff9616f6ad2734338bf08c"
+  },
+  "558334324": {
+    "archive": "infra/worlds/seeds/558334324.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 714303,
+    "minecraft_version": "1.21.6",
+    "seed": 558334324,
+    "sha256": "ddb36469581a66a28ee99e415609d203d4a5d70dfa082c18110f00cc7cc6c8b9"
+  },
+  "844889998": {
+    "archive": "infra/worlds/seeds/844889998.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 743628,
+    "minecraft_version": "1.21.6",
+    "seed": 844889998,
+    "sha256": "5470ae6cf830c086bd15d26d7c25c7335596e861e5c8e16fcc7965fe9765ef10"
+  },
+  "862729242": {
+    "archive": "infra/worlds/seeds/862729242.tar.gz",
+    "build_seconds": 6.4,
+    "bytes": 1004348,
+    "minecraft_version": "1.21.6",
+    "seed": 862729242,
+    "sha256": "0ef7abf49e6c68d09f0c64128e942241fcdaad85d659edaf296aa7425418a3fa"
+  },
   "875842157": {
     "archive": "infra/worlds/seeds/875842157.tar.gz",
     "build_seconds": 6.4,
@@ -22,5 +230,13 @@
     "minecraft_version": "1.21.6",
     "seed": 875842157,
     "sha256": "76305e5ff1ffea58639b4f9294c2881e2af9fef0e63fd1633be1dc70ecb6dcc6"
+  },
+  "950946269": {
+    "archive": "infra/worlds/seeds/950946269.tar.gz",
+    "build_seconds": 6.5,
+    "bytes": 826156,
+    "minecraft_version": "1.21.6",
+    "seed": 950946269,
+    "sha256": "351cb233ae4b316c14a68d9a155e27e5297d606709839bdaa6f78284d175edcf"
   }
 }

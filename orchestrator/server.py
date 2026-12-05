@@ -50,6 +50,8 @@ class MinecraftServer:
     seed: int | None = None
     cfg: dict[str, Any] = field(default_factory=load_config)
     password: str = field(default_factory=lambda: secrets.token_hex(8))
+    port: int | None = None
+    rcon_port: int | None = None
     proc: subprocess.Popen[bytes] | None = None
     paths: ServerPaths | None = None
 
@@ -57,8 +59,8 @@ class MinecraftServer:
     def __post_init__(self) -> None:
         mc = self.cfg["minecraft"]
         self.jar = resolve(mc["server_jar"])
-        self.port = int(mc["port"])
-        self.rcon_port = int(mc["rcon"]["port"])
+        self.port = int(self.port or mc["port"])
+        self.rcon_port = int(self.rcon_port or mc["rcon"]["port"])
         self.workdir = Path(self.workdir)
         self.paths = ServerPaths(
             workdir=self.workdir,
