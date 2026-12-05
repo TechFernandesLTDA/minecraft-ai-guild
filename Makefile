@@ -1,19 +1,24 @@
 SHELL := /bin/bash
 PYTHON ?= 3.11
+NODE_VERSION := 20
 VENV := .venv
 PY := $(VENV)/bin/python
 MINDCRAFT_REPO := https://github.com/MindCraft-bots/MindCraft.git
 MINDCRAFT_SHA := e1c1fc3
+MINDCRAFT_LOCK := infra/mindcraft/package-lock.json
+NVM := export NVM_DIR="$$HOME/.nvm" && . "$$NVM_DIR/nvm.sh" && nvm use $(NODE_VERSION) >/dev/null
 
-.PHONY: help setup venv mindcraft models-check seeds world-check pilot run-all report clean-check
+.PHONY: help setup venv mindcraft server models-check seeds pilot run-all report doctor clean-check
 
 help:
-	@echo "make setup        cria venv, clona o MindCraft no commit pinado e valida os modelos"
-	@echo "make models-check testa os 4 slugs do painel contra o OpenRouter"
-	@echo "make seeds        gera as 30 seeds (idempotente) em infra/worlds/seeds.json"
-	@echo "make pilot        roda a triagem (F4a) + piloto do pipeline (F4b)"
-	@echo "make run-all      executa a grade principal (270-360 runs)"
-	@echo "make report       consolida CSV/XLSX, figuras e trechos LaTeX"
+	@echo "make setup         venv + MindCraft (commit pinado, Node 20) + validação do painel + seeds"
+	@echo "make models-check  confere os 4 slugs do painel no catálogo do OpenRouter"
+	@echo "make server        baixa e verifica o server.jar da versão pinada"
+	@echo "make seeds         gera as 30 seeds (idempotente)"
+	@echo "make doctor        checa toolchain, chave, disco e versões"
+	@echo "make pilot         monta a grade de triagem/piloto (dry-run)"
+	@echo "make run-all       executa a grade principal (360 runs, 2 em paralelo)"
+	@echo "make report        consolida CSV/XLSX, figuras e trechos LaTeX"
 
 setup: venv mindcraft models-check seeds
 
@@ -23,19 +28,29 @@ venv:
 	uv pip install --python $(PY) -r requirements.txt
 
 mindcraft:
-	@if [ ! -d mindcraft/.git ]; then \
-		git clone $(MINDCRAFT_REPO) mindcraft; \
-	fi
+	@if [ ! -d mindcraft/.git ]; then git clone $(MINDCRAFT_REPO) mindcraft; fi
 	@cd mindcraft && git fetch --depth 1 origin $(MINDCRAFT_SHA) 2>/dev/null || true
 	@cd mindcraft && git checkout -q $(MINDCRAFT_SHA)
-	@cd mindcraft && test -d node_modules || npm ci
-	@echo "MindCraft em $$(cd mindcraft && git rev-parse --short HEAD)"
+	@if [ -f $(MINDCRAFT_LOCK) ]; then cp $(MINDCRAFT_LOCK) mindcraft/package-lock.json; fi
+	@cd mindcraft && $(NVM) && { test -d node_modules/.bin || { \
+		if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; \
+		else npm install --include=dev --no-audit --no-fund; fi; }; }
+	@if [ ! -f $(MINDCRAFT_LOCK) ] && [ -f mindcraft/package-lock.json ]; then \
+		mkdir -p infra/mindcraft && cp mindcraft/package-lock.json $(MINDCRAFT_LOCK); \
+		echo "lock do MindCraft gravado em $(MINDCRAFT_LOCK)"; fi
+	@echo "MindCraft em $$(cd mindcraft && git rev-parse --short HEAD) · node $$(cd mindcraft && $(NVM) && node -v)"
+
+server:
+	@$(PY) infra/server/fetch_server.py
 
 models-check:
 	@$(PY) -m orchestrator.models check
 
 seeds:
 	@$(PY) infra/worlds/generate_seeds.py
+
+doctor:
+	@$(PY) -m orchestrator.doctor
 
 pilot:
 	@$(PY) -m orchestrator.matrix --experiment pilot --dry-run
@@ -47,4 +62,4 @@ report:
 	@$(PY) -m orchestrator.consolidate --experiment principal
 
 clean-check:
-	@find . -path ./mindcraft -prune -o -name '*.pyc' -print -delete
+	@find . -path ./mindcraft -prune -o -path ./.venv -prune -o -name '*.pyc' -print -delete

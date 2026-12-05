@@ -10,8 +10,9 @@ description: >
 
 minecraft:
   version: "1.21.6"
-  # paper = server.jar com RCON estável; vanilla também funciona (sem plugins)
-  flavor: paper
+  # vanilla: RCON e gamerules nativos, zero dependência de terceiros.
+  # (o PaperMC descartou a API v2 usada para baixar builds antigas)
+  flavor: vanilla
   server_jar: infra/server/jars/server-1.21.6.jar
   ram_mb: 4096
   port: 25565
