@@ -264,6 +264,8 @@ def run_one(
     time.sleep(0.2)
     result.metrics = parse_log(bot_log, task_cfg["item"])
     result.success = bool(result.inventory_target > 0 or result.metrics.success_log)
+    if result.metrics.task_finished and result.exit_reason in {"bot_exited", "success_inventory"}:
+        result.exit_reason = "task_finished"
     result.metrics.target_crafted = max(result.metrics.target_crafted, result.inventory_target)
 
     payload = result.row() | {
