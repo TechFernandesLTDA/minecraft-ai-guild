@@ -1,0 +1,2 @@
+# aceito por quem executa os experimentos (ver infra/server/README.md)
+eula=true
