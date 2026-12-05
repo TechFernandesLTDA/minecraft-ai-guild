@@ -29,10 +29,11 @@ from typing import Any
 
 from .config import ROOT, api_key, load_config, models_by_key, resolve
 from .metrics import Metrics, parse_log
+from .progress import evaluate as evaluate_progress
 from .server import MinecraftServer
 
 CSV_FIELDS = [
-    "experiment", "model", "task", "seed_index", "seed", "success",
+    "experiment", "model", "task", "seed_index", "seed", "success", "progress",
     "execution_time", "goal_completion_time", "total_resources", "unique_resources",
     "total_crafts", "craft_attempts", "total_commands", "unique_commands",
     "craft_errors", "mining_errors", "api_errors", "deaths",
@@ -66,6 +67,7 @@ class RunResult:
             "seed_index": self.seed_index,
             "seed": self.seed,
             "success": int(self.success),
+            "progress": self.extra.get("progress", ""),
             "execution_time": round(self.execution_time, 2),
             "goal_completion_time": m.goal_completion_time,
             "total_resources": m.total_resources,
@@ -219,7 +221,7 @@ def run_one(
         env["USAGE_LOG"] = str(usage_file)
 
         proc = subprocess.Popen(  # noqa: S603
-            [str(_node_binary()), "main.js", "--task_path", str(resolve(f"tasks/{task_id}.json")),
+            [str(_node_binary()), "main.js", "--task_path", str(resolve(task_cfg["file"])),
              "--task_id", task_id],
             cwd=ROOT / "mindcraft",
             env=env,
@@ -290,9 +292,15 @@ def run_one(
         result.exit_reason = "task_finished"
 
     _attach_usage(result, run_dir / "usage.jsonl", model)
+
+    progress = evaluate_progress(bot_log, task_id)
+    result.extra["progress"] = round(progress.score, 3)
+    result.extra["progress_reached"] = progress.reached
+    result.extra["milestones"] = progress.milestones
     result.metrics.target_crafted = max(result.metrics.target_crafted, result.inventory_target)
 
     payload = result.row() | {
+        "progress": result.extra.get("progress"),
         "metrics": result.metrics.as_dict(),
         "extra": result.extra,
         "bot_log": str(bot_log.relative_to(ROOT)),

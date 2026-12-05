@@ -15,7 +15,7 @@ experimento novo) · `parcial` (dá para aplicar agora e documentar o efeito).
 | 2 | Guardar resposta crua do RCON (`inventory_raw`) em cada run | alto | não | feito |
 | 3 | Separar coleta de classificação (`reparse`), para corrigir sem gastar API | alto | não | feito |
 | 4 | Excluir loot de baú: registrar abertura de container e não contar item de baú como produção | alto | sim | — |
-| 5 | Métrica de **progresso parcial** (mesa → fornalha → picareta de pedra) em vez de binário | alto | não | — |
+| 5 | Métrica de **progresso parcial** (mesa → fornalha → picareta de pedra) em vez de binário | alto | não | **feito** (`orchestrator/progress.py`, coluna `progress`) |
 | 6 | Medir morte por RCON (`scoreboard`/gamerule) em vez de regex de log | médio | não | — |
 | 7 | Registrar distância percorrida e área explorada (amostragem de posição) | alto | não | — |
 | 8 | Eventos em JSONL no MindCraft (patch) e não regex sobre texto | alto | parcial | — |
@@ -53,14 +53,14 @@ experimento novo) · `parcial` (dá para aplicar agora e documentar o efeito).
 | 25 | `usage.jsonl` por run + `tokens_in/out` e `cost_usd` no CSV | alto | não | feito |
 | 26 | Custo por **sucesso** por modelo e por tarefa | alto | não | feito |
 | 27 | Abort automático do lote ao estourar orçamento (`budget.max_usd_total`) | alto | não | parcial |
-| 28 | Truncar histórico (`max_messages`) e medir efeito em custo e sucesso | médio | sim | — |
+| 28 | Truncar histórico (`max_messages` 15→10) e medir efeito em custo e sucesso | médio | sim | **em teste** (braço `otimizado`) |
 | 29 | Aproveitar cache de prompt do provedor quando disponível | médio | não | — |
 
 ## E. Engenharia e operação
 
 | # | Melhoria | Impacto | Muda protocolo? | Estado |
 |---|---|---|---|---|
-| 30 | Log sem buffer (`python -u`) e rotação por experimento | baixo | não | — |
+| 30 | Log sem buffer (`python -u`) e rotação por experimento | baixo | não | **feito** (execuções a partir de 05/12 19h) |
 | 31 | Watchdog que reinicia run travada e mata processos órfãos | alto | não | — |
 | 32 | Checar porta livre antes de abrir cada slot (evita colisão) | médio | não | — |
 | 33 | Rodar como serviço (launchd/systemd) para sobreviver a logout | alto | não | — |
@@ -76,3 +76,19 @@ com backup, consolidação em XLSX/figuras/LaTeX.
 2. **#14 ordem randomizada + #15 análise pareada** — sem isso, o efeito de
    aprendizado acumulado fica confundido com diferença de modelo.
 3. **#31 watchdog** — protege 15 h de máquina contra uma run travada.
+
+## F. Otimização de comportamento (novo)
+
+| # | Melhoria | Impacto | Muda protocolo? | Estado |
+|---|---|---|---|---|
+| 34 | A/B pareado entre experimentos (`orchestrator/compare.py`, McNemar + bootstrap) | alto | não | **feito** |
+| 35 | Prompt v2: plano primeiro, anti-repetição de `!inventory`/`!nearbyBlocks`, coleta em lote, segurança na água, lembrete de fundição | alto | sim | **em teste** (30 runs) |
+| 36 | Bloquear comandos de leitura redundantes por turno (`blocked_actions` dinâmico) | médio | sim | — |
+| 37 | Política de "trocar de bioma após 2 buscas falhas" medida por distância percorrida | alto | sim | — |
+| 38 | Skill library por tarefa (reaproveitar plano entre seeds) | alto | sim | — |
+
+### Experimento `otimizado` (em andamento)
+
+- 30 runs: 2 modelos de melhor custo-eficiência (`luna`, `deepseek`) × 3 tarefas × seeds 1–5.
+- Comparação pareada contra o baseline nas mesmas células.
+- Métrica de desfecho extra: **progresso parcial** (0–1), sensível mesmo quando o sucesso é 0.

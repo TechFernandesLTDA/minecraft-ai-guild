@@ -1,0 +1,18 @@
+{
+  "book": {
+    "goal": "You are an autonomous Minecraft agent. Objective: craft a book. Rules: 1. Plan first by requesting the crafting plan of the target item and follow its steps in order. 2. Paper comes from sugar cane and the cover comes from leather dropped by cows; look for them near water and grass. 3. Never call the inventory or nearby blocks commands more than once every five turns; they only confirm what you already know. 4. Gather in batches: collect sugar cane and hunt for leather in the same trip, then craft without interruptions. 5. If you must cross water, do not stay submerged; surface immediately when your air gets low. 6. If you die, keep the materials you already understand and continue toward the objective instead of replanning from scratch. 7. Every response must contain exactly one command.",
+    "initial_inventory": {},
+    "agent_count": 1,
+    "target": "book",
+    "number_of_target": 1,
+    "type": "techtree",
+    "max_depth": 1,
+    "depth": 0,
+    "timeout": 600,
+    "blocked_actions": {
+      "0": []
+    },
+    "missing_items": [],
+    "requires_ctable": false
+  }
+}

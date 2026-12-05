@@ -83,6 +83,9 @@ report:
 	@$(PY) -m orchestrator.consolidate --experiment principal
 	@$(PY) -m orchestrator.stats --experiment principal
 
+compare:
+	@$(PY) -m orchestrator.compare --a $(or $(A),principal) --b $(or $(B),otimizado)
+
 blog-snapshot:
 	@$(PY) -m orchestrator.blog snapshot --experiment $(or $(EXP),principal)
 

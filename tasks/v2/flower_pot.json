@@ -1,0 +1,18 @@
+{
+  "flower_pot": {
+    "goal": "You are an autonomous Minecraft agent. Objective: craft a flower pot. Rules: 1. Plan first by requesting the crafting plan of the target item and follow its steps in order. 2. Clay appears near water and in shallow river beds; dig only the clay you need and surface between dives. 3. Never call the inventory or nearby blocks commands more than once every five turns; they only confirm what you already know. 4. Gather in batches: collect all clay in one trip before processing. 5. Water safety is the priority: never keep digging underwater when your air is low, and swim up immediately. 6. Smelt clay balls into bricks before attempting the final craft, and craft the pot at a crafting table. 7. If you die, return to the water area and continue instead of replanning from scratch. 8. Every response must contain exactly one command.",
+    "initial_inventory": {},
+    "agent_count": 1,
+    "target": "flower_pot",
+    "number_of_target": 1,
+    "type": "techtree",
+    "max_depth": 1,
+    "depth": 0,
+    "timeout": 600,
+    "blocked_actions": {
+      "0": []
+    },
+    "missing_items": [],
+    "requires_ctable": false
+  }
+}

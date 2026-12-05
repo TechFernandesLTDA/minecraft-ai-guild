@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .config import ROOT, load_config
 from .metrics import parse_log
+from .progress import evaluate as evaluate_progress
 from .runner import CSV_FIELDS
 
 
@@ -63,6 +64,10 @@ def main(argv: list[str] | None = None) -> int:
         payload["success"] = int(success)
         payload["exit_reason"] = exit_reason
         payload["metrics"] = m.as_dict()
+        prog = evaluate_progress(log_file, task)
+        payload["progress"] = round(prog.score, 3)
+        payload.setdefault("extra", {})["progress"] = round(prog.score, 3)
+        payload["extra"]["milestones"] = prog.milestones
         payload["run_dir"] = str(run_dir.relative_to(ROOT))
         if before != (payload["success"], m.success_log):
             changed += 1

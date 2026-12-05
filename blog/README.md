@@ -41,6 +41,7 @@ blog/
 | 04 | Rodando 360 experimentos: roteiro e custos | pauta | fechar a grade |
 | 05 | Modelos baratos de 2026: custo por acerto | pauta | fechar a grade |
 | 06 | O que um ano mudou: 4,81% → 50%? | pauta | fechar a grade + discussão |
+| 07 | Otimizar prompt de agente: o que realmente muda | em produção | fechar o A/B `otimizado` |
 
 ## Como manter
 

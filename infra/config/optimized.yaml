@@ -1,0 +1,38 @@
+# Overlay do experimento "otimizado" (A/B do prompt v2).
+#
+# Uso:
+#   TCC2_CONFIG=infra/config/optimized.yaml python -m orchestrator.matrix \
+#       --experiment otimizado --models luna,deepseek \
+#       --tasks iron_pickaxe,book,flower_pot --seeds 1-5 --parallel 2 --fresh-memory
+#
+# Mudanças em relação ao protocolo-base:
+#   * prompt v2 (tasks/v2/*.json): plano primeiro, anti-repetição de comandos,
+#     coleta em lote, segurança na água, lembrete de fundição;
+#   * max_messages 15 -> 10 (menos arrasto de contexto).
+# Nada mais muda: mesmas seeds, mesmos modelos, mesmo timeout, mesma validação.
+
+experiment: otimizado
+
+protocol:
+  timeout_s: 600
+  seeds: 30
+
+mindcraft:
+  max_messages: 10
+
+tasks:
+  - id: iron_pickaxe
+    item: iron_pickaxe
+    file: tasks/v2/iron_pickaxe.json
+    difficulty: alta
+    profile: planejamento
+  - id: book
+    item: book
+    file: tasks/v2/book.json
+    difficulty: media
+    profile: exploracao
+  - id: flower_pot
+    item: flower_pot
+    file: tasks/v2/flower_pot.json
+    difficulty: media
+    profile: hibrida
