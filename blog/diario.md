@@ -45,6 +45,24 @@ make blog-snapshot     # acrescenta um snapshot datado abaixo
 
 <!-- snapshots automáticos abaixo -->
 
+### 06/12/2026 02:12 — snapshot `v4`
+
+- runs: **30** · sucessos: **13 (43.3%)** · IC95% [27.4%; 60.8%]
+- custo: US$ 0.31 · por run US$ 0.0102 · por sucesso US$ 0.0235
+- por tarefa: iron_pickaxe 7/10 · book 4/10 · flower_pot 2/10
+- por modelo: luna 7/15 · deepseek 6/15
+- comandos: sucesso 30.2 vs falha 42.6
+
+
+### 06/12/2026 00:44 — snapshot `otimizado2`
+
+- runs: **23** · sucessos: **8 (34.8%)** · IC95% [18.8%; 55.1%]
+- custo: US$ 0.30 · por run US$ 0.0129 · por sucesso US$ 0.0370
+- por tarefa: iron_pickaxe 5/8 · book 3/8 · flower_pot 0/7
+- por modelo: luna 5/12 · deepseek 3/11
+- comandos: sucesso 31.5 vs falha 44.2
+
+
 ### 05/12/2026 21:07 — snapshot `otimizado`
 
 - runs: **30** · sucessos: **14 (46.7%)** · IC95% [30.2%; 63.9%]

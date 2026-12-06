@@ -1,0 +1,18 @@
+{
+  "iron_pickaxe": {
+    "goal": "You are an autonomous Minecraft agent. Objective: craft an iron pickaxe. Rules: 1. Act first: if you already know the next step, do it immediately; only ask for a crafting plan when you are missing a material and do not know its recipe. 2. Craft a crafting table as soon as you have four wood planks and use it for every craft. 3. Any wood type is acceptable; if a search fails twice, move 64 blocks in one direction or switch to a nearby material. 4. Never call the inventory or nearby blocks commands more than once every five turns. 5. If a collect command returns zero items, do not repeat it on the same spot: move 8 blocks and try a different block. 6. After killing an animal, walk to the drop location to pick the items up; if nothing is picked up, step over the spot again. 7. Smelt raw iron in a furnace, using wood or coal as fuel, before the final craft. 8. If you die, continue from what you already learned instead of replanning from scratch. 9. Every response must contain exactly one command.",
+    "initial_inventory": {},
+    "agent_count": 1,
+    "target": "iron_pickaxe",
+    "number_of_target": 1,
+    "type": "techtree",
+    "max_depth": 1,
+    "depth": 0,
+    "timeout": 600,
+    "blocked_actions": {
+      "0": []
+    },
+    "missing_items": [],
+    "requires_ctable": false
+  }
+}

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CRAFTED_RE = re.compile(r"Successfully crafted\s+([a-z0-9_]+)", re.IGNORECASE)
-COLLECTED_RE = re.compile(r"Collected\s+\d+\s+([a-z0-9_]+)\.", re.IGNORECASE)
+COLLECTED_RE = re.compile(r"Collected\s+([1-9]\d*)\s+([a-z0-9_]+)\.", re.IGNORECASE)
 SMELTED_RE = re.compile(r"Successfully smelted\s+[a-z0-9_]+,\s*got\s+\d+\s+([a-z0-9_]+)", re.IGNORECASE)
 
 # (nomes aceitos, fonte) — a ordem é a da cadeia, não a de dificuldade
@@ -88,10 +88,12 @@ def evaluate(log_path: Path, task: str) -> Progress:
             if m := CRAFTED_RE.search(line):
                 crafted.add(m.group(1).lower())
             if m := COLLECTED_RE.search(line):
-                collected.add(m.group(1).lower())
+                collected.add(m.group(2).lower())
             if m := SMELTED_RE.search(line):
                 smelted.add(m.group(1).lower())
 
+    if "brick" in smelted:
+        collected.add("clay_ball")  # fundir tijolo implica argila obtida
     sources = {"crafted": crafted, "collected": collected, "smelted": smelted}
     milestones: dict[str, bool] = {}
     for names, kind in spec:

@@ -90,6 +90,14 @@ def report(experiment: str) -> None:
     d, lo_d, hi_d = bootstrap_diff(bad, ok)
     print(f"  falha={bad.mean():.1f}  sucesso={ok.mean():.1f}  dif={d:+.1f} IC95%=[{lo_d:+.1f}, {hi_d:+.1f}]")
 
+    print("\nrobustez por seed (generalizacao):")
+    per_seed = df.groupby("seed_index")["success"].agg(["mean", "size"])
+    solved = int((per_seed["mean"] > 0).sum())
+    print(f"  seeds com pelo menos 1 sucesso: {solved}/{len(per_seed)}")
+    print(f"  taxa por seed: min={100 * per_seed['mean'].min():.0f}%  "
+          f"mediana={100 * per_seed['mean'].median():.0f}%  max={100 * per_seed['mean'].max():.0f}%")
+    print(f"  dispersão (desvio-padrão das taxas por seed): {100 * per_seed['mean'].std(ddof=0):.1f} p.p.")
+
     if "cost_usd" in df:
         print("\ncusto:")
         print(f"  total=US$ {df.cost_usd.fillna(0).sum():.2f}  médio/run=US$ {df.cost_usd.fillna(0).mean():.4f}")

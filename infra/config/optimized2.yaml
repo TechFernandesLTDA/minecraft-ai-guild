@@ -1,0 +1,27 @@
+# Estratégia v3: ação primeiro, mesa cedo, mecânica explícita por tarefa.
+# Teste: 2 modelos baratos x 3 tarefas x seeds 1-5 = 30 runs.
+experiment: otimizado2
+
+protocol:
+  timeout_s: 600
+  seeds: 30
+
+mindcraft:
+  max_messages: 15   # volta ao valor do baseline para isolar o efeito do prompt
+
+tasks:
+  - id: iron_pickaxe
+    item: iron_pickaxe
+    file: tasks/v3/iron_pickaxe.json
+    difficulty: alta
+    profile: planejamento
+  - id: book
+    item: book
+    file: tasks/v3/book.json
+    difficulty: media
+    profile: exploracao
+  - id: flower_pot
+    item: flower_pot
+    file: tasks/v3/flower_pot.json
+    difficulty: media
+    profile: hibrida

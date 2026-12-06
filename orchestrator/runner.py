@@ -31,6 +31,7 @@ from typing import Any
 from .config import ROOT, api_key, load_config, models_by_key, resolve
 from .metrics import Metrics, parse_log
 from .progress import evaluate as evaluate_progress
+from .coach import Coach
 from .server import MinecraftServer
 
 CSV_FIELDS = [
@@ -234,6 +235,7 @@ def run_one(
         }
         env = os.environ.copy()
         env["OPENROUTER_API_KEY"] = api_key() or ""
+        mindserver_port = int(settings["mindserver_port"])
         env["SETTINGS_JSON"] = json.dumps(settings)
         usage_file = run_dir / "usage.jsonl"
         if usage_file.exists():
@@ -255,6 +257,11 @@ def run_one(
             target=_pump, args=(proc.stdout, bot_log, t0, pump_stop), daemon=True
         )
         pump_thread.start()
+
+        coach = None
+        if cfg.get("coach") or os.environ.get("COACH") == "1":
+            coach = Coach(server, bot_name, task_id, bot_log, mindserver_port=mindserver_port)
+            coach.start()
 
         deadline = t0 + timeout_s
         result.exit_reason = "timeout"
@@ -292,6 +299,9 @@ def run_one(
                     os.killpg(proc.pid, signal.SIGKILL)
                 except Exception:  # noqa: BLE001
                     pass
+        if coach is not None:
+            coach.stop()
+            result.extra["coach_interventions"] = coach.interventions
         pump_stop.set()
         if pump_thread is not None:
             pump_thread.join(timeout=5)

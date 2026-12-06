@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 TS_RE = re.compile(r"^\[\+\s*([0-9.]+)s\]\s?")
-COLLECTED_RE = re.compile(r"Collected\s+(\d+)?\s*([a-z0-9_]+)\.", re.IGNORECASE)
+COLLECTED_RE = re.compile(r"Collected\s+([1-9]\d*)\s+([a-z0-9_]+)\.", re.IGNORECASE)
 CRAFTED_RE = re.compile(r"Successfully crafted\s+([a-z0-9_]+)", re.IGNORECASE)
 COMMAND_RE = re.compile(r"parsed command:\s*\{\s*commandName:\s*'(![A-Za-z0-9_]+)'")
 CRAFT_CMD_RE = re.compile(r"'(!craft[A-Za-z]*|!getCraftingPlan)'")
@@ -96,7 +96,7 @@ def parse_log(path: Path, target: str) -> Metrics:
             line = raw[match.end():]
 
         for m2 in COLLECTED_RE.finditer(line):
-            qty = int(m2.group(1) or 1)
+            qty = int(m2.group(1))
             item = m2.group(2).lower()
             resources[item] = resources.get(item, 0) + qty
 

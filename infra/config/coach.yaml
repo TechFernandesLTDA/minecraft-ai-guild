@@ -1,0 +1,29 @@
+# Estratégia "coach": prompt simples (o melhor empírico) + intervenções de decisão
+# em tempo real (orchestrator/coach.py). Muda protocolo -> experimento próprio.
+experiment: coach
+
+protocol:
+  timeout_s: 600
+  seeds: 30
+
+mindcraft:
+  max_messages: 15
+
+coach: true
+
+tasks:
+  - id: iron_pickaxe
+    item: iron_pickaxe
+    file: tasks/iron_pickaxe.json
+    difficulty: alta
+    profile: planejamento
+  - id: book
+    item: book
+    file: tasks/book.json
+    difficulty: media
+    profile: exploracao
+  - id: flower_pot
+    item: flower_pot
+    file: tasks/flower_pot.json
+    difficulty: media
+    profile: hibrida
