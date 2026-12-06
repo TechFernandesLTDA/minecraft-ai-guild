@@ -1,0 +1,33 @@
+células pareadas: 17  (principal vs otimizado)
+
+sucesso
+  principal  10/17 (58.8%)
+  otimizado  7/17 (41.2%)
+  só melhorou (otimizado acertou, principal não): 1
+  só piorou  (principal acertou, otimizado não): 4
+  McNemar exato: p = 0.3750
+
+progresso parcial (0 a 1)
+  principal  0.667
+  otimizado  0.566
+  diferença -0.101  IC95% [-0.263, +0.050]
+
+total_commands
+  principal  45.53
+  otimizado  52.88
+  diferença +7.35  IC95% [-6.41, +24.35]
+
+execution_time
+  principal  468.03
+  otimizado  526.99
+  diferença +58.96  IC95% [+0.30, +122.43]
+
+cost_usd
+  principal  0.01
+  otimizado  0.02
+  diferença +0.00  IC95% [+0.00, +0.01]
+
+por tarefa (sucesso)
+  book          principal 2/6  →  otimizado 2/6   (p=1.000)
+  flower_pot    principal 3/5  →  otimizado 1/5   (p=0.500)
+  iron_pickaxe  principal 5/6  →  otimizado 4/6   (p=1.000)

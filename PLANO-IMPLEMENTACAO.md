@@ -483,3 +483,12 @@ sucesso encerrando antes do timeout. Custo de API estimado segue na casa de
   o lock foi gerado com Node 20 e passou a ser nosso artefato de pin.
 - Perfis nomeados por modelo (`luna`, `haiku`, `deepseek`, `qwen4`).
 - `narrate_behavior: false` e `chat_ingame: false` reduzem ruído de log sem alterar decisão.
+
+### A/B do prompt v2 — concluído (30 runs)
+
+- Braço otimizado: 14/30 (46,7%); pareado contra o baseline: 7/17 vs 10/17, **p = 0,375**.
+- Progresso: 0,566 vs 0,667 (dif −0,101, IC95% [−0,263; +0,050]).
+- Tempo: +59 s/run (IC95% [+0,3; +122,4]) — planejar mais consumiu o teto.
+- Comportamento mudou como pedido (`!inventory` −80%, `!getCraftingPlan` +157%).
+- Achado replicado: falha gasta mais comandos (51,2 vs 35,4; IC95% [+2,5; +31,0]).
+- Relatório completo: `AB-OTIMIZADO.md`; narrativa: `blog/07-obedeci-ao-prompt-e-piorei.md`.

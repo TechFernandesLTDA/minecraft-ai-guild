@@ -53,7 +53,7 @@ experimento novo) · `parcial` (dá para aplicar agora e documentar o efeito).
 | 25 | `usage.jsonl` por run + `tokens_in/out` e `cost_usd` no CSV | alto | não | feito |
 | 26 | Custo por **sucesso** por modelo e por tarefa | alto | não | feito |
 | 27 | Abort automático do lote ao estourar orçamento (`budget.max_usd_total`) | alto | não | parcial |
-| 28 | Truncar histórico (`max_messages` 15→10) e medir efeito em custo e sucesso | médio | sim | **em teste** (braço `otimizado`) |
+| 28 | Truncar histórico (`max_messages` 15→10) e medir efeito em custo e sucesso | médio | sim | **testado junto com o prompt v2** (efeito não separável neste desenho) |
 | 29 | Aproveitar cache de prompt do provedor quando disponível | médio | não | — |
 
 ## E. Engenharia e operação
@@ -82,8 +82,8 @@ com backup, consolidação em XLSX/figuras/LaTeX.
 | # | Melhoria | Impacto | Muda protocolo? | Estado |
 |---|---|---|---|---|
 | 34 | A/B pareado entre experimentos (`orchestrator/compare.py`, McNemar + bootstrap) | alto | não | **feito** |
-| 35 | Prompt v2: plano primeiro, anti-repetição de `!inventory`/`!nearbyBlocks`, coleta em lote, segurança na água, lembrete de fundição | alto | sim | **em teste** (30 runs) |
-| 36 | Bloquear comandos de leitura redundantes por turno (`blocked_actions` dinâmico) | médio | sim | — |
+| 35 | Prompt v2: plano primeiro, anti-repetição de `!inventory`/`!nearbyBlocks`, coleta em lote, segurança na água, lembrete de fundição | alto | sim | **testado: sem ganho** (14/30; pareado 7/17 vs 10/17, p=0,375) — ver `AB-OTIMIZADO.md` |
+| 36 | Limitar `!getCraftingPlan` a 2 chamadas/run e bloquear leitura redundante (`blocked_actions`) | **alto** | sim | — (próxima iteração) |
 | 37 | Política de "trocar de bioma após 2 buscas falhas" medida por distância percorrida | alto | sim | — |
 | 38 | Skill library por tarefa (reaproveitar plano entre seeds) | alto | sim | — |
 
