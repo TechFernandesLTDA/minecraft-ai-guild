@@ -243,6 +243,9 @@ def run_one(
         env["USAGE_LOG"] = str(usage_file)
         if cfg.get("motor_fix") or os.environ.get("MINDCRAFT_MOTOR_FIX") == "1":
             env["MINDCRAFT_MOTOR_FIX"] = "1"
+        if cfg.get("adaptive_move") or os.environ.get("MINDCRAFT_ADAPTIVE_MOVE") == "1":
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            env["MINDCRAFT_WORLD_ID"] = f"seed_{seed}"
 
         proc = subprocess.Popen(  # noqa: S603
             [str(_node_binary()), "main.js", "--task_path", str(resolve(task_cfg["file"])),

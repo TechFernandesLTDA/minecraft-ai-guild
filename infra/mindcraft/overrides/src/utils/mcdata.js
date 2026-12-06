@@ -83,17 +83,27 @@ export function initBot(username) {
         return res;
     };
     bot._client.write = function(name, data) {
+        if (name === 'teleport_confirm') {
+            if (pendingPositionPacket) {
+                clearTimeout(pendingPositionPacket);
+                pendingPositionPacket = null;
+            }
+            lastPositionUpdate = 0;
+            return originalWrite(name, data);
+        }
         if (name === 'position' || name === 'position_look' || name === 'look') {
+            const snapshot = data && typeof data === 'object' ? { ...data } : data;
             const now = Date.now();
             if (now - lastPositionUpdate < POSITION_THROTTLE_MS) {
-                // Queue this packet so the last position update is never lost
-                if (!pendingPositionPacket) {
-                    pendingPositionPacket = setTimeout(() => {
-                        pendingPositionPacket = null;
-                        lastPositionUpdate = Date.now();
-                        writeWithTick(name, data);
-                    }, POSITION_THROTTLE_MS - (now - lastPositionUpdate));
+                // Queue a cloned snapshot (`physics.js` mutates `lastSent` in-place!)
+                if (pendingPositionPacket) {
+                    clearTimeout(pendingPositionPacket);
                 }
+                pendingPositionPacket = setTimeout(() => {
+                    pendingPositionPacket = null;
+                    lastPositionUpdate = Date.now();
+                    writeWithTick(name, snapshot);
+                }, POSITION_THROTTLE_MS - (now - lastPositionUpdate));
                 return;
             }
             lastPositionUpdate = now;
@@ -101,6 +111,7 @@ export function initBot(username) {
                 clearTimeout(pendingPositionPacket);
                 pendingPositionPacket = null;
             }
+            return writeWithTick(name, snapshot);
         }
         return writeWithTick(name, data);
     };

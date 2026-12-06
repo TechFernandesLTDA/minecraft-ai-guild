@@ -87,8 +87,9 @@ com backup, consolidação em XLSX/figuras/LaTeX.
 | 37 | Política de "trocar de bioma após 2 buscas falhas" medida por distância percorrida | alto | sim | — |
 | 38 | Skill library por tarefa (reaproveitar plano entre seeds) | alto | sim | — |
 | 39 | Coach em tempo real via socket (`orchestrator/coach.py`) | alto | sim | **testado (v1): 6/30 (20%)**, p=0,0074 vs baseline — regressão causada por falso positivo em `Example:` + interrupção do `self_prompter` (corrigidos em código) |
-| 40 | Correção motora opt-in (`MINDCRAFT_MOTOR_FIX=1`): `clay` em `unsafeBlocks` + coleta rasa manual em `skills.js` | **alto** | sim | em validação (`motor`) |
+| 40 | Correção motora opt-in (`MINDCRAFT_MOTOR_FIX=1`): `clay` em `unsafeBlocks` + coleta rasa manual em `skills.js` | **alto** | sim | **validado** (`hydrogen` 3/3 = 100%, 21 cmds/run) |
 | 41 | Cache compartilhado do Mojang bundler (`-DbundlerRepoDir`) + limpeza de jars por run (−61 MB/run, ~22 GB poupados em 360 runs) | alto | não | **feito** (`orchestrator/server.py`, `orchestrator/runner.py`) |
+| 42 | Inteligência Motora Adaptativa (`MINDCRAFT_ADAPTIVE_MOVE=1`, `adaptive_nav.js` + `nav_memory.json`): seletor UCB1-bps de estratégias sem o bug de 40 ms do `getPathTo`, mapa espacial 3D de perigos (`exclusionAreasStep`), waypoints de 18 blocos, Bandit UCB1 anti-stuck sem `cleanKill`, `!pillarUp` e correções de `placeBlock`/`craftRecipe`/`giveToPlayer` | **muito alto** | sim | **feito e ativo no Co-op** (`tests/test_adaptive_nav.py`) |
 
 ### Resumo dos experimentos A/B (seeds 1–5, `luna` + `deepseek`)
 

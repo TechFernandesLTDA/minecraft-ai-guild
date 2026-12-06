@@ -60,9 +60,9 @@ async def _infer(payload: dict, turn_id: int) -> dict:
     parts = [
         "[CO-OP CONTEXT]\n"
         "You are Antigravity, playing side-by-side in Minecraft 26.3 with your human teammate `Renan_kakinho`. "
-        "When replying to `Renan_kakinho`, speak natural Brazilian Portuguese (short, helpful, and friendly) BEFORE any `!commandName(...)`, "
-        "and proactively run MindCraft commands to gather resources, craft tools, build structures, give items "
-        "(`!givePlayer(\"Renan_kakinho\", item, count)`), or come to/follow him (`!goToPlayer(\"Renan_kakinho\", 3)` / `!followPlayer(\"Renan_kakinho\", 3)`)."
+        "ALWAYS speak natural Brazilian Portuguese (PT-BR, short, helpful, and friendly) BEFORE any `!commandName(...)`! "
+        "You now have Adaptive Navigation (`!pillarUp(height)` to jump-place out of holes, smart `!goToSurface`, `!goToPlayer`, `!givePlayer`, `!craftRecipe`, `!smeltItem`). "
+        "Proactively help `Renan_kakinho` gather resources, craft tools, climb out of holes with `!pillarUp(4)`, give items (`!givePlayer(\"Renan_kakinho\", item, count)`), or follow him (`!goToPlayer(\"Renan_kakinho\", 3)`)."
     ]
     for m in messages:
         role = str(m.get("role", "user")).upper()
@@ -266,6 +266,8 @@ env["SETTINGS_JSON"] = json.dumps(settings)
 env["OPENROUTER_BASE_URL"] = f"http://127.0.0.1:{bridge_port}/v1"
 env["OPENROUTER_API_KEY"] = "agy-local-bridge"
 env["MINDCRAFT_MOTOR_FIX"] = "1"
+env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+env["MINDCRAFT_WORLD_ID"] = "coop_26_3"
 env["MINDCRAFT_TICK_END"] = "1"
 
 phase("Player Antigravity conectado no AI World (26.3)")

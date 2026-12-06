@@ -19,6 +19,12 @@ infra/server/run_smoke/
 infra/server/worldgen/
 infra/server/world/
 /ViaProxy/
+/viabedrock/
+/via*.yml
+/saves.json
+/eula.txt
+/server.properties
+/logs/
 infra/server/logs/
 infra/server/*.jar
 
