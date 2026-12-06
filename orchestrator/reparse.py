@@ -63,7 +63,14 @@ def main(argv: list[str] | None = None) -> int:
         before = (payload.get("success"), payload.get("metrics", {}).get("success_log"))
         payload["success"] = int(success)
         payload["exit_reason"] = exit_reason
-        payload["metrics"] = m.as_dict()
+        m_dict = m.as_dict()
+        payload["metrics"] = m_dict
+        for metric_key in (
+            "goal_completion_time", "total_resources", "unique_resources",
+            "total_crafts", "craft_attempts", "total_commands", "unique_commands",
+            "craft_errors", "mining_errors", "api_errors", "deaths",
+        ):
+            payload[metric_key] = m_dict[metric_key]
         prog = evaluate_progress(log_file, task)
         payload["progress"] = round(prog.score, 3)
         payload.setdefault("extra", {})["progress"] = round(prog.score, 3)

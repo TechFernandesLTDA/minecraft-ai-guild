@@ -14,7 +14,12 @@ from pathlib import Path
 
 from .config import ROOT, api_key, load_config, resolve
 
-MIN_FREE_GB = 50
+# Antes do cache compartilhado `-DbundlerRepoDir`, 360 runs exigiam ~22 GB só de
+# jars duplicados + geração dos 30 mundos (~50 GB de folga na F0). Com mundos já
+# congelados e bundler compartilhado, cada run ocupa ~200 KB após limpar `world`:
+# 20 GB são folga dura de operação; abaixo de 50 GB fica registrado como aviso.
+MIN_FREE_GB = 20
+WARN_FREE_GB = 50
 REQUIRED_PY = (3, 11)
 REQUIRED_PY_MAX = (4, 0)
 
@@ -128,19 +133,42 @@ def _check_config(rep: Report) -> None:
 
 def _check_key(rep: Report) -> None:
     key = api_key(required=False)
-    if key:
-        rep.ok("OPENROUTER_API_KEY", f"carregada ({len(key)} caracteres)")
-    else:
+    if not key:
         rep.fail("OPENROUTER_API_KEY", "defina no .env ou em ~/.config/brazuka/openrouter.env")
+        return
+    rep.ok("OPENROUTER_API_KEY", f"carregada ({len(key)} caracteres)")
+    try:
+        import urllib.request
+
+        req = urllib.request.Request(
+            "https://openrouter.ai/api/v1/credits",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read()).get("data") or {}
+        remaining = float(data.get("total_credits", 0)) - float(data.get("total_usage", 0))
+        if remaining < 0.25:
+            rep.fail(
+                "créditos OpenRouter",
+                f"saldo esgotado (US$ {remaining:+.2f} de US$ {data.get('total_credits', 0):.0f}) — "
+                "recarregue em https://openrouter.ai/settings/credits",
+            )
+        elif remaining < 5.0:
+            rep.warn("créditos OpenRouter", f"US$ {remaining:.2f} disponíveis (recomendado ≥ US$ 6 para 300 runs)")
+        else:
+            rep.ok("créditos OpenRouter", f"US$ {remaining:.2f} disponíveis")
+    except Exception as exc:  # noqa: BLE001
+        rep.warn("créditos OpenRouter", f"não foi possível consultar saldo ({type(exc).__name__})")
 
 
 def _check_disk(rep: Report) -> None:
     free_gb = shutil.disk_usage(ROOT).free / 1_073_741_824
-    detail = f"{free_gb:.0f} GB livres (mínimo {MIN_FREE_GB} GB)"
-    if free_gb >= MIN_FREE_GB:
-        rep.ok("disco", detail)
+    if free_gb >= WARN_FREE_GB:
+        rep.ok("disco", f"{free_gb:.0f} GB livres")
+    elif free_gb >= MIN_FREE_GB:
+        rep.warn("disco", f"{free_gb:.0f} GB livres (mínimo operacional {MIN_FREE_GB} GB; ideal ≥{WARN_FREE_GB} GB)")
     else:
-        rep.fail("disco", detail)
+        rep.fail("disco", f"{free_gb:.0f} GB livres (mínimo {MIN_FREE_GB} GB)")
 
 
 def main() -> int:

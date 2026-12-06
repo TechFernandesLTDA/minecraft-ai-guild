@@ -134,11 +134,25 @@ def main(argv: list[str] | None = None) -> int:
 
     results: list[dict] = []
     lock = threading.Lock()
+    abort = threading.Event()
+    abort_reason = ""
     failures = 0
+    max_usd = float(cfg.get("budget", {}).get("max_usd_total", 25.0))
+    spent_usd = 0.0
+    csv_existing = ROOT / "runs" / args.experiment / "results.csv"
+    if csv_existing.exists():
+        import csv as _csv
+
+        with open(csv_existing, encoding="utf-8") as fh:
+            for row in _csv.DictReader(fh):
+                try:
+                    spent_usd += float(row.get("cost_usd") or 0.0)
+                except ValueError:
+                    pass
 
     def worker(slot: int) -> None:
-        nonlocal failures
-        while True:
+        nonlocal failures, spent_usd, abort_reason
+        while not abort.is_set():
             try:
                 cell = work.get_nowait()
             except queue.Empty:
@@ -154,9 +168,22 @@ def main(argv: list[str] | None = None) -> int:
                     overwrite=args.overwrite,
                 )
                 with lock:
+                    if res.exit_reason == "error: insufficient_credits":
+                        failures += 1
+                        abort_reason = (
+                            "HTTP 402: créditos insuficientes no OpenRouter. "
+                            "Recarregue em https://openrouter.ai/settings/credits e rode o comando novamente para retomar."
+                        )
+                        abort.set()
+                        return
                     results.append(res.row())
+                    spent_usd += float(res.extra.get("cost_usd") or 0.0)
                     if res.exit_reason.startswith("error"):
                         failures += 1
+                    if spent_usd >= max_usd:
+                        abort_reason = f"teto de orçamento atingido (US$ {spent_usd:.2f} >= US$ {max_usd:.2f})"
+                        abort.set()
+                        return
             except Exception as exc:  # noqa: BLE001
                 with lock:
                     failures += 1
@@ -180,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
 
     elapsed = time.monotonic() - started
     ok = sum(1 for r in results if r["success"])
+    if abort_reason:
+        print(f"\nLOTE INTERROMPIDO AUTOMATICAMENTE: {abort_reason}")
     print(
         f"\nfim: {len(results)} runs em {elapsed / 3600:.1f} h "
         f"({ok} sucessos, {failures} falhas de infraestrutura)"

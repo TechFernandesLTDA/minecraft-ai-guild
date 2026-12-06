@@ -1,0 +1,30 @@
+# Estratégia "motor": prompt simples v1 + correção cirúrgica opt-in de argila
+# rasa em `skills.js` (`MINDCRAFT_MOTOR_FIX=1`), preservando 100% do protocolo
+# congelado na grade `principal`.
+experiment: motor
+
+protocol:
+  timeout_s: 600
+  seeds: 30
+
+mindcraft:
+  max_messages: 15
+
+motor_fix: true
+
+tasks:
+  - id: iron_pickaxe
+    item: iron_pickaxe
+    file: tasks/iron_pickaxe.json
+    difficulty: alta
+    profile: planejamento
+  - id: book
+    item: book
+    file: tasks/book.json
+    difficulty: media
+    profile: exploracao
+  - id: flower_pot
+    item: flower_pot
+    file: tasks/flower_pot.json
+    difficulty: media
+    profile: hibrida

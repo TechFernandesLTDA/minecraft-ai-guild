@@ -1,6 +1,6 @@
 # O que 32 execuções mostram (e o que não mostram)
 
-*Status do dado: **parcial** — 32 de 360 execuções, seeds 1–3. Números mudam até o fechamento.*
+*Status do dado: **parcial** — 32 de 360 execuções, seeds 1–3 (atualizado em 06/12/2026 após correção do parser de mortes; para o retrato em n=59, ver `FECHAMENTO-PARCIAL.md`).*
 
 Rodamos até agora 32 execuções controladas: 4 modelos de linguagem, 3 tarefas de
 crafting e as mesmas seeds para todos. A tentação é olhar a tabela e eleger
@@ -20,9 +20,9 @@ por execução** — cerca de US$ 6,40 para as 360 execuções da grade completa
 
 | tarefa | sucesso | IC95% | comandos | recursos | mortes/run |
 |---|---|---|---|---|---|
-| picareta de ferro | 66,7% | [39%; 86%] | 46,7 | 16,9 | 1,5 |
-| pote de flor | 50,0% | [22%; 79%] | 56,0 | 18,4 | **12,1** |
-| livro | 33,3% | [14%; 61%] | 40,8 | **5,8** | 0,8 |
+| picareta de ferro | 66,7% | [39%; 86%] | 46,7 | 16,8 | 0,3 |
+| pote de flor | 50,0% | [22%; 79%] | 56,0 | 16,5 | **1,5** |
+| livro | 33,3% | [14%; 61%] | 40,8 | **5,8** | 0,3 |
 
 A piada se escreve sozinha: a tarefa de cadeia **mais longa** é a que mais
 conclui, e o livro — que só precisa de cana e couro — é o pior. Teste
@@ -30,9 +30,12 @@ qui-quadrado: **p = 0,264**. Com 32 execuções, essa diferença toda pode ser
 acaso. É exatamente o que o estudo original também encontrou e chamou de
 "ancoragem no ambiente": o difícil não é a receita, é achar o recurso.
 
-E o pote de flor acumula **12 mortes por execução** — afogamento ao buscar argila
-debaixo d'água. Mesmo assim conclui metade das vezes: o bot morre, volta e
-termina. Morte é custo, não sentença.
+No pote de flor, a versão inicial deste texto (05/12/2026) reportava 12,1 mortes
+por execução; em 06/12/2026 descobrimos que o regex contava também o resumo de
+memória (`Memory updated to: ... drowned ...`) regravado a cada turno. O número
+real é **1,5 morte por execução** (5× acima das outras tarefas), somado a falhas
+de pathfinding debaixo d'água. Mesmo assim conclui metade das vezes nessa fatia
+inicial: o bot morre, volta e termina.
 
 ## Por modelo
 

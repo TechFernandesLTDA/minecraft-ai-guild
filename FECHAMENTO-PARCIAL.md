@@ -1,8 +1,9 @@
 # Fechamento parcial da F5
 
-**Data:** 05/12/2026 · **Base:** 32 de 360 runs (9%), seeds 1–3, grade em execução.
-**Uso:** leitura intermediária para decidir rumos. **Não** substitui o fechamento
-com as 30 seeds — os intervalos de confiança abaixo mostram o quanto ainda é frágil.
+**Data:** 06/12/2026 · **Base:** 59 de 360 runs (16,4%), seeds 1–5 (falta apenas
+`qwen4/flower_pot/seed_05` para fechar 60 runs), grade pausada com memória preservada.
+**Uso:** leitura intermediária verificada em `runs/principal/results.csv`. **Não**
+substitui o fechamento com as 30 seeds.
 
 ---
 
@@ -10,91 +11,88 @@ com as 30 seeds — os intervalos de confiança abaixo mostram o quanto ainda é
 
 | Indicador | Valor |
 |---|---|
-| Runs | 32 / 360 |
-| Sucessos | 16 (50,0%) · IC95% Wilson **[33,6%; 66,4%]** |
-| Custo medido | US$ 0,57 (US$ 0,0177/run) |
-| Custo por sucesso | US$ 0,0355 |
+| Runs | 59 / 360 |
+| Sucessos | 28 (47,5%) · IC95% Wilson **[35,3%; 60,0%]** |
+| Custo medido | US$ 0,97 (US$ 0,0164/run) |
+| Custo por sucesso | US$ 0,0346 |
 | Falhas de infraestrutura | 0 |
-| Desfechos | 16 `task_finished` · 16 `timeout` |
+| Seeds com ≥1 sucesso | 5 / 5 (dispersão 12,8 p.p.) |
 
 ### Por tarefa
 
-| tarefa | sucessos | taxa | IC95% |
-|---|---|---|---|
-| `iron_pickaxe` | 8/12 | 66,7% | [39,1%; 86,2%] |
-| `flower_pot` | 4/8 | 50,0% | [21,5%; 78,5%] |
-| `book` | 4/12 | 33,3% | [13,8%; 60,9%] |
+| tarefa | sucessos | taxa | IC95% | progresso médio |
+|---|---|---|---|---|
+| `iron_pickaxe` | 13/20 | 65,0% | [43,3%; 81,9%] | 0,74 |
+| `book` | 11/20 | 55,0% | [34,2%; 74,2%] | 0,63 |
+| `flower_pot` | 4/19 | **21,1%** | [8,5%; 43,3%] | **0,30** |
 
-Qui-quadrado tarefa × sucesso: **p = 0,264** → com n=32, **não há diferença
-estatisticamente detectável entre as tarefas**. A ordenação é sugestiva, não conclusiva.
+Qui-quadrado tarefa × sucesso: **$\chi^2 = 8{,}24$, gl = 2, p = 0,016**.
+Diferente do corte em n=32 (p = 0,264), com n=59 **a diferença entre tarefas já é
+estatisticamente significativa**: `flower_pot` descolou para baixo (4/19) porque
+nas seeds 4 e 5 os quatro modelos falharam ao coletar argila submersa.
 
 ### Por modelo
 
-| modelo | sucessos | taxa | IC95% | US$/sucesso |
-|---|---|---|---|---|
-| deepseek | 5/8 | 62,5% | [30,6%; 86,3%] | **0,0097** |
-| luna | 5/8 | 62,5% | [30,6%; 86,3%] | 0,0315 |
-| qwen4 | 3/8 | 37,5% | [13,7%; 69,4%] | 0,0388 |
-| haiku | 3/8 | 37,5% | [13,7%; 69,4%] | 0,0817 |
+| modelo | sucessos | taxa | IC95% | comandos/run | US$/sucesso |
+|---|---|---|---|---|---|
+| deepseek | 9/15 | 60,0% | [35,7%; 80,2%] | 35,1 | **0,0084** |
+| luna | 8/15 | 53,3% | [30,1%; 75,2%] | 45,5 | 0,0334 |
+| haiku | 6/15 | 40,0% | [19,8%; 64,3%] | 49,3 | 0,0738 |
+| qwen4 | 5/14 | 35,7% | [16,3%; 61,2%] | 42,6 | 0,0368 |
 
-Fisher exato entre todos os pares: **p ≥ 0,619**. Nenhum ranking de modelo se
-sustenta com n=8. O eixo de custo, sim, é robusto: `deepseek` entrega o mesmo
-resultado por ~8× menos que `haiku`.
+Fisher exato entre todos os pares: **p ≥ 0,272**. Com ~15 runs por modelo, o
+ranking de eficácia continua indistinguível de ruído amostral. O diferencial de
+custo permanece robusto: `deepseek` entrega cada acerto por **8,8× menos** que
+`haiku` e **4,0× menos** que `luna`.
 
 ---
 
-## 2. O único achado que já é estatisticamente sólido
+## 2. Anatomia das falhas (após correção do parser em 06/12/2026)
 
-**Runs que falham gastam mais comandos que as que acertam.**
+Na leitura de n=32 (05/12/2026), o parser contava `drowned` também nos resumos de
+`memory.json` (`Memory updated to:` / `Loaded memory:`), inflando mortes em ~6× e
+omitindo os erros reais de `craftRecipe`. Com o parser restrito a `^Agent died:`
+e às mensagens reais do `skills.js`:
 
-| | comandos/run |
-|---|---|
-| sucesso | 35,0 |
-| falha | 58,6 |
-| diferença | **+23,6** · IC95% bootstrap **[+9,6; +39,7]** |
+| tarefa | comandos | recursos | crafts | erros de craft | erros de mineração | mortes reais/run |
+|---|---|---|---|---|---|---|
+| `iron_pickaxe` | 51,1 | 18,7 | 10,7 | **9,45** | 1,35 | 0,15 |
+| `book` | 39,2 | **6,9** | **3,2** | 1,20 | 0,00 | 0,20 |
+| `flower_pot` | 38,9 | 7,3 | 4,6 | 2,84 | **4,00** | **1,11** |
 
-O intervalo não cruza zero. Em outras palavras: **atividade não é competência** —
-o comportamento de falha tem assinatura de repetição/errância (reconsultar
-inventário, repetir busca, voltar no mesmo caminho). Isso dialoga diretamente com
-a conclusão do TCC de que o Qwen (mais ativo) não converteu atividade em sucesso.
+Três assinaturas distintas emergem dos números limpos:
 
-### Correlatos descritivos (não testados ainda)
+1. **`flower_pot` trava no motor de coleta, não só em afogamento**: são 1,11 morte
+   real por run (7× `iron_pickaxe`), mas o indicador dominante é **4,00 erros de
+   mineração por run** (`Failed to collect clay: Timeout: Took to long to decide
+   path to goal!`). Em `skills.js:collectBlock`, `movements.dontCreateFlow = true`
+   combinado com `unsafeBlocks = ['obsidian']` (sem `clay`) faz o bot rejeitar
+   argila exposta na água e tentar escavar blocos soterrados no fundo do rio.
+2. **`book` continua sendo gargalo puro de exploração**: quase zero erro de
+   mineração (0,00) ou morte (0,20), porém só 6,9 recursos coletados — quando não
+   encontra cana e vacas cedo, expira caminhando.
+3. **`iron_pickaxe` concentra erros de receita (`9,45/run`)**, mas converte 65%:
+   o modelo tenta craftar antes de ter tábuas/gravetos suficientes, lê a mensagem
+   `You do not have the resources to craft...` e corrige no turno seguinte.
 
-| tarefa | comandos | recursos | crafts | mortes/run |
-|---|---|---|---|---|
-| `iron_pickaxe` | 46,7 | 16,9 | 9,6 | 1,5 |
-| `flower_pot` | 56,0 | 18,4 | 9,5 | **12,1** |
-| `book` | 40,8 | **5,8** | **2,6** | 0,8 |
+### Comandos em sucesso vs falha
 
-- O `flower_pot` concentra **12 mortes por execução** (afogamento na coleta de argila).
-  Mesmo assim conclui 50% — morte não é o gargalo, é custo.
-- O `book` tem o **menor volume de recursos e crafts**: falha antes de começar a
-  cadeia, por não localizar cana/couro. Reforça "ancoragem no ambiente > comprimento
-  da cadeia".
+- sucesso: **37,2** comandos/run · falha: **48,5** comandos/run
+- diferença em n=59: **+11,2**, IC95% bootstrap **[−0,4; +24,0]** (porque falhas de
+  timeout de pathfinding em `flower_pot` nas seeds 4–5 gastam 30 s por comando e
+  reduzem o total de turnos).
 
 ---
 
 ## 3. O que este fechamento NÃO permite afirmar
 
-1. **Que ferro > livro** — p=0,264.
-2. **Que deepseek/luna > qwen4/haiku** — p ≥ 0,62.
-3. **Que a taxa final será ~50%** — o IC vai de 34% a 66%.
-4. **Efeito de memória acumulada** — só comparável entre primeiras e últimas seeds.
+1. **Ranking entre os 4 modelos** — Fisher p ≥ 0,272.
+2. **Que `iron_pickaxe` > `book`** — 13/20 vs 11/20 estão amplamente sobrepostos.
+3. **Efeito líquido da memória acumulada** — depende das seeds 6–30.
 
-## 4. Riscos residuais
+## 4. Próximos passos da F5
 
-| Risco | Mitigação atual |
-|---|---|
-| Falso positivo de sucesso | evidência dupla + `inventory_raw` gravado |
-| Falso negativo (log perdido) | `reparse` reprocessa sem custo de API |
-| Contaminação entre experimentos | `--fresh-memory` com backup |
-| Ordem de execução (aprendizado) | ordem fixa registrada; ablação planejada |
-| ~1 seed a cada 30 min por slot | retomada por `metrics.json` |
-
-## 5. Próximos passos
-
-1. Fechar as 30 seeds (ETA ~15 h).
-2. `reparse` → `stats` → `consolidate` (garante classificação uniforme).
-3. Congelar números finais e só então atualizar as afirmações deste documento.
-4. Registrar as melhorias da lista em [`MELHORIAS.md`](MELHORIAS.md) antes de qualquer
-   nova coleta, para não misturar protocolo.
+1. Restaurar memória pausada (`make memory-resume EXP=principal`) antes de retomar.
+2. Fechar as 301 runs restantes (~18–20 h com 2 slots; armazenamento já blindado
+   com `-DbundlerRepoDir`, ocupando <100 MB adicionais).
+3. Rodar `reparse` → `consolidate` → `stats` → `blog-snapshot` no fechamento.

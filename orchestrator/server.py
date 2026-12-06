@@ -114,11 +114,17 @@ class MinecraftServer:
             raise RuntimeError("servidor já iniciado")
 
         ram = int(self.cfg["minecraft"]["ram_mb"])
+        # Compartilha o cache de extração do Mojang bundler (libraries/ + versions/,
+        # ~61 MB) entre todas as runs, evitando gravar ~22 GB redundantes em 360 runs
+        # e acelerando o boot.
+        bundler_cache = resolve("infra/server/bundler_cache")
+        bundler_cache.mkdir(parents=True, exist_ok=True)
         cmd = [
             "java",
             f"-Xms{min(ram, 1024)}M",
             f"-Xmx{ram}M",
             "-XX:+UseG1GC",
+            f"-DbundlerRepoDir={bundler_cache}",
             "-jar",
             str(self.jar),
             "nogui",

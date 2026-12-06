@@ -30,10 +30,21 @@ from pathlib import Path
 
 from .server import MinecraftServer
 
+TS_RE = re.compile(r"^\[\+\s*[0-9.]+s\]\s?")
+# Ignora few-shot ("Example: Code output: Could not find any oak_log..."),
+# fala gerada e resumos de memória: na rodada `coach` v1, essas linhas disparavam
+# `search_fail` falso a cada minuto mesmo com madeira já coletada.
+CONVO_LINE_RE = re.compile(
+    r"^(Example:|Generated response:|Memory updated to:|Loaded memory:|"
+    r"received message from |\S+ full response to )"
+)
 COLLECT_ZERO_RE = re.compile(r"Collected\s+0\s+([a-z0-9_]+)", re.IGNORECASE)
-SEARCH_FAIL_RE = re.compile(r"Could not find any ([a-z0-9_]+)", re.IGNORECASE)
-DEATH_RE = re.compile(r"(was slain|drowned|blew up|was shot|fell from a high place|hit the ground)", re.IGNORECASE)
+COLLECT_OK_RE = re.compile(r"Collected\s+([1-9]\d*)\s+([a-z0-9_]+)", re.IGNORECASE)
+SEARCH_FAIL_RE = re.compile(r"(?:Could not find any|No) ([a-z0-9_]+) (?:in|nearby)", re.IGNORECASE)
+FOUND_BLOCK_RE = re.compile(r"Found ([a-z0-9_]+) at ", re.IGNORECASE)
+DEATH_RE = re.compile(r"^Agent died:\s*(.+)$", re.IGNORECASE)
 KILL_RE = re.compile(r"Successfully killed ([a-z0-9_]+)", re.IGNORECASE)
+PICKUP_RE = re.compile(r"Picked up \d+ items", re.IGNORECASE)
 SMELT_RE = re.compile(r"Successfully smelted [a-z0-9_]+, got (\d+) ([a-z0-9_]+)", re.IGNORECASE)
 CRAFT_RE = re.compile(r"Successfully crafted ([a-z0-9_]+)", re.IGNORECASE)
 
@@ -47,6 +58,8 @@ class CoachState:
     smelted: dict[str, int] = field(default_factory=dict)
     crafted: set[str] = field(default_factory=set)
     last_message: dict[str, float] = field(default_factory=dict)
+    awaiting_llm: bool = False
+    pending: tuple[str, str] | None = None
 
 
 class Coach:
@@ -128,13 +141,33 @@ class Coach:
         return True
 
     def _intervene(self, key: str, message: str) -> None:
+        # Se há uma resposta da LLM em voo, enfileira até `Received.` para não
+        # causar `received new message while generating, discarding old response`.
+        if self.state.awaiting_llm:
+            self.state.pending = (key, message)
+            return
         if not self._cooled(key):
             return
         if self.say(message):
             self.interventions.append({"t": round(time.monotonic(), 1), "key": key, "msg": message})
 
-    def handle_line(self, line: str) -> None:
-        low = line.lower()
+    def handle_line(self, raw_line: str) -> None:
+        tm = TS_RE.match(raw_line)
+        line = raw_line[tm.end():] if tm else raw_line
+
+        if line.startswith("Awaiting ") and "api response" in line:
+            self.state.awaiting_llm = True
+            return
+        if line.startswith("Received."):
+            self.state.awaiting_llm = False
+            if self.state.pending is not None:
+                key, msg = self.state.pending
+                self.state.pending = None
+                self._intervene(key, msg)
+            return
+
+        if CONVO_LINE_RE.match(line):
+            return
 
         if m := COLLECT_ZERO_RE.search(line):
             item = m.group(1).lower()
@@ -145,10 +178,14 @@ class Coach:
                     f"You collected zero {item} twice. Do not repeat it here: move 8 blocks and aim at a different {item} block.",
                 )
                 self.state.collect_zero[item] = 0
-        elif "collected " in low and " 0 " not in low:
-            self.state.collect_zero.clear()
+        elif m_ok := COLLECT_OK_RE.search(line):
+            item = m_ok.group(2).lower()
+            self.state.collect_zero.pop(item, None)
+            self.state.search_fail.pop(item, None)
 
-        if m := SEARCH_FAIL_RE.search(line):
+        if m := FOUND_BLOCK_RE.search(line):
+            self.state.search_fail.pop(m.group(1).lower(), None)
+        elif m := SEARCH_FAIL_RE.search(line):
             item = m.group(1).lower()
             self.state.search_fail[item] = self.state.search_fail.get(item, 0) + 1
             if self.state.search_fail[item] >= 2:
@@ -158,21 +195,24 @@ class Coach:
                 )
                 self.state.search_fail[item] = 0
 
-        if DEATH_RE.search(line):
+        if dm := DEATH_RE.search(line):
+            cause = dm.group(1).lower()
             self.state.deaths += 1
-            if self.state.deaths >= 2:
+            if self.task == "flower_pot" and "drowned" in cause:
+                self._intervene(
+                    "water",
+                    "Drowning is the main risk. Dig clay only from the block closest to the surface and leave the water immediately after each block.",
+                )
+            elif self.state.deaths >= 2:
                 self._intervene(
                     "death",
                     "You died again. Keep your known materials and route; do not start a new plan from scratch.",
                 )
                 self.state.deaths = 0
-            if self.task == "flower_pot" and self.state.deaths >= 1:
-                self._intervene(
-                    "water",
-                    "Drowning is the main risk. Dig clay only from the block closest to the surface and leave the water immediately after each block.",
-                )
 
-        if KILL_RE.search(line):
+        if PICKUP_RE.search(line):
+            self.state.kills_no_pickup = 0
+        elif KILL_RE.search(line):
             self.state.kills_no_pickup += 1
             if self.state.kills_no_pickup >= 2:
                 self._intervene(

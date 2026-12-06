@@ -8,7 +8,7 @@ MINDCRAFT_SHA := e1c1fc3
 MINDCRAFT_LOCK := infra/mindcraft/package-lock.json
 NVM := export NVM_DIR="$$HOME/.nvm" && . "$$NVM_DIR/nvm.sh" && nvm use $(NODE_VERSION) >/dev/null
 
-.PHONY: help setup venv mindcraft server models-check seeds pilot run-all report doctor clean-check
+.PHONY: help setup venv mindcraft server models-check seeds pilot run-all report doctor test clean-check
 
 help:
 	@echo "make setup         venv + MindCraft (commit pinado, Node 20) + validação do painel + seeds"
@@ -81,6 +81,9 @@ seeds:
 
 doctor:
 	@$(PY) -m orchestrator.doctor
+
+test:
+	@$(PY) -m unittest discover -s tests -v
 
 run-all:
 	@$(PY) -m orchestrator.matrix --experiment principal --parallel 2

@@ -22,7 +22,16 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+TS_RE = re.compile(r"^\[\+\s*[0-9.]+s\]\s?")
+CONVO_LINE_RE = re.compile(
+    r"^(Example:|Generated response:|Memory updated to:|Loaded memory:|"
+    r"received message from |\S+ full response to )"
+)
 CRAFTED_RE = re.compile(r"Successfully crafted\s+([a-z0-9_]+)", re.IGNORECASE)
+PARTIAL_CRAFT_RE = re.compile(
+    r"Not enough [a-z0-9_]+ to craft \d+,\s*crafted ([1-9]\d*)\.\s*You now have \d+ ([a-z0-9_]+)\.",
+    re.IGNORECASE,
+)
 COLLECTED_RE = re.compile(r"Collected\s+([1-9]\d*)\s+([a-z0-9_]+)\.", re.IGNORECASE)
 SMELTED_RE = re.compile(r"Successfully smelted\s+[a-z0-9_]+,\s*got\s+\d+\s+([a-z0-9_]+)", re.IGNORECASE)
 
@@ -84,9 +93,15 @@ def evaluate(log_path: Path, task: str) -> Progress:
     smelted: set[str] = set()
 
     if log_path.exists():
-        for line in log_path.read_text(errors="replace").splitlines():
+        for raw in log_path.read_text(errors="replace").splitlines():
+            tm = TS_RE.match(raw)
+            line = raw[tm.end():] if tm else raw
+            if CONVO_LINE_RE.match(line):
+                continue
             if m := CRAFTED_RE.search(line):
                 crafted.add(m.group(1).lower())
+            elif m := PARTIAL_CRAFT_RE.search(line):
+                crafted.add(m.group(2).lower())
             if m := COLLECTED_RE.search(line):
                 collected.add(m.group(2).lower())
             if m := SMELTED_RE.search(line):

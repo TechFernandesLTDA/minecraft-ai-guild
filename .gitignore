@@ -7,12 +7,15 @@ __pycache__/
 .pytest_cache/
 
 # framework clonado por `make mindcraft` (commit pinado em Makefile)
-mindcraft/
+/mindcraft/
 
 # dados de execução (grandes e reproduzíveis)
 runs/
 infra/worlds/seeds/
 infra/server/jars/
+infra/server/bundler_cache/
+infra/server/run_smoke/
+infra/server/worldgen/
 infra/server/world/
 infra/server/logs/
 infra/server/*.jar

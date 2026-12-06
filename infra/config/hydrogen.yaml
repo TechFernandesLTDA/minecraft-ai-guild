@@ -1,0 +1,37 @@
+# Experimento com Gemini 4 Hydrogen (High) via ponte local do Antigravity
+# (substituindo o OpenRouter sem custo de créditos externos).
+experiment: hydrogen
+
+protocol:
+  timeout_s: 600
+  seeds: 30
+
+mindcraft:
+  max_messages: 15
+
+motor_fix: true
+
+models:
+  - key: hydrogen
+    label: Gemini 4 Hydrogen (High)
+    vendor: google
+    model: openrouter/google/gemini-4-hydrogen-tiered-high
+    price_in_usd_per_mtok: 0.0
+    price_out_usd_per_mtok: 0.0
+
+tasks:
+  - id: iron_pickaxe
+    item: iron_pickaxe
+    file: tasks/iron_pickaxe.json
+    difficulty: alta
+    profile: planejamento
+  - id: book
+    item: book
+    file: tasks/book.json
+    difficulty: media
+    profile: exploracao
+  - id: flower_pot
+    item: flower_pot
+    file: tasks/flower_pot.json
+    difficulty: media
+    profile: hibrida

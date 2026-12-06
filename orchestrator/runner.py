@@ -234,13 +234,15 @@ def run_one(
             "spawn_timeout": 90,
         }
         env = os.environ.copy()
-        env["OPENROUTER_API_KEY"] = api_key() or ""
+        env["OPENROUTER_API_KEY"] = api_key(required=not bool(env.get("OPENROUTER_BASE_URL"))) or "agy-local-bridge"
         mindserver_port = int(settings["mindserver_port"])
         env["SETTINGS_JSON"] = json.dumps(settings)
         usage_file = run_dir / "usage.jsonl"
         if usage_file.exists():
             usage_file.unlink()
         env["USAGE_LOG"] = str(usage_file)
+        if cfg.get("motor_fix") or os.environ.get("MINDCRAFT_MOTOR_FIX") == "1":
+            env["MINDCRAFT_MOTOR_FIX"] = "1"
 
         proc = subprocess.Popen(  # noqa: S603
             [str(_node_binary()), "main.js", "--task_path", str(resolve(task_cfg["file"])),
@@ -283,6 +285,9 @@ def run_one(
                 confirmed = 0
             if proc.poll() is not None:
                 result.exit_reason = "bot_exited"
+                break
+            if _credit_exhausted(usage_file):
+                result.exit_reason = "error: insufficient_credits"
                 break
     except Exception as exc:  # noqa: BLE001
         result.exit_reason = f"error: {type(exc).__name__}"
@@ -329,6 +334,16 @@ def run_one(
     result.extra["milestones"] = progress.milestones
     result.metrics.target_crafted = max(result.metrics.target_crafted, result.inventory_target)
 
+    if result.exit_reason == "error: insufficient_credits":
+        if not keep_world:
+            for sub in ("world", "libraries", "versions"):
+                shutil.rmtree(run_dir / "server" / sub, ignore_errors=True)
+        print(
+            f"[{model_key}/{task_id}/seed {seed_index}] ABORTADO (HTTP 402: créditos insuficientes no OpenRouter) "
+            "— metrics.json não gravado para permitir retomada limpa."
+        )
+        return result
+
     payload = result.row() | {
         "progress": result.extra.get("progress"),
         "metrics": result.metrics.as_dict(),
@@ -338,7 +353,8 @@ def run_one(
     metrics_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     append_csv(result)
     if not keep_world:
-        shutil.rmtree(run_dir / "server" / "world", ignore_errors=True)
+        for sub in ("world", "libraries", "versions"):
+            shutil.rmtree(run_dir / "server" / sub, ignore_errors=True)
 
     status = "OK" if result.success else result.exit_reason
     print(
@@ -350,6 +366,23 @@ def run_one(
 
 
 _CSV_LOCK = threading.Lock()
+
+
+def _credit_exhausted(usage_file: Path, min_hits: int = 2) -> bool:
+    """Detecta HTTP 402 (falta de créditos no OpenRouter) durante a execução.
+
+    Na rodada `coach` (seed_05), o saldo acabou às 03:25 AM e 6 runs rodaram 600 s
+    vazias, gravando falso timeout cognitivo. Abortar cedo evita contaminar o CSV.
+    """
+    if not usage_file.exists():
+        return False
+    hits = 0
+    for line in usage_file.read_text(errors="replace").splitlines():
+        if '"status":402' in line or '"status": 402' in line or "402 This request requires more credits" in line:
+            hits += 1
+            if hits >= min_hits:
+                return True
+    return False
 
 
 def _attach_usage(result: RunResult, usage_file: Path, model: dict[str, Any]) -> None:

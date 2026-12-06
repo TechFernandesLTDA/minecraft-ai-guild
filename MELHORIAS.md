@@ -19,7 +19,7 @@ experimento novo) · `parcial` (dá para aplicar agora e documentar o efeito).
 | 6 | Medir morte por RCON (`scoreboard`/gamerule) em vez de regex de log | médio | não | — |
 | 7 | Registrar distância percorrida e área explorada (amostragem de posição) | alto | não | — |
 | 8 | Eventos em JSONL no MindCraft (patch) e não regex sobre texto | alto | parcial | — |
-| 9 | Golden files de log real + testes unitários do parser | alto | não | — |
+| 9 | Golden files de log real + testes unitários do parser | alto | não | **feito** (`tests/test_parser.py` + correção de `deaths`/`craft_errors`/`reparse.py`) |
 
 ## B. Protocolo experimental
 
@@ -52,7 +52,7 @@ experimento novo) · `parcial` (dá para aplicar agora e documentar o efeito).
 |---|---|---|---|---|
 | 25 | `usage.jsonl` por run + `tokens_in/out` e `cost_usd` no CSV | alto | não | feito |
 | 26 | Custo por **sucesso** por modelo e por tarefa | alto | não | feito |
-| 27 | Abort automático do lote ao estourar orçamento (`budget.max_usd_total`) | alto | não | parcial |
+| 27 | Abort automático do lote ao estourar orçamento (`budget.max_usd_total`) ou saldo OpenRouter (`HTTP 402`) | alto | não | **feito** (`runner.py`, `matrix.py`, `doctor.py`, `openrouter.js`) |
 | 28 | Truncar histórico (`max_messages` 15→10) e medir efeito em custo e sucesso | médio | sim | **testado junto com o prompt v2** (efeito não separável neste desenho) |
 | 29 | Aproveitar cache de prompt do provedor quando disponível | médio | não | — |
 
@@ -86,9 +86,14 @@ com backup, consolidação em XLSX/figuras/LaTeX.
 | 36 | Limitar `!getCraftingPlan` a 2 chamadas/run e bloquear leitura redundante (`blocked_actions`) | **alto** | sim | — (próxima iteração) |
 | 37 | Política de "trocar de bioma após 2 buscas falhas" medida por distância percorrida | alto | sim | — |
 | 38 | Skill library por tarefa (reaproveitar plano entre seeds) | alto | sim | — |
+| 39 | Coach em tempo real via socket (`orchestrator/coach.py`) | alto | sim | **testado (v1): 6/30 (20%)**, p=0,0074 vs baseline — regressão causada por falso positivo em `Example:` + interrupção do `self_prompter` (corrigidos em código) |
+| 40 | Correção motora opt-in (`MINDCRAFT_MOTOR_FIX=1`): `clay` em `unsafeBlocks` + coleta rasa manual em `skills.js` | **alto** | sim | em validação (`motor`) |
+| 41 | Cache compartilhado do Mojang bundler (`-DbundlerRepoDir`) + limpeza de jars por run (−61 MB/run, ~22 GB poupados em 360 runs) | alto | não | **feito** (`orchestrator/server.py`, `orchestrator/runner.py`) |
 
-### Experimento `otimizado` (em andamento)
+### Resumo dos experimentos A/B (seeds 1–5, `luna` + `deepseek`)
 
-- 30 runs: 2 modelos de melhor custo-eficiência (`luna`, `deepseek`) × 3 tarefas × seeds 1–5.
-- Comparação pareada contra o baseline nas mesmas células.
-- Métrica de desfecho extra: **progresso parcial** (0–1), sensível mesmo quando o sucesso é 0.
+- `principal` (recorte pareado, 30 runs): **17/30 (56,7%)**, progresso 0,595.
+- `otimizado` (prompt v2, 30 runs): **14/30 (46,7%)**, progresso 0,592.
+- `otimizado2` (prompt v3, 23 runs): **8/23 (34,8%)**, progresso 0,519.
+- `v4` (prompt v1, 3 slots, 30 runs): **13/30 (43,3%)**, progresso 0,480.
+- `coach` (intervenções v1, 30 runs): **6/30 (20,0%)**, progresso 0,346.
