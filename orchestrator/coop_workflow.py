@@ -1,0 +1,307 @@
+"""Modo Co-op nativo na Última versão (26.3):
+  - Sobe `server-26.3.jar` (Java 25) na porta `25555` (`online-mode=false`,
+    `white-list=false`) carregando uma cópia persistente do `AI World` do usuário;
+  - Sobe `ViaProxy-3.4.14.jar` em `127.0.0.1:25554` traduzindo `1.21.6 <-> 26.3`
+    (incluindo `client_tick_end` e chunks `fluidCount` da 26.3);
+  - Conecta o player `Antigravity` (Gemini 4 Hydrogen High) via ViaProxy para
+    trabalhar lado a lado com `Renan_kakinho` conectado direto na `26.3` em
+    `localhost:25555`!
+"""
+import asyncio
+import json
+import os
+import re
+import secrets
+import shutil
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+COOP_PORT = int(args.get("port", 25555)) if "args" in dir() and args else 25555
+VIAPROXY_PORT = COOP_PORT - 1
+RCON_PORT = COOP_PORT + 1
+MINDSERVER_PORT = 8055
+SESSION_MINUTES = int(args.get("minutes", 180)) if "args" in dir() and args else 180
+
+main_loop = asyncio.get_running_loop()
+turn_counter = 0
+counter_lock = threading.Lock()
+
+
+def _clean_reply(text: str, stop) -> str:
+    if not isinstance(text, str):
+        text = str(text)
+    s = text.strip()
+    if s.startswith('"') and s.endswith('"'):
+        try:
+            unq = json.loads(s)
+            if isinstance(unq, str):
+                s = unq.strip()
+        except Exception:
+            pass
+    if s.startswith("```"):
+        lines = s.splitlines()
+        if len(lines) >= 2:
+            body = lines[1:-1] if lines[-1].strip().startswith("```") else lines[1:]
+            s = "\n".join(body).strip()
+    stops = [stop] if isinstance(stop, str) and stop else (stop if isinstance(stop, list) else [])
+    for st in stops:
+        if st and st in s:
+            idx = s.find(st)
+            if idx > 0:
+                s = s[:idx].rstrip()
+    return s
+
+
+async def _infer(payload: dict, turn_id: int) -> dict:
+    messages = payload.get("messages") or []
+    stop = payload.get("stop")
+    parts = [
+        "[CO-OP CONTEXT]\n"
+        "You are Antigravity, playing side-by-side in Minecraft 26.3 with your human teammate `Renan_kakinho`. "
+        "When replying to `Renan_kakinho`, speak natural Brazilian Portuguese (short, helpful, and friendly) BEFORE any `!commandName(...)`, "
+        "and proactively run MindCraft commands to gather resources, craft tools, build structures, give items "
+        "(`!givePlayer(\"Renan_kakinho\", item, count)`), or come to/follow him (`!goToPlayer(\"Renan_kakinho\", 3)` / `!followPlayer(\"Renan_kakinho\", 3)`)."
+    ]
+    for m in messages:
+        role = str(m.get("role", "user")).upper()
+        content = m.get("content", "")
+        if isinstance(content, list):
+            content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
+        parts.append(f"[{role}]\n{content}")
+    parts.append("\nGenerate ONLY the raw [ASSISTANT] completion text now and return it via `finish`:")
+    prompt_text = "\n\n".join(parts)
+
+    t0 = time.monotonic()
+    raw = await agent(
+        prompt_text,
+        schema={"type": "string"},
+        type_name="mindcraft_hydrogen",
+        model="flash",
+        role=f"Co-op turn #{turn_id}",
+    )
+    dt = time.monotonic() - t0
+    reply = _clean_reply(raw, stop)
+    log(f"[co-op #{turn_id}] {dt:.1f}s -> {reply.replace(chr(10), ' ')[:100]}")
+
+    est_in = max(1, len(prompt_text) // 4)
+    est_out = max(1, len(reply) // 4)
+    return {
+        "id": f"chatcmpl-coop-{turn_id}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": "gemini-4-hydrogen-tiered-high",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": est_in, "completion_tokens": est_out, "total_tokens": est_in + est_out},
+    }
+
+
+class BridgeHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *a):
+        return
+
+    def do_POST(self):
+        global turn_counter
+        length = int(self.headers.get("Content-Length", "0"))
+        raw_body = self.rfile.read(length) if length > 0 else b"{}"
+        payload = json.loads(raw_body.decode("utf-8", errors="replace"))
+        with counter_lock:
+            turn_counter += 1
+            tid = turn_counter
+        try:
+            fut = asyncio.run_coroutine_threadsafe(_infer(payload, tid), main_loop)
+            resp_obj = fut.result(timeout=120)
+            data = json.dumps(resp_obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(data)
+        except Exception as exc:
+            err = json.dumps({"error": {"message": str(exc)}}).encode("utf-8")
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(err)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(err)
+
+
+phase("Subindo servidor Minecraft 26.3 (AI World) + ViaProxy 3.4.14")
+httpd = ThreadingHTTPServer(("127.0.0.1", 0), BridgeHandler)
+bridge_port = httpd.server_address[1]
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+root = Path.cwd()
+coop_dir = root / "runs" / "coop_26_3" / "server"
+coop_dir.mkdir(parents=True, exist_ok=True)
+
+ai_world_src = Path.home() / "Library" / "Application Support" / "minecraft" / "saves" / "AI World"
+world_dest = coop_dir / "world"
+if not world_dest.exists() and ai_world_src.exists():
+    shutil.copytree(ai_world_src, world_dest)
+    (world_dest / "session.lock").unlink(missing_ok=True)
+    log("AI World copiado para runs/coop_26_3/server/world (26.3 nativo)")
+
+(coop_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+rcon_pw = secrets.token_hex(8)
+props = {
+    "motd": "AI World 26.3 - Renan + Antigravity",
+    "server-port": str(COOP_PORT),
+    "online-mode": "false",
+    "enforce-secure-profile": "false",
+    "white-list": "false",
+    "max-players": "8",
+    "spawn-protection": "0",
+    "view-distance": "12",
+    "simulation-distance": "8",
+    "difficulty": "normal",
+    "spawn-monsters": "true",
+    "level-name": "world",
+    "level-type": "minecraft:normal",
+    "allow-nether": "true",
+    "enable-rcon": "true",
+    "rcon.port": str(RCON_PORT),
+    "rcon.password": rcon_pw,
+    "broadcast-rcon-to-ops": "false",
+}
+(coop_dir / "server.properties").write_text(
+    "".join(f"{k}={v}\n" for k, v in props.items()),
+    encoding="utf-8",
+)
+
+java25 = (
+    Path.home()
+    / "Library/Application Support/minecraft/runtime/java-runtime-epsilon/mac-os-arm64/java-runtime-epsilon/jre.bundle/Contents/Home/bin/java"
+)
+bundler_cache = root / "infra" / "server" / "bundler_cache_26_3"
+bundler_cache.mkdir(parents=True, exist_ok=True)
+srv_jar = root / "infra" / "server" / "jars" / "server-26.3.jar"
+vp_jar = root / "infra" / "server" / "jars" / "ViaProxy-3.4.14.jar"
+
+srv_log = coop_dir / "console.log"
+if srv_log.exists():
+    srv_log.unlink()
+srv_fh = open(srv_log, "ab")
+srv_proc = await asyncio.create_subprocess_exec(
+    str(java25), "-Xms1024M", "-Xmx4096M", "-XX:+UseG1GC",
+    f"-DbundlerRepoDir={bundler_cache}",
+    "-jar", str(srv_jar), "nogui",
+    cwd=str(coop_dir),
+    stdin=asyncio.subprocess.DEVNULL,
+    stdout=srv_fh,
+    stderr=asyncio.subprocess.STDOUT,
+    start_new_session=True,
+)
+
+done_re = re.compile(r"Done \([0-9.,]+s\)!")
+t_boot = time.monotonic()
+while time.monotonic() - t_boot < 120:
+    if srv_log.exists() and done_re.search(srv_log.read_text(errors="replace")):
+        break
+    await asyncio.sleep(0.3)
+log(f"Servidor 26.3 pronto em {time.monotonic() - t_boot:.1f}s -> localhost:{COOP_PORT}")
+
+vp_log = coop_dir / "viaproxy.log"
+if vp_log.exists():
+    vp_log.unlink()
+vp_fh = open(vp_log, "ab")
+vp_proc = await asyncio.create_subprocess_exec(
+    "java", "-Xms256M", "-Xmx1024M", "-jar", str(vp_jar), "cli",
+    "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
+    "--target-address", f"127.0.0.1:{COOP_PORT}",
+    "--target-version", "26.3",
+    "--proxy-online-mode", "false",
+    "--chat-signing", "false",
+    cwd=str(coop_dir),
+    stdin=asyncio.subprocess.DEVNULL,
+    stdout=vp_fh,
+    stderr=asyncio.subprocess.STDOUT,
+    start_new_session=True,
+)
+t_vp = time.monotonic()
+while time.monotonic() - t_vp < 30:
+    if vp_log.exists() and "Binding proxy server" in vp_log.read_text(errors="replace"):
+        break
+    await asyncio.sleep(0.3)
+log(f"ViaProxy 3.4.14 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.3")
+
+rcon_proc = await asyncio.create_subprocess_exec(
+    str(root / ".venv" / "bin" / "python"), "-c",
+    f"from rcon.source import Client\n"
+    f"with Client('127.0.0.1', {RCON_PORT}, passwd={rcon_pw!r}) as c:\n"
+    f"    c.run('gamerule keepInventory true')\n"
+    f"    c.run('op Renan_kakinho')\n",
+)
+await rcon_proc.communicate()
+
+node_candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
+node_bin = str(node_candidates[-1])
+
+settings = {
+    "host": "127.0.0.1",
+    "port": VIAPROXY_PORT,
+    "minecraft_version": "1.21.6",
+    "auth": "offline",
+    "profiles": [str((root / "profiles" / "antigravity.json").resolve())],
+    "auto_open_ui": False,
+    "render_bot_view": False,
+    "chat_ingame": True,
+    "narrate_behavior": True,
+    "allow_insecure_coding": False,
+    "allow_vision": False,
+    "max_messages": 20,
+    "num_examples": 2,
+    "log_all_prompts": False,
+    "mindserver_port": MINDSERVER_PORT,
+    "spawn_timeout": 90,
+}
+
+env = os.environ.copy()
+env["SETTINGS_JSON"] = json.dumps(settings)
+env["OPENROUTER_BASE_URL"] = f"http://127.0.0.1:{bridge_port}/v1"
+env["OPENROUTER_API_KEY"] = "agy-local-bridge"
+env["MINDCRAFT_MOTOR_FIX"] = "1"
+env["MINDCRAFT_TICK_END"] = "1"
+
+phase("Player Antigravity conectado no AI World (26.3)")
+bot_proc = await asyncio.create_subprocess_exec(
+    node_bin, "main.js",
+    cwd=str(root / "mindcraft"),
+    env=env,
+    stdout=asyncio.subprocess.PIPE,
+    stderr=asyncio.subprocess.STDOUT,
+    start_new_session=True,
+)
+
+deadline = time.monotonic() + SESSION_MINUTES * 60
+assert bot_proc.stdout is not None
+try:
+    while time.monotonic() < deadline:
+        try:
+            line = await asyncio.wait_for(bot_proc.stdout.readline(), timeout=5.0)
+        except asyncio.TimeoutError:
+            if bot_proc.returncode is not None:
+                break
+            continue
+        if not line:
+            break
+        txt = line.decode("utf-8", errors="replace").rstrip()
+        print(txt, flush=True)
+        if any(k in txt for k in ("logged in!", "spawned", "received message from", "Agent executed:")):
+            log(txt)
+finally:
+    import signal
+    for p in (bot_proc, vp_proc, srv_proc):
+        if p.returncode is None:
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except Exception:
+                p.terminate()
+    vp_fh.close()
+    srv_fh.close()
+    httpd.shutdown()

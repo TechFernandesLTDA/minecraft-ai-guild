@@ -45,6 +45,14 @@ make blog-snapshot     # acrescenta um snapshot datado abaixo
 
 <!-- snapshots automáticos abaixo -->
 
+### 06/12/2026 20:26 — snapshot `hydrogen`
+
+- runs: **3** · sucessos: **3 (100.0%)** · IC95% [43.8%; 100.0%]
+- custo: US$ 0.00 · por run US$ 0.0000 · por sucesso US$ 0.0000
+- por tarefa: book 1/1 · flower_pot 1/1 · iron_pickaxe 1/1
+- por modelo: hydrogen 3/3
+
+
 ### 06/12/2026 19:48 — snapshot `principal`
 
 - runs: **59** · sucessos: **28 (47.5%)** · IC95% [35.3%; 60.0%]
