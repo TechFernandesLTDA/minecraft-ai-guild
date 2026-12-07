@@ -155,7 +155,24 @@ export async function craftRecipe(bot, itemName, num=1) {
     const craftLimit = mc.calculateLimitingResource(inventory, requiredIngredients);
     
     try {
-        await bot.craft(recipe, Math.min(craftLimit.num, num), craftingTable);
+        try {
+            await bot.craft(recipe, Math.min(craftLimit.num, num), craftingTable);
+        } catch (craftErr) {
+            // Fallback na crafting_table próxima caso o inventário 2x2 dê "missing ingredient" via proxy
+            if (!craftingTable && smartCraft) {
+                const nearTable = world.getNearestBlock(bot, 'crafting_table', 12);
+                if (nearTable) {
+                    if (bot.entity.position.distanceTo(nearTable.position) > 3) {
+                        await goToNearestBlock(bot, 'crafting_table', 3, 12);
+                    }
+                    await bot.craft(recipe, Math.min(craftLimit.num, num), nearTable);
+                } else {
+                    throw craftErr;
+                }
+            } else {
+                throw craftErr;
+            }
+        }
         if (!craftingTable && smartCraft) {
             if (typeof bot._syncWindow === 'function') {
                 try { await bot._syncWindow(bot.inventory); } catch {}
@@ -1566,7 +1583,27 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
             const botInside = nav.isProtectedHomeBlock(botPos);
             const destInside = nav.isProtectedHomeBlock(destVec);
             const zone = nav._worldMem()?.protected_zones?.[0];
-            if (zone && !botInside && destInside && Math.floor(y) <= zone.yMin + 3) {
+            // Se estiver no 2º andar (y >= zone.yMin + 5) indo para o 1º andar ou exterior (y <= zone.yMin + 3), desce pela escotilha (-5, 68, 220) primeiro!
+            if (zone && botInside && Math.floor(botPos.y) >= zone.yMin + 5 && Math.floor(y) <= zone.yMin + 3) {
+                const hatchX = zone.xMin + 1;
+                const hatchZ = zone.zMax - 2;
+                const upperY = zone.yMin + 5;
+                try {
+                    const mv = nav.buildMovements(bot, 'non_destructive');
+                    mv.maxDropDown = 4;
+                    bot.pathfinder.setMovements(mv);
+                    await bot.pathfinder.goto(new pf.goals.GoalNear(hatchX + 1, upperY, hatchZ, 0.7));
+                } catch {}
+                await bot.lookAt(new Vec3(hatchX + 0.45, zone.yMin + 2, hatchZ + 0.5), true);
+                bot.setControlState('forward', true);
+                const tDrop = Date.now();
+                while (Date.now() - tDrop < 2600 && bot.entity.position.y > zone.yMin + 1.6) {
+                    await new Promise(r => setTimeout(r, 80));
+                }
+                bot.clearControlStates();
+            }
+            const botInsideAfterDrop = nav.isProtectedHomeBlock(bot.entity.position);
+            if (zone && !botInsideAfterDrop && destInside && Math.floor(y) <= zone.yMin + 3) {
                 const doorX = zone.xMin + 2;
                 const doorY = zone.yMin + 1;
                 const doorZ = zone.zMin;
@@ -1583,7 +1620,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                 } finally {
                     clearInterval(doorCheck);
                 }
-            } else if (zone && botInside && !destInside && Math.floor(botPos.y) <= zone.yMin + 3) {
+            } else if (zone && botInsideAfterDrop && !destInside && Math.floor(bot.entity.position.y) <= zone.yMin + 3) {
                 const doorX = zone.xMin + 2;
                 const doorY = zone.yMin + 1;
                 const doorZ = zone.zMin;
@@ -3062,13 +3099,37 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         }
     }
 
-    // Converte toras em tábuas (mantendo até 1 tora se não houver carvão nem tábuas suficientes p/ combustível)
+    // Converte toras em tábuas, guardando 1 tora se precisarmos assar charcoal para as 2 tochas do 2º andar!
     let inv = world.getInventoryCounts(bot);
+    let upperTorchesNow = 0;
+    for (const tx of [ox + 1, ox + w - 2]) {
+        if (bot.blockAt(new Vec3(tx, secondY + 1, oz + 1))?.name?.includes('torch')) upperTorchesNow++;
+    }
+    const needCharcoalForTorch = upperTorchesNow < 2 && (inv.torch || 0) < (2 - upperTorchesNow) && ((inv.coal || 0) + (inv.charcoal || 0)) <= 0;
+    let keptLogForCharcoal = false;
     for (const logKey of Object.keys(inv).filter(k => k.endsWith('_log') && inv[k] > 0)) {
-        const plankName = logKey.replace(/_log$/, '_planks');
-        try { await craftRecipe(bot, plankName, inv[logKey]); } catch {}
+        let toConvert = inv[logKey];
+        if (needCharcoalForTorch && !keptLogForCharcoal) {
+            toConvert = Math.max(0, toConvert - 1);
+            keptLogForCharcoal = true;
+        }
+        if (toConvert > 0) {
+            const plankName = logKey.replace(/_log$/, '_planks');
+            try { await craftRecipe(bot, plankName, toConvert); } catch {}
+        }
     }
     inv = world.getInventoryCounts(bot);
+    if (needCharcoalForTorch) {
+        const logForCoal = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] > 0);
+        if (logForCoal) {
+            try { await smeltItem(bot, logForCoal, 1); } catch {}
+            inv = world.getInventoryCounts(bot);
+        }
+    }
+    if (upperTorchesNow < 2 && (inv.torch || 0) < (2 - upperTorchesNow) && ((inv.coal || 0) + (inv.charcoal || 0)) > 0) {
+        try { await craftRecipe(bot, 'torch', 1); } catch {}
+        inv = world.getInventoryCounts(bot);
+    }
 
     // Conta quantas janelas ainda faltam no 2º andar
     let windowsAlready = 0;
@@ -3146,11 +3207,23 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         const lp = new Vec3(ladderX, ly, ladderZ);
         if (bot.blockAt(lp)?.name === 'ladder') continue;
         if ((world.getInventoryCounts(bot).ladder || 0) <= 0) {
+            if ((world.getInventoryCounts(bot).stick || 0) < 7) {
+                try { await craftRecipe(bot, 'stick', 2); } catch {}
+            }
             try { await craftRecipe(bot, 'ladder', 2); } catch {}
         }
-        if ((world.getInventoryCounts(bot).ladder || 0) <= 0) break;
-        if (await placeBlock(bot, 'ladder', lp.x, lp.y, lp.z, 'west')) {
-            laddersPlaced++;
+        const ladderItem = bot.inventory.findInventoryItem('ladder');
+        if (!ladderItem) break;
+        const westWall = bot.blockAt(new Vec3(ox, ly, ladderZ));
+        if (westWall && westWall.boundingBox === 'block') {
+            await goToPosition(bot, ladderX + 1, oy, ladderZ, 0.8);
+            try {
+                await bot.equip(ladderItem, 'hand');
+                await bot.lookAt(westWall.position.offset(0.95, 0.5, 0.5), true);
+                await bot.placeBlock(westWall, new Vec3(1, 0, 0));
+                await new Promise(r => setTimeout(r, 120));
+                if (bot.blockAt(lp)?.name === 'ladder') laddersPlaced++;
+            } catch {}
         }
     }
 
