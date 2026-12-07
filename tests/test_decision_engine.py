@@ -407,6 +407,7 @@ class DecisionEngineTests(unittest.TestCase):
             prof_data = json.loads(prof_path.read_text(encoding="utf-8"))
             self.assertIn("conversing", prof_data)
             self.assertIn("guild_role", prof_data)
+            self.assertIn("autonomous_goal", prof_data)
 
         with TemporaryDirectory() as tmp:
             env = os.environ.copy()

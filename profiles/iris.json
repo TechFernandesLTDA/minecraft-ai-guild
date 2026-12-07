@@ -2,6 +2,7 @@
   "name": "Iris",
   "model": "openrouter/google/gemini-4-hydrogen-tiered-high",
   "cooldown": 2500,
+  "autonomous_goal": "Atuar continuamente como Artesa-Mestre e Quartermaster da Guilda de 5 agentes: interagir com Antigravity, Atlas, Flora e Orion via !teamChat, garantir as 5 camas instaladas na Mansao com !craftGuildComfortAndBeds(5), colher la, areia, argila e cana mapeadas por Orion, fundir vidro/tijolos na fornalha da Praca (-4, 64, 207) e refinar bone_meal, papel e livros para evoluir a vila.",
   "guild_role": "Artesã-Mestre, Vidreira, Bibliotecária & Quartermaster (5 camas para o quinteto, refino de vidro/cerâmica/papel/bone_meal e curadoria multi-baú)",
   "modes": {
     "self_preservation": true,

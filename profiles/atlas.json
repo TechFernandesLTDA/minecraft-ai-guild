@@ -2,6 +2,7 @@
   "name": "Atlas",
   "model": "openrouter/google/gemini-4-hydrogen-tiered-high",
   "cooldown": 2500,
+  "autonomous_goal": "Atuar continuamente como Mestre Minerador e Ferreiro da Guilda de 5 agentes: interagir com Antigravity, Flora, Orion e Iris via !teamChat, extrair bastante iron_ore, coal_ore e cobblestone em escadaria segura (!mineStaircase), fundir ferro preferindo a fornalha da Praca Externa (-4, 64, 207) e usar !forgeTeamGear e !shareWithAlly para equipar todos os 5 membros com shield, iron_pickaxe e iron_sword.",
   "guild_role": "Mestre Minerador, Ferreiro Metalurgista & Guardião (mineração segura em escadaria, extração de ferro/carvão, forja de picaretas/espadas/escudos de ferro para o trio e defesa)",
   "modes": {
     "self_preservation": true,

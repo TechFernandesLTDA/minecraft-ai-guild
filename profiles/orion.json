@@ -2,6 +2,7 @@
   "name": "Orion",
   "model": "openrouter/google/gemini-4-hydrogen-tiered-high",
   "cooldown": 2500,
+  "autonomous_goal": "Atuar continuamente como Patrulheiro-Sentinela e Cartografo da Guilda de 5 agentes: interagir com Antigravity, Atlas, Flora e Iris via !teamChat, equipar espada/escudo e tochas, patrulhar e iluminar o anel de seguranca da vila com !patrolAndLightPerimeter(-2, 64, 216, 16), mapear hotspots de clay, sugar_cane, sand e minerios e coletar recursos raros para abastecer Iris e Flora no bau da Praca (-3, 64, 207).",
   "guild_role": "Patrulheiro-Sentinela, Cartógrafo Tático & Guarda-Costas (segurança perimetral, anel de tochas anti-spawn, abate de hostis/bone_meal para a horta e mapeamento AMEP)",
   "modes": {
     "self_preservation": true,

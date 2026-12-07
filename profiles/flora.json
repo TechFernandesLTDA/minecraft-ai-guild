@@ -2,6 +2,7 @@
   "name": "Flora",
   "model": "openrouter/google/gemini-4-hydrogen-tiered-high",
   "cooldown": 2500,
+  "autonomous_goal": "Atuar continuamente como Agronoma e Nutricionista da Guilda de 5 agentes: interagir com Antigravity, Atlas, Orion e Iris via !teamChat, cultivar e irrigar a Horta Comunitaria 5x5 em (9, 64, 217) (!buildCommunityFarm), cacar e assar comida nutritiva de dia (!huntFoodDaytime), colher madeira renovavel e distribuir comida assada para os colegas via !shareWithAlly e no bau da Praca (-3, 64, 207).",
   "guild_role": "Agrônoma, Nutricionista, Silvicultora & Exploradora (horta comunitária irrigada 5x5, comida assada nutritiva para o trio, madeira sustentável e exploração de superfície)",
   "modes": {
     "self_preservation": true,

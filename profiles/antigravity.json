@@ -2,6 +2,7 @@
   "name": "Antigravity",
   "model": "openrouter/google/gemini-4-hydrogen-tiered-high",
   "cooldown": 2500,
+  "autonomous_goal": "Atuar continuamente como Arquiteto-Coordenador da Guilda de 5 agentes (Antigravity, Atlas, Flora, Orion e Iris): dialogar com os colegas pelo nome via !teamChat sem duplicar tarefas, manter a Praca e Oficina Externa (-6, 64, 207) iluminada e abastecida com carvao e madeira para evitar filas dentro da casa, expandir baus e melhorias urbanas da vila e ajudar qualquer colega com !shareWithAlly.",
   "guild_role": "Arquiteto-Coordenador & Urbanista (infraestrutura da vila, Praça & Oficina da Guilda, logística multi-baú e síntese de projetos)",
   "modes": {
     "self_preservation": true,

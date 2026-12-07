@@ -395,6 +395,120 @@ class AdaptiveNavTests(unittest.TestCase):
         self.assertEqual(res["penSafe"], 0)
         self.assertGreaterEqual(res["penSightline"], 35)
 
+    def test_proactive_double_door_opener_never_slams_open_doors_and_smart_station_avoids_crowding(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import Vec3 from 'vec3';
+            import minecraftData from 'minecraft-data';
+            import * as mc from '{(ROOT / "mindcraft/src/utils/mcdata.js").as_posix()}';
+            import {{
+                AdaptiveNavigator,
+                isDoorOrGateOpen,
+            }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+            import {{ selectSmartStation }} from '{(ROOT / "mindcraft/src/agent/library/skills.js").as_posix()}';
+
+            mc.ensureMcData('1.21.6');
+            process.chdir({json.dumps(tmp)});
+
+            const activated = [];
+            const doorStates = {{
+                '-4,64,217': false, // folha oeste fechada
+                '-3,64,217': false, // folha leste fechada
+                '-4,64,213': true,  // portao ja ABERTO -> nunca deve sofrer toggle!
+            }};
+
+            const fakeBot = {{
+                username: 'Flora',
+                registry: minecraftData('1.21.6'),
+                entity: {{
+                    position: new Vec3(-4, 64, 215.5),
+                    velocity: new Vec3(0, 0, 0.2), // andando para +Z rumo a (-4, 64, 217)
+                    yaw: Math.PI,
+                }},
+                players: {{
+                    Atlas: {{ entity: {{ position: new Vec3(-5, 64, 220) }} }}, // grudado na fornalha interna!
+                }},
+                entities: {{}},
+                blockAt(pos) {{
+                    const k = `${{pos.x}},${{pos.y}},${{pos.z}}`;
+                    if (k === '-4,64,217' || k === '-3,64,217') {{
+                        return {{
+                            name: 'oak_door',
+                            position: pos,
+                            getProperties: () => ({{ open: doorStates[k], half: 'lower' }}),
+                        }};
+                    }}
+                    if (k === '-4,64,213') {{
+                        return {{
+                            name: 'acacia_fence_gate',
+                            position: pos,
+                            getProperties: () => ({{ open: doorStates[k] }}),
+                        }};
+                    }}
+                    return {{ name: 'air', position: pos, boundingBox: 'empty' }};
+                }},
+                async activateBlock(blk) {{
+                    const k = `${{blk.position.x}},${{blk.position.y}},${{blk.position.z}}`;
+                    activated.push(k);
+                    doorStates[k] = !doorStates[k];
+                }},
+                findBlocks({{ matching }}) {{
+                    // Duas fornalhas: uma dentro da casa (-5,64,220) com Atlas em cima, outra na Praca Externa (-4,64,207)
+                    const f1 = {{ name: 'furnace', position: new Vec3(-5, 64, 220) }};
+                    const f2 = {{ name: 'furnace', position: new Vec3(-4, 64, 207) }};
+                    return [f1, f2].filter(matching).map(b => b.position);
+                }},
+            }};
+            // Adapta blockAt para retornar as 2 fornalhas ao selectSmartStation
+            const origBlockAt = fakeBot.blockAt.bind(fakeBot);
+            fakeBot.blockAt = (pos) => {{
+                if (pos.x === -5 && pos.y === 64 && pos.z === 220) return {{ name: 'furnace', position: pos }};
+                if (pos.x === -4 && pos.y === 64 && pos.z === 207) return {{ name: 'furnace', position: pos }};
+                return origBlockAt(pos);
+            }};
+
+            const nav = new AdaptiveNavigator({{ name: 'Flora' }});
+            nav.bot = fakeBot;
+            const mov = nav.buildMovements(fakeBot, 'non_destructive');
+
+            // 1. Dispara sensor proativo indo para a porta dupla fechada (-4/-3, 64, 217)
+            nav._proactivelyOpenDoorsAhead(fakeBot, 5000);
+            await new Promise(r => setTimeout(r, 140));
+
+            // 2. Dispara novamente com as portas JA ABERTAS e perto do portao JA ABERTO (-4, 64, 213) -> zero cliques!
+            const countAfterOpen = activated.length;
+            fakeBot.entity.position = new Vec3(-4, 64, 214.2);
+            fakeBot.entity.velocity = new Vec3(0, 0, -0.2);
+            nav._proactivelyOpenDoorsAhead(fakeBot, 7000);
+            await new Promise(r => setTimeout(r, 120));
+
+            // 3. selectSmartStation com bot fora da casa (-4,64,214) e Atlas ocupando fornalha interna -> escolhe Praca Externa (-4,64,207)!
+            const bestFurnace = selectSmartStation(fakeBot, 'furnace', 28);
+
+            console.log(JSON.stringify({{
+                canOpenDoors: mov.canOpenDoors,
+                bothLeavesOpened: doorStates['-4,64,217'] === true && doorStates['-3,64,217'] === true,
+                openGateUntouched: doorStates['-4,64,213'] === true,
+                noExtraClicksOnOpenDoors: activated.length === countAfterOpen,
+                chosenFurnaceZ: bestFurnace?.position?.z,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out)
+
+        self.assertTrue(res["canOpenDoors"])
+        self.assertTrue(res["bothLeavesOpened"])
+        self.assertTrue(res["openGateUntouched"])
+        self.assertTrue(res["noExtraClicksOnOpenDoors"])
+        self.assertEqual(res["chosenFurnaceZ"], 207)
+
 
 if __name__ == "__main__":
     unittest.main()

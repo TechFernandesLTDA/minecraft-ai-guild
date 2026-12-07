@@ -49,6 +49,8 @@ export class Agent {
         this.adaptive_nav = registerAdaptiveNav(this);
         this.decision_engine = registerDecisionEngine(this);
         this.guild_board = isAdaptiveMoveEnabled() ? new GuildBoard(this) : null;
+        this._guildInbox = [];
+        this._lastPeerWakeMs = {};
         this.self_prompter = new SelfPrompter(this);
         convoManager.initAgent(this);
         await this.prompter.initExamples();
@@ -197,11 +199,27 @@ export class Agent {
             if (username === this.name) return;
             if (serverProxy.getNumOtherAgents() > 0) {
                 if (!this.adaptive_nav) return;
-                // Se a fala veio de outro bot aliado via [Guilda], anexa de forma passiva na memória
-                // quando mencionar este agente (sem travar ação nem pausar self_prompter!)
+                // Interação Cognitiva P2P entre os 5 Cérebros:
+                // Quando outro agente menciona nosso nome ou faz pergunta à Guilda, enfileira na caixa de entrada
+                // cognitiva (`_guildInbox`) para respondermos e colaborarmos sem interromper a picareta no meio!
                 if (convoManager.isOtherAgent(username)) {
-                    if (message.startsWith('[Guilda]') && message.toLowerCase().includes(this.name.toLowerCase())) {
-                        this.history.add('system', `[Guild Radio from ${username}]: ${message}`);
+                    const cmdIdx = message.indexOf(' !');
+                    const speechOnly = (cmdIdx > 0 ? message.slice(0, cmdIdx) : message).trim();
+                    if (!speechOnly || speechOnly.startsWith('*used ')) return;
+                    const lowerSpeech = speechOnly.toLowerCase();
+                    const mentionsMe = lowerSpeech.includes(this.name.toLowerCase());
+                    const asksGuild = (speechOnly.startsWith('[Guilda]') && speechOnly.includes('?'));
+                    if (mentionsMe || asksGuild) {
+                        this._guildInbox.push({ from: username, text: speechOnly.slice(0, 180), ts: Date.now() });
+                        if (this._guildInbox.length > 4) this._guildInbox.shift();
+                        const nowMs = Date.now();
+                        if (this.isIdle() && !this.decision_engine?._turnBusy && nowMs - (this._lastPeerWakeMs[username] || 0) > 14000) {
+                            this._lastPeerWakeMs[username] = nowMs;
+                            const drained = this.drainGuildInbox();
+                            if (drained) {
+                                this.handleMessage('system', `${drained}\nRespond to your teammate via !teamChat("...") and continue your own autonomous work with a !commandName.`);
+                            }
+                        }
                     }
                     return;
                 }
@@ -249,6 +267,22 @@ export class Agent {
         else {
             this.openChat("Hello world! I am "+this.name);
         }
+
+        // Ativa o Cérebro Autônomo Independente deste agente imediatamente após o boot!
+        if (this.adaptive_nav && this.prompter?.profile?.autonomous_goal && !this.self_prompter.isActive()) {
+            const bootGoal = save_data?.self_prompt || this.prompter.profile.autonomous_goal;
+            this.self_prompter.start(bootGoal);
+        }
+    }
+
+    drainGuildInbox() {
+        if (!this._guildInbox || this._guildInbox.length === 0) return '';
+        const now = Date.now();
+        const fresh = this._guildInbox.filter(m => now - m.ts <= 90000);
+        this._guildInbox = [];
+        if (fresh.length === 0) return '';
+        const formatted = fresh.map(m => `${m.from}: "${m.text}"`).join(' | ');
+        return `[DIRECT TEAMMATE MESSAGE TO YOUR BRAIN]: ${formatted}`;
     }
 
     checkAllPlayersPresent() {
@@ -279,7 +313,7 @@ export class Agent {
     shutUp() {
         this.shut_up = true;
         if (this.self_prompter.isActive()) {
-            this.self_prompter.stop(false);
+            this.self_prompter.stop(false, true);
         }
         convoManager.endAllConversations();
     }

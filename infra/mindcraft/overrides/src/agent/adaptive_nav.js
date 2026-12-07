@@ -49,6 +49,22 @@ export function shouldSaveTool(item, threshold = 8) {
     return valuable && getRemainingDurability(item) <= threshold;
 }
 
+export function isDoorOrGateOpen(block) {
+    if (!block) return false;
+    const props = block.getProperties?.() || block._properties || {};
+    if (typeof props.open === 'boolean') return props.open;
+    if (typeof props.open === 'string') return props.open === 'true';
+    if (typeof block.open === 'boolean') return block.open;
+    return false;
+}
+
+export function isWoodenDoorOrGate(block) {
+    if (!block?.name) return false;
+    const n = block.name;
+    if (n.includes('iron_door') || n.includes('iron_trapdoor')) return false;
+    return n.endsWith('_door') || n.endsWith('_fence_gate');
+}
+
 export function registerAdaptiveNav(agent) {
     if (!isAdaptiveMoveEnabled()) return null;
     return new AdaptiveNavigator(agent);
@@ -520,6 +536,18 @@ export class AdaptiveNavigator {
         // Melhoria #15a (Water-Bucket MLG Clutch em physicsTick 20 TPS + Auto-Recolhimento)
         this._mlgBusy = false;
         bot.on('physicsTick', () => {
+            // 1. Sensor Proativo Vetorial de Portas & Portões Duplos (~5 Hz em movimento):
+            // Abre AMBAS as folhas de portas/portões fechados a <= 3.0m na direção do movimento
+            // e NUNCA faz toggle em porta/portão que já está aberto!
+            const nowMs = Date.now();
+            if (!this._lastDoorProbeMs || nowMs - this._lastDoorProbeMs >= 180) {
+                this._lastDoorProbeMs = nowMs;
+                const moving = bot.pathfinder?.isMoving?.() || bot.controlState?.forward || bot.controlState?.sprint;
+                if (moving && bot.entity?.position) {
+                    this._proactivelyOpenDoorsAhead(bot, nowMs);
+                }
+            }
+
             if (this._mlgBusy || !bot.entity?.position || bot.entity.onGround || bot.entity.isInWater) return;
             if (bot.game?.dimension === 'the_nether') return;
             const vy = bot.entity.velocity?.y ?? 0;
@@ -810,15 +838,29 @@ export class AdaptiveNavigator {
                 const found = bot.findBlock({ matching: b => b && b.name === station, maxDistance: 20 });
                 if (found) this.notePoi(station, found.position);
             }
-            // Guardião automático das portas da casa: se o bot estiver parado perto de uma porta aberta
-            // (especialmente à noite ou dentro da zona protegida da casa), fecha-a automaticamente!
+            // Etiqueta Social Dia/Noite de Portas:
+            // - De DIA (sem hostis próximos): deixa portas e portões abertos para os 5 agentes transitarem sem colisão!
+            // - À NOITE (ou com hostil a <= 20m): fecha porta externa aberta SOMENTE se nenhum jogador/aliado
+            //   estiver num raio de 3.6m do vão (jamais bate a porta na cara de um colega!).
             if (!bot.pathfinder?.isMoving?.()) {
-                const openDoor = bot.findBlock({
-                    matching: b => b && b.name.includes('door') && !b.name.includes('iron') && b._properties?.open === true,
-                    maxDistance: 4.2,
-                });
-                if (openDoor && bot.entity.position.distanceTo(openDoor.position) >= 1.15) {
-                    bot.activateBlock(openDoor).catch(() => {});
+                const tod = bot.time?.timeOfDay ?? 0;
+                const isNight = tod >= 12300 && tod <= 23600;
+                const hostileNear = Object.values(bot.entities || {}).some(
+                    e => e?.position && mc.isHostile(e) && e.position.distanceTo(bot.entity.position) <= 20
+                );
+                if (isNight || hostileNear) {
+                    const openDoor = bot.findBlock({
+                        matching: b => isWoodenDoorOrGate(b) && b.name.endsWith('_door') && isDoorOrGateOpen(b),
+                        maxDistance: 4.0,
+                    });
+                    if (openDoor?.position && bot.entity.position.distanceTo(openDoor.position) >= 1.6) {
+                        const someoneInDoorway = Object.values(bot.players || {}).some(
+                            pl => pl?.entity?.position && pl.entity.position.distanceTo(openDoor.position) < 3.6
+                        );
+                        if (!someoneInDoorway) {
+                            bot.activateBlock(openDoor).catch(() => {});
+                        }
+                    }
                 }
             }
             // Auto-equipa armadura ou escudo presentes na mochila quando ocioso/seguro
@@ -852,13 +894,76 @@ export class AdaptiveNavigator {
         }
     }
 
+    _proactivelyOpenDoorsAhead(bot, nowMs) {
+        this._doorCooldowns = this._doorCooldowns || new Map();
+        const p = bot.entity.position;
+        const vx = bot.entity.velocity?.x || 0;
+        const vz = bot.entity.velocity?.z || 0;
+        const speedH = Math.hypot(vx, vz);
+        const dirX = speedH > 0.03 ? vx / speedH : -Math.sin(bot.entity.yaw || 0);
+        const dirZ = speedH > 0.03 ? vz / speedH : -Math.cos(bot.entity.yaw || 0);
+
+        const probePoints = [
+            p.offset(dirX * 1.1, 0, dirZ * 1.1),
+            p.offset(dirX * 2.1, 0, dirZ * 2.1),
+            p.offset(0, 0, 0),
+        ];
+
+        for (const pt of probePoints) {
+            const basePos = pt.floored();
+            for (const dy of [0, 1]) {
+                for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                    const checkPos = basePos.offset(ox, dy, oz);
+                    if (checkPos.distanceTo(p) > 3.1) continue;
+                    const blk = bot.blockAt(checkPos);
+                    if (!isWoodenDoorOrGate(blk) || isDoorOrGateOpen(blk)) continue;
+                    const lowerPos = (blk.name.endsWith('_door') && blk.getProperties?.()?.half === 'upper')
+                        ? checkPos.offset(0, -1, 0)
+                        : checkPos;
+                    const key = `${lowerPos.x},${lowerPos.y},${lowerPos.z}`;
+                    if (nowMs - (this._doorCooldowns.get(key) || 0) < 950) continue;
+                    this._doorCooldowns.set(key, nowMs);
+                    const targetBlk = bot.blockAt(lowerPos) || blk;
+                    bot.activateBlock(targetBlk).catch(() => {});
+
+                    // Abre também a folha irmã fechada ao lado em portas/portões duplos!
+                    for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                        const sibPos = lowerPos.offset(sx, 0, sz);
+                        const sibBlk = bot.blockAt(sibPos);
+                        if (isWoodenDoorOrGate(sibBlk) && !isDoorOrGateOpen(sibBlk)) {
+                            const sibKey = `${sibPos.x},${sibPos.y},${sibPos.z}`;
+                            if (nowMs - (this._doorCooldowns.get(sibKey) || 0) >= 950) {
+                                this._doorCooldowns.set(sibKey, nowMs);
+                                setTimeout(() => {
+                                    try {
+                                        const curSib = bot.blockAt(sibPos);
+                                        if (isWoodenDoorOrGate(curSib) && !isDoorOrGateOpen(curSib)) {
+                                            bot.activateBlock(curSib).catch(() => {});
+                                        }
+                                    } catch {}
+                                }, 90);
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     // --------------------------------------------------- Movements & Seletor
     buildMovements(bot, strategyName, targetVec = null) {
         const m = new pf.Movements(bot);
-        const glassId = mc.getBlockId('glass');
-        const paneId = mc.getBlockId('glass_pane');
-        if (glassId) m.blocksCantBreak.add(glassId);
-        if (paneId) m.blocksCantBreak.add(paneId);
+        m.canOpenDoors = true;
+        for (const protectedBlockName of [
+            'glass', 'glass_pane', 'crafting_table', 'furnace', 'blast_furnace', 'smoker', 'chest', 'trapped_chest',
+            'oak_door', 'acacia_door', 'spruce_door', 'birch_door', 'dark_oak_door', 'jungle_door',
+            'oak_fence_gate', 'acacia_fence_gate', 'spruce_fence_gate', 'birch_fence_gate',
+            'oak_fence', 'acacia_fence', 'spruce_fence', 'birch_fence', 'farmland', 'wheat', 'carrots', 'potatoes',
+        ]) {
+            const bid = mc.getBlockId(protectedBlockName);
+            if (bid) m.blocksCantBreak.add(bid);
+        }
 
         m.maxDropDown = 4; // permite descer degraus naturais sem sofrer dano severo
         m.infiniteLiquidDropdownDistance = false;

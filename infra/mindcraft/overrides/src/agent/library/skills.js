@@ -3,8 +3,56 @@ import * as world from "./world.js";
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
-import { getAdaptiveNav, isAdaptiveMoveEnabled, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
+import { getAdaptiveNav, isAdaptiveMoveEnabled, isDoorOrGateOpen, isWoodenDoorOrGate, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
 import { autoResolveCraftPrerequisites, getDecisionEngine } from "../decision_engine.js";
+
+/**
+ * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
+ * e menor necessidade de cruzar portas Indoor <-> Outdoor quando há múltiplas estações na vila!
+ */
+export function selectSmartStation(bot, blockName, maxDistance = 28) {
+    if (!isAdaptiveMoveEnabled()) {
+        return world.getNearestBlock(bot, blockName, Math.min(maxDistance, 16));
+    }
+    const candidates = world.getNearestBlocksWhere(
+        bot,
+        b => Boolean(b && b.name === blockName),
+        maxDistance,
+        8
+    ).filter(b => Boolean(b?.position));
+    if (candidates.length === 0) return null;
+    if (candidates.length === 1) return candidates[0];
+
+    const nav = getAdaptiveNav(bot);
+    const botPos = bot.entity?.position;
+    const botInside = botPos && nav ? nav.isProtectedHomeBlock(botPos) : false;
+
+    const scoreStation = (blk) => {
+        let cost = botPos ? botPos.distanceTo(blk.position) : 0;
+        if (nav) {
+            const stInside = nav.isProtectedHomeBlock(blk.position);
+            // Nota: Praça Externa também tem protected_zone, então testamos especificamente a Mansão fechada (-6..-1, 217..222)
+            const botInClosedHouse = botPos && botPos.x >= -6.5 && botPos.x <= -0.5 && botPos.z >= 217 && botPos.z <= 222.5;
+            const stInClosedHouse = blk.position.x >= -6 && blk.position.x <= -1 && blk.position.z >= 217 && blk.position.z <= 222;
+            if (Boolean(botInClosedHouse) !== Boolean(stInClosedHouse)) {
+                cost += 8.5; // Evita cruzar portas da casa se já houver estação do mesmo lado (ex.: Praça Externa)!
+            }
+            void botInside;
+            void stInside;
+        }
+        for (const [uname, pl] of Object.entries(bot.players || {})) {
+            if (uname === bot.username || !pl?.entity?.position) continue;
+            const dAlly = pl.entity.position.distanceTo(blk.position);
+            if (dAlly < 2.6) {
+                cost += 11.0; // Evita amontoar 2-5 agentes na mesma bancada/fornalha!
+            }
+        }
+        return cost;
+    };
+
+    candidates.sort((a, b) => scoreStation(a) - scoreStation(b));
+    return candidates[0];
+}
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -85,8 +133,8 @@ export async function craftRecipe(bot, itemName, num=1) {
         recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
         if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
 
-        // Look for crafting table (or known POI)
-        craftingTable = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
+        // Look for crafting table (smart anti-crowd selector or known POI)
+        craftingTable = selectSmartStation(bot, 'crafting_table', smartCraft ? 28 : craftingTableRange);
         if (!craftingTable && nav) {
             const poi = nav.getPoi('crafting_table');
             if (poi && bot.entity.position.distanceTo(new Vec3(poi.x, poi.y, poi.z)) <= 40) {
@@ -133,7 +181,11 @@ export async function craftRecipe(bot, itemName, num=1) {
     
     const tableDist = smartCraft ? 3 : 4;
     if (craftingTable && bot.entity.position.distanceTo(craftingTable.position) > tableDist) {
-        await goToNearestBlock(bot, 'crafting_table', tableDist, craftingTableRange);
+        if (smartCraft) {
+            await goToPosition(bot, craftingTable.position.x, craftingTable.position.y, craftingTable.position.z, tableDist);
+        } else {
+            await goToNearestBlock(bot, 'crafting_table', tableDist, craftingTableRange);
+        }
     }
 
     const inventory = world.getInventoryCounts(bot); //Items in the agents inventory
@@ -239,15 +291,15 @@ export async function smeltItem(bot, itemName, num=1) {
 
     let placedFurnace = false;
     let furnaceBlock = undefined;
-    const furnaceRange = 16;
-    furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
+    const furnaceRange = isAdaptiveMoveEnabled() ? 28 : 16;
+    furnaceBlock = selectSmartStation(bot, 'furnace', furnaceRange);
     if (!furnaceBlock){
         // Try to place furnace
         let hasFurnace = world.getInventoryCounts(bot)['furnace'] > 0;
         if (hasFurnace) {
             let pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
             await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z);
-            furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
+            furnaceBlock = selectSmartStation(bot, 'furnace', furnaceRange);
             placedFurnace = true;
         }
     }
@@ -256,7 +308,11 @@ export async function smeltItem(bot, itemName, num=1) {
         return false;
     }
     if (bot.entity.position.distanceTo(furnaceBlock.position) > 4) {
-        await goToNearestBlock(bot, 'furnace', 4, furnaceRange);
+        if (isAdaptiveMoveEnabled()) {
+            await goToPosition(bot, furnaceBlock.position.x, furnaceBlock.position.y, furnaceBlock.position.z, 2.5);
+        } else {
+            await goToNearestBlock(bot, 'furnace', 4, furnaceRange);
+        }
     }
     bot.modes.pause('unstuck');
     await bot.lookAt(furnaceBlock.position);
@@ -1213,6 +1269,23 @@ function _findNearbyChests(bot, maxDistance = 24, maxCount = 6) {
         const fallback = world.getNearestBlock(bot, 'chest', 32);
         return fallback ? [fallback] : [];
     }
+    // Ordena baús também penalizando travessia de porta e aglomeração de colegas
+    const botPos = bot.entity?.position;
+    const inClosedHouse = (p) => p && p.x >= -6.5 && p.x <= -0.5 && p.z >= 217 && p.z <= 222.5;
+    uniqueContainers.sort((a, b) => {
+        let ca = botPos ? botPos.distanceTo(a.position) : 0;
+        let cb = botPos ? botPos.distanceTo(b.position) : 0;
+        if (botPos) {
+            if (inClosedHouse(botPos) !== inClosedHouse(a.position)) ca += 8.0;
+            if (inClosedHouse(botPos) !== inClosedHouse(b.position)) cb += 8.0;
+        }
+        for (const [uname, pl] of Object.entries(bot.players || {})) {
+            if (uname === bot.username || !pl?.entity?.position) continue;
+            if (pl.entity.position.distanceTo(a.position) < 2.4) ca += 8.0;
+            if (pl.entity.position.distanceTo(b.position) < 2.4) cb += 8.0;
+        }
+        return ca - cb;
+    });
     return uniqueContainers;
 }
 
@@ -1705,12 +1778,38 @@ export async function goToGoal(bot, goal) {
     }
 }
 
+function _openBothDoorLeaves(bot, doorVec) {
+    for (const dx of [0, -1, 1]) {
+        for (const dz of [0, -1, 1]) {
+            if (Math.abs(dx) + Math.abs(dz) > 1) continue;
+            const p = doorVec.offset(dx, 0, dz);
+            const blk = bot.blockAt(p);
+            if (isWoodenDoorOrGate(blk) && !isDoorOrGateOpen(blk)) {
+                bot.activateBlock(blk).catch(() => {});
+            }
+        }
+    }
+}
+
+async function _yieldIfAllyInThreshold(bot, thresholdVec, maxWaitMs = 550) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < maxWaitMs) {
+        const allyBlocking = Object.entries(bot.players || {}).some(([uname, pl]) => (
+            uname !== bot.username &&
+            pl?.entity?.position &&
+            pl.entity.position.distanceTo(thresholdVec) < 1.35 &&
+            pl.entity.position.distanceTo(thresholdVec) < bot.entity.position.distanceTo(thresholdVec)
+        ));
+        if (!allyBlocking) break;
+        await new Promise(r => setTimeout(r, 110));
+    }
+}
+
 let _doorInterval = null;
 function startDoorInterval(bot) {
     /**
-     * Start helper interval that opens nearby doors if the bot is stuck.
-     * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @returns {number} the interval id.
+     * Start helper interval that opens nearby CLOSED doors/gates if the bot slows down.
+     * In adaptive multi-agent mode, NEVER toggles already-open doors/gates and NEVER touches trapdoors!
      **/
     if (_doorInterval) {
         clearInterval(_doorInterval);
@@ -1719,28 +1818,46 @@ function startDoorInterval(bot) {
     let prev_check = Date.now();
     let stuck_time = 0;
 
-
     const doorCheckInterval = setInterval(() => {
+        if (!bot?.entity?.position) return;
         const now = Date.now();
         if (bot.entity.position.distanceTo(prev_pos) >= 0.1) {
             stuck_time = 0;
         } else {
             stuck_time += now - prev_check;
         }
+
+        if (isAdaptiveMoveEnabled()) {
+            // Em modo adaptativo: abre apenas portas/portões FECHADOS num raio curto (sem bater porta aberta!)
+            if (stuck_time > 450) {
+                const base = bot.entity.position.floored();
+                for (const [ox, oz] of [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+                    const p = base.offset(ox, 0, oz);
+                    const blk = bot.blockAt(p);
+                    if (isWoodenDoorOrGate(blk) && !isDoorOrGateOpen(blk)) {
+                        _openBothDoorLeaves(bot, p);
+                        break;
+                    }
+                }
+                stuck_time = 0;
+            }
+            prev_pos = bot.entity.position.clone();
+            prev_check = now;
+            return;
+        }
         
         if (stuck_time > 1200) {
-            // shuffle positions so we're not always opening the same door
             const positions = [
                 bot.entity.position.clone(),
                 bot.entity.position.offset(0, 0, 1),
                 bot.entity.position.offset(0, 0, -1), 
                 bot.entity.position.offset(1, 0, 0),
                 bot.entity.position.offset(-1, 0, 0),
-            ]
+            ];
             let elevated_positions = positions.map(position => position.offset(0, 1, 0));
             positions.push(...elevated_positions);
-            positions.push(bot.entity.position.offset(0, 2, 0)); // above head
-            positions.push(bot.entity.position.offset(0, -1, 0)); // below feet
+            positions.push(bot.entity.position.offset(0, 2, 0));
+            positions.push(bot.entity.position.offset(0, -1, 0));
             
             let currentIndex = positions.length;
             while (currentIndex != 0) {
@@ -1758,19 +1875,7 @@ function startDoorInterval(bot) {
                      block.name.includes('fence_gate') ||
                      block.name.includes('trapdoor'))) 
                 {
-                    const doorPos = block.position.clone();
                     bot.activateBlock(block);
-                    if (isAdaptiveMoveEnabled() && block.name.includes('door')) {
-                        // Fecha a porta automaticamente 1.6s após atravessar para proteger contra monstros à noite
-                        setTimeout(() => {
-                            try {
-                                const curDoor = bot.blockAt(doorPos);
-                                if (curDoor && curDoor.name.includes('door') && curDoor._properties?.open && bot.entity?.position?.distanceTo(doorPos) <= 4.2) {
-                                    bot.activateBlock(curDoor).catch(() => {});
-                                }
-                            } catch {}
-                        }, 1600);
-                    }
                     break;
                 }
             }
@@ -1834,36 +1939,84 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                 }
                 bot.clearControlStates();
             }
-            const botInsideAfterDrop = nav.isProtectedHomeBlock(bot.entity.position);
-            if (zone && !botInsideAfterDrop && destInside && Math.floor(y) <= zone.yMin + 3) {
-                const doorX = zone.xMin + 2;
+            // Verifica especificamente a Mansão fechada (zone 0: -6..-1, 217..222) e o Cercado (-9..7, 213..224)
+            const inMansion = (p) => zone && p.x >= zone.xMin - 0.3 && p.x <= zone.xMax + 0.8 && p.z >= zone.zMin + 0.2 && p.z <= zone.zMax + 0.8;
+            const inFencedYard = (p) => p.x >= -8.8 && p.x <= 6.8 && p.z >= 213.2 && p.z <= 223.8;
+
+            const curPos = bot.entity.position;
+            const botInHouse = inMansion(curPos);
+            const destInHouse = inMansion(destVec);
+            const botInYard = inFencedYard(curPos);
+            const destInYard = inFencedYard(destVec);
+
+            // CASO A: Saindo da Mansão -> Interior para Exterior (usa faixa LESTE x = -3 da porta dupla!)
+            if (zone && botInHouse && !destInHouse && Math.floor(curPos.y) <= zone.yMin + 3) {
+                const laneX = zone.xMin + 3; // x = -3 (mão direita de quem sai!)
                 const doorY = zone.yMin + 1;
-                const doorZ = zone.zMin;
+                const doorZ = zone.zMin;     // z = 217
+                const doorVec = new Vec3(laneX, doorY, doorZ);
                 const doorCheck = startDoorInterval(bot);
                 try {
-                    if (botPos.distanceTo(new Vec3(doorX, doorY, doorZ - 1)) > 2.2) {
-                        await nav.navigateWaypoints(bot, doorX, doorY, doorZ - 1, 1);
-                    }
-                    const dBlk = bot.blockAt(new Vec3(doorX, doorY, doorZ));
-                    if (dBlk && dBlk.name.includes('door') && !dBlk._properties?.open) {
-                        try { await bot.activateBlock(dBlk); await new Promise(r => setTimeout(r, 180)); } catch {}
-                    }
-                    await nav.navigateWaypoints(bot, doorX, doorY, doorZ + 2, 1);
+                    await nav.navigateWaypoints(bot, laneX, doorY, doorZ + 1, 0.9);
+                    await _yieldIfAllyInThreshold(bot, doorVec, 500);
+                    _openBothDoorLeaves(bot, doorVec);
+                    await new Promise(r => setTimeout(r, 120));
+                    await nav.navigateWaypoints(bot, laneX, doorY, doorZ - 2, 0.9);
                 } finally {
                     clearInterval(doorCheck);
                 }
-            } else if (zone && botInsideAfterDrop && !destInside && Math.floor(bot.entity.position.y) <= zone.yMin + 3) {
-                const doorX = zone.xMin + 2;
+            }
+
+            // CASO B: Saindo ou Entrando pelo Portão Duplo do Cercado (z = 213, x = -4 entrando / x = -3 saindo!)
+            const posMid = bot.entity.position;
+            if (inFencedYard(posMid) && !destInYard) {
+                const gateVec = new Vec3(-3, 64, 213); // mão direita de quem sai do quintal!
+                if (bot.blockAt(gateVec)?.name?.endsWith('_fence_gate')) {
+                    const doorCheck = startDoorInterval(bot);
+                    try {
+                        await nav.navigateWaypoints(bot, -3, 64, 215, 1.1);
+                        await _yieldIfAllyInThreshold(bot, gateVec, 450);
+                        _openBothDoorLeaves(bot, gateVec);
+                        await new Promise(r => setTimeout(r, 120));
+                        await nav.navigateWaypoints(bot, -3, 64, 211, 1.1);
+                    } finally {
+                        clearInterval(doorCheck);
+                    }
+                }
+            } else if (!botInYard && destInYard) {
+                const gateVec = new Vec3(-4, 64, 213); // mão direita de quem entra no quintal!
+                if (bot.blockAt(gateVec)?.name?.endsWith('_fence_gate')) {
+                    const doorCheck = startDoorInterval(bot);
+                    try {
+                        if (posMid.distanceTo(new Vec3(-4, 64, 211)) > 2.2) {
+                            await nav.navigateWaypoints(bot, -4, 64, 211, 1.2);
+                        }
+                        await _yieldIfAllyInThreshold(bot, gateVec, 450);
+                        _openBothDoorLeaves(bot, gateVec);
+                        await new Promise(r => setTimeout(r, 120));
+                        await nav.navigateWaypoints(bot, -4, 64, 215, 1.1);
+                    } finally {
+                        clearInterval(doorCheck);
+                    }
+                }
+            }
+
+            // CASO C: Entrando na Mansão -> Exterior para Interior (usa faixa OESTE x = -4 da porta dupla!)
+            const posBeforeHouse = bot.entity.position;
+            if (zone && !inMansion(posBeforeHouse) && destInHouse && Math.floor(y) <= zone.yMin + 3) {
+                const laneX = zone.xMin + 2; // x = -4 (mão direita de quem entra!)
                 const doorY = zone.yMin + 1;
-                const doorZ = zone.zMin;
+                const doorZ = zone.zMin;     // z = 217
+                const doorVec = new Vec3(laneX, doorY, doorZ);
                 const doorCheck = startDoorInterval(bot);
                 try {
-                    await nav.navigateWaypoints(bot, doorX, doorY, doorZ + 1, 1);
-                    const dBlk = bot.blockAt(new Vec3(doorX, doorY, doorZ));
-                    if (dBlk && dBlk.name.includes('door') && !dBlk._properties?.open) {
-                        try { await bot.activateBlock(dBlk); await new Promise(r => setTimeout(r, 180)); } catch {}
+                    if (posBeforeHouse.distanceTo(new Vec3(laneX, doorY, doorZ - 1)) > 2.0) {
+                        await nav.navigateWaypoints(bot, laneX, doorY, doorZ - 1, 0.9);
                     }
-                    await nav.navigateWaypoints(bot, doorX, doorY, doorZ - 2, 1);
+                    await _yieldIfAllyInThreshold(bot, doorVec, 500);
+                    _openBothDoorLeaves(bot, doorVec);
+                    await new Promise(r => setTimeout(r, 120));
+                    await nav.navigateWaypoints(bot, laneX, doorY, doorZ + 2, 0.9);
                 } finally {
                     clearInterval(doorCheck);
                 }

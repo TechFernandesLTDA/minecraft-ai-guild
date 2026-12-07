@@ -277,7 +277,25 @@ export class GuildBoard {
                 .join(' | ');
             lines.push(`- Recent Guild Radio: ${radioSummary}`);
         }
-        lines.push('- Co-op Protocol: Do NOT duplicate an ally\'s `task`! Coordinate via `!teamChat("mensagem curta em PT-BR")`, claim your work front with `!claimGuildTask("...")`, and share surplus tools/food/ingots via `!shareWithAlly("AllyName", "item", count)` or Home Chests.');
+
+        // Matchmaking Cooperativo Automático entre os 5 Cérebros:
+        const myBag = this._summarizeInventory(this.agent?.bot);
+        const synergies = [];
+        for (const a of allies) {
+            const agb = a.gear_and_bag || {};
+            const aNeeds = agb.needs || [];
+            if (aNeeds.includes('cooked_food') && myBag.cooked_food >= 4) {
+                synergies.push(`${a.name} needs cooked food and you have ${myBag.cooked_food} -> talk via !teamChat and !shareWithAlly("${a.name}", "cooked_porkchop", 2)`);
+            }
+            if ((aNeeds.includes('iron_pickaxe') || aNeeds.includes('shield') || aNeeds.includes('weapon')) && (myBag.iron_ingot + myBag.raw_iron) >= 3) {
+                synergies.push(`${a.name} needs [${aNeeds.join(',')}] and you have iron -> forge via !forgeTeamGear and tell ${a.name} via !teamChat!`);
+            }
+        }
+        if (synergies.length > 0) {
+            lines.push(`- Team Synergy Opportunities: ${synergies.slice(0, 2).join(' ; ')}`);
+        }
+
+        lines.push('- Co-op Protocol: Each of the 5 agents has an independent brain running simultaneously! Prefer the Open-Air Plaza stations (-5..-3, 64, 207) when outdoors to avoid crowding the house doors, interact with teammates by name via `!teamChat("...")`, and share surplus items via `!shareWithAlly` or Plaza/Home Chests.');
         return lines.join('\n');
     }
 }
