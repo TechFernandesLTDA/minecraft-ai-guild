@@ -1,0 +1,257 @@
+import { getBlockId, getItemId } from "../../utils/mcdata.js";
+import { actionsList } from './actions.js';
+import { queryList } from './queries.js';
+import { getDecisionEngine } from '../decision_engine.js';
+import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
+import * as world from '../library/world.js';
+import * as skills from '../library/skills.js';
+
+let suppressNoDomainWarning = true;
+
+const commandList = queryList.concat(actionsList);
+const commandMap = {};
+for (let command of commandList) {
+    commandMap[command.name] = command;
+}
+
+export function getCommand(name) {
+    return commandMap[name];
+}
+
+export function blacklistCommands(commands) {
+    const unblockable = ['!stop', '!stats', '!inventory', '!goal'];
+    for (let command_name of commands) {
+        if (unblockable.includes(command_name)){
+            console.warn(`Command ${command_name} is unblockable`);
+            continue;
+        }
+        delete commandMap[command_name];
+        delete commandList.find(command => command.name === command_name);
+    }
+}
+
+const commandRegexLegacy = /!(\w+)(?:\(((?:-?\d+(?:\.\d+)?|true|false|"[^"]*")(?:\s*,\s*(?:-?\d+(?:\.\d+)?|true|false|"[^"]*"))*)\))?/;
+const argRegexLegacy = /-?\d+(?:\.\d+)?|true|false|"[^"]*"/g;
+
+// Em modo adaptativo aceita também strings com aspas simples (útil dentro de `!runPlan("...")`)
+const commandRegexAdaptive = /!(\w+)(?:\(((?:-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*')(?:\s*,\s*(?:-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*'))*)\))?/;
+const argRegexAdaptive = /-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*'/g;
+
+function activeCommandRegex() {
+    return isAdaptiveMoveEnabled() ? commandRegexAdaptive : commandRegexLegacy;
+}
+
+function activeArgRegex() {
+    return isAdaptiveMoveEnabled() ? argRegexAdaptive : argRegexLegacy;
+}
+
+export function containsCommand(message) {
+    const commandMatch = message.match(activeCommandRegex());
+    if (commandMatch)
+        return "!" + commandMatch[1];
+    return null;
+}
+
+export function commandExists(commandName) {
+    if (!commandName.startsWith("!"))
+        commandName = "!" + commandName;
+    return commandMap[commandName] !== undefined;
+}
+
+function parseBoolean(input) {
+    switch(input.toLowerCase()) {
+        case 'false':
+        case 'f':
+        case '0':
+        case 'off':
+            return false;
+        case 'true':
+        case 't':
+        case '1':
+        case 'on':
+            return true;
+        default:
+            return null;
+    }
+}
+
+function checkInInterval(number, lowerBound, upperBound, endpointType) {
+    switch (endpointType) {
+        case '[)':
+            return lowerBound <= number && number < upperBound;
+        case '()':
+            return lowerBound < number && number < upperBound;
+        case '(]':
+            return lowerBound < number && number <= upperBound;
+        case '[]':
+            return lowerBound <= number && number <= upperBound;
+        default:
+            throw new Error('Unknown endpoint type:', endpointType)
+    }
+}
+
+export function parseCommandMessage(message) {
+    const commandMatch = message.match(activeCommandRegex());
+    if (!commandMatch) return `Command is incorrectly formatted`;
+
+    const commandName = "!"+commandMatch[1];
+
+    let args;
+    if (commandMatch[2]) args = commandMatch[2].match(activeArgRegex());
+    else args = [];
+
+    const command = getCommand(commandName);
+    if(!command) return `${commandName} is not a command.`
+
+    const params = commandParams(command);
+    const paramNames = commandParamNames(command);
+    
+    if (args.length !== params.length)
+        return `Command ${command.name} was given ${args.length} args, but requires ${params.length} args.`;
+
+    
+    for (let i = 0; i < args.length; i++) {
+        const param = params[i];
+        let arg = args[i].trim();
+        if ((arg.startsWith('"') && arg.endsWith('"')) || (arg.startsWith("'") && arg.endsWith("'"))) {
+            arg = arg.substring(1, arg.length-1);
+        }
+        
+        switch(param.type) {
+            case 'int':
+                arg = Number.parseInt(arg); break;
+            case 'float':
+                arg = Number.parseFloat(arg); break;
+            case 'boolean':
+                arg = parseBoolean(arg); break;
+            case 'BlockName':
+            case 'BlockOrItemName':
+            case 'ItemName':
+                if (arg.endsWith('plank') || arg.endsWith('seed'))
+                    arg += 's';
+            case 'string':
+                break;
+            default:
+                throw new Error(`Command '${commandName}' parameter '${paramNames[i]}' has an unknown type: ${param.type}`);
+        }
+        if(arg === null || Number.isNaN(arg))
+            return `Error: Param '${paramNames[i]}' must be of type ${param.type}.`
+
+        if(typeof arg === 'number') {
+            const domain = param.domain;
+            if(domain) {
+                if (!domain[2]) domain[2] = '[)';
+                if(!checkInInterval(arg, ...domain)) {
+                    return `Error: Param '${paramNames[i]}' must be an element of ${domain[2][0]}${domain[0]}, ${domain[1]}${domain[2][1]}.`;
+                }
+            } else if (!suppressNoDomainWarning) {
+                console.warn(`Command '${commandName}' parameter '${paramNames[i]}' has no domain set. Expect any value [-Infinity, Infinity].`)
+                suppressNoDomainWarning = true;
+            }
+        } else if(param.type === 'BlockName') {
+            if(getBlockId(arg) == null) return `Invalid block type: ${arg}.`
+        } else if(param.type === 'ItemName') {
+            if(getItemId(arg) == null) return `Invalid item type: ${arg}.`
+        } else if(param.type === 'BlockOrItemName') {
+            if(getBlockId(arg) == null && getItemId(arg) == null) return `Invalid block or item type: ${arg}.`
+        }
+        args[i] = arg;
+    }
+    
+    return { commandName, args };
+}
+
+export function truncCommandMessage(message) {
+    const commandMatch = message.match(activeCommandRegex());
+    if (commandMatch) {
+        return message.substring(0, commandMatch.index + commandMatch[0].length);
+    }
+    return message;
+}
+
+export function isAction(name) {
+    return actionsList.find(action => action.name === name) !== undefined;
+}
+
+function commandParams(command) {
+    if (!command.params)
+        return [];
+    return Object.values(command.params);
+}
+
+function commandParamNames(command) {
+    if (!command.params)
+        return [];
+    return Object.keys(command.params);
+}
+
+function numParams(command) {
+    return commandParams(command).length;
+}
+
+export async function executeCommand(agent, message) {
+    let parsed = parseCommandMessage(message);
+    if (typeof parsed === 'string')
+        return parsed;
+
+    console.log('parsed command:', parsed);
+    const command = getCommand(parsed.commandName);
+    let numArgs = parsed.args ? parsed.args.length : 0;
+    if (numArgs !== numParams(command))
+        return `Command ${command.name} was given ${numArgs} args, but requires ${numParams(command)} args.`;
+
+    const engine = getDecisionEngine(agent);
+    let finalArgs = parsed.args;
+    let guardNotes = [];
+    if (engine && isAction(parsed.commandName) && parsed.commandName !== '!runPlan') {
+        const pre = await engine.evaluatePreAction(parsed.commandName, parsed.args, {
+            getInvCounts: world.getInventoryCounts,
+            consumeFn: skills.consume,
+        });
+        if (pre.blocked) {
+            console.warn('[DecisionGuard] Ação bloqueada:', pre.reason);
+            return `Action output:\n${pre.reason}`;
+        }
+        finalArgs = pre.args;
+        guardNotes = pre.notes || [];
+    }
+
+    const t0 = performance.now();
+    const result = await command.perform(agent, ...finalArgs);
+    const dtMs = performance.now() - t0;
+
+    if (engine && isAction(parsed.commandName) && parsed.commandName !== '!runPlan') {
+        engine.recordPostAction(parsed.commandName, finalArgs, result || '', dtMs);
+    }
+    if (guardNotes.length > 0 && typeof result === 'string') {
+        return `${guardNotes.join('\n')}\n${result}`;
+    }
+    return result;
+}
+
+export function getCommandDocs(agent) {
+    const typeTranslations = {
+        'float':             'number',
+        'int':               'number',
+        'BlockName':         'string',
+        'ItemName':          'string',
+        'BlockOrItemName':   'string',
+        'boolean':           'bool'
+    }
+    let docs = `\n*COMMAND DOCS\n You can use the following commands to perform actions and get information about the world. 
+    Use the commands with the syntax: !commandName or !commandName("arg1", 1.2, ...) if the command takes arguments.\n
+    Do not use codeblocks. Use double quotes for strings. Only use one command in each response, trailing commands and comments will be ignored.\n`;
+    for (let command of commandList) {
+        if (agent.blocked_actions.includes(command.name)) {
+            continue;
+        }
+        docs += command.name + ': ' + command.description + '\n';
+        if (command.params) {
+            docs += 'Params:\n';
+            for (let param in command.params) {
+                docs += `${param}: (${typeTranslations[command.params[param].type]??command.params[param].type}) ${command.params[param].description}\n`;
+            }
+        }
+    }
+    return docs + '*\n';
+}

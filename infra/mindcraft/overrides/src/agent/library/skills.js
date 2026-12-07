@@ -4,6 +4,7 @@ import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
 import { getAdaptiveNav, isAdaptiveMoveEnabled, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
+import { autoResolveCraftPrerequisites } from "../decision_engine.js";
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -63,6 +64,10 @@ export async function craftRecipe(bot, itemName, num=1) {
     if (!allRecipes || allRecipes.length == 0) {
         log(bot, `${itemName} is either not an item, or it does not have a crafting recipe!`);
         return false;
+    }
+
+    if (isAdaptiveMoveEnabled()) {
+        await autoResolveCraftPrerequisites(bot, itemName, num, world.getInventoryCounts, log);
     }
 
     // get recipes that don't require a crafting table

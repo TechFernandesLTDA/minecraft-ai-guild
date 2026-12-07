@@ -1,5 +1,6 @@
 import * as skills from '../library/skills.js';
 import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
+import { isActionFailureOutput } from '../decision_engine.js';
 import settings from '../settings.js';
 import convoManager from '../conversation.js';
 
@@ -538,6 +539,45 @@ export const actionsList = [
             perform: runAsAction(async (agent, wall_block, x, y, z, width, length, height) => {
                 await skills.buildSimpleHouse(agent.bot, wall_block, x, y, z, width, length, height);
             }, false, 10)
+        },
+        {
+            name: '!runPlan',
+            description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
+            params: {
+                'steps_pipe': { type: 'string', description: '2 to 4 commands separated by | using single quotes for inner strings.' },
+            },
+            perform: async function (agent, steps_pipe) {
+                const { executeCommand, containsCommand } = await import('./index.js');
+                const rawSteps = String(steps_pipe || '')
+                    .split('|')
+                    .map(s => s.trim())
+                    .filter(Boolean)
+                    .slice(0, 4);
+                if (rawSteps.length === 0) {
+                    return 'Action output:\nPlan is empty.';
+                }
+                const summaries = [];
+                for (let idx = 0; idx < rawSteps.length; idx++) {
+                    const stepStr = rawSteps[idx];
+                    const cmdName = containsCommand(stepStr);
+                    if (!cmdName || cmdName === '!runPlan' || cmdName === '!newAction') {
+                        summaries.push(`Step ${idx + 1} (${stepStr}): skipped/invalid.`);
+                        break;
+                    }
+                    if (agent.decision_engine?.shouldAbortCurrentTurn(true)) {
+                        summaries.push(`Step ${idx + 1}: paused for incoming partner message.`);
+                        break;
+                    }
+                    const out = await executeCommand(agent, stepStr);
+                    const cleanOut = String(out || '').replace(/^Action output:\s*/i, '').trim();
+                    summaries.push(`Step ${idx + 1} (${cmdName}): ${cleanOut || 'done'}`);
+                    if (!out || isActionFailureOutput(cleanOut)) {
+                        summaries.push(`Plan halted at step ${idx + 1} due to failure.`);
+                        break;
+                    }
+                }
+                return `Action output:\n${summaries.join('\n')}`;
+            }
         },
     ] : []),
     {

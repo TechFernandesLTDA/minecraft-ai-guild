@@ -172,6 +172,15 @@ export function mustCollectManually(blockName) {
     return full_names.includes(blockName.toLowerCase()) || partial_names.some(partial => blockName.toLowerCase().includes(partial));
 }
 
+export function ensureMcData(version = '1.21.6') {
+    if (!mcdata) {
+        mc_version = version;
+        mcdata = minecraftData(mc_version);
+        Item = prismarine_items(mc_version);
+    }
+    return mcdata;
+}
+
 export function getItemId(itemName) {
     let item = mcdata.itemsByName[itemName];
     if (item) {

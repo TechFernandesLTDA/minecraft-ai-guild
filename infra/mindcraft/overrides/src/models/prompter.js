@@ -144,6 +144,9 @@ export class Prompter {
             if (this.agent.adaptive_nav) {
                 stats += this.agent.adaptive_nav.formatStatsSummary();
             }
+            if (this.agent.decision_engine) {
+                stats += this.agent.decision_engine.formatTacticalHUD();
+            }
             prompt = prompt.replaceAll('$STATS', stats);
         }
         if (prompt.includes('$INVENTORY')) {

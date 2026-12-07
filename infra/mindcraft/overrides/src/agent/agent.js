@@ -9,6 +9,7 @@ import { ActionManager } from './action_manager.js';
 import { NPCContoller } from './npc/controller.js';
 import { MemoryBank } from './memory_bank.js';
 import { registerAdaptiveNav } from './adaptive_nav.js';
+import { registerDecisionEngine } from './decision_engine.js';
 import { SelfPrompter } from './self_prompter.js';
 import convoManager from './conversation.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
@@ -45,6 +46,7 @@ export class Agent {
         this.npc = new NPCContoller(this);
         this.memory_bank = new MemoryBank();
         this.adaptive_nav = registerAdaptiveNav(this);
+        this.decision_engine = registerDecisionEngine(this);
         this.self_prompter = new SelfPrompter(this);
         convoManager.initAgent(this);
         await this.prompter.initExamples();
@@ -68,6 +70,9 @@ export class Agent {
         this.bot = initBot(this.name);
         if (this.adaptive_nav) {
             this.adaptive_nav.attachBot(this.bot);
+        }
+        if (this.decision_engine) {
+            this.decision_engine.attachBot(this.bot);
         }
         
         // Connection Handler
@@ -257,6 +262,18 @@ export class Agent {
     }
 
     async handleMessage(source, message, max_responses=null) {
+        if (this.decision_engine) {
+            return await this.decision_engine.runSerializedTurn(
+                source,
+                message,
+                max_responses,
+                (s, m, mr) => this._handleMessageCore(s, m, mr),
+            );
+        }
+        return await this._handleMessageCore(source, message, max_responses);
+    }
+
+    async _handleMessageCore(source, message, max_responses=null) {
         await this.checkTaskDone();
         if (!source || !message) {
             console.warn('Received empty message from', source);
@@ -301,7 +318,12 @@ export class Agent {
         message = await handleEnglishTranslation(message);
         console.log('received message from', source, ':', message);
 
-        const checkInterrupt = () => this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up || convoManager.responseScheduledFor(source);
+        const checkInterrupt = () => (
+            this.self_prompter.shouldInterrupt(self_prompt) ||
+            this.shut_up ||
+            convoManager.responseScheduledFor(source) ||
+            Boolean(this.decision_engine?.shouldAbortCurrentTurn(self_prompt))
+        );
         
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
         if (behavior_log.length > 0) {
