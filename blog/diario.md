@@ -37,6 +37,25 @@ principal 32/360 com 16 sucessos (50,0%), IC95% [33,6%; 66,4%], custo US$ 0,57.
 p≥0,62) é detectável ainda. O único efeito sólido: runs que falham usam mais
 comandos (58,6 vs 35,0; IC95% da diferença [+9,6; +39,7]).
 
+## 07/12/2026 — Co-op 26.3, System-1 Jev 1.14.0 & 16+ Mecanismos de Inteligência
+
+**Contexto (dado fechado da sessão Co-op de 1h, `MINDCRAFT_ADAPTIVE_MOVE=1`, protocolo `principal` congelado em 59/360 runs).**
+- Sessão cooperativa ao vivo em Minecraft Java Edition `26.3` nativo (`ViaProxy 3.4.14`) com o jogador humano `Renan_kakinho` e o agente `Antigravity`.
+- Pesquisa paralela com 3 subagentes Carbon mapeou arquiteturas cognitivas (*Voyager*, *DEPS*, *GITM*, *JARVIS-1*, *Optimus-1*, *Project Sid / PIANO*), o ecossistema *Baritone / Mineflayer* e *Game AI* clássica (*Dave Mark IAUS*, *Jeff Orkin GOAP*), resultando em **16 mecanismos novos** + **4 correções descobertas em campo** (`b279a27`, `fbfcf64`, `e97dfcb`, `9e2ac4f`, `3b2a1d6`), todos cobertos por `19/19` testes automatizados (`make test`).
+
+**Destaques técnicos e bugs reais capturados em campo.**
+- **Preempção multi-passo (`b279a27`)**: `shouldAbortCurrentTurn` ignorava interrupções humanas quando `self_prompt=false`, fazendo a 2ª fala do parceiro abortar o Passo 1 de `!runPlan`; corrigido com acumulação de missões complementares via probabilidades `P(action)` × `P(redirect)` do **Jev 1.14.0**.
+- **Pacote Carbon-16 (`fbfcf64`)**: Utility AI IAUS de 6 eixos com fator de compensação e histerese `+0.12`; portão GOAP `HARVEST_MIN_TIER`; verificador pós-ação *Voyager State-Delta*; diagnosticador causal *DEPS* na 1ª falha; anti-oscilação `A-B-A-B` (`_coarseSignature` 4×4×4); árvore tecnológica *Optimus-1 HDKG* + hotspots espaciais *AMEP*; memória bipartida resiliente de `1400` chars; logística multi-baú (`chests_by_pos`); purga inteligente de subprodutos; mapa radial de evitação de Creepers/arqueiros no A\* (*Baritone*); *ItemSaver* (`<= 8` usos); *Water-Bucket MLG* a 20 TPS + bloqueio de escudo; cone social de mira (`+35` no A\*) e guarda-costas vetorial do parceiro.
+- **Física de fluidos e colisão de portas (`e97dfcb`, `9e2ac4f`, `3b2a1d6`)**: `useToolOnBlock` batia na borda `rimY=63` ao despejar água na piscina (resolvido mirando na face superior `offset(0.5, 0.98, 0.5)`); e `oak_door` tem `boundingBox === 'block'` no Mineflayer, o que disparava falso sufocamento ao atravessar batentes — restringido estritamente a blocos de gravidade (`sand`/`gravel`/`concrete_powder`) fora de `HomeSanctuary`.
+
+**Métricas verificadas via RCON 3D e `decision_state.json` (07/12/2026 17:54).**
+- **System-1 Jev 1.14.0**: `26/26` chamadas com sucesso (`0` erros, `0` fallbacks), latência EMA **251 ms**, custo acumulado **US\$ 0,0041** (`42.469` in / `5.857` out tokens).
+- **Obras 3D autônomas no mundo Co-op**:
+  - **1º e 2º Andar (`-6..-1, 64..71, 217..222`)**: `16/16` piso, `36/36` laje, `8/8` janelas de vidro, `2/2` camas no 2º andar;
+  - **3º Andar — Mirante Panorâmico (`Y=72..75`)**: `19/19` guarda-corpo, `4` colunas, `19/19` pérgola aérea e `4/4` tochas acesas;
+  - **Piscina Leste (`1..5, 63, 217..222`)**: bacia revestida em pedra e **`12/12` células de água cristalina** (após minerar `iron_ore` em `(15, 14, 198)`, fundir `3 iron_ingot` e craftar `bucket`);
+  - **Cercado do Quintal (`-9..7, 213..224`)**: portão duplo frontal `2/2` instalado + cercamento perimetral ativo (`23/54` postes instalados e subindo).
+
 ## como usar
 
 ```
@@ -44,6 +63,15 @@ make blog-snapshot     # acrescenta um snapshot datado abaixo
 ```
 
 <!-- snapshots automáticos abaixo -->
+
+### 07/12/2026 17:53 — snapshot `principal`
+
+- runs: **59** · sucessos: **28 (47.5%)** · IC95% [35.3%; 60.0%]
+- custo: US$ 0.97 · por run US$ 0.0164 · por sucesso US$ 0.0346
+- por tarefa: iron_pickaxe 13/20 · book 11/20 · flower_pot 4/19
+- por modelo: deepseek 9/15 · luna 8/15 · haiku 6/15 · qwen4 5/14
+- comandos: sucesso 37.2 vs falha 48.5
+
 
 ### 07/12/2026 00:32 — snapshot `principal`
 
