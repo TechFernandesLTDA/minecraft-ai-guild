@@ -3028,24 +3028,22 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         return Math.floor(footBlocks / 2);
     };
 
-    // Helper para descer ao 1º andar se já estiver no 2º andar precisando usar fornalha/bancada/baú
+    // Helper para descer ao 1º andar pela escotilha (-5, 68, 220) se estiver no 2º andar
     const ensureOnFirstFloor = async () => {
         if (bot.entity.position.y < secondY - 0.5) return;
         bot.pathfinder.stop();
         bot.clearControlStates();
         try {
             const mv = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
+            mv.maxDropDown = 4;
             bot.pathfinder.setMovements(mv);
-            await bot.pathfinder.goto(new pf.goals.GoalBlock(ladderX, secondY, ladderZ));
-        } catch {
-            await bot.lookAt(new Vec3(ladderX + 0.5, secondY, ladderZ + 0.5), true);
-            bot.setControlState('forward', true);
-            await new Promise(r => setTimeout(r, 700));
-            bot.clearControlStates();
-        }
+            await bot.pathfinder.goto(new pf.goals.GoalNear(ladderX + 1, secondY, ladderZ, 0.7));
+        } catch {}
+        await bot.lookAt(new Vec3(ladderX + 0.45, oy + 1, ladderZ + 0.5), true);
+        bot.setControlState('forward', true);
         const t0 = Date.now();
-        while (Date.now() - t0 < 3500 && bot.entity.position.y > oy + 0.6) {
-            await new Promise(r => setTimeout(r, 120));
+        while (Date.now() - t0 < 2800 && bot.entity.position.y > oy + 0.6) {
+            await new Promise(r => setTimeout(r, 80));
         }
         bot.clearControlStates();
     };
@@ -3404,20 +3402,34 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
             if (!b || b.boundingBox !== 'block') missingRoof++;
         }
     }
+    let laddersFinal = 0;
+    for (let ly = oy; ly <= oy + 3; ly++) {
+        if (bot.blockAt(new Vec3(ladderX, ly, ladderZ))?.name === 'ladder') laddersFinal++;
+    }
     const finalBeds = countExistingSecondFloorBeds();
 
-    if (missingWalls > 0 || missingRoof > 0 || totalWindowsNow < 8 || finalBeds < 2) {
-        // Desce para o 1º andar para facilitar coleta do que faltar lá fora!
+    if (tempPillarPositions.length > 0) {
+        await ensureOnFirstFloor();
+        for (const tp of tempPillarPositions) {
+            try { await breakBlockAt(bot, tp.x, tp.y, tp.z); } catch {}
+        }
+        await pickupNearbyItems(bot);
+        tempPillarPositions = [];
+    }
+
+    if (missingWalls > 0 || missingRoof > 0 || totalWindowsNow < 8 || finalBeds < 2 || laddersFinal < 4 || torchesUpper < 2) {
         await ensureOnFirstFloor();
         const needed = [];
         if (missingWalls + missingRoof > 0) needed.push(`${missingWalls + missingRoof} more planks (~${Math.ceil((missingWalls + missingRoof) / 4)} logs)`);
         if (totalWindowsNow < 8) needed.push(`${8 - totalWindowsNow} more glass/sand`);
-        if (finalBeds < 2) needed.push(`${2 - finalBeds} more bed(s) (gather wool with !gatherWoolAndSand)`);
+        if (finalBeds < 2) needed.push(`${2 - finalBeds} more bed(s)`);
+        if (laddersFinal < 4) needed.push(`${4 - laddersFinal} ladder(s) (collect 4 acacia_log -> craft planks, sticks & !craftRecipe("ladder", 2))`);
+        if (torchesUpper < 2) needed.push(`${2 - torchesUpper} torch(es) (smelt 1 acacia_log -> charcoal -> !craftRecipe("torch", 1))`);
         log(
             bot,
-            `Second floor partial progress: placed ${wallsPlaced} wall(s) + ${roofPlaced} roof block(s), windows=${totalWindowsNow}/8, beds_upstairs=${finalBeds}/2. Still need: ${needed.join(', ')}. Gather missing items and call !buildSecondFloor again to finish!`
+            `Second floor partial progress: walls_missing=${missingWalls}, roof_missing=${missingRoof}, windows=${totalWindowsNow}/8, beds_upstairs=${finalBeds}/2, ladders=${laddersFinal}/4, torches_upstairs=${torchesUpper}/2. Still need: ${needed.join(', ')}. Gather/craft missing items on ground floor and call !buildSecondFloor again!`
         );
-        return wallsPlaced + roofPlaced + windowsPlaced + laddersPlaced > 0;
+        return wallsPlaced + roofPlaced + windowsPlaced + laddersPlaced > 0 || finalBeds >= 2;
     }
 
     log(
