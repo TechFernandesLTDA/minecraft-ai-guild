@@ -3,7 +3,7 @@ import * as world from "./world.js";
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
-import { getAdaptiveNav, isAdaptiveMoveEnabled, pillarUp as adaptivePillarUp } from "../adaptive_nav.js";
+import { getAdaptiveNav, isAdaptiveMoveEnabled, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -28,7 +28,19 @@ async function equipHighestAttack(bot) {
         weapons = bot.inventory.items().filter(item => item.name.includes('pickaxe') || item.name.includes('shovel'));
     if (weapons.length === 0)
         return;
-    weapons.sort((a, b) => b.attackDamage - a.attackDamage);
+    const rankScore = (item) => {
+        if (typeof item.attackDamage === 'number' && !Number.isNaN(item.attackDamage)) {
+            return item.attackDamage;
+        }
+        const tier = item.name.startsWith('netherite_') ? 8
+            : item.name.startsWith('diamond_') ? 7
+            : item.name.startsWith('iron_') ? 6
+            : item.name.startsWith('stone_') ? 5
+            : item.name.startsWith('golden_') ? 4 : 3;
+        const kindBonus = item.name.includes('sword') ? 0.6 : item.name.includes('axe') ? 0.5 : 0;
+        return tier + kindBonus;
+    };
+    weapons.sort((a, b) => rankScore(b) - rankScore(a));
     let weapon = weapons[0];
     if (weapon)
         await bot.equip(weapon, 'hand');
@@ -357,7 +369,8 @@ export async function attackNearest(bot, mobType, kill=true) {
     bot.modes.pause('cowardice');
     if (mobType === 'drowned' || mobType === 'cod' || mobType === 'salmon' || mobType === 'tropical_fish' || mobType === 'squid')
         bot.modes.pause('self_preservation'); // so it can go underwater. TODO: have an drowning mode so we don't turn off all self_preservation
-    const mob = world.getNearbyEntities(bot, 24).find(entity => entity.name === mobType);
+    const searchRadius = isAdaptiveMoveEnabled() ? 48 : 24;
+    const mob = world.getNearbyEntities(bot, searchRadius).find(entity => entity.name === mobType);
     if (mob) {
         return await attackEntity(bot, mob, kill);
     }
@@ -387,8 +400,13 @@ export async function attackEntity(bot, entity, kill=true) {
         await bot.attack(entity);
     }
     else {
+        const nav = getAdaptiveNav(bot);
+        if (nav) {
+            bot.pathfinder.setMovements(nav.buildMovements(bot, 'non_destructive'));
+        }
+        const trackRadius = nav ? 48 : 24;
         bot.pvp.attack(entity);
-        while (world.getNearbyEntities(bot, 24).includes(entity)) {
+        while (world.getNearbyEntities(bot, trackRadius).includes(entity)) {
             await new Promise(resolve => setTimeout(resolve, 1000));
             if (bot.interrupt_code) {
                 bot.pvp.stop();
@@ -416,15 +434,16 @@ export async function defendSelf(bot, range=9) {
     let enemy = world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), range);
     while (enemy) {
         await equipHighestAttack(bot);
+        const nav = getAdaptiveNav(bot);
         if (bot.entity.position.distanceTo(enemy.position) >= 4 && enemy.name !== 'creeper' && enemy.name !== 'phantom') {
             try {
-                bot.pathfinder.setMovements(new pf.Movements(bot));
+                bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
                 await bot.pathfinder.goto(new pf.goals.GoalFollow(enemy, 3.5), true);
             } catch (err) {/* might error if entity dies, ignore */}
         }
         if (bot.entity.position.distanceTo(enemy.position) <= 2) {
             try {
-                bot.pathfinder.setMovements(new pf.Movements(bot));
+                bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
                 let inverted_goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(enemy, 2));
                 await bot.pathfinder.goto(inverted_goal, true);
             } catch (err) {/* might error if entity dies, ignore */}
@@ -489,14 +508,35 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
 
     const nav = getAdaptiveNav(bot);
     if (nav && bot.collectBlock?.movements) {
-        // Evita cavar túneis para baixo ao coletar madeira/pedra na superfície!
+        // Evita cavar túneis verticais para baixo ou espalhar terra no chão (scaffolding) ao coletar!
         bot.collectBlock.movements.digCost = 8;
         bot.collectBlock.movements.maxDropDown = 3;
+        bot.collectBlock.movements.scafoldingBlocks = [];
+        bot.collectBlock.movements.allow1by1towers = false;
         bot.collectBlock.movements.exclusionAreasStep = [(b) => b?.position ? nav.getStepPenalty(b.position) : 0];
+        bot.collectBlock.movements.exclusionAreasBreak = [(b) => {
+            if (!b?.position || !bot.entity?.position) return 0;
+            const botY = Math.floor(bot.entity.position.y);
+            // Proíbe cavar buraco vertical sob os próprios pés durante collectBlock
+            if (b.position.y < botY - 1) return 100;
+            if (b.position.y < botY && Math.hypot(b.position.x + 0.5 - bot.entity.position.x, b.position.z + 0.5 - bot.entity.position.z) < 1.1) {
+                return 100;
+            }
+            return 0;
+        }];
     }
+
+    const hasExposedFace = (pos) => {
+        for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+            const nb = bot.blockAt(pos.offset(dx, dy, dz));
+            if (nb && (nb.boundingBox === 'empty' || nb.name === 'water')) return true;
+        }
+        return false;
+    };
 
     for (let i=0; i<num; i++) {
         const maxCandidates = (motorFix && blockType === 'clay') ? 24 : 1;
+        let skippedBuried = false;
         let blocks = world.getNearestBlocksWhere(bot, block => {
             if (!blocktypes.includes(block.name)) {
                 return false;
@@ -505,6 +545,10 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 return false;
             }
             if (nav && block.position && nav.getStepPenalty(block.position) >= 60) {
+                return false;
+            }
+            if (nav && block.position && block.position.y < Math.floor(bot.entity.position.y) - 2 && !hasExposedFace(block.position)) {
+                skippedBuried = true;
                 return false;
             }
             if (exclude) {
@@ -532,8 +576,13 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         }
 
         if (blocks.length === 0) {
-            if (collected === 0)
-                log(bot, `No ${blockType} nearby to collect.`);
+            if (collected === 0) {
+                if (skippedBuried) {
+                    log(bot, `No exposed ${blockType} nearby without digging straight down. Use !mineStaircase(6) first to descend in a clean staircase!`);
+                } else {
+                    log(bot, `No ${blockType} nearby to collect.`);
+                }
+            }
             else
                 log(bot, `No more ${blockType} nearby to collect.`);
             break;
@@ -587,8 +636,8 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             if (motorFix) {
                 failedCoords.add(`${block.position.x},${block.position.y},${block.position.z}`);
             }
-            if (nav && block.position) {
-                nav.recordHazard(block.position, 'collect_fail', 30);
+            if (nav && block.position && !bot.interrupt_code && !String(err).includes('PathStopped')) {
+                nav.recordHazard(block.position, 'collect_fail', 22);
             }
             if (err.name === 'NoChests') {
                 log(bot, `Failed to collect ${blockType}: Inventory full, no place to deposit.`);
@@ -837,7 +886,8 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         // too close
         let goal = new pf.goals.GoalNear(targetBlock.position.x, targetBlock.position.y, targetBlock.position.z, 2);
         let inverted_goal = new pf.goals.GoalInvert(goal);
-        bot.pathfinder.setMovements(new pf.Movements(bot));
+        const nav = getAdaptiveNav(bot);
+        bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'parkour_sprint') : new pf.Movements(bot));
         await bot.pathfinder.goto(inverted_goal);
     }
     if (bot.entity.position.distanceTo(targetBlock.position) > 4.5) {
@@ -1111,11 +1161,39 @@ export async function giveToPlayer(bot, itemType, username, num=1) {
         }
         bot.modes.pause('item_collecting');
         bot.modes.pause('elbow_room');
+        bot.modes.pause('unstuck');
+        const hasLineOfSight = (pEnt) => {
+            const eye = bot.entity.position.offset(0, 1.52, 0);
+            const chest = pEnt.position.offset(0, 1.2, 0);
+            for (let i = 1; i <= 7; i++) {
+                const t = i / 8;
+                const sample = new Vec3(
+                    eye.x + (chest.x - eye.x) * t,
+                    eye.y + (chest.y - eye.y) * t,
+                    eye.z + (chest.z - eye.z) * t,
+                ).floored();
+                const blk = bot.blockAt(sample);
+                if (blk && blk.boundingBox === 'block') return false;
+            }
+            return Math.abs(bot.entity.position.y - pEnt.position.y) <= 1.4;
+        };
         try {
-            await goToPlayer(bot, resolvedName, 2.5);
+            await goToPlayer(bot, resolvedName, 2.2);
             player = bot.players?.[resolvedName]?.entity || player;
-            if (bot.entity.position.distanceTo(player.position) < 1.3) {
-                try { await moveAwayFromEntity(bot, player, 2.5); } catch {}
+            if (!hasLineOfSight(player)) {
+                // Se houver muro de terra/parede ou desnível entre os dois, contorna até colar no jogador!
+                await goToPosition(bot, player.position.x, player.position.y, player.position.z, 1);
+                player = bot.players?.[resolvedName]?.entity || player;
+            }
+            if (bot.entity.position.distanceTo(player.position) < 1.5 && hasLineOfSight(player)) {
+                const nav = getAdaptiveNav(bot);
+                if (nav) {
+                    bot.pathfinder.setMovements(nav.buildMovements(bot, 'parkour_sprint'));
+                }
+                try {
+                    const invGoal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(player, 2.3));
+                    await bot.pathfinder.goto(invGoal);
+                } catch {}
             }
             let given = false;
             const onCollect = (collector) => {
@@ -1126,15 +1204,25 @@ export async function giveToPlayer(bot, itemType, username, num=1) {
             };
             bot.on('playerCollect', onCollect);
             try {
+                // Evita que `item_collecting` roube de volta o presente após o fim da ação
+                bot._ignorePickupUntil = Date.now() + 25000;
                 await bot.lookAt(player.position.offset(0, 1.2, 0), true);
                 if (await discard(bot, itemType, num)) {
+                    // Recua ~3.5 blocos imediatamente para não reabsorver o próprio drop
+                    const nav = getAdaptiveNav(bot);
+                    if (nav) {
+                        bot.pathfinder.setMovements(nav.buildMovements(bot, 'parkour_sprint'));
+                    }
+                    try {
+                        const backGoal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(player, 3.8));
+                        await bot.pathfinder.goto(backGoal);
+                    } catch {}
                     const start = Date.now();
-                    while (!given && !bot.interrupt_code && Date.now() - start < 6000) {
-                        await new Promise(resolve => setTimeout(resolve, 300));
+                    while (!given && !bot.interrupt_code && Date.now() - start < 2500) {
+                        await new Promise(resolve => setTimeout(resolve, 250));
                     }
                     if (given) return true;
                     log(bot, `Dropped ${num} ${itemType} right in front of ${resolvedName}.`);
-                    try { await moveAwayFromEntity(bot, player, 4); } catch {}
                     return true;
                 }
             } finally {
@@ -1146,6 +1234,7 @@ export async function giveToPlayer(bot, itemType, username, num=1) {
                 try {
                     bot.modes.unpause('item_collecting');
                     bot.modes.unpause('elbow_room');
+                    bot.modes.unpause('unstuck');
                 } catch {}
             }, 10000);
         }
@@ -1468,72 +1557,6 @@ export async function goToPlayer(bot, username, distance=3) {
      * @example
      * await skills.goToPlayer(bot, "player");
      **/
-    if (isAdaptiveMoveEnabled()) {
-        if (bot.username === username) {
-            log(bot, `You cannot give items to yourself.`);
-            return false;
-        }
-        const inv = world.getInventoryCounts(bot);
-        if (!inv[itemType] || inv[itemType] <= 0) {
-            log(bot, `You don't have any ${itemType} to give.`);
-            return false;
-        }
-        const resolvedName = Object.keys(bot.players || {}).find(k => k.toLowerCase() === username.toLowerCase()) || username;
-        let player = bot.players?.[resolvedName]?.entity;
-        if (!player) {
-            const nav = getAdaptiveNav(bot);
-            const poi = nav?.getPoi(`partner:${resolvedName}`);
-            if (poi) {
-                await goToPosition(bot, poi.x, poi.y, poi.z, 3);
-                player = bot.players?.[resolvedName]?.entity;
-            }
-        }
-        if (!player) {
-            log(bot, `Could not find ${username}.`);
-            return false;
-        }
-        bot.modes.pause('item_collecting');
-        bot.modes.pause('elbow_room');
-        try {
-            await goToPlayer(bot, resolvedName, 2.5);
-            player = bot.players?.[resolvedName]?.entity || player;
-            if (bot.entity.position.distanceTo(player.position) < 1.3) {
-                try { await moveAwayFromEntity(bot, player, 2.5); } catch {}
-            }
-            let given = false;
-            const onCollect = (collector) => {
-                if (collector?.username?.toLowerCase() === resolvedName.toLowerCase()) {
-                    log(bot, `${resolvedName} received ${itemType}.`);
-                    given = true;
-                }
-            };
-            bot.on('playerCollect', onCollect);
-            try {
-                await bot.lookAt(player.position.offset(0, 1.2, 0), true);
-                if (await discard(bot, itemType, num)) {
-                    const start = Date.now();
-                    while (!given && !bot.interrupt_code && Date.now() - start < 6000) {
-                        await new Promise(resolve => setTimeout(resolve, 300));
-                    }
-                    if (given) return true;
-                    log(bot, `Dropped ${num} ${itemType} right in front of ${resolvedName}.`);
-                    try { await moveAwayFromEntity(bot, player, 4); } catch {}
-                    return true;
-                }
-            } finally {
-                bot.removeListener('playerCollect', onCollect);
-            }
-            return false;
-        } finally {
-            setTimeout(() => {
-                try {
-                    bot.modes.unpause('item_collecting');
-                    bot.modes.unpause('elbow_room');
-                } catch {}
-            }, 10000);
-        }
-    }
-
     if (bot.username === username) {
         log(bot, `You are already at ${username}.`);
         return true;
@@ -1548,9 +1571,9 @@ export async function goToPlayer(bot, username, distance=3) {
     bot.modes.pause('cowardice');
     const resolvedName = Object.keys(bot.players || {}).find(k => k.toLowerCase() === username.toLowerCase()) || username;
     let player = bot.players?.[resolvedName]?.entity;
-    if (!player) {
-        const nav = getAdaptiveNav(bot);
-        const poi = nav?.getPoi(`partner:${resolvedName}`);
+    const nav = getAdaptiveNav(bot);
+    if (!player && nav) {
+        const poi = nav.getPoi(`partner:${resolvedName}`);
         if (poi) {
             await goToPosition(bot, poi.x, poi.y, poi.z, distance);
             player = bot.players?.[resolvedName]?.entity;
@@ -1562,9 +1585,14 @@ export async function goToPlayer(bot, username, distance=3) {
     }
 
     distance = Math.max(distance, 0.5);
-    const goal = new pf.goals.GoalFollow(player, distance);
-
-    await goToGoal(bot, goal);
+    if (nav && bot.entity.position.distanceTo(player.position) > 20) {
+        await nav.navigateWaypoints(bot, player.position.x, player.position.y, player.position.z, Math.max(2, distance));
+        player = bot.players?.[resolvedName]?.entity || player;
+    }
+    if (bot.entity.position.distanceTo(player.position) > distance + 1) {
+        const goal = new pf.goals.GoalFollow(player, distance);
+        await goToGoal(bot, goal);
+    }
 
     log(bot, `You have reached ${resolvedName}.`);
     return true;
@@ -1580,12 +1608,14 @@ export async function followPlayer(bot, username, distance=4) {
      * @example
      * await skills.followPlayer(bot, "player");
      **/
-    let player = bot.players[username].entity
+    const resolvedName = Object.keys(bot.players || {}).find(k => k.toLowerCase() === username.toLowerCase()) || username;
+    let player = bot.players?.[resolvedName]?.entity;
     if (!player)
         return false;
 
-    const move = new pf.Movements(bot);
-    move.digCost = 10;
+    const nav = getAdaptiveNav(bot);
+    const move = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
+    if (!nav) move.digCost = 10;
     bot.pathfinder.setMovements(move);
     let doorCheckInterval = startDoorInterval(bot);
 
@@ -1706,7 +1736,8 @@ export async function avoidEnemies(bot, distance=16) {
     while (enemy) {
         const follow = new pf.goals.GoalFollow(enemy, distance+1); // move a little further away
         const inverted_goal = new pf.goals.GoalInvert(follow);
-        bot.pathfinder.setMovements(new pf.Movements(bot));
+        const nav = getAdaptiveNav(bot);
+        bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
         bot.pathfinder.setGoal(inverted_goal, true);
         await new Promise(resolve => setTimeout(resolve, 500));
         enemy = world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), distance);
@@ -2162,6 +2193,19 @@ export async function digDown(bot, distance = 10) {
      * @example
      * await skills.digDown(bot, 10);
      **/
+    if (isAdaptiveMoveEnabled() && distance >= 2) {
+        // Verifica se NÃO estamos em cima de um pilar 1x1 isolado; em terreno normal,
+        // cava sempre em escada caminhável (pedido direto do parceiro humano!).
+        const p = bot.entity.position.floored();
+        let solidSides = 0;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const sideFloor = bot.blockAt(p.offset(dx, -1, dz));
+            if (sideFloor && sideFloor.boundingBox === 'block') solidSides++;
+        }
+        if (solidSides >= 2) {
+            return await mineStaircase(bot, distance);
+        }
+    }
 
     let start_block_pos = bot.blockAt(bot.entity.position).position;
     for (let i = 1; i <= distance; i++) {
@@ -2243,6 +2287,110 @@ export async function pillarUp(bot, height=3) {
     }
     log(bot, `Could not pillar up (make sure you have dirt, cobblestone, or planks in inventory).`);
     return false;
+}
+
+export async function mineStaircase(bot, depth = 6) {
+    const startY = Math.floor(bot.entity.position.y);
+    bot.modes.pause('unstuck');
+    const { descended, reason } = await adaptiveStaircaseDown(bot, depth);
+    const endY = Math.floor(bot.entity.position.y);
+    if (descended > 0) {
+        const suffix = reason === 'ok' ? '' : ` (stopped safely due to ${reason})`;
+        log(bot, `Dug walkable staircase down ${descended} steps (y=${startY} -> y=${endY})${suffix}. Entrance saved as 'mine_entrance'.`);
+        return true;
+    }
+    log(bot, `Could not dig staircase here (${reason}). Try moving a few blocks away to solid ground first.`);
+    return false;
+}
+
+export async function buildSimpleHouse(bot, wallBlock = 'oak_planks', x = null, y = null, z = null, width = 5, length = 5, height = 3) {
+    /**
+     * Constrói de forma idempotente uma casa simples oca (`width` x `length` x `height`)
+     * com vão de porta frontal, nivelamento básico de fundação em declives e teto plano.
+     * Se faltar material no inventário, para com segurança informando quantos blocos faltam.
+     **/
+    const w = Math.max(4, Math.min(9, Math.floor(width)));
+    const l = Math.max(4, Math.min(9, Math.floor(length)));
+    const h = Math.max(3, Math.min(5, Math.floor(height)));
+
+    let ox = x != null ? Math.floor(x) : Math.floor(bot.entity.position.x) + 2;
+    let oy = y != null ? Math.floor(y) : Math.floor(bot.entity.position.y);
+    let oz = z != null ? Math.floor(z) : Math.floor(bot.entity.position.z) + 2;
+
+    const doorCols = w >= 6
+        ? new Set([ox + Math.floor(w / 2) - 1, ox + Math.floor(w / 2)])
+        : new Set([ox + Math.floor(w / 2)]);
+    const doorX = ox + Math.floor(w / 2);
+    const doorZ = oz;
+
+    // Ordem contínua de perímetro para cada camada de parede (sempre há bloco vizinho de apoio!)
+    const perimeterOffsets = [];
+    for (let dx = 0; dx < w; dx++) perimeterOffsets.push([dx, 0]);
+    for (let dz = 1; dz < l; dz++) perimeterOffsets.push([w - 1, dz]);
+    for (let dx = w - 2; dx >= 0; dx--) perimeterOffsets.push([dx, l - 1]);
+    for (let dz = l - 2; dz >= 1; dz--) perimeterOffsets.push([0, dz]);
+
+    const blueprint = [];
+    for (let dy = 0; dy < h; dy++) {
+        for (const [dx, dz] of perimeterOffsets) {
+            if (doorCols.has(ox + dx) && oz + dz === doorZ && dy < 2) continue;
+            blueprint.push(new Vec3(ox + dx, oy + dy, oz + dz));
+        }
+    }
+    // Teto plano em dy = h varrendo a partir das bordas apoiadas nas paredes
+    for (let dx = 0; dx < w; dx++) {
+        for (let dz = 0; dz < l; dz++) {
+            blueprint.push(new Vec3(ox + dx, oy + h, oz + dz));
+        }
+    }
+
+    bot.modes.pause('unstuck');
+    bot.modes.pause('item_collecting');
+
+    // Fundação leve sob o perímetro caso haja degrau descendente de 1-2 blocos
+    for (const [dx, dz] of perimeterOffsets) {
+        if (bot.interrupt_code) break;
+        const under = new Vec3(ox + dx, oy - 1, oz + dz);
+        const ub = bot.blockAt(under);
+        if (ub && ub.boundingBox !== 'block') {
+            const inv = world.getInventoryCounts(bot);
+            const foundationMat = inv.cobblestone > 0 ? 'cobblestone' : inv.dirt > 0 ? 'dirt' : inv[wallBlock] > 0 ? wallBlock : null;
+            if (foundationMat) {
+                try { await placeBlock(bot, foundationMat, under.x, under.y, under.z); } catch {}
+            }
+        }
+    }
+
+    let alreadyThere = 0;
+    let placedNow = 0;
+    for (let idx = 0; idx < blueprint.length; idx++) {
+        if (bot.interrupt_code) break;
+        const p = blueprint[idx];
+        const cur = bot.blockAt(p);
+        if (cur && cur.name === wallBlock) {
+            alreadyThere++;
+            continue;
+        }
+        const invCount = world.getInventoryCounts(bot)[wallBlock] || 0;
+        if (invCount <= 0) {
+            const remaining = blueprint.length - (alreadyThere + placedNow);
+            log(bot, `Built ${placedNow} new ${wallBlock} (${alreadyThere + placedNow}/${blueprint.length} total) at (${ox}, ${oy}, ${oz}). Stopped: need ${remaining} more ${wallBlock} to finish the ${w}x${l}x${h} house.`);
+            return placedNow > 0;
+        }
+        try {
+            const ok = await placeBlock(bot, wallBlock, p.x, p.y, p.z);
+            if (ok || bot.blockAt(p)?.name === wallBlock) {
+                placedNow++;
+            }
+        } catch {}
+    }
+
+    // Sai pela frente da porta ao concluir
+    try {
+        await goToPosition(bot, doorX, oy, doorZ - 2, 1);
+    } catch {}
+    log(bot, `Finished building ${w}x${l}x${h} house with ${wallBlock} at (${ox}, ${oy}, ${oz}) (${alreadyThere + placedNow}/${blueprint.length} blocks in place, doorway at ${doorX}, ${oy}, ${doorZ}).`);
+    return true;
 }
 
 export async function useToolOn(bot, toolName, targetName) {

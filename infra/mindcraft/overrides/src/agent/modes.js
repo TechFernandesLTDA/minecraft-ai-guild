@@ -90,6 +90,13 @@ const modes_list = [
                 say(agent, 'I\'m dying!');
                 execute(this, agent, async () => {
                     await skills.moveAway(bot, 20);
+                    if (getAdaptiveNav(bot) && bot.food < 20) {
+                        const foods = ['cooked_porkchop', 'cooked_beef', 'bread', 'cooked_mutton', 'apple', 'porkchop', 'beef', 'mutton'];
+                        const food = bot.inventory.items().find(it => foods.includes(it.name));
+                        if (food) {
+                            try { await skills.consume(bot, food.name); } catch {}
+                        }
+                    }
                 });
             }
             else if (agent.isIdle()) {
@@ -181,6 +188,18 @@ const modes_list = [
         update: async function (agent) {
             const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
+                if (getAdaptiveNav(agent.bot)) {
+                    const hasWeapon = agent.bot.inventory.items().some(
+                        it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
+                    );
+                    if (agent.bot.health < 10 || !hasWeapon || enemy.name === 'creeper') {
+                        say(agent, `Evitando ${enemy.name} (sem arma ou vida baixa)!`);
+                        execute(this, agent, async () => {
+                            await skills.avoidEnemies(agent.bot, 22);
+                        });
+                        return;
+                    }
+                }
                 say(agent, `Fighting ${enemy.name}!`);
                 execute(this, agent, async () => {
                     await skills.defendSelf(agent.bot, 8);
@@ -215,7 +234,20 @@ const modes_list = [
         prev_item: null,
         noticed_at: -1,
         update: async function (agent) {
-            let item = world.getNearestEntityWhere(agent.bot, entity => entity.name === 'item', 8);
+            if (getAdaptiveNav(agent.bot) && agent.bot._ignorePickupUntil && Date.now() < agent.bot._ignorePickupUntil) {
+                this.noticed_at = -1;
+                return;
+            }
+            let item = world.getNearestEntityWhere(agent.bot, entity => {
+                if (entity.name !== 'item') return false;
+                if (getAdaptiveNav(agent.bot)) {
+                    const nearPartner = Object.values(agent.bot.entities || {}).some(
+                        e => e.type === 'player' && e.username !== agent.bot.username && e.position.distanceTo(entity.position) < 2.3
+                    );
+                    if (nearPartner) return false;
+                }
+                return true;
+            }, 8);
             let empty_inv_slots = agent.bot.inventory.emptySlotCount();
             if (item && item !== this.prev_item && await world.isClearPath(agent.bot, item) && empty_inv_slots > 1) {
                 if (this.noticed_at === -1) {

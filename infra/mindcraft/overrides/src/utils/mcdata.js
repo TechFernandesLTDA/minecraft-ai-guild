@@ -309,7 +309,8 @@ export function getSmeltingFuel(bot) {
     let fuel = bot.inventory.items().find(i => i.name === 'coal' || i.name === 'charcoal' || i.name === 'blaze_rod')
     if (fuel)
         return fuel;
-    fuel = bot.inventory.items().find(i => i.name.includes('log') || i.name.includes('planks'))
+    // Prefere planks antes de log para não consumir toras quando assando madeira para fazer charcoal
+    fuel = bot.inventory.items().find(i => i.name.includes('planks')) || bot.inventory.items().find(i => i.name.includes('log'))
     if (fuel)
         return fuel;
     return bot.inventory.items().find(i => i.name === 'coal_block' || i.name === 'lava_bucket');

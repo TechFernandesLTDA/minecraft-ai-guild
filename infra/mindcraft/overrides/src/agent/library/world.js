@@ -1,12 +1,13 @@
 import pf from 'mineflayer-pathfinder';
 import * as mc from '../../utils/mcdata.js';
+import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
 
 
 export function getNearestFreeSpace(bot, size=1, distance=8) {
     /**
      * Get the nearest empty space with solid blocks beneath it of the given size.
      **/
-    if (process.env.MINDCRAFT_ADAPTIVE_MOVE === '1' || process.env.MINDCRAFT_MOTOR_FIX === '1') {
+    if (isAdaptiveMoveEnabled() || process.env.MINDCRAFT_MOTOR_FIX === '1') {
         const replaceable = new Set([
             'air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'fern', 'large_fern', 'dead_bush', 'snow',
         ]);
@@ -195,7 +196,21 @@ export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
      * @example
      * let waterBlocks = world.getNearestBlocksWhere(bot, block => block.name === 'water', 16, 10);
      **/
-    let positions = bot.findBlocks({matching: predicate, maxDistance: distance, count: count});
+    const adaptiveSurface = isAdaptiveMoveEnabled() && bot?.entity?.position && bot.entity.position.y >= 58;
+    const fetchCount = adaptiveSurface ? Math.max(count, 48) : count;
+    let positions = bot.findBlocks({matching: predicate, maxDistance: distance, count: fetchCount});
+    if (adaptiveSurface && positions.length > 1) {
+        const botPos = bot.entity.position;
+        positions.sort((a, b) => {
+            const blkA = bot.blockAt(a);
+            const name = blkA?.name || '';
+            const isOre = name.includes('_ore') || name === 'ancient_debris';
+            const penA = (!isOre && a.y < botPos.y - 12) ? 80 : Math.abs(a.y - botPos.y) * 0.6;
+            const penB = (!isOre && b.y < botPos.y - 12) ? 80 : Math.abs(b.y - botPos.y) * 0.6;
+            return (botPos.distanceTo(a) + penA) - (botPos.distanceTo(b) + penB);
+        });
+        positions = positions.slice(0, count);
+    }
     let blocks = positions.map(position => bot.blockAt(position));
     return blocks;
 }

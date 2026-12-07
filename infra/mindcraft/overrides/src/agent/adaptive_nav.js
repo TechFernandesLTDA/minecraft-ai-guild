@@ -89,19 +89,33 @@ function sleep(ms) {
  * (corrige o bug em que `bot.pathfinder.getPathTo` parava em 40ms com `status === 'partial'`).
  */
 export function computePathWithinBudget(bot, movements, goal, budgetMs = 220) {
-    const started = performance.now();
-    const gen = bot.pathfinder.getPathFromTo(movements, goal, { timeout: budgetMs, tickTimeout: budgetMs });
-    let last = null;
-    while (performance.now() - started <= budgetMs + 15) {
-        const step = gen.next();
-        if (step.value && step.value.result) {
-            last = step.value.result;
+    try {
+        if (!bot?.entity?.position) {
+            return { status: 'noPath', path: [], cost: Infinity };
         }
-        if (step.done || (last && last.status !== 'partial')) {
-            break;
+        if (movements.updateLavaAvoidance) {
+            movements.updateLavaAvoidance();
         }
+        const started = performance.now();
+        const gen = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, {
+            timeout: budgetMs,
+            tickTimeout: budgetMs,
+        });
+        let last = null;
+        while (performance.now() - started <= budgetMs + 20) {
+            const step = gen.next();
+            if (step.value && step.value.result) {
+                last = step.value.result;
+            }
+            if (step.done || (last && last.status !== 'partial')) {
+                break;
+            }
+        }
+        return last || { status: 'timeout', path: [], cost: Infinity };
+    } catch (err) {
+        console.warn('[AdaptiveNav] Erro em computePathWithinBudget:', err.message);
+        return { status: 'error', path: [], cost: Infinity };
     }
-    return last || { status: 'timeout', path: [], cost: Infinity };
 }
 
 export async function pillarUp(bot, height = 3) {
@@ -152,6 +166,136 @@ export async function pillarUp(bot, height = 3) {
         }
     }
     return climbed;
+}
+
+export async function staircaseDown(bot, depth = 6) {
+    /**
+     * Cava uma escadaria caminhável 1x3 (pé-direito de 3 blocos para subir/descer a pé sem
+     * bater a cabeça), verificando lava, água e cavernas abertas a cada degrau e salvando
+     * `mine_entrance` no `AdaptiveNavigator` para retorno limpo sem precisar de `pillarUp`.
+     **/
+    const steps = Math.max(1, Math.min(24, Math.floor(depth)));
+    bot.pathfinder.stop();
+    bot.clearControlStates();
+
+    const startPos = bot.entity.position.floored();
+    const nav = getAdaptiveNav(bot);
+    if (nav) {
+        nav.notePoi('mine_entrance', startPos);
+    }
+
+    // Escolhe a direção cardeal mais sólida e longe de água/lava/construções
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let bestDir = dirs[0];
+    let bestScore = -Infinity;
+    for (const [dx, dz] of dirs) {
+        let score = 0;
+        for (let k = 1; k <= 4; k++) {
+            for (let dy = -k - 1; dy <= 1; dy++) {
+                const b = bot.blockAt(startPos.offset(dx * k, dy, dz * k));
+                if (!b) continue;
+                if (b.name === 'lava' || b.name === 'water') score -= 50;
+                if (b.name.includes('planks') || b.name === 'crafting_table' || b.name === 'furnace' || b.name === 'chest') {
+                    score -= 40;
+                }
+                if (dy <= -k && b.boundingBox === 'block') score += 4;
+            }
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            bestDir = [dx, dz];
+        }
+    }
+
+    const [dx, dz] = bestDir;
+    let descended = 0;
+
+    for (let s = 0; s < steps; s++) {
+        if (bot.interrupt_code) break;
+        const cur = bot.entity.position.floored();
+        const stepPos = cur.offset(dx, -1, dz);
+        const floorBelow = bot.blockAt(cur.offset(dx, -2, dz));
+
+        if (!floorBelow) {
+            return { descended, reason: 'open_cave_below' };
+        }
+        if (floorBelow.name === 'lava' || floorBelow.name === 'water') {
+            return { descended, reason: floorBelow.name };
+        }
+        if (floorBelow.boundingBox !== 'block') {
+            return { descended, reason: 'open_cave_below' };
+        }
+
+        // Checa blocos adjacentes ao degrau contra inundação de lava/água
+        let liquidHazard = null;
+        for (const [ox, oy, oz] of [
+            [dx, 1, dz], [dx, 0, dz], [dx, -1, dz],
+            [dx * 2, 0, dz * 2], [dx * 2, -1, dz * 2],
+            [dx + dz, -1, dz + dx], [dx - dz, -1, dz - dx],
+        ]) {
+            const nb = bot.blockAt(cur.offset(ox, oy, oz));
+            if (nb && (nb.name === 'lava' || nb.name === 'water')) {
+                liquidHazard = nb.name;
+                break;
+            }
+        }
+        if (liquidHazard) {
+            return { descended, reason: liquidHazard };
+        }
+
+        // Abre pé-direito de 3 blocos: acima da cabeça atual + coluna frontal (1, 0, -1)
+        const targets = [
+            cur.offset(0, 2, 0),
+            cur.offset(dx, 1, dz),
+            cur.offset(dx, 0, dz),
+            stepPos,
+        ];
+        for (const tp of targets) {
+            if (bot.interrupt_code) break;
+            const blk = bot.blockAt(tp);
+            if (!blk || blk.boundingBox === 'empty' || blk.name === 'air' || blk.name === 'cave_air') continue;
+            if (!blk.diggable || blk.name === 'bedrock') {
+                return { descended, reason: `unbreakable_${blk.name}` };
+            }
+            await bot.tool.equipForBlock(blk);
+            const heldId = bot.heldItem ? bot.heldItem.type : null;
+            if (!blk.canHarvest(heldId)) {
+                return { descended, reason: `need_better_pickaxe_for_${blk.name}` };
+            }
+            try {
+                await bot.dig(blk, true);
+            } catch {
+                return { descended, reason: `dig_failed_${blk.name}` };
+            }
+        }
+
+        // Avança suavemente para o centro do novo degrau
+        const destCenter = stepPos.offset(0.5, 0, 0.5);
+        await bot.lookAt(destCenter.offset(0, 1.0, 0), true);
+        bot.setControlState('forward', true);
+        const t0 = Date.now();
+        while (Date.now() - t0 < 1200 && !bot.interrupt_code) {
+            await sleep(50);
+            if (Math.hypot(bot.entity.position.x - destCenter.x, bot.entity.position.z - destCenter.z) < 0.42) {
+                break;
+            }
+        }
+        bot.clearControlStates();
+        await sleep(100);
+        if (bot.entity.position.y <= cur.y - 0.5) {
+            descended++;
+        } else {
+            // Fallback curto via pathfinder para alinhar no degrau
+            try {
+                bot.pathfinder.setMovements(new pf.Movements(bot));
+                await bot.pathfinder.goto(new pf.goals.GoalBlock(stepPos.x, stepPos.y, stepPos.z));
+                descended++;
+            } catch {
+                break;
+            }
+        }
+    }
+    return { descended, reason: 'ok' };
 }
 
 export async function swimShoreEscape(bot, maxMs = 4500) {
@@ -317,6 +461,47 @@ export class AdaptiveNavigator {
                 this.recordHazard(bot.entity.position, `path_${reason}`, 24);
             }
         });
+
+        // SmartToolManager: impede cavar terra/areia/folhas com picareta/machado/espada
+        // quando faltar a ferramenta própria daquele material (bug do mineflayer-tool onde
+        // digTime(dirt, hand) === digTime(dirt, pickaxe) mantinha a picareta equipada!).
+        const patchToolPlugin = () => {
+            if (!bot.tool || bot.tool._adaptivePatched) return;
+            bot.tool._adaptivePatched = true;
+            const origEquip = bot.tool.equipForBlock.bind(bot.tool);
+            const durableSuffixes = ['_pickaxe', '_axe', '_shovel', '_sword', '_hoe', 'shears'];
+            const isDurableTool = (name) => name && durableSuffixes.some(s => name.endsWith(s) || name === s);
+            const matchesMaterial = (mat, name) => {
+                if (!mat || !name) return false;
+                if (mat.includes('pickaxe')) return name.endsWith('_pickaxe');
+                if (mat.includes('shovel')) return name.endsWith('_shovel');
+                if (mat.includes('axe')) return name.endsWith('_axe') && !name.endsWith('_pickaxe');
+                if (mat.includes('hoe')) return name.endsWith('_hoe');
+                return false;
+            };
+            bot.tool.equipForBlock = async (block, options = {}, cb) => {
+                await origEquip(block, options, cb);
+                try {
+                    const held = bot.heldItem;
+                    const mat = block?.material || '';
+                    if (held && isDurableTool(held.name) && !matchesMaterial(mat, held.name)) {
+                        // Verifica se realmente não há ganho de velocidade sobre a mão vazia
+                        const tHeld = bot.tool.getDigTime(block, held);
+                        const tHand = bot.tool.getDigTime(block, null);
+                        if (tHeld >= tHand) {
+                            const filler = bot.inventory.items().find(it => !isDurableTool(it.name));
+                            if (filler) {
+                                await bot.equip(filler, 'hand');
+                            } else if (bot.inventory.emptySlotCount() >= 1) {
+                                await bot.unequip('hand');
+                            }
+                        }
+                    }
+                } catch {}
+            };
+        };
+        patchToolPlugin();
+        bot.once('spawn', patchToolPlugin);
     }
 
     // --------------------------------------------------------- Hazards & POIs
@@ -344,16 +529,26 @@ export class AdaptiveNavigator {
 
     getStepPenalty(pos) {
         if (!pos) return 0;
+        // Jamais penaliza a célula imediata onde o próprio bot está pisando,
+        // caso contrário o A* fica impedido de dar o primeiro passo para sair!
+        const bp = this.bot?.entity?.position;
+        if (bp && Math.hypot(pos.x - bp.x, pos.y - bp.y, pos.z - bp.z) < 2.2) {
+            return 0;
+        }
         const hazards = this._worldMem().hazards;
         const cx = Math.floor(pos.x) >> 1;
         const cy = Math.floor(pos.y) >> 1;
         const cz = Math.floor(pos.z) >> 1;
-        let total = hazards[`${cx},${cy},${cz}`]?.penalty || 0;
+        const center = hazards[`${cx},${cy},${cz}`];
+        let total = center?.penalty || 0;
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const n = hazards[`${cx + dx},${cy},${cz + dz}`];
-            if (n) total += Math.round(n.penalty * 0.35);
+            if (n) total += Math.round(n.penalty * 0.2);
         }
-        return total >= 95 ? 1000 : total;
+        if (center?.kind === 'death' && total >= 110) {
+            return 1000;
+        }
+        return Math.min(80, total);
     }
 
     notePoi(name, pos, extra = {}) {
@@ -442,6 +637,25 @@ export class AdaptiveNavigator {
                 const found = bot.findBlock({ matching: b => b && b.name === station, maxDistance: 20 });
                 if (found) this.notePoi(station, found.position);
             }
+            // Auto-equipa armadura ou escudo presentes na mochila quando ocioso/seguro
+            if (this.agent?.isIdle?.() && bot.inventory) {
+                const armorSlots = [
+                    { suffix: '_helmet', dest: 'head', slotIdx: 5 },
+                    { suffix: '_chestplate', dest: 'torso', slotIdx: 6 },
+                    { suffix: '_leggings', dest: 'legs', slotIdx: 7 },
+                    { suffix: '_boots', dest: 'feet', slotIdx: 8 },
+                    { suffix: 'shield', dest: 'off-hand', slotIdx: 45 },
+                ];
+                for (const { suffix, dest, slotIdx } of armorSlots) {
+                    if (!bot.inventory.slots[slotIdx]) {
+                        const piece = bot.inventory.items().find(it => it.name.endsWith(suffix) || it.name === suffix);
+                        if (piece) {
+                            bot.equip(piece, dest).catch(() => {});
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         if (now - this._lastDecay >= 45000) {
@@ -455,14 +669,14 @@ export class AdaptiveNavigator {
     }
 
     // --------------------------------------------------- Movements & Seletor
-    buildMovements(bot, strategyName) {
+    buildMovements(bot, strategyName, targetVec = null) {
         const m = new pf.Movements(bot);
         const glassId = mc.getBlockId('glass');
         const paneId = mc.getBlockId('glass_pane');
         if (glassId) m.blocksCantBreak.add(glassId);
         if (paneId) m.blocksCantBreak.add(paneId);
 
-        m.maxDropDown = 3; // evita dano de queda (>3 blocos) e cair em valas fundas
+        m.maxDropDown = 4; // permite descer degraus naturais sem sofrer dano severo
         m.infiniteLiquidDropdownDistance = false;
         m.exclusionAreasStep.push((block) => block?.position ? this.getStepPenalty(block.position) : 0);
 
@@ -474,12 +688,28 @@ export class AdaptiveNavigator {
             m.allow1by1towers = false;
             m.liquidCost = 10;
         } else if (strategyName === 'non_destructive') {
-            m.canDig = false;
+            // Prioriza contornar a pé (digCost alto), mas permite limpar folhas/grama/terra
+            // leve no caminho para nunca travar em florestas ou desníveis de 1 bloco,
+            // proibindo quebrar blocos construídos ou cavar túneis para baixo.
+            m.canDig = true;
+            m.digCost = 14;
             m.allowSprinting = true;
-            m.allowParkour = false;
+            m.allowParkour = true;
             m.scafoldingBlocks = [];
             m.allow1by1towers = false;
             m.liquidCost = 8;
+            const botY = Math.floor(bot.entity.position.y);
+            m.exclusionAreasBreak.push((block) => {
+                if (!block) return 0;
+                const name = block.name || '';
+                const softNatural = (
+                    name.includes('leaves') || name.includes('vine') ||
+                    name === 'dirt' || name === 'grass_block' || name === 'sand' || name === 'gravel' || name === 'snow'
+                );
+                if (!softNatural) return 100;
+                if (block.position && block.position.y < botY) return 100;
+                return 0;
+            });
         } else if (strategyName === 'swim_surface') {
             m.canDig = false;
             m.allowSprinting = false;
@@ -488,22 +718,32 @@ export class AdaptiveNavigator {
             m.allow1by1towers = false;
             m.liquidCost = 2;
         } else {
-            // `dig_step`: só cava blocos que o bot tem ferramenta para colher rápido,
-            // e evita cavar para baixo se estiver na superfície indo para alvo superficial!
+            // `dig_step`: cava apenas blocos colhíveis com as ferramentas atuais e
+            // evita cavar buracos verticais sob os pés quando o destino está na superfície.
             m.canDig = true;
             m.digCost = 4;
-            m.placeCost = 2.5;
-            m.allowParkour = false;
+            m.placeCost = 20;
+            m.scafoldingBlocks = [];
+            m.allow1by1towers = false;
+            m.allowParkour = true;
             m.allowSprinting = true;
             m.liquidCost = 12;
             const botY = Math.floor(bot.entity.position.y);
+            const goingDeep = targetVec && targetVec.y < botY - 4;
             m.exclusionAreasBreak.push((block) => {
                 if (!block) return 0;
+                const name = block.name || '';
+                if (
+                    name.includes('planks') || name.includes('door') ||
+                    name === 'crafting_table' || name === 'furnace' || name === 'chest'
+                ) {
+                    return 100;
+                }
                 const best = bot.pathfinder.bestHarvestTool(block);
                 const itemId = best ? best.type : null;
                 if (!block.canHarvest(itemId)) return 100;
-                if (block.position && block.position.y < botY && botY >= 60) {
-                    // Evita o bug de "cavar túnel para baixo" na superfície
+                if (!goingDeep && block.position && block.position.y < botY - 1 && botY >= 58) {
+                    // Evita o bug de "cavar túnel para baixo" na superfície, mas permite degrau y >= botY - 1
                     return 100;
                 }
                 return 0;
@@ -573,9 +813,9 @@ export class AdaptiveNavigator {
         const candidates = this.rankStrategies(ctx);
 
         let chosen = candidates[candidates.length - 1];
-        let chosenMovements = this.buildMovements(bot, chosen);
+        let chosenMovements = this.buildMovements(bot, chosen, targetVec);
         for (const strat of candidates) {
-            const mov = this.buildMovements(bot, strat);
+            const mov = this.buildMovements(bot, strat, targetVec);
             const probe = computePathWithinBudget(bot, mov, goal, strat === 'dig_step' ? 280 : 180);
             if (probe.status === 'success') {
                 chosen = strat;
@@ -584,8 +824,8 @@ export class AdaptiveNavigator {
             }
         }
 
-        bot.pathfinder.thinkTimeout = 3500;
-        bot.pathfinder.tickTimeout = 25;
+        bot.pathfinder.thinkTimeout = 4500;
+        bot.pathfinder.tickTimeout = 30;
         bot.pathfinder.setMovements(chosenMovements);
 
         let floatInterval = null;
@@ -605,7 +845,7 @@ export class AdaptiveNavigator {
             return true;
         } catch (err) {
             if (err && (err.name === 'Timeout' || String(err.message).includes('Took to long'))) {
-                this.recordHazard(bot.entity.position, 'path_timeout', 22);
+                this.recordHazard(bot.entity.position, 'path_timeout', 20);
             }
             throw err;
         } finally {
@@ -652,13 +892,25 @@ export class AdaptiveNavigator {
             const dz = target.z - pos.z;
             const dist2D = Math.hypot(dx, dz);
 
-            if (dist2D <= 20) {
+            if (dist2D <= 22) {
                 try {
                     await this.executeGoalSmart(bot, new pf.goals.GoalNear(x, y, z, minDistance), target);
-                    return bot.entity.position.distanceTo(target) <= minDistance + 1.5;
-                } catch {
-                    return bot.entity.position.distanceTo(target) <= minDistance + 1.5;
+                    if (bot.entity.position.distanceTo(target) <= minDistance + 1.5) return true;
+                } catch (err) {
+                    console.warn(`[AdaptiveNav] Falha no trecho final (${Math.round(dist2D)}m): ${err?.message || err}`);
                 }
+                if (bot.entity.position.distanceTo(target) <= minDistance + 1.5) return true;
+                // Se travou na aproximação direta curta, faz 1 contorno lateral de 10 blocos antes de desistir
+                const sideAng = Math.atan2(dz, dx) + (hops % 2 === 0 ? Math.PI / 3 : -Math.PI / 3);
+                const sx = pos.x + Math.cos(sideAng) * 10;
+                const sz = pos.z + Math.sin(sideAng) * 10;
+                const sy = this._findWalkableSurfaceY(bot, sx, sz, pos.y);
+                hops++;
+                try {
+                    await this.executeGoalSmart(bot, new pf.goals.GoalNear(sx, sy, sz, 2), new Vec3(sx, sy, sz));
+                    await this.executeGoalSmart(bot, new pf.goals.GoalNear(x, y, z, minDistance), target);
+                } catch {}
+                return bot.entity.position.distanceTo(target) <= minDistance + 1.5;
             }
 
             // Escolhe waypoint a ~18 blocos desviando de células com hazards
@@ -688,11 +940,12 @@ export class AdaptiveNavigator {
             const beforeHop = bot.entity.position.clone();
             try {
                 await this.executeGoalSmart(bot, new pf.goals.GoalNear(bestWp.x, bestWp.y, bestWp.z, 2), bestWp);
-            } catch {
-                this.recordHazard(bestWp, 'hop_fail', 25);
+            } catch (err) {
+                console.warn(`[AdaptiveNav] Hop falhou em (${Math.round(bestWp.x)},${Math.round(bestWp.y)},${Math.round(bestWp.z)}): ${err?.message || err}`);
+                this.recordHazard(bestWp, 'hop_fail', 18);
             }
             if (bot.entity.position.distanceTo(beforeHop) < 1.2) {
-                this.recordHazard(bestWp, 'hop_stalled', 35);
+                this.recordHazard(bestWp, 'hop_stalled', 20);
             }
         }
         return bot.entity.position.distanceTo(target) <= minDistance + 1.5;
@@ -912,8 +1165,16 @@ export class AdaptiveNavigator {
         const dt = Math.min(2.0, (now - st.lastTs) / 1000);
         st.lastTs = now;
 
-        if (agent.isIdle() || st.recovering) {
-            st.anchor = null;
+        const stationaryActions = new Set([
+            'action:givePlayer', 'action:buildSimpleHouse', 'action:placeBlockAt', 'action:placeHere',
+            'action:craftRecipe', 'action:smeltItem', 'action:clearFurnace', 'action:putInChest',
+            'action:takeFromChest', 'action:stay', 'action:discard', 'action:mineStaircase', 'action:digDown',
+        ]);
+        const curLabel = agent.actions?.currentActionLabel || '';
+        const activelyMoving = Boolean(bot.pathfinder?.isMoving?.() || bot.controlState?.forward);
+
+        if (agent.isIdle() || st.recovering || stationaryActions.has(curLabel) || !activelyMoving) {
+            st.anchor = bot.entity?.position ? bot.entity.position.clone() : null;
             st.elapsedS = 0;
             return true;
         }
@@ -932,7 +1193,7 @@ export class AdaptiveNavigator {
         }
 
         st.elapsedS += dt;
-        if (st.elapsedS < 6.0) return true;
+        if (st.elapsedS < 8.0) return true;
 
         st.elapsedS = 0;
         st.recovering = true;
@@ -983,6 +1244,15 @@ export class AdaptiveNavigator {
             .slice(-5)
             .map(([k, p]) => `${k}@(${p.x},${p.y},${p.z})`)
             .join(', ');
-        return `\nADAPTIVE NAVIGATION MEMORY:\n- Learned speeds: ${topStrats}\n- Avoided hazard cells: ${hazardCount}${poiList ? `\n- Known places: ${poiList}` : ''}`;
+        let toolHint = '';
+        if (this.bot?.inventory) {
+            const names = this.bot.inventory.items().map(i => i.name);
+            const hasPick = names.some(n => n.endsWith('_pickaxe'));
+            const hasShovel = names.some(n => n.endsWith('_shovel'));
+            if (hasPick && !hasShovel && names.includes('cobblestone')) {
+                toolHint = '\n- Tool tip: you do not have a shovel yet; craft `stone_shovel` before digging dirt/grass/gravel so it digs 4x faster!';
+            }
+        }
+        return `\nADAPTIVE NAVIGATION MEMORY:\n- Learned speeds: ${topStrats}\n- Avoided hazard cells: ${hazardCount}${poiList ? `\n- Known places: ${poiList}` : ''}${toolHint}`;
     }
 }

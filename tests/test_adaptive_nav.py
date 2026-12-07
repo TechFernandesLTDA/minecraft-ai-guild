@@ -56,12 +56,26 @@ class AdaptiveNavTests(unittest.TestCase):
             const fakeAgent = {{ name: 'AntigravityUnit', memory_bank: {{ memory: {{}}, rememberPlace(k,x,y,z){{ this.memory[k]=[x,y,z]; }} }} }};
             const nav = new AdaptiveNavigator(fakeAgent);
 
-            // 1. Mapa espacial 3D + halo + hard-ban
+            // 1. Mapa espacial 3D + halo + teto suave p/ stuck (80) + hard-ban p/ death (1000)
             nav.recordHazard({{ x: 32.3, y: 56.2, z: 64.5 }}, 'stuck', 40);
             const p1 = nav.getStepPenalty({{ x: 32, y: 56, z: 64 }});
             const pNeighbor = nav.getStepPenalty({{ x: 34, y: 56, z: 64 }});
             nav.recordHazard({{ x: 32.3, y: 56.2, z: 64.5 }}, 'stuck', 60);
+            const pStuckCapped = nav.getStepPenalty({{ x: 32, y: 56, z: 64 }});
+            nav.recordHazard({{ x: 32.3, y: 56.2, z: 64.5 }}, 'death', 80);
             const pHardBan = nav.getStepPenalty({{ x: 32, y: 56, z: 64 }});
+
+            // 1b. Nunca bloqueia a propria celula onde o bot esta pisando
+            nav.bot = {{
+                entity: {{
+                    position: {{
+                        x: 32.2, y: 56.0, z: 64.2,
+                        distanceTo(o) {{ return Math.hypot(this.x - o.x, this.y - o.y, this.z - o.z); }}
+                    }}
+                }}
+            }};
+            const pAtSelf = nav.getStepPenalty({{ x: 32, y: 56, z: 64 }});
+            nav.bot = null;
 
             // 2. Evolucao de velocidades por contexto
             nav.recordLegOutcome('non_destructive', 'flat', 25.0, 5.0, true);
@@ -85,7 +99,7 @@ class AdaptiveNavTests(unittest.TestCase):
             const reloadedPoi = nav2.getPoi('crafting_table');
 
             console.log(JSON.stringify({{
-                p1, pNeighbor, pHardBan, rankedFlat,
+                p1, pNeighbor, pStuckCapped, pHardBan, pAtSelf, rankedFlat,
                 firstHole, secondHole, firstWater,
                 reloadedPenalty, reloadedPoi,
             }}));
@@ -100,7 +114,9 @@ class AdaptiveNavTests(unittest.TestCase):
 
         self.assertEqual(res["p1"], 40)
         self.assertGreater(res["pNeighbor"], 0)
+        self.assertEqual(res["pStuckCapped"], 80)
         self.assertEqual(res["pHardBan"], 1000)
+        self.assertEqual(res["pAtSelf"], 0)
         self.assertEqual(res["rankedFlat"][-1], "dig_step")
         self.assertEqual(res["rankedFlat"][0], "non_destructive")  # superou parkour_sprint apos falhas!
         self.assertEqual(res["firstHole"], "pillar_or_stair_out")
@@ -108,6 +124,157 @@ class AdaptiveNavTests(unittest.TestCase):
         self.assertEqual(res["firstWater"], "swim_shore_escape")
         self.assertEqual(res["reloadedPenalty"], 1000)
         self.assertEqual(res["reloadedPoi"]["x"], 10)
+
+    def test_compute_path_passes_bot_position_and_goto_player_is_clean(self) -> None:
+        script = f"""
+        import {{ readFileSync }} from 'fs';
+        import {{ computePathWithinBudget }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+
+        let capturedArgs = null;
+        const fakeBot = {{
+            entity: {{ position: {{ x: 10, y: 64, z: 20, floored() {{ return this; }} }} }},
+            pathfinder: {{
+                *getPathFromTo(mov, startPos, goal, opts) {{
+                    capturedArgs = {{ hasFloored: typeof startPos?.floored === 'function', goal, opts }};
+                    yield {{ result: {{ status: 'success', path: [1, 2], cost: 3.5 }} }};
+                }}
+            }}
+        }};
+        const probe = computePathWithinBudget(fakeBot, {{}}, {{ id: 'goal_near' }}, 180);
+
+        const skillsSrc = readFileSync('{(ROOT / "mindcraft/src/agent/library/skills.js").as_posix()}', 'utf-8');
+        const goToPlayerBody = skillsSrc.split('export async function goToPlayer')[1].split('export async function followPlayer')[0];
+
+        console.log(JSON.stringify({{
+            probeStatus: probe.status,
+            hasFloored: capturedArgs?.hasFloored,
+            goalId: capturedArgs?.goal?.id,
+            leaksItemType: goToPlayerBody.includes('itemType'),
+        }}));
+        """
+        out = subprocess.check_output(
+            [_node_bin(), "--input-type=module", "-e", script],
+            cwd=ROOT / "mindcraft",
+            text=True,
+        ).strip()
+        res = json.loads(out)
+        self.assertEqual(res["probeStatus"], "success")
+        self.assertTrue(res["hasFloored"])
+        self.assertEqual(res["goalId"], "goal_near")
+        self.assertFalse(res["leaksItemType"])
+
+    def test_unstuck_ignores_stationary_and_building_actions(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import {{ AdaptiveNavigator }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+            process.chdir({json.dumps(tmp)});
+            const pos = {{ x: 10, y: 64, z: 10, clone() {{ return {{ ...this }}; }}, distanceTo() {{ return 0; }} }};
+            const fakeAgent = {{
+                name: 'AntigravityUnit',
+                isIdle: () => false,
+                actions: {{ currentActionLabel: 'action:givePlayer' }},
+                bot: {{ entity: {{ position: pos }}, pathfinder: {{ isMoving: () => false }}, controlState: {{}} }},
+            }};
+            const nav = new AdaptiveNavigator(fakeAgent);
+            nav._stuckState.lastTs = Date.now() - 2000;
+            await nav.checkAndRecoverStuck(fakeAgent, () => {{}}, () => {{}});
+            const elapsedGive = nav._stuckState.elapsedS;
+
+            fakeAgent.actions.currentActionLabel = 'action:goToCoordinates';
+            fakeAgent.bot.pathfinder.isMoving = () => true;
+            nav._stuckState.lastTs = Date.now() - 2000;
+            await nav.checkAndRecoverStuck(fakeAgent, () => {{}}, () => {{}});
+            nav._stuckState.lastTs = Date.now() - 2000;
+            await nav.checkAndRecoverStuck(fakeAgent, () => {{}}, () => {{}});
+            const elapsedMoving = nav._stuckState.elapsedS;
+
+            console.log(JSON.stringify({{ elapsedGive, elapsedMoving }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out)
+
+        self.assertEqual(res["elapsedGive"], 0)
+        self.assertGreater(res["elapsedMoving"], 1.5)
+
+    def test_staircase_mining_stops_safely_before_lava_or_cave(self) -> None:
+        script = f"""
+        import Vec3 from 'vec3';
+        import {{ staircaseDown }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+
+        // Mundo sintetico com lava logo abaixo do segundo degrau
+        const pos = new Vec3(0, 64, 0);
+        const fakeBot = {{
+            interrupt_code: false,
+            entity: {{ position: pos }},
+            heldItem: {{ type: 1 }},
+            pathfinder: {{ stop() {{}}, setMovements() {{}}, async goto() {{}} }},
+            clearControlStates() {{}},
+            setControlState() {{}},
+            async lookAt() {{}},
+            tool: {{ async equipForBlock() {{}} }},
+            async dig() {{}},
+            blockAt(v) {{
+                if (v.y <= 62) return {{ name: 'lava', boundingBox: 'empty', diggable: false }};
+                if (v.y <= 63) return {{ name: 'stone', boundingBox: 'block', diggable: true, canHarvest: () => true }};
+                return {{ name: 'air', boundingBox: 'empty', diggable: false }};
+            }},
+        }};
+        const res = await staircaseDown(fakeBot, 5);
+        console.log(JSON.stringify(res));
+        """
+        out = subprocess.check_output(
+            [_node_bin(), "--input-type=module", "-e", script],
+            cwd=ROOT / "mindcraft",
+            text=True,
+        ).strip()
+        res = json.loads(out)
+        self.assertEqual(res["descended"], 0)
+        self.assertEqual(res["reason"], "lava")
+
+    def test_smart_tool_manager_never_digs_dirt_with_pickaxe(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import {{ AdaptiveNavigator }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+            process.chdir({json.dumps(tmp)});
+            const pick = {{ name: 'stone_pickaxe', type: 10 }};
+            const cobble = {{ name: 'cobblestone', type: 4 }};
+            const fakeBot = {{
+                heldItem: pick,
+                once() {{}},
+                on() {{}},
+                inventory: {{
+                    items: () => [pick, cobble],
+                    emptySlotCount: () => 5,
+                }},
+                async equip(it) {{ this.heldItem = it; }},
+                async unequip() {{ this.heldItem = null; }},
+                tool: {{
+                    async equipForBlock() {{ /* simula bug do mineflayer-tool mantendo pick na mao */ }},
+                    getDigTime: (_blk, _it) => 750,
+                }},
+            }};
+            const nav = new AdaptiveNavigator({{ name: 'AntigravityUnit' }});
+            nav.attachBot(fakeBot);
+            await fakeBot.tool.equipForBlock({{ name: 'dirt', material: 'mineable/shovel' }});
+            console.log(JSON.stringify({{ heldAfterDirt: fakeBot.heldItem?.name || 'empty' }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out)
+        self.assertEqual(res["heldAfterDirt"], "cobblestone")
 
 
 if __name__ == "__main__":

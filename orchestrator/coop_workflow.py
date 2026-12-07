@@ -235,6 +235,7 @@ rcon_proc = await asyncio.create_subprocess_exec(
     f"from rcon.source import Client\n"
     f"with Client('127.0.0.1', {RCON_PORT}, passwd={rcon_pw!r}) as c:\n"
     f"    c.run('gamerule keepInventory true')\n"
+    f"    c.run('gamerule keep_inventory true')\n"
     f"    c.run('op Renan_kakinho')\n",
 )
 await rcon_proc.communicate()

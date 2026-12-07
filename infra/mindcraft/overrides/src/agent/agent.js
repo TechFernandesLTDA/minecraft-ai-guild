@@ -195,7 +195,7 @@ export class Agent {
         // Set up auto-eat
         this.bot.autoEat.options = {
             priority: 'foodPoints',
-            startAt: 14,
+            startAt: this.adaptive_nav ? 18 : 14,
             bannedFood: ["rotten_flesh", "spider_eye", "poisonous_potato", "pufferfish", "chicken"]
         };
 
@@ -216,7 +216,7 @@ export class Agent {
             }
         }
         else if (init_message) {
-            await this.handleMessage('system', init_message, 2);
+            await this.handleMessage('system', init_message, this.adaptive_nav ? settings.max_commands : 2);
         }
         else {
             this.openChat("Hello world! I am "+this.name);

@@ -17,6 +17,10 @@ function runAsAction (actionFn, resume = false, timeout = -1) {
         const actionFnWithAgent = async () => {
             await actionFn(agent, ...args);
         };
+        if (!resume && isAdaptiveMoveEnabled()) {
+            // Cancela `!followPlayer` anterior quando o agente inicia outra tarefa explícita
+            agent.actions.cancelResume();
+        }
         const code_return = await agent.actions.runAction(`action:${actionLabel}`, actionFnWithAgent, { timeout, resume });
         if (code_return.interrupted && !code_return.timedout)
             return;
@@ -489,14 +493,53 @@ export const actionsList = [
             await skills.goToSurface(agent.bot);
         })
     },
-    ...(isAdaptiveMoveEnabled() ? [{
-        name: '!pillarUp',
-        description: 'Jump and place blocks directly underneath your feet to climb out of holes, caves, or steep walls.',
-        params: { 'height': { type: 'int', description: 'Number of blocks to climb up (1 to 12).', domain: [1, 13] } },
-        perform: runAsAction(async (agent, height) => {
-            await skills.pillarUp(agent.bot, height);
-        })
-    }] : []),
+    ...(isAdaptiveMoveEnabled() ? [
+        {
+            name: '!pillarUp',
+            description: 'Jump and place blocks directly underneath your feet to climb out of holes, caves, or steep walls.',
+            params: { 'height': { type: 'int', description: 'Number of blocks to climb up (1 to 12).', domain: [1, 13] } },
+            perform: runAsAction(async (agent, height) => {
+                await skills.pillarUp(agent.bot, height);
+            })
+        },
+        {
+            name: '!mineStaircase',
+            description: 'Dig a clean walkable 1x3 staircase downward instead of digging straight down, so you and your partner can walk down and back up without pillaring or leaving vertical holes.',
+            params: { 'depth': { type: 'int', description: 'Number of steps to descend (2 to 20).', domain: [1, 24] } },
+            perform: runAsAction(async (agent, depth) => {
+                await skills.mineStaircase(agent.bot, depth);
+            }, false, 5)
+        },
+        {
+            name: '!placeBlockAt',
+            description: 'Navigate near (x, y, z) and place a single block at those exact coordinates.',
+            params: {
+                'type': { type: 'BlockOrItemName', description: 'The block type to place (e.g. oak_planks, cobblestone, crafting_table, oak_door, torch).' },
+                'x': { type: 'int', description: 'Target x coordinate.' },
+                'y': { type: 'int', description: 'Target y coordinate.' },
+                'z': { type: 'int', description: 'Target z coordinate.' },
+            },
+            perform: runAsAction(async (agent, type, x, y, z) => {
+                await skills.placeBlock(agent.bot, type, x, y, z);
+            })
+        },
+        {
+            name: '!buildSimpleHouse',
+            description: 'Build a simple hollow house with walls, doorway, and flat roof starting at corner (x, y, z). Resumable: if you run out of blocks, collect/craft more and call with the exact same coordinates to finish.',
+            params: {
+                'wall_block': { type: 'BlockName', description: 'Block for walls and roof (e.g. oak_planks, cobblestone).' },
+                'x': { type: 'int', description: 'Corner x coordinate.' },
+                'y': { type: 'int', description: 'Ground floor y coordinate.' },
+                'z': { type: 'int', description: 'Corner z coordinate.' },
+                'width': { type: 'int', description: 'Width along X (4 to 9, e.g. 5).', domain: [4, 10] },
+                'length': { type: 'int', description: 'Length along Z (4 to 9, e.g. 5).', domain: [4, 10] },
+                'height': { type: 'int', description: 'Wall height (3 to 5, e.g. 3).', domain: [3, 6] },
+            },
+            perform: runAsAction(async (agent, wall_block, x, y, z, width, length, height) => {
+                await skills.buildSimpleHouse(agent.bot, wall_block, x, y, z, width, length, height);
+            }, false, 10)
+        },
+    ] : []),
     {
         name: '!useOn',
         description: 'Use (right click) the given tool on the nearest target of the given type.',
