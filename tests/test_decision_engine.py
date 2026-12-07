@@ -86,7 +86,7 @@ class DecisionEngineTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
 
         self.assertEqual(res["upStone"], "stone_pickaxe")
         self.assertEqual(res["upIron"], "iron_pickaxe")
@@ -133,7 +133,7 @@ class DecisionEngineTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
 
         self.assertTrue(res["sawAbortDuringFirst"])
         # 1º: turno inicial; 2º: humano furou a fila; 3º: sys-A + sys-B coalescidos num único turno!
@@ -289,7 +289,7 @@ class DecisionEngineTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
 
         self.assertTrue(res["missPutBlocked"])
         self.assertFalse(res["clampPutBlocked"])
@@ -298,6 +298,107 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertFalse(res["clampTakeBlocked"])
         self.assertEqual(res["clampTakeCount"], 4)
         self.assertEqual(res["savedWool"], 4)
+
+    def test_carbon_16_iaus_goap_abab_multichest_voyager_and_deps(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import * as mc from '{(ROOT / "mindcraft/src/utils/mcdata.js").as_posix()}';
+            import {{
+                DecisionEngine,
+                scoreIAUS,
+                Curves,
+            }} from '{(ROOT / "mindcraft/src/agent/decision_engine.js").as_posix()}';
+            import {{ History }} from '{(ROOT / "mindcraft/src/agent/history.js").as_posix()}';
+
+            mc.ensureMcData('1.21.6');
+            process.chdir({json.dumps(tmp)});
+
+            // 1. IAUS Compensation Factor (Dave Mark): 3 fatores 0.8 nao colapsam para 0.512!
+            const rawProd = 0.8 * 0.8 * 0.8;
+            const compScore = scoreIAUS([0.8, 0.8, 0.8], 1.0);
+            const vetoZero = scoreIAUS([0.9, 0.0, 0.95], 1.0);
+
+            const eng = new DecisionEngine({{ name: 'UnitCarbon16' }});
+            let bagItems = [{{ name: 'wooden_pickaxe', count: 1 }}];
+            eng.bot = {{
+                username: 'Antigravity',
+                health: 20,
+                food: 20,
+                time: {{ timeOfDay: 6000 }},
+                entity: {{ position: {{ x: -4, y: 64, z: 219, distanceTo: () => 2 }} }},
+                players: {{}},
+                entities: {{}},
+                inventory: {{
+                    items: () => bagItems,
+                    emptySlotCount: () => 18,
+                }},
+            }};
+
+            // 2. Multi-baú indexado por posição (chests_by_pos) + deduplicação de baú duplo adjacente
+            eng.recordChestSnapshot([{{ name: 'cobblestone', count: 20 }}, {{ name: 'raw_iron', count: 4 }}], {{ x: -2, y: 64, z: 221 }});
+            eng.recordChestSnapshot([{{ name: 'acacia_planks', count: 32 }}], {{ x: -5, y: 68, z: 221 }});
+
+            // 3. GOAP Precondition Gate: bloqueia minerar iron_ore com wooden_pickaxe e prescreve stone_pickaxe!
+            const goapIron = await eng.evaluatePreAction('!collectBlocks', ['iron_ore', 3]);
+
+            // 4. Anti-Oscilação A-B-A-B (_coarseSignature 4x4x4 / qty=*): falha intercalada A -> B -> A -> bloqueia 3o A!
+            eng.recordPostAction('!collectBlocks', ['sand', 4], 'Action output:\\nNo sand nearby to collect.', 300);
+            eng.recordPostAction('!goToCoordinates', [10, 64, 200, 2], 'Action output:\\nYou have reached 10, 64, 200.', 400);
+            eng.recordPostAction('!collectBlocks', ['sand', 8], 'Action output:\\nNo sand nearby to collect.', 300);
+            const ababBlocked = await eng.evaluatePreAction('!collectBlocks', ['sand', 2]);
+
+            // 5. Voyager State-Delta Verifier + DEPS Failure Explainer
+            const preSnap = eng.captureStateSnapshot();
+            // craftRecipe que mente ter funcionado sem alterar inventario -> StateDelta detecta!
+            const fakeCraftPost = eng.recordPostAction('!craftRecipe', ['bucket', 1], 'Action output:\\nCrafted bucket.', 100, preSnap);
+            const depsChestHint = eng.explainFailureAndPrescribe('!craftRecipe', ['acacia_planks', 8], 'Failed to craft acacia_planks');
+
+            // 6. History resiliente (1400 chars adaptativo, cortado sem amnésia caso summarizer falhe)
+            const fakeAgent = {{
+                name: 'HistTest',
+                prompter: {{ promptMemSaving: async () => ('Frase um completa. '.repeat(120)) }},
+                npc: {{ data: {{}} }},
+            }};
+            const hist = new History(fakeAgent);
+            hist.max_messages = 4;
+            for (let i = 0; i < 6; i++) await hist.add('Renan', 'msg ' + i);
+
+            console.log(JSON.stringify({{
+                compGreaterThanProd: compScore > rawProd,
+                vetoZero,
+                totalChestsTracked: Object.keys(eng.state.chests_by_pos).length,
+                mergedCobble: eng.state.home_chest_contents.cobblestone,
+                mergedPlanks: eng.state.home_chest_contents.acacia_planks,
+                goapBlocked: goapIron.blocked,
+                goapMentionsStonePick: goapIron.reason.includes('stone_pickaxe'),
+                ababBlocked: ababBlocked.blocked,
+                fakeCraftFailed: fakeCraftPost.failed,
+                depsMentionsChest: depsChestHint.includes('AVAILABLE_IN_CHEST'),
+                memoryLen: hist.memory.length,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out.splitlines()[-1])
+
+        self.assertTrue(res["compGreaterThanProd"])
+        self.assertEqual(res["vetoZero"], 0)
+        self.assertEqual(res["totalChestsTracked"], 2)
+        self.assertEqual(res["mergedCobble"], 20)
+        self.assertEqual(res["mergedPlanks"], 32)
+        self.assertTrue(res["goapBlocked"])
+        self.assertTrue(res["goapMentionsStonePick"])
+        self.assertTrue(res["ababBlocked"])
+        self.assertTrue(res["fakeCraftFailed"])
+        self.assertTrue(res["depsMentionsChest"])
+        self.assertGreater(res["memoryLen"], 500)
+        self.assertLessEqual(res["memoryLen"], 1405)
 
 
 if __name__ == "__main__":

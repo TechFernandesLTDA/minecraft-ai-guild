@@ -204,6 +204,7 @@ export async function executeCommand(agent, message) {
     const engine = getDecisionEngine(agent);
     let finalArgs = parsed.args;
     let guardNotes = [];
+    let preSnapshot = null;
     if (engine && isAction(parsed.commandName) && parsed.commandName !== '!runPlan') {
         const pre = await engine.evaluatePreAction(parsed.commandName, parsed.args, {
             getInvCounts: world.getInventoryCounts,
@@ -215,6 +216,7 @@ export async function executeCommand(agent, message) {
         }
         finalArgs = pre.args;
         guardNotes = pre.notes || [];
+        preSnapshot = pre.preSnapshot || null;
     }
 
     const t0 = performance.now();
@@ -222,7 +224,10 @@ export async function executeCommand(agent, message) {
     const dtMs = performance.now() - t0;
 
     if (engine && isAction(parsed.commandName) && parsed.commandName !== '!runPlan') {
-        engine.recordPostAction(parsed.commandName, finalArgs, result || '', dtMs);
+        const post = engine.recordPostAction(parsed.commandName, finalArgs, result || '', dtMs, preSnapshot);
+        if (post?.extraNotes?.length > 0) {
+            guardNotes.push(...post.extraNotes);
+        }
     }
     if (guardNotes.length > 0 && typeof result === 'string') {
         return `${guardNotes.join('\n')}\n${result}`;

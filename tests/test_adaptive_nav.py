@@ -309,6 +309,92 @@ class AdaptiveNavTests(unittest.TestCase):
         self.assertTrue(res["roofProtected"])
         self.assertTrue(res["outsideFree"])
 
+    def test_baritone_item_saver_mob_avoidance_and_partner_sightline(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import {{
+                AdaptiveNavigator,
+                getRemainingDurability,
+                shouldSaveTool,
+            }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+            import * as mc from '{(ROOT / "mindcraft/src/utils/mcdata.js").as_posix()}';
+            mc.ensureMcData('1.21.6');
+            process.chdir({json.dumps(tmp)});
+
+            const wornIronPick = {{ name: 'iron_pickaxe', maxDurability: 250, durabilityUsed: 245 }};
+            const freshIronPick = {{ name: 'iron_pickaxe', maxDurability: 250, durabilityUsed: 20 }};
+            const wornWoodPick = {{ name: 'wooden_pickaxe', maxDurability: 59, durabilityUsed: 56 }};
+
+            const nav = new AdaptiveNavigator({{ name: 'UnitBaritone' }});
+            const fakeBot = {{
+                username: 'Antigravity',
+                entity: {{
+                    position: {{
+                        x: 0, y: 64, z: 0,
+                        distanceTo(o) {{ return Math.hypot(this.x - o.x, this.y - o.y, this.z - o.z); }},
+                    }},
+                }},
+                players: {{
+                    Renan_kakinho: {{
+                        entity: {{
+                            position: {{ x: 10, y: 64, z: 10 }},
+                            yaw: 0, // em Mineflayer yaw=0 olha para -Z (dx=0, dz=-1)
+                            pitch: 0,
+                        }},
+                    }},
+                }},
+                entities: {{
+                    e1: {{
+                        name: 'creeper',
+                        type: 'hostile',
+                        position: {{
+                            x: 5, y: 64, z: 0,
+                            distanceTo(o) {{ return Math.hypot(this.x - o.x, this.y - o.y, this.z - o.z); }},
+                        }},
+                    }},
+                }},
+                blockAt: () => ({{ name: 'stone', boundingBox: 'block' }}),
+            }};
+            nav.bot = fakeBot;
+            const zones = nav._snapshotHostileZones(fakeBot);
+
+            // Custo perto do creeper (5,64,0) vs halo (7.5,64,0) vs longe (-12,64,0)
+            const penCreeperCore = nav.evalHostileZonesPenalty({{ x: 5, y: 64, z: 0 }}, zones);
+            const penCreeperHalo = nav.evalHostileZonesPenalty({{ x: 7.5, y: 64, z: 0 }}, zones);
+            const penSafe = nav.evalHostileZonesPenalty({{ x: -12, y: 64, z: 0 }}, zones);
+            // Custo bem na linha de mira do parceiro (10, 64, 8 -> 2m em -Z de yaw=0)
+            const penSightline = nav.getStepPenalty({{ x: 10, y: 64, z: 8 }});
+
+            console.log(JSON.stringify({{
+                remDur: getRemainingDurability(wornIronPick),
+                saveWornIron: shouldSaveTool(wornIronPick, 8),
+                saveFreshIron: shouldSaveTool(freshIronPick, 8),
+                saveWornWood: shouldSaveTool(wornWoodPick, 8),
+                penCreeperCore,
+                penCreeperHalo,
+                penSafe,
+                penSightline,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out)
+
+        self.assertEqual(res["remDur"], 5)
+        self.assertTrue(res["saveWornIron"])
+        self.assertFalse(res["saveFreshIron"])
+        self.assertFalse(res["saveWornWood"])
+        self.assertGreaterEqual(res["penCreeperCore"], 100)
+        self.assertGreater(res["penCreeperHalo"], 15)
+        self.assertEqual(res["penSafe"], 0)
+        self.assertGreaterEqual(res["penSightline"], 35)
+
 
 if __name__ == "__main__":
     unittest.main()

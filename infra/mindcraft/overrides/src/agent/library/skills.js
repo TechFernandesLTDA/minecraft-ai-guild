@@ -510,6 +510,67 @@ export async function defendSelf(bot, range=9) {
 
 
 
+const LOW_VALUE_JUNK_ORDER = [
+    'poisonous_potato',
+    'rotten_flesh',
+    'spider_eye',
+    'wheat_seeds',
+    'beetroot_seeds',
+    'melon_seeds',
+    'pumpkin_seeds',
+    'kelp',
+    'feather',
+    'sweet_berries',
+];
+
+/**
+ * Melhoria #11 (Slot Saturation & Junk Purge longe de baús):
+ * Libera slots críticos da mochila descartando subprodutos de baixo valor quando o bot está
+ * minerando/coletando em campo longe dos baús da casa (< 2 slots livres e nenhum baú a <= 18m).
+ */
+export async function purgeLowValueJunk(bot, keepBlockType = '', minFreeSlots = 2) {
+    if (!isAdaptiveMoveEnabled() || !bot?.inventory) return 0;
+    let freeSlots = bot.inventory.emptySlotCount?.() ?? 36;
+    if (freeSlots >= minFreeSlots) return 0;
+    const nearChest = world.getNearestBlock(bot, 'chest', 18);
+    if (nearChest) return 0;
+
+    let purgedStacks = 0;
+    bot._ignorePickupUntil = Date.now() + 8000;
+    for (const junkName of LOW_VALUE_JUNK_ORDER) {
+        if (junkName === keepBlockType) continue;
+        while ((bot.inventory.emptySlotCount?.() ?? minFreeSlots) < minFreeSlots) {
+            const slotItem = bot.inventory.items().find(it => it.name === junkName);
+            if (!slotItem) break;
+            try {
+                await bot.tossStack(slotItem);
+                purgedStacks++;
+            } catch {
+                break;
+            }
+        }
+        if ((bot.inventory.emptySlotCount?.() ?? minFreeSlots) >= minFreeSlots) break;
+    }
+    // Se ainda estiver lotado, descarta pilhas excedentes (>1 stack) de pedras decorativas brutas
+    if ((bot.inventory.emptySlotCount?.() ?? minFreeSlots) < minFreeSlots) {
+        for (const extraStone of ['granite', 'diorite', 'tuff', 'dirt']) {
+            if (extraStone === keepBlockType) continue;
+            const matching = bot.inventory.items().filter(it => it.name === extraStone);
+            if (matching.length >= 2) {
+                try {
+                    await bot.tossStack(matching[matching.length - 1]);
+                    purgedStacks++;
+                } catch {}
+            }
+            if ((bot.inventory.emptySlotCount?.() ?? minFreeSlots) >= minFreeSlots) break;
+        }
+    }
+    if (purgedStacks > 0) {
+        log(bot, `[JunkPurge] Freed ${purgedStacks} inventory slot(s) of low-value items while away from chests.`);
+    }
+    return purgedStacks;
+}
+
 export async function collectBlock(bot, blockType, num=1, exclude=null) {
     /**
      * Collect one of the given block type.
@@ -524,6 +585,9 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     if (num < 1) {
         log(bot, `Invalid number of blocks to collect: ${num}.`);
         return false;
+    }
+    if (isAdaptiveMoveEnabled()) {
+        await purgeLowValueJunk(bot, blockType, 2);
     }
     let blocktypes = [blockType];
     if (blockType === 'coal' || blockType === 'diamond' || blockType === 'emerald' || blockType === 'iron' || blockType === 'gold' || blockType === 'lapis_lazuli' || blockType === 'redstone')
@@ -1109,9 +1173,39 @@ export async function discard(bot, itemName, num=-1) {
     return true;
 }
 
+function _findNearbyChests(bot, maxDistance = 24, maxCount = 6) {
+    if (!isAdaptiveMoveEnabled()) {
+        const single = world.getNearestBlock(bot, 'chest', 32);
+        return single ? [single] : [];
+    }
+    const blocks = world.getNearestBlocksWhere(
+        bot,
+        b => Boolean(b && b.name === 'chest'),
+        maxDistance,
+        maxCount * 2
+    ).filter(b => Boolean(b?.position));
+    // Em baús duplos (2 blocos adjacentes do mesmo container 54 slots), abrir qualquer metade já acessa tudo,
+    // mas mantemos a lista ordenada por distância (deduplicando vizinhos cardeais imediatos do mesmo baú duplo)
+    const uniqueContainers = [];
+    for (const blk of blocks) {
+        const isAdjacentHalf = uniqueContainers.some(
+            u => Math.abs(u.position.x - blk.position.x) + Math.abs(u.position.y - blk.position.y) + Math.abs(u.position.z - blk.position.z) === 1
+        );
+        if (!isAdjacentHalf) {
+            uniqueContainers.push(blk);
+            if (uniqueContainers.length >= maxCount) break;
+        }
+    }
+    if (uniqueContainers.length === 0) {
+        const fallback = world.getNearestBlock(bot, 'chest', 32);
+        return fallback ? [fallback] : [];
+    }
+    return uniqueContainers;
+}
+
 export async function putInChest(bot, itemName, num=-1) {
     /**
-     * Put the given item in the nearest chest.
+     * Put the given item in the nearest chest (with multi-chest consolidation & spillover when adaptive).
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {string} itemName, the item or block name to put in the chest.
      * @param {number} num, the number of items to put in the chest. Defaults to -1, which puts all items.
@@ -1119,29 +1213,82 @@ export async function putInChest(bot, itemName, num=-1) {
      * @example
      * await skills.putInChest(bot, "oak_log");
      **/
-    let chest = world.getNearestBlock(bot, 'chest', 32);
-    if (!chest) {
+    if (!isAdaptiveMoveEnabled()) {
+        let chest = world.getNearestBlock(bot, 'chest', 32);
+        if (!chest) {
+            log(bot, `Could not find a chest nearby.`);
+            return false;
+        }
+        let item = bot.inventory.findInventoryItem(itemName);
+        if (!item) {
+            log(bot, `You do not have any ${itemName} to put in the chest.`);
+            return false;
+        }
+        let to_put = num === -1 ? item.count : Math.min(num, item.count);
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        await chestContainer.deposit(item.type, null, to_put);
+        await chestContainer.close();
+        log(bot, `Successfully put ${to_put} ${itemName} in the chest.`);
+        return true;
+    }
+
+    const chests = _findNearbyChests(bot, 24, 6);
+    if (chests.length === 0) {
         log(bot, `Could not find a chest nearby.`);
         return false;
     }
-    let item = bot.inventory.findInventoryItem(itemName);
-    if (!item) {
+    const matchingBag = bot.inventory.items().filter(it => it.name === itemName);
+    const totalInBag = matchingBag.reduce((s, it) => s + it.count, 0);
+    if (totalInBag <= 0) {
         log(bot, `You do not have any ${itemName} to put in the chest.`);
         return false;
     }
-    let to_put = num === -1 ? item.count : Math.min(num, item.count);
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-    const chestContainer = await bot.openContainer(chest);
-    await chestContainer.deposit(item.type, null, to_put);
-    getDecisionEngine(bot)?.recordChestSnapshot(chestContainer.containerItems());
-    await chestContainer.close();
-    log(bot, `Successfully put ${to_put} ${itemName} in the chest.`);
+    const dec = getDecisionEngine(bot);
+    const chestsByPos = dec?.state?.chests_by_pos || {};
+    chests.sort((a, b) => {
+        const ka = `${a.position.x},${a.position.y},${a.position.z}`;
+        const kb = `${b.position.x},${b.position.y},${b.position.z}`;
+        const hasA = (chestsByPos[ka]?.items?.[itemName] || 0) > 0 ? 1 : 0;
+        const hasB = (chestsByPos[kb]?.items?.[itemName] || 0) > 0 ? 1 : 0;
+        if (hasA !== hasB) return hasB - hasA;
+        return bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position);
+    });
+
+    let remaining = num === -1 ? totalInBag : Math.min(num, totalInBag);
+    let depositedTotal = 0;
+    const itemType = matchingBag[0].type;
+
+    for (const chest of chests) {
+        if (remaining <= 0) break;
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        try {
+            const beforeBag = bot.inventory.items().filter(it => it.name === itemName).reduce((s, it) => s + it.count, 0);
+            try {
+                await chestContainer.deposit(itemType, null, Math.min(remaining, beforeBag));
+            } catch {}
+            const afterBag = bot.inventory.items().filter(it => it.name === itemName).reduce((s, it) => s + it.count, 0);
+            const moved = Math.max(0, beforeBag - afterBag);
+            depositedTotal += moved;
+            remaining -= moved;
+            dec?.recordChestSnapshot(chestContainer.containerItems(), chest.position);
+        } finally {
+            await chestContainer.close();
+        }
+    }
+
+    if (depositedTotal <= 0) {
+        log(bot, `Could not deposit ${itemName}: nearby chest(s) are full.`);
+        return false;
+    }
+    log(bot, `Successfully put ${depositedTotal} ${itemName} in the chest.`);
     return true;
 }
 
 export async function takeFromChest(bot, itemName, num=-1) {
     /**
-     * Take the given item from the nearest chest, potentially from multiple slots.
+     * Take the given item from nearby chest(s), potentially across multiple slots or multiple chests.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {string} itemName, the item or block name to take from the chest.
      * @param {number} num, the number of items to take from the chest. Defaults to -1, which takes all items.
@@ -1149,70 +1296,142 @@ export async function takeFromChest(bot, itemName, num=-1) {
      * @example
      * await skills.takeFromChest(bot, "oak_log");
      * **/
-    let chest = world.getNearestBlock(bot, 'chest', 32);
-    if (!chest) {
+    if (!isAdaptiveMoveEnabled()) {
+        let chest = world.getNearestBlock(bot, 'chest', 32);
+        if (!chest) {
+            log(bot, `Could not find a chest nearby.`);
+            return false;
+        }
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        let matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
+        if (matchingItems.length === 0) {
+            log(bot, `Could not find any ${itemName} in the chest.`);
+            await chestContainer.close();
+            return false;
+        }
+        let totalAvailable = matchingItems.reduce((sum, item) => sum + item.count, 0);
+        let remaining = num === -1 ? totalAvailable : Math.min(num, totalAvailable);
+        let totalTaken = 0;
+        for (const item of matchingItems) {
+            if (remaining <= 0) break;
+            let toTakeFromSlot = Math.min(remaining, item.count);
+            await chestContainer.withdraw(item.type, null, toTakeFromSlot);
+            totalTaken += toTakeFromSlot;
+            remaining -= toTakeFromSlot;
+        }
+        await chestContainer.close();
+        log(bot, `Successfully took ${totalTaken} ${itemName} from the chest.`);
+        return totalTaken > 0;
+    }
+
+    const chests = _findNearbyChests(bot, 24, 6);
+    if (chests.length === 0) {
         log(bot, `Could not find a chest nearby.`);
         return false;
     }
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-    const chestContainer = await bot.openContainer(chest);
-    
-    // Find all matching items in the chest
-    let matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
-    if (matchingItems.length === 0) {
+    const dec = getDecisionEngine(bot);
+    const chestsByPos = dec?.state?.chests_by_pos || {};
+    chests.sort((a, b) => {
+        const ka = `${a.position.x},${a.position.y},${a.position.z}`;
+        const kb = `${b.position.x},${b.position.y},${b.position.z}`;
+        const cntA = chestsByPos[ka]?.items?.[itemName] || 0;
+        const cntB = chestsByPos[kb]?.items?.[itemName] || 0;
+        if (cntA !== cntB) return cntB - cntA;
+        return bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position);
+    });
+
+    let totalTaken = 0;
+    let remaining = num;
+
+    for (const chest of chests) {
+        if (num !== -1 && remaining <= 0) break;
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        try {
+            const matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
+            if (matchingItems.length > 0) {
+                const availHere = matchingItems.reduce((sum, item) => sum + item.count, 0);
+                let wantHere = num === -1 ? availHere : Math.min(remaining, availHere);
+                for (const item of matchingItems) {
+                    if (wantHere <= 0) break;
+                    const toTakeFromSlot = Math.min(wantHere, item.count);
+                    await chestContainer.withdraw(item.type, null, toTakeFromSlot);
+                    totalTaken += toTakeFromSlot;
+                    wantHere -= toTakeFromSlot;
+                    if (num !== -1) remaining -= toTakeFromSlot;
+                }
+            }
+            dec?.recordChestSnapshot(chestContainer.containerItems(), chest.position);
+        } finally {
+            await chestContainer.close();
+        }
+    }
+
+    if (totalTaken <= 0) {
         log(bot, `Could not find any ${itemName} in the chest.`);
-        await chestContainer.close();
         return false;
     }
-    
-    let totalAvailable = matchingItems.reduce((sum, item) => sum + item.count, 0);
-    let remaining = num === -1 ? totalAvailable : Math.min(num, totalAvailable);
-    let totalTaken = 0;
-    
-    // Take items from each slot until we've taken enough or run out
-    for (const item of matchingItems) {
-        if (remaining <= 0) break;
-        
-        let toTakeFromSlot = Math.min(remaining, item.count);
-        await chestContainer.withdraw(item.type, null, toTakeFromSlot);
-        
-        totalTaken += toTakeFromSlot;
-        remaining -= toTakeFromSlot;
-    }
-    
-    getDecisionEngine(bot)?.recordChestSnapshot(chestContainer.containerItems());
-    await chestContainer.close();
     log(bot, `Successfully took ${totalTaken} ${itemName} from the chest.`);
-    return totalTaken > 0;
+    return true;
 }
 
 export async function viewChest(bot) {
     /**
-     * View the contents of the nearest chest.
+     * View the contents of nearby chest(s).
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @returns {Promise<boolean>} true if the chest was viewed, false otherwise.
      * @example
      * await skills.viewChest(bot);
      * **/
-    let chest = world.getNearestBlock(bot, 'chest', 32);
-    if (!chest) {
+    if (!isAdaptiveMoveEnabled()) {
+        let chest = world.getNearestBlock(bot, 'chest', 32);
+        if (!chest) {
+            log(bot, `Could not find a chest nearby.`);
+            return false;
+        }
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        let items = chestContainer.containerItems();
+        if (items.length === 0) {
+            log(bot, `The chest is empty.`);
+        }
+        else {
+            log(bot, `The chest contains:`);
+            for (let item of items) {
+                log(bot, `${item.count} ${item.name}`);
+            }
+        }
+        await chestContainer.close();
+        return true;
+    }
+
+    const chests = _findNearbyChests(bot, 24, 6);
+    if (chests.length === 0) {
         log(bot, `Could not find a chest nearby.`);
         return false;
     }
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-    const chestContainer = await bot.openContainer(chest);
-    let items = chestContainer.containerItems();
-    getDecisionEngine(bot)?.recordChestSnapshot(items);
-    if (items.length === 0) {
-        log(bot, `The chest is empty.`);
+    const dec = getDecisionEngine(bot);
+    const aggregated = {};
+    for (const chest of chests) {
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const chestContainer = await bot.openContainer(chest);
+        const items = chestContainer.containerItems();
+        dec?.recordChestSnapshot(items, chest.position);
+        for (const item of items) {
+            aggregated[item.name] = (aggregated[item.name] || 0) + item.count;
+        }
+        await chestContainer.close();
     }
-    else {
-        log(bot, `The chest contains:`);
-        for (let item of items) {
-            log(bot, `${item.count} ${item.name}`);
+    const entries = Object.entries(aggregated);
+    if (entries.length === 0) {
+        log(bot, `The chest is empty.`);
+    } else {
+        log(bot, `The chest(s) (${chests.length} container(s)) contain:`);
+        for (const [name, cnt] of entries) {
+            log(bot, `${cnt} ${name}`);
         }
     }
-    await chestContainer.close();
     return true;
 }
 
@@ -3825,13 +4044,12 @@ export async function buildRooftopGazebo(bot, ox = -6, oy = 72, oz = 217, width 
         }
     }
 
-    // 3. Pergolado superior (Y = 75): vigas cruzadas e anel elegante
-    const pergolaTopCoords = [];
+    // 3. Pergolado superior (Y = 75): vigas cruzadas e anel elegante (ancorando primeiro a coluna (-6,75,222)!)
+    const pergolaTopCoords = [new Vec3(ox, oy + 3, oz + l - 1)];
     for (let x = ox + 1; x <= ox + w - 1; x++) {
         pergolaTopCoords.push(new Vec3(x, oy + 3, oz));
         pergolaTopCoords.push(new Vec3(x, oy + 3, oz + l - 1));
     }
-    pergolaTopCoords.push(new Vec3(ox, oy + 3, oz + l - 1));
     for (let z = oz + 1; z <= oz + l - 2; z++) {
         pergolaTopCoords.push(new Vec3(ox + w - 1, oy + 3, z));
         pergolaTopCoords.push(new Vec3(ox + Math.floor(w / 2), oy + 3, z));

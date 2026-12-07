@@ -18,7 +18,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
-import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
+import { getRemainingDurability, isAdaptiveMoveEnabled, shouldSaveTool } from './adaptive_nav.js';
 import { JevClient } from './jev_client.js';
 import {
     TURN_EVALUATION_QUESTIONS,
@@ -54,6 +54,104 @@ const TOOL_UPGRADE_COSTS = {
     shovel: 1,
     sword: 2,
     hoe: 2,
+};
+
+// Melhoria #1 (Dave Mark IAUS — Infinite Axis Utility System com Fator de Compensação)
+const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+
+export const Curves = {
+    linear: (x) => clamp01(x),
+    quadratic: (x, k = 2) => Math.pow(clamp01(x), k),
+    logistic: (x, k = 10, c = 0.5) => 1 / (1 + Math.exp(-k * (clamp01(x) - c))),
+    inverse: (x, k = 1) => 1 - Math.pow(clamp01(x), k),
+};
+
+export function scoreIAUS(considerations = [], weight = 1.0) {
+    if (!Array.isArray(considerations) || considerations.length === 0) return 0;
+    let prod = 1.0;
+    for (const raw of considerations) {
+        const c = clamp01(raw);
+        if (c <= 0) return 0;
+        prod *= c;
+    }
+    const n = considerations.length;
+    const modFactor = n > 1 ? (1 - 1 / n) : 0;
+    const makeup = (1 - prod) * modFactor;
+    return clamp01(weight * (prod + makeup * prod));
+}
+
+// Melhoria #3 & #7 (GOAP Harvest Tier Preconditions + Optimus-1 HDKG Tech-Tree Edges)
+export const PICKAXE_TIER_RANK = {
+    none: 0,
+    wooden: 1,
+    golden: 1,
+    stone: 2,
+    copper: 2,
+    iron: 3,
+    diamond: 4,
+    netherite: 5,
+};
+
+const RANK_TO_PICKAXE = {
+    1: 'wooden_pickaxe',
+    2: 'stone_pickaxe',
+    3: 'iron_pickaxe',
+    4: 'diamond_pickaxe',
+};
+
+export const HARVEST_MIN_TIER = {
+    stone: 1,
+    cobblestone: 1,
+    andesite: 1,
+    diorite: 1,
+    granite: 1,
+    coal_ore: 1,
+    deepslate_coal_ore: 1,
+    copper_ore: 1,
+    deepslate_copper_ore: 1,
+    iron_ore: 2,
+    deepslate_iron_ore: 2,
+    lapis_ore: 2,
+    deepslate_lapis_ore: 2,
+    gold_ore: 3,
+    deepslate_gold_ore: 3,
+    redstone_ore: 3,
+    deepslate_redstone_ore: 3,
+    diamond_ore: 3,
+    deepslate_diamond_ore: 3,
+    emerald_ore: 3,
+    deepslate_emerald_ore: 3,
+    obsidian: 4,
+    ancient_debris: 4,
+};
+
+export const SMELT_EDGES = {
+    iron_ingot: { raw: 'raw_iron', ore: 'iron_ore' },
+    copper_ingot: { raw: 'raw_copper', ore: 'copper_ore' },
+    gold_ingot: { raw: 'raw_gold', ore: 'gold_ore' },
+    glass: { raw: 'sand', ore: 'sand' },
+    stone: { raw: 'cobblestone', ore: 'stone' },
+    cooked_porkchop: { raw: 'porkchop' },
+    cooked_beef: { raw: 'beef' },
+    cooked_mutton: { raw: 'mutton' },
+    cooked_chicken: { raw: 'chicken' },
+    charcoal: { raw: 'oak_log' },
+};
+
+const BLOCK_DROP_ALIASES = {
+    stone: ['cobblestone', 'stone'],
+    cobblestone: ['cobblestone'],
+    grass_block: ['dirt', 'grass_block'],
+    coal_ore: ['coal'],
+    deepslate_coal_ore: ['coal'],
+    iron_ore: ['raw_iron'],
+    deepslate_iron_ore: ['raw_iron'],
+    copper_ore: ['raw_copper'],
+    deepslate_copper_ore: ['raw_copper'],
+    gold_ore: ['raw_gold'],
+    deepslate_gold_ore: ['raw_gold'],
+    diamond_ore: ['diamond'],
+    deepslate_diamond_ore: ['diamond'],
 };
 
 const FAILURE_PATTERNS = [
@@ -262,7 +360,8 @@ export class DecisionEngine {
         this._turnBusy = false;
         this._humanInterrupt = false;
         this._pendingQueue = [];
-        this._recentWindow = []; // [{ sig, failed, ts, cmd }]
+        this._recentWindow = []; // [{ sig, coarseSig, failed, ts, cmd }]
+        this._committedUtilityAxis = 'MISSION_EXECUTION';
 
         // System-1 Jev 1.14.0 (TypeSafe / Defapi)
         this.jev = new JevClient();
@@ -278,6 +377,9 @@ export class DecisionEngine {
                     parsed.partner_goals = parsed.partner_goals || [];
                     parsed.active_mission = parsed.active_mission || '';
                     parsed.home_chest_contents = parsed.home_chest_contents || {};
+                    parsed.chests_by_pos = parsed.chests_by_pos || {};
+                    parsed.resource_hotspots = parsed.resource_hotspots || {};
+                    parsed.episodic_pool = parsed.episodic_pool || [];
                     parsed.partner_constraints = parsed.partner_constraints || [
                         'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
                         'Never dig or break blocks of the house floor or walls.',
@@ -293,6 +395,9 @@ export class DecisionEngine {
             partner_goals: [],
             active_mission: '',
             home_chest_contents: {},
+            chests_by_pos: {},
+            resource_hotspots: {},
+            episodic_pool: [],
             partner_constraints: [
                 'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
                 'Never dig or break blocks of the house floor or walls.',
@@ -428,16 +533,335 @@ export class DecisionEngine {
     }
 
     /**
+     * Melhoria #6 (Coarse Signature Anti-Oscilação A-B-A-B):
+     * Agrupa coordenadas numa grade espacial 4x4x4 e abstrai quantidades variáveis (`*`)
+     * para detectar loops ping-pong (`A -> B -> A -> B`) mesmo quando args numéricos oscilam.
+     */
+    _coarseSignature(commandName, args = []) {
+        const a = Array.isArray(args) ? args : [];
+        if ((commandName === '!goToCoordinates' || commandName === '!digDown') && a.length >= 3 && typeof a[0] === 'number') {
+            return `${commandName}@cell(${Math.floor(a[0]) >> 2},${Math.floor(a[1]) >> 2},${Math.floor(a[2]) >> 2})`;
+        }
+        if ((commandName === '!placeBlockAt' || commandName === '!breakBlockAt') && a.length >= 3) {
+            const offset = typeof a[0] === 'string' ? 1 : 0;
+            const label = typeof a[0] === 'string' ? `${a[0]}@` : '@';
+            return `${commandName}:${label}cell(${Math.floor(a[offset] || 0) >> 2},${Math.floor(a[offset + 1] || 0) >> 2},${Math.floor(a[offset + 2] || 0) >> 2})`;
+        }
+        if (['!collectBlocks', '!craftRecipe', '!smeltItem', '!takeFromChest', '!putInChest'].includes(commandName) && typeof a[0] === 'string') {
+            return `${commandName}(${a[0]},*)`;
+        }
+        return this._signature(commandName, a);
+    }
+
+    _getBagCounts() {
+        const counts = {};
+        const items = this.bot?.inventory?.items?.() || [];
+        for (const it of items) {
+            if (!it?.name) continue;
+            counts[it.name] = (counts[it.name] || 0) + (it.count || 0);
+        }
+        return counts;
+    }
+
+    _getBestPickaxeRank(bagCounts = null) {
+        const counts = bagCounts || this._getBagCounts();
+        let best = 0;
+        for (const [tier, rank] of Object.entries(PICKAXE_TIER_RANK)) {
+            if (tier !== 'none' && (counts[`${tier}_pickaxe`] || 0) > 0 && rank > best) {
+                // Ignora picareta valiosa com ItemSaver ativo (<= 8 durabilidade) se houver risco de quebrar
+                const itemObj = this.bot?.inventory?.items?.()?.find(i => i.name === `${tier}_pickaxe`);
+                if (itemObj && shouldSaveTool(itemObj, 8)) continue;
+                best = rank;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Melhoria #7 (Optimus-1 HDKG — Hybrid Tech-Tree Planner sobre Mochila + Multi-Baús + Fornalha):
+     * Sintetiza em 1 linha o plano mínimo determinístico para obter `targetItem`.
+     */
+    computeTechTreePlan(targetItem, qty = 1, bagOverride = null) {
+        const bag = bagOverride || this._getBagCounts();
+        const chest = this.state.home_chest_contents || {};
+        const steps = [];
+        const haveBag = bag[targetItem] || 0;
+        if (haveBag >= qty) return [];
+
+        let deficit = qty - haveBag;
+        if ((chest[targetItem] || 0) > 0) {
+            const pull = Math.min(deficit, chest[targetItem]);
+            steps.push(`!takeFromChest("${targetItem}", ${pull})`);
+            deficit -= pull;
+            if (deficit <= 0) return steps;
+        }
+
+        const smeltEdge = SMELT_EDGES[targetItem];
+        if (smeltEdge) {
+            const rawInBag = bag[smeltEdge.raw] || 0;
+            const rawInChest = chest[smeltEdge.raw] || 0;
+            if (rawInChest > 0 && rawInBag < deficit) {
+                steps.push(`!takeFromChest("${smeltEdge.raw}", ${Math.min(deficit - rawInBag, rawInChest)})`);
+            }
+            const needMine = Math.max(0, deficit - rawInBag - rawInChest);
+            if (needMine > 0 && smeltEdge.ore) {
+                steps.push(`!collectBlocks("${smeltEdge.ore}", ${needMine})`);
+            }
+            steps.push(`!smeltItem("${smeltEdge.raw}", ${deficit})`);
+            return steps;
+        }
+
+        if (targetItem === 'stone_pickaxe') {
+            const cobbleBag = (bag.cobblestone || 0) + (bag.cobbled_deepslate || 0);
+            const cobbleChest = (chest.cobblestone || 0) + (chest.cobbled_deepslate || 0);
+            if (cobbleBag < 3 && cobbleChest > 0) {
+                steps.push(`!takeFromChest("cobblestone", ${Math.min(3 - cobbleBag, cobbleChest)})`);
+            }
+            if (cobbleBag + cobbleChest < 3) {
+                if (this._getBestPickaxeRank(bag) < 1) {
+                    steps.push('!craftRecipe("wooden_pickaxe", 1)');
+                }
+                steps.push(`!collectBlocks("stone", ${3 - (cobbleBag + cobbleChest)})`);
+            }
+            steps.push('!craftRecipe("stone_pickaxe", 1)');
+            return steps;
+        }
+
+        if (targetItem === 'iron_pickaxe') {
+            const ironPlan = this.computeTechTreePlan('iron_ingot', 3, bag);
+            steps.push(...ironPlan, '!craftRecipe("iron_pickaxe", 1)');
+            return steps;
+        }
+
+        const recipes = mc.getItemCraftingRecipes?.(targetItem);
+        if (recipes && recipes.length > 0) {
+            const [plan] = recipes[0];
+            for (const [ing, cnt] of Object.entries(plan || {})) {
+                const needIng = cnt * deficit;
+                const inBag = bag[ing] || 0;
+                if (inBag < needIng && (chest[ing] || 0) > 0) {
+                    steps.push(`!takeFromChest("${ing}", ${Math.min(needIng - inBag, chest[ing])})`);
+                } else if (inBag < needIng && SMELT_EDGES[ing]) {
+                    steps.push(...this.computeTechTreePlan(ing, needIng - inBag, bag));
+                }
+            }
+            steps.push(`!craftRecipe("${targetItem}", ${deficit})`);
+        }
+        return steps;
+    }
+
+    /**
+     * Melhoria #2 (Utility AI de 6 Eixos Contínuos IAUS com Histerese +0.12):
+     * Avalia prioridades vitais, cooperação e logística sem ping-pong de decisões.
+     */
+    evaluateUtilityAxes() {
+        const bot = this.bot;
+        if (!bot?.entity?.position) {
+            return { winner: 'MISSION_EXECUTION', score: 0.62, axes: { MISSION_EXECUTION: 0.62 } };
+        }
+        const hp = bot.health ?? 20;
+        const food = bot.food ?? 20;
+        const tod = bot.time?.timeOfDay ?? 0;
+        const items = bot.inventory?.items?.() || [];
+        const hasFood = items.some(it => SAFE_FOODS.includes(it.name));
+        const hasWeapon = items.some(it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe')));
+        const freeSlots = bot.inventory?.emptySlotCount?.() ?? 36;
+        const distHome = bot.entity.position.distanceTo({ x: -3.5, y: 64, z: 219.5 });
+
+        let partnerThreatDist = Infinity;
+        for (const [uname, pl] of Object.entries(bot.players || {})) {
+            if (uname === bot.username || !pl?.entity?.position) continue;
+            for (const ent of Object.values(bot.entities || {})) {
+                if (!ent?.position || !mc.isHostile(ent)) continue;
+                const d = ent.position.distanceTo(pl.entity.position);
+                if (d < partnerThreatDist) partnerThreatDist = d;
+            }
+        }
+
+        const endangeredTool = items.find(it => shouldSaveTool(it, 8));
+
+        const axes = {
+            SURVIVAL_HEAL: scoreIAUS([
+                Math.max(Curves.inverse(hp / 20, 1.4), Curves.inverse(food / 20, 1.8)),
+                hasFood ? 1.0 : (hp <= 9 ? 0.85 : 0.35),
+            ], 1.0),
+            PARTNER_BODYGUARD: partnerThreatDist <= 10 && hasWeapon && hp >= 8
+                ? scoreIAUS([Curves.inverse(partnerThreatDist / 12, 1.2), clamp01(hp / 16)], 0.96)
+                : 0,
+            DUSK_RETURN_HOME: (tod >= 12000 && tod <= 23200 && distHome > 24)
+                ? scoreIAUS([clamp01((tod - 11500) / 1500), clamp01(distHome / 64)], 0.82)
+                : 0,
+            TOOL_SAVER_REPLACE: endangeredTool ? 0.76 : 0,
+            DUMP_FULL_BAG: (freeSlots <= 2 && distHome <= 26)
+                ? scoreIAUS([Curves.inverse(freeSlots / 6, 1.5), Curves.inverse(distHome / 32, 1.1)], 0.74)
+                : 0,
+            MISSION_EXECUTION: 0.62,
+        };
+
+        const HYSTERESIS_BONUS = 0.12;
+        let winner = this._committedUtilityAxis || 'MISSION_EXECUTION';
+        let bestAdjusted = -1;
+        for (const [axis, rawScore] of Object.entries(axes)) {
+            const adj = rawScore > 0 && axis === this._committedUtilityAxis ? rawScore + HYSTERESIS_BONUS : rawScore;
+            if (adj > bestAdjusted) {
+                bestAdjusted = adj;
+                winner = axis;
+            }
+        }
+        this._committedUtilityAxis = winner;
+        return { winner, score: Number((axes[winner] || 0).toFixed(2)), axes, endangeredTool: endangeredTool?.name || null };
+    }
+
+    /**
+     * Melhoria #4 (Voyager State-Delta Snapshot):
+     * Fotografa estado físico compacto do mundo/inventário antes e depois de cada comando.
+     */
+    captureStateSnapshot() {
+        const p = this.bot?.entity?.position;
+        return {
+            ts: Date.now(),
+            pos: p ? { x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)), z: Number(p.z.toFixed(2)) } : null,
+            hp: this.bot?.health ?? 20,
+            food: this.bot?.food ?? 20,
+            counts: this._getBagCounts(),
+        };
+    }
+
+    verifyActionStateDelta(commandName, args = [], output = '', preSnap = null, postSnap = null) {
+        if (!preSnap || !postSnap) return { verified: true, deltaNote: '' };
+        const before = preSnap.counts || {};
+        const after = postSnap.counts || {};
+        const diffs = [];
+        const allKeys = new Set([...Object.keys(before), ...Object.keys(after)]);
+        for (const k of allKeys) {
+            const d = (after[k] || 0) - (before[k] || 0);
+            if (d !== 0) diffs.push(`${k}${d > 0 ? '+' : ''}${d}`);
+        }
+        const deltaStr = diffs.slice(0, 5).join(', ');
+
+        if (commandName === '!craftRecipe' && typeof args[0] === 'string') {
+            const target = args[0];
+            const gained = (after[target] || 0) - (before[target] || 0);
+            if (gained <= 0 && !isActionFailureOutput(output)) {
+                return {
+                    verified: false,
+                    deltaNote: `[StateDelta Warning: !craftRecipe("${target}") reported no inventory gain (bag delta: ${deltaStr || 'none'}). Check crafting_table proximity or recipe ingredients.]`,
+                };
+            }
+        }
+        if (commandName === '!collectBlocks' && typeof args[0] === 'string') {
+            const blk = args[0];
+            const aliases = BLOCK_DROP_ALIASES[blk] || [blk];
+            const gained = aliases.reduce((s, name) => s + Math.max(0, (after[name] || 0) - (before[name] || 0)), 0);
+            if (gained > 0 && postSnap.pos) {
+                this.noteResourceHotspot(blk, postSnap.pos, gained);
+            }
+        }
+        return { verified: true, deltaNote: deltaStr ? `[Bag delta: ${deltaStr}]` : '' };
+    }
+
+    /**
+     * Melhoria #8 (Optimus-1 AMEP — Memória Espacial de Hotspots de Recursos + Episodic Pool):
+     */
+    noteResourceHotspot(resourceName, pos, gained = 1) {
+        if (!resourceName || !pos) return;
+        this.state.resource_hotspots = this.state.resource_hotspots || {};
+        this.state.resource_hotspots[resourceName] = {
+            x: Math.round(pos.x),
+            y: Math.round(pos.y),
+            z: Math.round(pos.z),
+            last_gain: gained,
+            ts: Math.floor(Date.now() / 1000),
+        };
+    }
+
+    recordEpisodicSuccess(commandName, args = []) {
+        const milestoneCmds = new Set([
+            '!buildSimpleHouse', '!buildSecondFloor', '!buildRooftopGazebo',
+            '!buildSwimmingPool', '!buildYardFence', '!craftRecipe', '!smeltItem',
+        ]);
+        if (!milestoneCmds.has(commandName)) return;
+        const entry = `${commandName}(${(args || []).slice(0, 2).map(x => JSON.stringify(x)).join(',')})`;
+        this.state.episodic_pool = this.state.episodic_pool || [];
+        if (this.state.episodic_pool[this.state.episodic_pool.length - 1] !== entry) {
+            this.state.episodic_pool.push(entry);
+            if (this.state.episodic_pool.length > 12) {
+                this.state.episodic_pool = this.state.episodic_pool.slice(-12);
+            }
+        }
+    }
+
+    /**
+     * Melhoria #5 (DEPS — Describe, Explain, Plan, Select Failure Explainer na 1ª falha):
+     * Diagnostica a causa física exata de uma falha e prescreve o plano corretivo imediato.
+     */
+    explainFailureAndPrescribe(commandName, args = [], output = '') {
+        if (!output || typeof output !== 'string') return '';
+        const lower = output.toLowerCase();
+        const target = typeof args[0] === 'string' ? args[0] : '';
+        const qty = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 1;
+        const chest = this.state.home_chest_contents || {};
+        const bag = this._getBagCounts();
+
+        // 1. Item ou ingrediente já disponível nos baús da casa!
+        if (target && (chest[target] || 0) > 0 && (commandName === '!craftRecipe' || commandName === '!placeBlockAt' || commandName === '!smeltItem')) {
+            return `[DEPS Diagnosis: AVAILABLE_IN_CHEST] You already have ${chest[target]} ${target} stored in Home Chests! Prescribe: !takeFromChest("${target}", ${Math.min(qty, chest[target])}).`;
+        }
+
+        // 2. Ingrediente precisa de fundição (ex.: falta iron_ingot/glass, mas há raw_iron/sand)
+        if (commandName === '!craftRecipe' && target) {
+            const plan = this.computeTechTreePlan(target, qty, bag);
+            if (plan.length > 1) {
+                return `[DEPS Diagnosis: TECH_TREE_PREREQUISITES] Missing intermediate steps for ${target}. Prescribed plan: !runPlan("${plan.slice(0, 4).join(' | ')}").`;
+            }
+        }
+        if (target && SMELT_EDGES[target]) {
+            const raw = SMELT_EDGES[target].raw;
+            if ((bag[raw] || 0) + (chest[raw] || 0) > 0) {
+                const steps = this.computeTechTreePlan(target, qty, bag);
+                return `[DEPS Diagnosis: RAW_NEEDS_SMELTING] Convert ${raw} -> ${target} via: ${steps.join(' -> ')}.`;
+            }
+        }
+
+        // 3. Depleção espacial local (`no <block> nearby`) -> consulta Hotspot AMEP ou escadaria
+        if (commandName === '!collectBlocks' && (lower.includes('no ') && lower.includes(' nearby'))) {
+            const hotspot = this.state.resource_hotspots?.[target];
+            if (hotspot && this.bot?.entity?.position) {
+                const dist = Math.round(this.bot.entity.position.distanceTo(hotspot));
+                if (dist > 28) {
+                    return `[DEPS Diagnosis: SPATIAL_DEPLETION] None within 64m, but AMEP memory recalls ${target} hotspot at (${hotspot.x}, ${hotspot.y}, ${hotspot.z}) (${dist}m away). Travel there with !goToCoordinates(${hotspot.x}, ${hotspot.y}, ${hotspot.z}, 3) or explore an unvisited sector with !moveAway(22).`;
+                }
+            }
+            if (target.includes('ore') || target === 'stone' || target === 'cobblestone') {
+                return `[DEPS Diagnosis: SPATIAL_DEPLETION] Surface lacks exposed ${target}. Descend safely with !mineStaircase(6) to expose underground veins.`;
+            }
+            return `[DEPS Diagnosis: SPATIAL_DEPLETION] Local area depleted of ${target}. Explore an unvisited sector via !moveAway(22).`;
+        }
+
+        // 4. Ferramenta insuficiente
+        if (lower.includes('right tools to harvest') || lower.includes('right tools to break')) {
+            const reqRank = HARVEST_MIN_TIER[target] || 2;
+            const reqPick = RANK_TO_PICKAXE[reqRank] || 'stone_pickaxe';
+            const plan = this.computeTechTreePlan(reqPick, 1, bag);
+            return `[DEPS Diagnosis: MISSING_TOOL_TIER] ${target} requires at least ${reqPick}. Prescribed upgrade: ${plan.join(' -> ') || `!craftRecipe("${reqPick}", 1)`}.`;
+        }
+
+        return '';
+    }
+
+    /**
      * Avalia e melhora uma decisão antes da execução física:
-     *   - Bloqueia 3ª repetição idêntica seguida de comando que acabou de falhar 2x;
+     *   - Bloqueia 3ª repetição idêntica seguida OU oscilação A-B-A-B (`_coarseSignature`);
+     *   - Bloqueia GOAP `HARVEST_MIN_TIER` antes de minerar minério sem a picareta mínima;
      *   - Promove `wooden_*` -> `stone_*` / `iron_*` quando já há recurso no inventário;
      *   - Auto-consome alimento rápido antes de ações longas quando ferido/faminto.
      */
     async evaluatePreAction(commandName, args, helpers = {}) {
         const sig = this._signature(commandName, args);
+        const coarseSig = this._coarseSignature(commandName, args);
         const notes = [];
 
-        // 1. LoopBreaker: 2 falhas consecutivas com exatamente a mesma assinatura
+        // 1a. LoopBreaker exato: 2 falhas consecutivas com exatamente a mesma assinatura
         if (this._recentWindow.length >= 2) {
             const a = this._recentWindow[this._recentWindow.length - 1];
             const b = this._recentWindow[this._recentWindow.length - 2];
@@ -448,6 +872,42 @@ export class DecisionEngine {
                     args,
                     notes,
                 };
+            }
+        }
+
+        // 1b. Melhoria #6 (Anti-Oscilação A-B-A-B com _coarseSignature nas últimas 5 ações)
+        const recentFive = this._recentWindow.slice(-5);
+        const coarseFailures = recentFive.filter(w => w.coarseSig === coarseSig && w.failed && Date.now() - w.ts < 120000);
+        if (coarseFailures.length >= 2) {
+            const lastDiag = coarseFailures[coarseFailures.length - 1].depsHint || '';
+            return {
+                blocked: true,
+                reason: `DecisionGuard blocked oscillatory loop on ${coarseSig} (failed ${coarseFailures.length}x in the last ${recentFive.length} actions). Break out of the A-B-A-B cycle with a prerequisite or new location! ${lastDiag}`.trim(),
+                args,
+                notes,
+            };
+        }
+
+        // 1c. Melhoria #3 (GOAP Harvest Tier Precondition Gate antes de perder o minério!)
+        if (commandName === '!collectBlocks' && typeof args?.[0] === 'string' && this.bot?.inventory) {
+            const targetBlock = args[0];
+            const minRank = HARVEST_MIN_TIER[targetBlock] || 0;
+            if (minRank > 0) {
+                const bag = this._getBagCounts();
+                const haveRank = this._getBestPickaxeRank(bag);
+                if (haveRank < minRank) {
+                    const reqPick = RANK_TO_PICKAXE[minRank] || 'stone_pickaxe';
+                    const upgradeSteps = this.computeTechTreePlan(reqPick, 1, bag);
+                    const planHint = upgradeSteps.length > 0
+                        ? `Execute prerequisite plan first: !runPlan("${upgradeSteps.slice(0, 4).join(' | ')}")`
+                        : `Craft or withdraw ${reqPick} first!`;
+                    return {
+                        blocked: true,
+                        reason: `[GOAP Precondition Gate] Blocked !collectBlocks("${targetBlock}") because harvesting ${targetBlock} requires at least ${reqPick} (tier ${minRank}), and your best usable pickaxe is tier ${haveRank}. ${planHint}`,
+                        args,
+                        notes,
+                    };
+                }
             }
         }
 
@@ -554,15 +1014,24 @@ export class DecisionEngine {
             }
         }
 
-        return { blocked: false, args: newArgs, notes };
+        return { blocked: false, args: newArgs, notes, preSnapshot: this.captureStateSnapshot() };
     }
 
-    recordPostAction(commandName, args, output, dtMs) {
-        const failed = isActionFailureOutput(output);
+    recordPostAction(commandName, args, output, dtMs, preSnapshot = null) {
+        const postSnapshot = this.captureStateSnapshot();
+        const deltaCheck = this.verifyActionStateDelta(commandName, args, output, preSnapshot, postSnapshot);
+        const failed = isActionFailureOutput(output) || !deltaCheck.verified;
         const sig = this._signature(commandName, args);
-        this._recentWindow.push({ sig, failed, ts: Date.now(), cmd: commandName });
+        const coarseSig = this._coarseSignature(commandName, args);
+        const depsHint = failed ? this.explainFailureAndPrescribe(commandName, args, output) : '';
+
+        this._recentWindow.push({ sig, coarseSig, failed, ts: Date.now(), cmd: commandName, depsHint });
         if (this._recentWindow.length > 8) {
             this._recentWindow.shift();
+        }
+
+        if (!failed) {
+            this.recordEpisodicSuccess(commandName, args);
         }
 
         const st = this.state.action_stats[commandName] || { calls: 0, ok: 0, ema_ms: Math.round(dtMs) };
@@ -571,15 +1040,49 @@ export class DecisionEngine {
         st.ema_ms = Math.round(0.8 * (st.ema_ms || dtMs) + 0.2 * dtMs);
         this.state.action_stats[commandName] = st;
         this.scheduleSave();
+
+        const extraNotes = [];
+        if (!deltaCheck.verified && deltaCheck.deltaNote) extraNotes.push(deltaCheck.deltaNote);
+        if (depsHint) extraNotes.push(depsHint);
+        return { failed, extraNotes, deltaNote: deltaCheck.deltaNote };
     }
 
-    recordChestSnapshot(containerItems = []) {
+    /**
+     * Melhoria #10a (Persistência Multi-Baú indexada por coordenada `chests_by_pos`):
+     * Mantém cada baú da casa separado por `"x,y,z"` e recalcula `home_chest_contents` como a soma global!
+     */
+    recordChestSnapshot(containerItems = [], chestPos = null) {
         const summary = {};
         for (const it of containerItems) {
             if (!it?.name) continue;
             summary[it.name] = (summary[it.name] || 0) + (it.count || 0);
         }
-        this.state.home_chest_contents = summary;
+        if (chestPos && typeof chestPos.x === 'number') {
+            this.state.chests_by_pos = this.state.chests_by_pos || {};
+            const key = `${Math.floor(chestPos.x)},${Math.floor(chestPos.y)},${Math.floor(chestPos.z)}`;
+            // Remove metade adjacente se já estava gravada sob a outra coordenada de um baú duplo (evita contar em dobro!)
+            for (const existingKey of Object.keys(this.state.chests_by_pos)) {
+                if (existingKey === key) continue;
+                const [ex, ey, ez] = existingKey.split(',').map(Number);
+                if (Math.abs(ex - Math.floor(chestPos.x)) + Math.abs(ey - Math.floor(chestPos.y)) + Math.abs(ez - Math.floor(chestPos.z)) === 1) {
+                    // Em Mineflayer, containerItems() de um baú duplo retorna todos os 54 slots de uma vez; se len > 27 ou igualdade, consolida na chave canônica menor
+                    delete this.state.chests_by_pos[existingKey];
+                }
+            }
+            this.state.chests_by_pos[key] = {
+                items: summary,
+                ts: Math.floor(Date.now() / 1000),
+            };
+            const merged = {};
+            for (const entry of Object.values(this.state.chests_by_pos)) {
+                for (const [itemName, cnt] of Object.entries(entry?.items || {})) {
+                    merged[itemName] = (merged[itemName] || 0) + cnt;
+                }
+            }
+            this.state.home_chest_contents = merged;
+        } else {
+            this.state.home_chest_contents = summary;
+        }
         this.scheduleSave();
     }
 
@@ -875,19 +1378,38 @@ export class DecisionEngine {
             .map(g => `"${g.text}" (${Math.max(0, Math.floor(Date.now() / 1000) - g.ts)}s ago)`)
             .join(' | ');
 
+        // Melhoria #2 & #14b: Utility AI (IAUS) + Alerta de Durabilidade ItemSaver & Saturação de Slots
+        const utility = this.evaluateUtilityAxes();
+        const freeSlots = bot.inventory?.emptySlotCount?.() ?? 36;
+        const lowDurabilityTools = items
+            .filter(it => shouldSaveTool(it, 8))
+            .map(it => `${it.name}(${getRemainingDurability(it)} uses left!)`);
+        if (lowDurabilityTools.length > 0) {
+            recommendations.unshift(`ITEM SAVER: ${lowDurabilityTools.join(', ')} critically worn — craft replacement or store in chest!`);
+        }
+
         let lines = [
             '\nTACTICAL DECISION ENGINE HUD:',
             `- World & Threat: ${phase} | Nearby hostiles (<20m): ${hostiles.length > 0 ? hostiles.slice(0, 4).join(', ') : 'none'}`,
-            `- Gear Matrix: pick=${pick}, axe=${axe}, shovel=${shovel}, sword=${sword} | Armor=${armorEquipped}/4${hasShield ? '+shield' : ''}`,
+            `- Gear Matrix: pick=${pick}, axe=${axe}, shovel=${shovel}, sword=${sword} | Armor=${armorEquipped}/4${hasShield ? '+shield' : ''} | FreeBagSlots=${freeSlots}/36`,
+            `- Utility AI (IAUS +0.12 hysteresis): active_axis=${utility.winner} (score=${utility.score})`,
         ];
         if (recentGoals) {
             lines.push(`- Recent Partner Requests: ${recentGoals}`);
         }
+        const chestCount = Object.keys(this.state.chests_by_pos || {}).length;
         const chestEntries = Object.entries(this.state.home_chest_contents || {})
             .map(([k, v]) => `${k}:${v}`)
             .join(', ');
         if (chestEntries) {
-            lines.push(`- Known Home Chest Contents: ${chestEntries}`);
+            lines.push(`- Known Home Chest Contents${chestCount > 1 ? ` (${chestCount} chests)` : ''}: ${chestEntries}`);
+        }
+        const hotspotEntries = Object.entries(this.state.resource_hotspots || {})
+            .slice(-4)
+            .map(([k, h]) => `${k}@(${h.x},${h.y},${h.z})`)
+            .join(', ');
+        if (hotspotEntries) {
+            lines.push(`- AMEP Known Resource Hotspots: ${hotspotEntries}`);
         }
         if (recommendations.length > 0) {
             lines.push(`- Tactical Suggestions: ${recommendations.slice(0, 3).join(' ; ')}`);

@@ -34,6 +34,19 @@ export function getAdaptiveNav(bot) {
     return botToNav.get(bot) || null;
 }
 
+// Melhoria #14 (Baritone ItemSaver Durability Guard)
+export function getRemainingDurability(item) {
+    if (!item || !item.maxDurability) return Infinity;
+    const used = item.durabilityUsed ?? item.nbt?.value?.Damage?.value ?? 0;
+    return Math.max(0, item.maxDurability - used);
+}
+
+export function shouldSaveTool(item, threshold = 8) {
+    if (!item?.maxDurability) return false;
+    const valuable = /^(iron|diamond|netherite)_/.test(item.name || '') || (Array.isArray(item.enchants) && item.enchants.length > 0);
+    return valuable && getRemainingDurability(item) <= threshold;
+}
+
 export function registerAdaptiveNav(agent) {
     if (!isAdaptiveMoveEnabled()) return null;
     return new AdaptiveNavigator(agent);
@@ -502,6 +515,52 @@ export class AdaptiveNavigator {
             }
         });
 
+        // Melhoria #15a (Water-Bucket MLG Clutch em physicsTick 20 TPS + Auto-Recolhimento)
+        this._mlgBusy = false;
+        bot.on('physicsTick', () => {
+            if (this._mlgBusy || !bot.entity?.position || bot.entity.onGround || bot.entity.isInWater) return;
+            if (bot.game?.dimension === 'the_nether') return;
+            const vy = bot.entity.velocity?.y ?? 0;
+            const fallDist = this.lastGroundedPos ? (this.lastGroundedPos.y - bot.entity.position.y) : 0;
+            if (vy > -0.62 || fallDist < 4.4) return;
+            const bucket = bot.inventory?.items?.().find(i => i.name === 'water_bucket');
+            if (!bucket) return;
+
+            const pos = bot.entity.position;
+            let ground = null;
+            for (let dy = 1; dy <= 5; dy++) {
+                const b = bot.blockAt(pos.offset(0, -dy, 0));
+                if (b && b.boundingBox === 'block') {
+                    ground = b;
+                    break;
+                }
+            }
+            if (!ground) return;
+            const distToGround = pos.y - (ground.position.y + 1);
+            if (distToGround > 0.2 && distToGround <= 3.3) {
+                this._mlgBusy = true;
+                (async () => {
+                    try {
+                        bot.pathfinder?.stop?.();
+                        await bot.equip(bucket, 'hand');
+                        await bot.look(bot.entity.yaw, -Math.PI / 2, true);
+                        await bot.placeBlock(ground, new Vec3(0, 1, 0));
+                        const waterPos = ground.position.offset(0, 1, 0);
+                        await sleep(600);
+                        const emptyBucket = bot.inventory?.items?.().find(i => i.name === 'bucket');
+                        const placedWater = bot.blockAt(waterPos);
+                        if (emptyBucket && placedWater?.name === 'water') {
+                            await bot.equip(emptyBucket, 'hand');
+                            await bot.lookAt(waterPos.offset(0.5, 0.5, 0.5), true);
+                            bot.activateItem();
+                        }
+                    } catch {} finally {
+                        setTimeout(() => { this._mlgBusy = false; }, 500);
+                    }
+                })();
+            }
+        });
+
         // SmartToolManager: impede cavar terra/areia/folhas com picareta/machado/espada
         // quando faltar a ferramenta própria daquele material (bug do mineflayer-tool onde
         // digTime(dirt, hand) === digTime(dirt, pickaxe) mantinha a picareta equipada!).
@@ -524,7 +583,20 @@ export class AdaptiveNavigator {
                 try {
                     const held = bot.heldItem;
                     const mat = block?.material || '';
-                    if (held && isDurableTool(held.name) && !matchesMaterial(mat, held.name)) {
+                    // Baritone ItemSaver: preserva ferramentas iron/diamond/netherite/encantadas com <= 8 de durabilidade
+                    if (held && shouldSaveTool(held, 8)) {
+                        const toolClass = durableSuffixes.find(s => held.name.endsWith(s));
+                        const alt = toolClass
+                            ? bot.inventory.items().find(it => it !== held && it.name.endsWith(toolClass) && getRemainingDurability(it) > 8)
+                            : null;
+                        if (alt) {
+                            await bot.equip(alt, 'hand');
+                        } else if ((bot.health ?? 20) > 8) {
+                            const filler = bot.inventory.items().find(it => !isDurableTool(it.name));
+                            if (filler) await bot.equip(filler, 'hand');
+                            else if (bot.inventory.emptySlotCount() >= 1) await bot.unequip('hand');
+                        }
+                    } else if (held && isDurableTool(held.name) && !matchesMaterial(mat, held.name)) {
                         // Verifica se realmente não há ganho de velocidade sobre a mão vazia
                         const tHeld = bot.tool.getDigTime(block, held);
                         const tHand = bot.tool.getDigTime(block, null);
@@ -588,7 +660,62 @@ export class AdaptiveNavigator {
         if (center?.kind === 'death' && total >= 110) {
             return 1000;
         }
-        return Math.min(80, total);
+        total = Math.min(80, total);
+        // Melhoria #16a (PIANO Social Awareness / BioShock Frustum Avoidance):
+        // Penaliza pisar diretamente no cone frontal de mira/construção (30 graus, <= 4m) do parceiro humano!
+        let sightlinePenalty = 0;
+        for (const [uname, pl] of Object.entries(this.bot?.players || {})) {
+            if (uname === this.bot?.username || !pl?.entity?.position) continue;
+            const ep = pl.entity.position;
+            const dx = pos.x - ep.x;
+            const dz = pos.z - ep.z;
+            const distH = Math.hypot(dx, dz);
+            if (distH > 0.3 && distH <= 4.0 && Math.abs(pos.y - ep.y) <= 2) {
+                const lookX = -Math.sin(pl.entity.yaw || 0);
+                const lookZ = -Math.cos(pl.entity.yaw || 0);
+                const dot = (dx / distH) * lookX + (dz / distH) * lookZ;
+                if (dot >= 0.85) {
+                    sightlinePenalty = 35;
+                }
+            }
+        }
+        return Math.min(85, total + sightlinePenalty);
+    }
+
+    evalHostileZonesPenalty(pos, hostileZones = [], bpNow = null) {
+        if (!pos || !hostileZones || hostileZones.length === 0) return 0;
+        if (bpNow && Math.hypot(pos.x - bpNow.x, pos.z - bpNow.z) < 2.0) return 0;
+        let pen = 0;
+        for (const z of hostileZones) {
+            const d = Math.hypot(pos.x - z.x, pos.y - z.y, pos.z - z.z);
+            if (d < z.lethalCore) return 100;
+            if (d < z.radius) {
+                pen += Math.round(z.coeff * Math.pow((z.radius - d) / z.radius, 2) * 28);
+            }
+        }
+        return pen;
+    }
+
+    // Melhoria #12 (Baritone Avoidance.java: Mapa Dinâmico de Evitação Radial de Hostis no A*)
+    _snapshotHostileZones(bot, targetVec = null) {
+        const zones = [];
+        if (!bot?.entities || !bot.entity?.position) return zones;
+        for (const ent of Object.values(bot.entities)) {
+            if (!ent?.position || ent === bot.entity || !mc.isHostile(ent)) continue;
+            if (ent.position.distanceTo(bot.entity.position) > 28) continue;
+            if (targetVec && Math.hypot(ent.position.x - targetVec.x, ent.position.z - targetVec.z) < 2.5) continue;
+            const isCreeper = ent.name === 'creeper';
+            const isRanged = ent.name === 'skeleton' || ent.name === 'stray' || ent.name === 'witch' || ent.name === 'pillager';
+            zones.push({
+                x: ent.position.x,
+                y: ent.position.y,
+                z: ent.position.z,
+                radius: isCreeper ? 10 : isRanged ? 11 : 7,
+                coeff: isCreeper ? 2.6 : isRanged ? 1.8 : 1.5,
+                lethalCore: isCreeper ? 3.5 : 1.8,
+            });
+        }
+        return zones;
     }
 
     notePoi(name, pos, extra = {}) {
@@ -729,7 +856,26 @@ export class AdaptiveNavigator {
 
         m.maxDropDown = 4; // permite descer degraus naturais sem sofrer dano severo
         m.infiniteLiquidDropdownDistance = false;
-        m.exclusionAreasStep.push((block) => block?.position ? this.getStepPenalty(block.position) : 0);
+        // Melhoria #13a (Baritone avoidUpdatingFallingBlocks)
+        m.dontMineUnderFallingBlock = true;
+        const hostileZones = this._snapshotHostileZones(bot, targetVec);
+        const bpNow = bot.entity?.position;
+        m.exclusionAreasStep.push((block) => {
+            if (!block?.position) return 0;
+            let pen = this.getStepPenalty(block.position);
+            const hPen = this.evalHostileZonesPenalty(block.position, hostileZones, bpNow);
+            if (hPen >= 100) return 100;
+            return Math.min(95, pen + hPen);
+        });
+        const isFallingGravityBlock = (n) => n === 'sand' || n === 'red_sand' || n === 'gravel' || (n && n.endsWith('_concrete_powder'));
+        m.exclusionAreasBreak.push((block) => {
+            if (!block?.position) return 0;
+            const above = bot.blockAt?.(block.position.offset(0, 1, 0));
+            if (above && (isFallingGravityBlock(above.name) || above.name === 'lava' || above.name === 'water')) {
+                return 100;
+            }
+            return 0;
+        });
 
         if (strategyName === 'parkour_sprint') {
             m.canDig = false;

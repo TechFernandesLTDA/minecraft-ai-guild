@@ -52,9 +52,19 @@ const modes_list = [
                     bot.setControlState('jump', true);
                 }
             }
-            else if (isFallingAbove) {
+            else if (isFallingAbove || (getAdaptiveNav(bot) && blockAbove && blockAbove.boundingBox === 'block')) {
                 execute(this, agent, async () => {
-                    await skills.moveAway(bot, 2);
+                    // Melhoria #13b (Baritone Auto-Desenterramento Anti-Sufocamento):
+                    // Se cascalho/areia já caiu na cabeça do bot, escava imediatamente antes de andar!
+                    const headNow = bot.blockAt(bot.entity.position.offset(0, 1, 0));
+                    if (headNow && headNow.boundingBox === 'block' && headNow.diggable) {
+                        try {
+                            bot.pathfinder?.stop?.();
+                            await bot.tool.equipForBlock(headNow);
+                            await bot.dig(headNow, true);
+                        } catch {}
+                    }
+                    await skills.moveAway(bot, 3);
                 });
             }
             else if (block.name === 'lava' || block.name === 'fire' ||
@@ -207,15 +217,59 @@ const modes_list = [
         on: true,
         active: false,
         update: async function (agent) {
-            const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
-            if (enemy && await world.isClearPath(agent.bot, enemy)) {
-                if (getAdaptiveNav(agent.bot)) {
+            if (getAdaptiveNav(agent.bot)) {
+                // Melhoria #16b (Active Bodyguard Vetorial do Parceiro c/ Regra Blast-Safety Anti-Creeper):
+                // Prioriza monstros atacando ou fechando distância sobre o parceiro humano!
+                for (const [uname, pl] of Object.entries(agent.bot.players || {})) {
+                    if (uname === agent.bot.username || !pl?.entity?.position) continue;
+                    const partnerThreat = world.getNearestEntityWhere(
+                        agent.bot,
+                        ent => (
+                            mc.isHostile(ent) &&
+                            ent.position.distanceTo(pl.entity.position) <= 9.5 &&
+                            !(ent.name === 'creeper' && ent.position.distanceTo(pl.entity.position) <= 5.5)
+                        ),
+                        16
+                    );
                     const hasWeapon = agent.bot.inventory.items().some(
                         it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
                     );
+                    if (partnerThreat && hasWeapon && (agent.bot.health ?? 20) >= 8 && await world.isClearPath(agent.bot, partnerThreat)) {
+                        say(agent, `Protegendo ${uname} contra ${partnerThreat.name}!`);
+                        execute(this, agent, async () => {
+                            await skills.attackEntity(agent.bot, partnerThreat, true);
+                        });
+                        return;
+                    }
+                }
+            }
+            const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
+            if (enemy && await world.isClearPath(agent.bot, enemy)) {
+                const nav = getAdaptiveNav(agent.bot);
+                if (nav) {
+                    const hasWeapon = agent.bot.inventory.items().some(
+                        it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
+                    );
+                    const hasShield = agent.bot.inventory.slots?.[45]?.name === 'shield';
+                    // Melhoria #15b: Kiting + Bloqueio de Escudo Off-hand caso Creeper acenda o pavio (metadata[17] === 1)
+                    if (enemy.name === 'creeper') {
+                        const dist = agent.bot.entity.position.distanceTo(enemy.position);
+                        const fuseLit = (enemy.metadata?.[17] ?? -1) === 1;
+                        if ((fuseLit || dist < 3.0) && hasShield) {
+                            execute(this, agent, async () => {
+                                agent.bot.pvp?.stop?.();
+                                await agent.bot.lookAt(enemy.position.offset(0, 1.0, 0), true);
+                                agent.bot.activateItem(true);
+                                await new Promise(r => setTimeout(r, 1500));
+                                agent.bot.deactivateItem();
+                                await skills.avoidEnemies(agent.bot, 18);
+                            });
+                            return;
+                        }
+                    }
                     // Modo Guarda-Costas: nunca explode creeper perto da casa; se estiver armado,
                     // elimina zumbis/aranhas mesmo ferido (>= 5 HP) para proteger a casa e o parceiro!
-                    const flee = !hasWeapon || enemy.name === 'creeper' || (enemy.name === 'skeleton' && agent.bot.health < 9) || agent.bot.health < 5;
+                    const flee = !hasWeapon || enemy.name === 'creeper' || (enemy.name === 'skeleton' && agent.bot.health < 9 && !hasShield) || agent.bot.health < 5;
                     if (flee) {
                         say(agent, `Evitando ${enemy.name} (sem arma, creeper ou vida crítica)!`);
                         execute(this, agent, async () => {
