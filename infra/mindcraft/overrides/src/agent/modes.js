@@ -192,8 +192,11 @@ const modes_list = [
                     const hasWeapon = agent.bot.inventory.items().some(
                         it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
                     );
-                    if (agent.bot.health < 10 || !hasWeapon || enemy.name === 'creeper') {
-                        say(agent, `Evitando ${enemy.name} (sem arma ou vida baixa)!`);
+                    // Modo Guarda-Costas: nunca explode creeper perto da casa; se estiver armado,
+                    // elimina zumbis/aranhas mesmo ferido (>= 5 HP) para proteger a casa e o parceiro!
+                    const flee = !hasWeapon || enemy.name === 'creeper' || (enemy.name === 'skeleton' && agent.bot.health < 9) || agent.bot.health < 5;
+                    if (flee) {
+                        say(agent, `Evitando ${enemy.name} (sem arma, creeper ou vida crítica)!`);
                         execute(this, agent, async () => {
                             await skills.avoidEnemies(agent.bot, 22);
                         });

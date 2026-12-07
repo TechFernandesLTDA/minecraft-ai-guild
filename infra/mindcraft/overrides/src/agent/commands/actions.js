@@ -541,6 +541,31 @@ export const actionsList = [
             }, false, 10)
         },
         {
+            name: '!beautifyHouse',
+            description: 'Repair floor holes, clear interior clutter, replace ugly dirt/grass interior floor tiles with a clean material (e.g. cobblestone or acacia_planks), protect house bounds from digging, and add tidy wall torches.',
+            params: {
+                'floor_block': { type: 'BlockName', description: 'Material for the clean interior floor (e.g. cobblestone, acacia_planks, oak_planks).' },
+                'x': { type: 'int', description: 'House corner x (e.g. -6).' },
+                'y': { type: 'int', description: 'House floor walk level y (e.g. 64).' },
+                'z': { type: 'int', description: 'House corner z (e.g. 217).' },
+                'width': { type: 'int', description: 'House width along X (e.g. 6).', domain: [4, 10] },
+                'length': { type: 'int', description: 'House length along Z (e.g. 6).', domain: [4, 10] },
+            },
+            perform: runAsAction(async (agent, floor_block, x, y, z, width, length) => {
+                await skills.beautifyHouse(agent.bot, floor_block, x, y, z, width, length);
+            }, false, 8)
+        },
+        {
+            name: '!huntFoodDaytime',
+            description: 'During daytime, patrol nearby meadows (96m radius + safe waypoints) to hunt pigs, cows, sheep, or chickens for raw meat, automatically returning inside the house before sunset.',
+            params: {
+                'target_meat': { type: 'int', description: 'Number of raw meat items to gather (e.g. 6 to 10).', domain: [2, 17] },
+            },
+            perform: runAsAction(async (agent, target_meat) => {
+                await skills.huntFoodDaytime(agent.bot, target_meat, -4, 64, 219);
+            }, false, 8)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {

@@ -4,7 +4,7 @@ import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
 import { getAdaptiveNav, isAdaptiveMoveEnabled, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
-import { autoResolveCraftPrerequisites } from "../decision_engine.js";
+import { autoResolveCraftPrerequisites, getDecisionEngine } from "../decision_engine.js";
 
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
@@ -521,6 +521,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         bot.collectBlock.movements.exclusionAreasStep = [(b) => b?.position ? nav.getStepPenalty(b.position) : 0];
         bot.collectBlock.movements.exclusionAreasBreak = [(b) => {
             if (!b?.position || !bot.entity?.position) return 0;
+            if (nav.isProtectedHomeBlock(b.position)) return 100;
             const botY = Math.floor(bot.entity.position.y);
             // Proíbe cavar buraco vertical sob os próprios pés durante collectBlock
             if (b.position.y < botY - 1) return 100;
@@ -544,6 +545,9 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         let skippedBuried = false;
         let blocks = world.getNearestBlocksWhere(bot, block => {
             if (!blocktypes.includes(block.name)) {
+                return false;
+            }
+            if (nav && block.position && nav.isProtectedHomeBlock(block.position)) {
                 return false;
             }
             if (motorFix && block.position && failedCoords.has(`${block.position.x},${block.position.y},${block.position.z}`)) {
@@ -909,9 +913,20 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             await useToolOnBlock(bot, item_name, buildOffBlock);
         }
         else {
+            const interactiveBase = ['crafting_table', 'furnace', 'blast_furnace', 'smoker', 'chest', 'trapped_chest', 'barrel', 'anvil'].includes(buildOffBlock.name);
             await bot.equip(block_item, 'hand');
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
-            await bot.placeBlock(buildOffBlock, faceVec);
+            if (interactiveBase && isAdaptiveMoveEnabled()) {
+                bot.setControlState('sneak', true);
+                await new Promise(resolve => setTimeout(resolve, 60));
+            }
+            try {
+                await bot.placeBlock(buildOffBlock, faceVec);
+            } finally {
+                if (interactiveBase && isAdaptiveMoveEnabled()) {
+                    bot.setControlState('sneak', false);
+                }
+            }
             log(bot, `Placed ${blockType} at ${target_dest}.`);
             await new Promise(resolve => setTimeout(resolve, 200));
             return true;
@@ -1024,6 +1039,7 @@ export async function putInChest(bot, itemName, num=-1) {
     await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
     const chestContainer = await bot.openContainer(chest);
     await chestContainer.deposit(item.type, null, to_put);
+    getDecisionEngine(bot)?.recordChestSnapshot(chestContainer.containerItems());
     await chestContainer.close();
     log(bot, `Successfully put ${to_put} ${itemName} in the chest.`);
     return true;
@@ -1070,6 +1086,7 @@ export async function takeFromChest(bot, itemName, num=-1) {
         remaining -= toTakeFromSlot;
     }
     
+    getDecisionEngine(bot)?.recordChestSnapshot(chestContainer.containerItems());
     await chestContainer.close();
     log(bot, `Successfully took ${totalTaken} ${itemName} from the chest.`);
     return totalTaken > 0;
@@ -1091,6 +1108,7 @@ export async function viewChest(bot) {
     await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
     const chestContainer = await bot.openContainer(chest);
     let items = chestContainer.containerItems();
+    getDecisionEngine(bot)?.recordChestSnapshot(items);
     if (items.length === 0) {
         log(bot, `The chest is empty.`);
     }
@@ -2340,6 +2358,11 @@ export async function buildSimpleHouse(bot, wallBlock = 'oak_planks', x = null, 
     let oy = y != null ? Math.floor(y) : Math.floor(bot.entity.position.y);
     let oz = z != null ? Math.floor(z) : Math.floor(bot.entity.position.z) + 2;
 
+    const nav = getAdaptiveNav(bot);
+    if (nav) {
+        nav.noteHomeBounds(ox, oy, oz, w, l, h);
+    }
+
     const doorCols = w >= 6
         ? new Set([ox + Math.floor(w / 2) - 1, ox + Math.floor(w / 2)])
         : new Set([ox + Math.floor(w / 2)]);
@@ -2414,6 +2437,260 @@ export async function buildSimpleHouse(bot, wallBlock = 'oak_planks', x = null, 
     } catch {}
     log(bot, `Finished building ${w}x${l}x${h} house with ${wallBlock} at (${ox}, ${oy}, ${oz}) (${alreadyThere + placedNow}/${blueprint.length} blocks in place, doorway at ${doorX}, ${oy}, ${doorZ}).`);
     return true;
+}
+
+export async function beautifyHouse(bot, floorBlock = 'cobblestone', x = -6, y = 64, z = 217, width = 6, length = 6) {
+    /**
+     * Mantém a casa organizada, limpa e bonita de forma idempotente:
+     *   1. Registra a zona protegida da casa contra escavações acidentais;
+     *   2. Tapa imediatamente qualquer buraco no piso (`y - 1`);
+     *   3. Remove blocos soltos de terra/pedregulho deixados no meio da sala (`y` e `y + 1`),
+     *      preservando toda mobília (`crafting_table`, `furnace`, `chest`, `bed`, `torch`, `door`);
+     *   4. Substitui piso interno de `dirt`/`grass_block` pelo `floorBlock` escolhido;
+     *   5. Instala iluminação interna simétrica se houver tochas disponíveis e pouca luz.
+     **/
+    const ox = Math.floor(x);
+    const oy = Math.floor(y);
+    const oz = Math.floor(z);
+    const w = Math.max(4, Math.min(9, Math.floor(width)));
+    const l = Math.max(4, Math.min(9, Math.floor(length)));
+
+    const nav = getAdaptiveNav(bot);
+    if (nav) {
+        nav.noteHomeBounds(ox, oy, oz, w, l, 3);
+    }
+
+    bot.modes.pause('unstuck');
+    bot.modes.pause('item_collecting');
+
+    const furnitureKeep = new Set([
+        'crafting_table', 'furnace', 'blast_furnace', 'smoker', 'chest', 'trapped_chest', 'barrel', 'anvil',
+        'torch', 'wall_torch', 'lantern',
+    ]);
+    const isFurniture = (name) => {
+        if (!name) return false;
+        if (furnitureKeep.has(name)) return true;
+        return name.includes('door') || name.includes('bed') || name.includes('carpet');
+    };
+
+    let holesFixed = 0;
+    let clutterCleared = 0;
+    let floorUpgraded = 0;
+    let torchesPlaced = 0;
+
+    // 1. Tapa imediatamente buracos abertos no piso (oy - 1) e abaixo (oy - 2 se oco)
+    for (let dx = 0; dx < w; dx++) {
+        for (let dz = 0; dz < l; dz++) {
+            if (bot.interrupt_code) break;
+            for (const py of [oy - 2, oy - 1]) {
+                const fp = new Vec3(ox + dx, py, oz + dz);
+                const cur = bot.blockAt(fp);
+                if (cur && cur.boundingBox !== 'block') {
+                    const inv = world.getInventoryCounts(bot);
+                    const patchMat = py === oy - 1
+                        ? (inv[floorBlock] > 0 ? floorBlock : inv.cobblestone > 0 ? 'cobblestone' : inv.dirt > 0 ? 'dirt' : null)
+                        : (inv.dirt > 0 ? 'dirt' : inv.cobblestone > 0 ? 'cobblestone' : inv[floorBlock] > 0 ? floorBlock : null);
+                    if (patchMat) {
+                        try {
+                            const ok = await placeBlock(bot, patchMat, fp.x, fp.y, fp.z);
+                            if (ok || bot.blockAt(fp)?.boundingBox === 'block') {
+                                if (py === oy - 1) holesFixed++;
+                            }
+                        } catch {}
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Remove blocos intrusos (terra/pedra solta) no meio da sala interna (dx=1..w-2, dz=1..l-2, dy=0..1)
+    for (let dx = 1; dx <= w - 2; dx++) {
+        for (let dz = 1; dz <= l - 2; dz++) {
+            for (let dy = 0; dy <= 1; dy++) {
+                if (bot.interrupt_code) break;
+                const ip = new Vec3(ox + dx, oy + dy, oz + dz);
+                const ib = bot.blockAt(ip);
+                if (ib && ib.boundingBox === 'block' && !isFurniture(ib.name) && (ib.name === 'dirt' || ib.name === 'grass_block' || ib.name === 'gravel' || ib.name === 'sand')) {
+                    try {
+                        await breakBlockAt(bot, ip.x, ip.y, ip.z);
+                        clutterCleared++;
+                    } catch {}
+                }
+            }
+        }
+    }
+
+    // 3. Troca piso interno de terra/grama pelo `floorBlock` bonito (se houver material suficiente)
+    for (let dx = 1; dx <= w - 2; dx++) {
+        for (let dz = 1; dz <= l - 2; dz++) {
+            if (bot.interrupt_code) break;
+            const inv = world.getInventoryCounts(bot);
+            if ((inv[floorBlock] || 0) <= 0) break;
+            // Não quebra o piso exatamente embaixo de mobília importante (fornalha/baú/bancada)
+            const above = bot.blockAt(new Vec3(ox + dx, oy, oz + dz));
+            if (above && isFurniture(above.name)) continue;
+
+            const fp = new Vec3(ox + dx, oy - 1, oz + dz);
+            const cur = bot.blockAt(fp);
+            if (cur && (cur.name === 'dirt' || cur.name === 'grass_block') && cur.name !== floorBlock) {
+                try {
+                    // Garante suporte abaixo (oy - 2) antes de trocar a lajota do piso
+                    const sub = bot.blockAt(new Vec3(ox + dx, oy - 2, oz + dz));
+                    if (!sub || sub.boundingBox !== 'block') continue;
+                    const broke = await breakBlockAt(bot, fp.x, fp.y, fp.z);
+                    if (broke) {
+                        const placed = await placeBlock(bot, floorBlock, fp.x, fp.y, fp.z);
+                        if (placed || bot.blockAt(fp)?.name === floorBlock) floorUpgraded++;
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    // 4. Iluminação interna organizada (cantos internos em oy + 1 se não houver tochas dentro)
+    const existingTorches = [];
+    for (let dx = 1; dx <= w - 2; dx++) {
+        for (let dz = 1; dz <= l - 2; dz++) {
+            for (let dy = 0; dy <= 2; dy++) {
+                const tb = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
+                if (tb && tb.name.includes('torch')) existingTorches.push(tb);
+            }
+        }
+    }
+    if (existingTorches.length < 2 && (world.getInventoryCounts(bot).torch || 0) > 0) {
+        const torchSpots = [
+            new Vec3(ox + 1, oy + 1, oz + 1),
+            new Vec3(ox + w - 2, oy + 1, oz + 1),
+        ];
+        for (const tp of torchSpots) {
+            if ((world.getInventoryCounts(bot).torch || 0) <= 0) break;
+            const cur = bot.blockAt(tp);
+            if (cur && cur.name === 'air') {
+                try {
+                    if (await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'side')) {
+                        torchesPlaced++;
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    // 4b. Iluminação externa simétrica na fachada da porta (evita monstros na entrada à noite)
+    if ((world.getInventoryCounts(bot).torch || 0) > 0) {
+        const porchSpots = [
+            new Vec3(ox + 1, oy + 1, oz - 1),
+            new Vec3(ox + w - 2, oy + 1, oz - 1),
+        ];
+        for (const ep of porchSpots) {
+            if ((world.getInventoryCounts(bot).torch || 0) <= 0) break;
+            const cur = bot.blockAt(ep);
+            const wallBehind = bot.blockAt(new Vec3(ep.x, ep.y, oz));
+            if (cur && cur.name === 'air' && wallBehind && wallBehind.boundingBox === 'block' && !wallBehind.name.includes('door')) {
+                try {
+                    if (await placeBlock(bot, 'torch', ep.x, ep.y, ep.z, 'side')) {
+                        torchesPlaced++;
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    await pickupNearbyItems(bot);
+
+    // 5. Se houver glass_pane ou glass no inventário, instala janelas laterais na altura dos olhos (oy + 1)
+    let windowsInstalled = 0;
+    const invAfter = world.getInventoryCounts(bot);
+    const winMat = (invAfter.glass_pane || 0) >= 2 ? 'glass_pane' : (invAfter.glass || 0) >= 2 ? 'glass' : null;
+    if (winMat && l >= 5) {
+        const midZ = oz + Math.floor(l / 2);
+        for (const wx of [ox, ox + w - 1]) {
+            const wp = new Vec3(wx, oy + 1, midZ);
+            const cur = bot.blockAt(wp);
+            if (cur && cur.name !== winMat && !cur.name.includes('door')) {
+                try {
+                    if (await breakBlockAt(bot, wp.x, wp.y, wp.z)) {
+                        if (await placeBlock(bot, winMat, wp.x, wp.y, wp.z)) {
+                            windowsInstalled++;
+                        }
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    log(
+        bot,
+        `House beautify complete at (${ox}, ${oy}, ${oz}): fixed ${holesFixed} floor hole(s), cleared ${clutterCleared} clutter block(s), upgraded ${floorUpgraded} floor tile(s) to ${floorBlock}, placed ${torchesPlaced} interior torch(es)${windowsInstalled > 0 ? `, installed ${windowsInstalled} window(s)` : ''}.`
+    );
+    return true;
+}
+
+export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 64, homeZ = 219) {
+    /**
+     * Patrulha diurna multi-espécie para obter carne fresca (`porkchop`, `beef`, `mutton`,
+     * `chicken`, `rabbit`) com retorno automático à casa antes do pôr do sol (`t >= 11300`).
+     **/
+    const tod = bot.time?.timeOfDay ?? 0;
+    if (tod >= 11600 && tod <= 23450) {
+        log(bot, `It is currently nighttime (t=${tod}) — staying safely indoors instead of hunting outside.`);
+        return false;
+    }
+
+    const foodAnimals = new Set(['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'mooshroom']);
+    const countRawMeat = () => {
+        const inv = world.getInventoryCounts(bot);
+        return (inv.porkchop || 0) + (inv.beef || 0) + (inv.mutton || 0) + (inv.chicken || 0) + (inv.rabbit || 0);
+    };
+
+    const startMeat = countRawMeat();
+    const goalTotal = startMeat + Math.max(2, Math.min(16, Math.floor(targetMeat)));
+    await equipHighestAttack(bot);
+
+    // Sai pela frente da casa primeiro para não bater nas paredes
+    if (bot.entity.position.distanceTo(new Vec3(homeX, homeY, homeZ)) < 6) {
+        await goToPosition(bot, homeX + 1, homeY, homeZ - 5, 2);
+    }
+
+    const patrolWaypoints = [
+        new Vec3(8, 70, 175),
+        new Vec3(26, 72, 130),
+        new Vec3(38, 71, 95),
+        new Vec3(-20, 69, 170),
+    ];
+    let wpIdx = 0;
+    let kills = 0;
+
+    while (!bot.interrupt_code && countRawMeat() < goalTotal) {
+        const curTod = bot.time?.timeOfDay ?? 0;
+        if ((curTod >= 11300 && curTod <= 23450) || (bot.health ?? 20) <= 9) {
+            log(bot, `Dusk approaching or health low — returning safely home with gathered meat.`);
+            break;
+        }
+
+        const candidates = world.getNearbyEntities(bot, 96).filter(
+            e => e && foodAnimals.has(e.name) && !(e.metadata && e.metadata[16] === true)
+        );
+        if (candidates.length > 0) {
+            const target = candidates[0];
+            if (bot.entity.position.distanceTo(target.position) > 16) {
+                await goToPosition(bot, target.position.x, target.position.y, target.position.z, 4);
+            }
+            const killed = await attackEntity(bot, target, true);
+            if (killed) kills++;
+            continue;
+        }
+
+        if (wpIdx >= patrolWaypoints.length) break;
+        const wp = patrolWaypoints[wpIdx++];
+        await goToPosition(bot, wp.x, wp.y, wp.z, 3);
+    }
+
+    // Retorna para dentro da casa com segurança
+    await goToPosition(bot, homeX + 1, homeY, homeZ - 3, 1);
+    await goToPosition(bot, homeX, homeY, homeZ, 1);
+    const gained = Math.max(0, countRawMeat() - startMeat);
+    log(bot, `Daytime hunt complete: hunted ${kills} animal(s), gained ${gained} raw meat (total raw meat in bag: ${countRawMeat()}), and returned safely home.`);
+    return gained > 0 || kills > 0;
 }
 
 export async function useToolOn(bot, toolName, targetName) {

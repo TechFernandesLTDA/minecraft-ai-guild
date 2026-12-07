@@ -3,6 +3,7 @@ import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { getDecisionEngine } from '../decision_engine.js';
 import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
+import settings from '../settings.js';
 import * as world from '../library/world.js';
 import * as skills from '../library/skills.js';
 
@@ -243,6 +244,9 @@ export function getCommandDocs(agent) {
     Do not use codeblocks. Use double quotes for strings. Only use one command in each response, trailing commands and comments will be ignored.\n`;
     for (let command of commandList) {
         if (agent.blocked_actions.includes(command.name)) {
+            continue;
+        }
+        if (isAdaptiveMoveEnabled() && command.name === '!newAction' && !settings.allow_insecure_coding) {
             continue;
         }
         docs += command.name + ': ' + command.description + '\n';

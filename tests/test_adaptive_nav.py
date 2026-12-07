@@ -276,6 +276,38 @@ class AdaptiveNavTests(unittest.TestCase):
             res = json.loads(out)
         self.assertEqual(res["heldAfterDirt"], "cobblestone")
 
+    def test_home_sanctuary_protects_house_bounds(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            env["MINDCRAFT_WORLD_ID"] = "coop_home_test"
+            script = f"""
+            import {{ AdaptiveNavigator }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+            process.chdir({json.dumps(tmp)});
+            const nav = new AdaptiveNavigator({{ name: 'AntigravityUnit' }});
+            nav.noteHomeBounds(-6, 64, 217, 6, 6, 3);
+            nav.flushSync();
+
+            const navReload = new AdaptiveNavigator({{ name: 'AntigravityUnit' }});
+            console.log(JSON.stringify({{
+                floorProtected: navReload.isProtectedHomeBlock({{ x: -4, y: 63, z: 219 }}),
+                wallProtected: navReload.isProtectedHomeBlock({{ x: -6, y: 65, z: 217 }}),
+                roofProtected: navReload.isProtectedHomeBlock({{ x: -3, y: 67, z: 220 }}),
+                outsideFree: !navReload.isProtectedHomeBlock({{ x: -9, y: 64, z: 219 }}),
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out)
+        self.assertTrue(res["floorProtected"])
+        self.assertTrue(res["wallProtected"])
+        self.assertTrue(res["roofProtected"])
+        self.assertTrue(res["outsideFree"])
+
 
 if __name__ == "__main__":
     unittest.main()

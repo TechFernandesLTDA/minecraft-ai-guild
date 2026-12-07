@@ -276,8 +276,11 @@ export class DecisionEngine {
                 if (parsed && parsed.version === 1) {
                     parsed.action_stats = parsed.action_stats || {};
                     parsed.partner_goals = parsed.partner_goals || [];
+                    parsed.active_mission = parsed.active_mission || '';
+                    parsed.home_chest_contents = parsed.home_chest_contents || {};
                     parsed.partner_constraints = parsed.partner_constraints || [
                         'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
+                        'Never dig or break blocks of the house floor or walls.',
                     ];
                     return parsed;
                 }
@@ -288,8 +291,11 @@ export class DecisionEngine {
             updated_at: new Date().toISOString(),
             action_stats: {},
             partner_goals: [],
+            active_mission: '',
+            home_chest_contents: {},
             partner_constraints: [
                 'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
+                'Never dig or break blocks of the house floor or walls.',
             ],
             jev_metrics: null,
             last_death: null,
@@ -455,21 +461,59 @@ export class DecisionEngine {
             }
         }
 
-        // 3. System-1 Jev Auditor ("Verify and Escalate") quando a ação proposta é sensível
-        const riskyForAudit = new Set(['!digDown', '!buildSimpleHouse', '!discard', '!attackPlayer']);
+        // 2b. Pré-validação e auto-clamp de inventário/baú (`!putInChest`, `!takeFromChest`, `!equip`)
+        if ((commandName === '!putInChest' || commandName === '!equip') && typeof newArgs[0] === 'string' && this.bot?.inventory) {
+            const targetItem = newArgs[0];
+            const invItems = this.bot.inventory.items?.() || [];
+            const bagCounts = {};
+            for (const it of invItems) {
+                bagCounts[it.name] = (bagCounts[it.name] || 0) + (it.count || 0);
+            }
+            const have = bagCounts[targetItem] || 0;
+            if (have <= 0 && targetItem !== 'hand') {
+                const summary = Object.entries(bagCounts).map(([k, v]) => `${k}:${v}`).join(', ') || 'empty';
+                return {
+                    blocked: true,
+                    reason: `DecisionGuard skipped ${commandName}("${targetItem}") because you currently have 0 ${targetItem} in your inventory (current bag: ${summary}).`,
+                    args: newArgs,
+                    notes,
+                };
+            }
+            if (commandName === '!putInChest' && typeof newArgs[1] === 'number' && newArgs[1] > have) {
+                notes.push(`[DecisionGuard: clamped putInChest(${targetItem}) count ${newArgs[1]} -> ${have} to match actual inventory]`);
+                newArgs[1] = have;
+            }
+        }
+        if (commandName === '!takeFromChest' && typeof newArgs[0] === 'string') {
+            const chestKnown = this.state.home_chest_contents || {};
+            if (Object.keys(chestKnown).length > 0) {
+                const targetItem = newArgs[0];
+                const inChest = chestKnown[targetItem] || 0;
+                if (inChest <= 0) {
+                    const chestSummary = Object.entries(chestKnown).map(([k, v]) => `${k}:${v}`).join(', ');
+                    return {
+                        blocked: true,
+                        reason: `DecisionGuard skipped !takeFromChest("${targetItem}") because Known Home Chest Contents has 0 ${targetItem} (chest has: ${chestSummary}). Use !viewChest only if another player added items.`,
+                        args: newArgs,
+                        notes,
+                    };
+                }
+                if (typeof newArgs[1] === 'number' && newArgs[1] > inChest) {
+                    notes.push(`[DecisionGuard: clamped takeFromChest(${targetItem}) count ${newArgs[1]} -> ${inChest} to match chest contents]`);
+                    newArgs[1] = inChest;
+                }
+            }
+        }
+
+        // 3. System-1 Jev Auditor ("Verify and Escalate") apenas em comandos destrutivos/arriscados
+        const riskyForAudit = new Set(['!digDown', '!attackPlayer']);
         const shouldAuditWithJev = (
             this.jev?.isConfigured() &&
-            this.state.partner_goals.length > 0 &&
-            (
-                riskyForAudit.has(commandName) ||
-                this.lastJevVerdict?.mode === 'CONVERSATIONAL_REPLY' ||
-                (this.lastJevVerdict?.probabilities?.pMistake ?? 0) >= 0.65
-            )
+            riskyForAudit.has(commandName)
         );
         if (shouldAuditWithJev) {
-            const latestGoal = this.state.partner_goals[this.state.partner_goals.length - 1]?.text || '';
             const auditState = {
-                latest_partner_message: latestGoal,
+                current_context: this._buildSemanticSituation(),
                 active_partner_constraints: this.state.partner_constraints.slice(-4),
                 proposed_bot_command: this._signature(commandName, newArgs),
             };
@@ -526,6 +570,16 @@ export class DecisionEngine {
         this.scheduleSave();
     }
 
+    recordChestSnapshot(containerItems = []) {
+        const summary = {};
+        for (const it of containerItems) {
+            if (!it?.name) continue;
+            summary[it.name] = (summary[it.name] || 0) + (it.count || 0);
+        }
+        this.state.home_chest_contents = summary;
+        this.scheduleSave();
+    }
+
     // --------------------------------------------------- System-1 Jev Turn Assessment
     _buildSemanticSituation() {
         const bot = this.bot;
@@ -556,13 +610,63 @@ export class DecisionEngine {
         return `${period}, ${healthBucket}, ${foodBucket}, ${weaponDesc}, ${threatDesc}`;
     }
 
+    _buildHomesteadAndFoodSummary() {
+        const bot = this.bot;
+        if (!bot?.entity?.position) return 'unknown';
+        const items = bot.inventory?.items?.() || [];
+        const counts = {};
+        for (const it of items) counts[it.name] = (counts[it.name] || 0) + it.count;
+
+        const rawMeat = (counts.porkchop || 0) + (counts.beef || 0) + (counts.mutton || 0) + (counts.chicken || 0);
+        const cookedFood = (counts.cooked_porkchop || 0) + (counts.cooked_beef || 0) + (counts.cooked_mutton || 0) + (counts.cooked_chicken || 0) + (counts.bread || 0);
+        const hasChestBlock = Boolean(bot.findBlock?.({ matching: b => b && b.name === 'chest', maxDistance: 20 }));
+        const hasFurnaceBlock = Boolean(bot.findBlock?.({ matching: b => b && b.name === 'furnace', maxDistance: 20 }));
+
+        // Verifica buracos ou terra visível (sem mobília acima) no piso interno da casa (-5..-2, y=63, 218..221)
+        let floorHoles = 0;
+        let dirtFloorTiles = 0;
+        let hasBedPlaced = false;
+        let porchTorches = 0;
+        const isFurnitureBlock = (n) => n === 'crafting_table' || n === 'furnace' || n === 'chest' || n.includes('bed') || n.includes('door');
+        if (bot.entity.position.distanceTo({ x: -3.5, y: 64, z: 219.5 }) < 28) {
+            for (let x = -5; x <= -2; x++) {
+                for (let z = 218; z <= 221; z++) {
+                    const above = bot.blockAt?.({ x, y: 64, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 64 + dy, z: z + dz }; } });
+                    if (above && above.name?.includes('bed')) hasBedPlaced = true;
+                    const b = bot.blockAt?.({ x, y: 63, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 63 + dy, z: z + dz }; } });
+                    if (b) {
+                        if (b.boundingBox !== 'block') floorHoles++;
+                        else if ((b.name === 'dirt' || b.name === 'grass_block') && !(above && isFurnitureBlock(above.name || ''))) {
+                            dirtFloorTiles++;
+                        }
+                    }
+                }
+            }
+            for (const px of [-5, -2]) {
+                const pb = bot.blockAt?.({ x: px, y: 65, z: 216, floored() { return this; }, offset(dx, dy, dz) { return { x: px + dx, y: 65 + dy, z: 216 + dz }; } });
+                if (pb && pb.name?.includes('torch')) porchTorches++;
+            }
+        }
+        const floorDesc = floorHoles > 0
+            ? `house floor has ${floorHoles} hole(s) needing repair`
+            : dirtFloorTiles > 0
+                ? `house floor has ${dirtFloorTiles} visible dirt/grass tile(s) that can be upgraded with !beautifyHouse`
+                : 'house floor is 100% clean wood planks';
+
+        const chestMap = this.state.home_chest_contents || {};
+        const cookedInChest = (chestMap.cooked_porkchop || 0) + (chestMap.cooked_beef || 0) + (chestMap.cooked_mutton || 0) + (chestMap.cooked_chicken || 0) + (chestMap.bread || 0);
+
+        return `${floorDesc}; bed_placed_in_house=${hasBedPlaced}; porch_torches=${porchTorches}/2; chest_placed_in_house=${hasChestBlock}; furnace_placed=${hasFurnaceBlock}; raw_meat_in_bag=${rawMeat}; cooked_food_in_bag=${cookedFood}; cooked_food_in_chest=${cookedInChest}; torches_in_bag=${counts.torch || 0}`;
+    }
+
     async assessTurnWithJev(historyMessages = [], isHumanMessageTurn = false) {
         if (!this.jev?.isConfigured()) return null;
 
-        const latestPartner = this.state.partner_goals.length > 0
+        const latestUtterance = this.state.partner_goals.length > 0
             ? this.state.partner_goals[this.state.partner_goals.length - 1].text
             : '';
-        if (!latestPartner && !this.bot?.entity) return null;
+        const selfGoal = this.agent?.self_prompter?.prompt || '';
+        const activeMission = selfGoal || this.state.active_mission || latestUtterance || 'Keep the house organized and beautiful, place a chest, and hunt/cook nourishing food.';
 
         let lastActionOut = 'none';
         for (let i = historyMessages.length - 1; i >= 0; i--) {
@@ -574,7 +678,9 @@ export class DecisionEngine {
         }
 
         const statePayload = {
-            latest_partner_message: latestPartner || 'Work with partner on survival and shelter.',
+            latest_partner_utterance: isHumanMessageTurn ? latestUtterance : 'Continue working autonomously on `active_mission_goal`.',
+            active_mission_goal: activeMission,
+            homestead_and_food_status: this._buildHomesteadAndFoodSummary(),
             bot_vitals_and_threats: this._buildSemanticSituation(),
             last_action_result: lastActionOut,
         };
@@ -589,24 +695,29 @@ export class DecisionEngine {
         this.lastJevVerdict = verdict;
         this.state.jev_metrics = { ...this.jev.metrics };
 
+        // Só atualiza `active_mission` quando a fala do parceiro é um pedido de ação real (não uma pergunta!)
+        if (isHumanMessageTurn && (verdict.probabilities?.pAction ?? 0) >= 0.55 && latestUtterance) {
+            this.state.active_mission = latestUtterance;
+        }
         if (verdict.cancelResume && this.agent?.actions) {
             this.agent.actions.cancelResume();
         }
-        if (isHumanMessageTurn && (verdict.probabilities?.pMistake ?? 0) >= 0.68 && latestPartner) {
-            const ruleNote = `Partner rule feedback: "${latestPartner.slice(0, 140)}"`;
+        if (isHumanMessageTurn && (verdict.probabilities?.pMistake ?? 0) >= 0.68 && latestUtterance) {
+            const ruleNote = `Partner rule feedback: "${latestUtterance.slice(0, 140)}"`;
             if (!this.state.partner_constraints.includes(ruleNote)) {
                 this.state.partner_constraints.push(ruleNote);
                 if (this.state.partner_constraints.length > 6) {
                     this.state.partner_constraints = [
                         this.state.partner_constraints[0],
-                        ...this.state.partner_constraints.slice(-5),
+                        this.state.partner_constraints[1],
+                        ...this.state.partner_constraints.slice(-4),
                     ];
                 }
             }
         }
         this.scheduleSave();
         console.log(
-            `[Jev System-1] ${res.provider}/${res.model} (${res.latency_ms}ms) -> mode=${verdict.mode}, domain=${verdict.domain}, P(act)=${verdict.probabilities.pAction.toFixed(2)}`
+            `[Jev System-1] ${res.provider}/${res.model} (${res.latency_ms}ms) -> mode=${verdict.mode}, priority=${verdict.domain}, P(act)=${verdict.probabilities.pAction.toFixed(2)}`
         );
         return verdict;
     }
@@ -676,6 +787,50 @@ export class DecisionEngine {
             recommendations.push('DANGER: unarmed at night — stay indoors or craft stone_axe/stone_sword immediately');
         }
 
+        // Sugestões de estética e conforto da casa quando próximo da base
+        const chestMap = this.state.home_chest_contents || {};
+        if (bot.entity.position.distanceTo({ x: -3.5, y: 64, z: 219.5 }) < 28) {
+            let visibleDirtTiles = 0;
+            let hasBed = false;
+            let porchTorches = 0;
+            const isFurn = (n) => n === 'crafting_table' || n === 'furnace' || n === 'chest' || n.includes('bed') || n.includes('door');
+            for (let x = -5; x <= -2; x++) {
+                for (let z = 218; z <= 221; z++) {
+                    const above = bot.blockAt?.({ x, y: 64, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 64 + dy, z: z + dz }; } });
+                    if (above && above.name?.includes('bed')) hasBed = true;
+                    const b = bot.blockAt?.({ x, y: 63, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 63 + dy, z: z + dz }; } });
+                    if (b && (b.name === 'dirt' || b.name === 'grass_block') && !(above && isFurn(above.name || ''))) {
+                        visibleDirtTiles++;
+                    }
+                }
+            }
+            for (const px of [-5, -2]) {
+                const pb = bot.blockAt?.({ x: px, y: 65, z: 216, floored() { return this; }, offset(dx, dy, dz) { return { x: px + dx, y: 65 + dy, z: 216 + dz }; } });
+                if (pb && pb.name?.includes('torch')) porchTorches++;
+            }
+            if (visibleDirtTiles > 0) {
+                recommendations.push(`Finish 100% wood floor: ${visibleDirtTiles} visible dirt tile(s) left -> have >=${visibleDirtTiles} acacia_planks and run !beautifyHouse("acacia_planks", -6, 64, 217, 6, 6)`);
+            }
+            if (porchTorches < 2 && (counts.torch || 0) > 0) {
+                recommendations.push(`Light front porch (${porchTorches}/2 torches) via !beautifyHouse("acacia_planks", -6, 64, 217, 6, 6)`);
+            }
+            if (!hasBed) {
+                const bedItem = Object.keys(counts).find(k => k.endsWith('_bed') && counts[k] > 0);
+                if (bedItem) {
+                    recommendations.push(`Place ${bedItem} inside house via !placeBlockAt("${bedItem}", -5, 64, 219)`);
+                } else {
+                    const woolKey = [...new Set([...Object.keys(counts), ...Object.keys(chestMap)])]
+                        .find(k => k.endsWith('_wool') && ((counts[k] || 0) + (chestMap[k] || 0)) >= 3);
+                    if (woolKey) {
+                        const color = woolKey.replace(/_wool$/, '');
+                        const needFromChest = Math.max(0, 3 - (counts[woolKey] || 0));
+                        const pullHint = needFromChest > 0 ? `!takeFromChest("${woolKey}", ${needFromChest}) then ` : '';
+                        recommendations.push(`Comfort upgrade: ${pullHint}!craftRecipe("${color}_bed", 1) (needs 3 planks) and !placeBlockAt("${color}_bed", -5, 64, 219)`);
+                    }
+                }
+            }
+        }
+
         const recentGoals = this.state.partner_goals.slice(-2)
             .map(g => `"${g.text}" (${Math.max(0, Math.floor(Date.now() / 1000) - g.ts)}s ago)`)
             .join(' | ');
@@ -687,6 +842,12 @@ export class DecisionEngine {
         ];
         if (recentGoals) {
             lines.push(`- Recent Partner Requests: ${recentGoals}`);
+        }
+        const chestEntries = Object.entries(this.state.home_chest_contents || {})
+            .map(([k, v]) => `${k}:${v}`)
+            .join(', ');
+        if (chestEntries) {
+            lines.push(`- Known Home Chest Contents: ${chestEntries}`);
         }
         if (recommendations.length > 0) {
             lines.push(`- Tactical Suggestions: ${recommendations.slice(0, 3).join(' ; ')}`);

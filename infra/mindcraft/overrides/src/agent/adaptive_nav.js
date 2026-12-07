@@ -391,14 +391,48 @@ export class AdaptiveNavigator {
 
     _worldMem() {
         if (!this.data.worlds[this.worldId]) {
-            this.data.worlds[this.worldId] = { hazards: {}, pois: {}, visited_sectors: {}, places: {} };
+            this.data.worlds[this.worldId] = { hazards: {}, pois: {}, visited_sectors: {}, places: {}, protected_zones: [] };
         }
         const wm = this.data.worlds[this.worldId];
         wm.hazards = wm.hazards || {};
         wm.pois = wm.pois || {};
         wm.visited_sectors = wm.visited_sectors || {};
         wm.places = wm.places || {};
+        wm.protected_zones = wm.protected_zones || [];
         return wm;
+    }
+
+    noteHomeBounds(ox, oy, oz, width, length, height) {
+        const wm = this._worldMem();
+        const zone = {
+            xMin: Math.floor(ox),
+            xMax: Math.floor(ox + width - 1),
+            yMin: Math.floor(oy - 1),
+            yMax: Math.floor(oy + height),
+            zMin: Math.floor(oz),
+            zMax: Math.floor(oz + length - 1),
+        };
+        const exists = wm.protected_zones.some(
+            z => z.xMin === zone.xMin && z.zMin === zone.zMin && z.xMax === zone.xMax && z.zMax === zone.zMax
+        );
+        if (!exists) {
+            wm.protected_zones.push(zone);
+            this.scheduleSave();
+        }
+    }
+
+    isProtectedHomeBlock(pos) {
+        if (!pos) return false;
+        const x = Math.floor(pos.x);
+        const y = Math.floor(pos.y);
+        const z = Math.floor(pos.z);
+        const zones = this._worldMem().protected_zones;
+        for (const zn of zones) {
+            if (x >= zn.xMin && x <= zn.xMax && y >= zn.yMin && y <= zn.yMax && z >= zn.zMin && z <= zn.zMax) {
+                return true;
+            }
+        }
+        return false;
     }
 
     scheduleSave() {
@@ -633,9 +667,20 @@ export class AdaptiveNavigator {
                     this.notePoi(`partner:${uname}`, pl.entity.position);
                 }
             }
-            for (const station of ['crafting_table', 'furnace']) {
+            for (const station of ['crafting_table', 'furnace', 'chest']) {
                 const found = bot.findBlock({ matching: b => b && b.name === station, maxDistance: 20 });
                 if (found) this.notePoi(station, found.position);
+            }
+            // Guardião automático das portas da casa: se o bot estiver parado perto de uma porta aberta
+            // (especialmente à noite ou dentro da zona protegida da casa), fecha-a automaticamente!
+            if (!bot.pathfinder?.isMoving?.()) {
+                const openDoor = bot.findBlock({
+                    matching: b => b && b.name.includes('door') && !b.name.includes('iron') && b._properties?.open === true,
+                    maxDistance: 4.2,
+                });
+                if (openDoor && bot.entity.position.distanceTo(openDoor.position) >= 1.15) {
+                    bot.activateBlock(openDoor).catch(() => {});
+                }
             }
             // Auto-equipa armadura ou escudo presentes na mochila quando ocioso/seguro
             if (this.agent?.isIdle?.() && bot.inventory) {
@@ -701,10 +746,10 @@ export class AdaptiveNavigator {
             const botY = Math.floor(bot.entity.position.y);
             m.exclusionAreasBreak.push((block) => {
                 if (!block) return 0;
+                if (block.position && this.isProtectedHomeBlock(block.position)) return 100;
                 const name = block.name || '';
                 const softNatural = (
-                    name.includes('leaves') || name.includes('vine') ||
-                    name === 'dirt' || name === 'grass_block' || name === 'sand' || name === 'gravel' || name === 'snow'
+                    name.includes('leaves') || name.includes('vine') || name === 'snow'
                 );
                 if (!softNatural) return 100;
                 if (block.position && block.position.y < botY) return 100;
@@ -732,6 +777,7 @@ export class AdaptiveNavigator {
             const goingDeep = targetVec && targetVec.y < botY - 4;
             m.exclusionAreasBreak.push((block) => {
                 if (!block) return 0;
+                if (block.position && this.isProtectedHomeBlock(block.position)) return 100;
                 const name = block.name || '';
                 if (
                     name.includes('planks') || name.includes('door') ||
@@ -878,6 +924,88 @@ export class AdaptiveNavigator {
         return Math.floor(refY);
     }
 
+    async stepDownFromElevatedLedge(bot, targetVec = null) {
+        /**
+         * Quando o bot está em cima de um telhado, árvore ou plataforma elevada onde todos os
+         * lados têm queda de 4-6 blocos (acima do `maxDropDown` do A*), encontra a borda mais
+         * baixa e segura, caminha até ela e desce suavemente sem quebrar nenhum bloco.
+         **/
+        const start = bot.entity.position.floored();
+        let bestEdge = null;
+        let bestLand = null;
+        let bestScore = Infinity;
+
+        for (let dx = -7; dx <= 7; dx++) {
+            for (let dz = -7; dz <= 7; dz++) {
+                const edge = start.offset(dx, 0, dz);
+                const edgeFloor = bot.blockAt(edge.offset(0, -1, 0));
+                const edgeBody = bot.blockAt(edge);
+                const edgeHead = bot.blockAt(edge.offset(0, 1, 0));
+                if (
+                    !edgeFloor || edgeFloor.boundingBox !== 'block' ||
+                    !edgeBody || edgeBody.boundingBox !== 'empty' ||
+                    !edgeHead || edgeHead.boundingBox !== 'empty'
+                ) {
+                    continue;
+                }
+                for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                    const outCol = edge.offset(ox, 0, oz);
+                    const b0 = bot.blockAt(outCol);
+                    const b1 = bot.blockAt(outCol.offset(0, 1, 0));
+                    if (!b0 || b0.boundingBox !== 'empty' || !b1 || b1.boundingBox !== 'empty') continue;
+
+                    // Procura o piso de pouso 2 a 6 blocos abaixo
+                    for (let drop = 2; drop <= 6; drop++) {
+                        const airCheck = bot.blockAt(outCol.offset(0, -drop + 1, 0));
+                        if (!airCheck || (airCheck.boundingBox !== 'empty' && airCheck.name !== 'water')) break;
+                        const ground = bot.blockAt(outCol.offset(0, -drop, 0));
+                        if (!ground) continue;
+                        if (ground.name === 'lava' || ground.name === 'cactus' || ground.name === 'sweet_berry_bush' || ground.name === 'magma_block') {
+                            break;
+                        }
+                        if (ground.boundingBox === 'block' || ground.name === 'water') {
+                            const landPos = outCol.offset(0, -drop + 1, 0);
+                            const waterBonus = ground.name === 'water' ? -4 : 0;
+                            const distTarget = targetVec ? landPos.distanceTo(targetVec) * 0.35 : 0;
+                            const distSelf = start.distanceTo(edge) * 0.2;
+                            const score = drop * 3.0 + waterBonus + distTarget + distSelf;
+                            if (score < bestScore) {
+                                bestScore = score;
+                                bestEdge = edge;
+                                bestLand = landPos;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!bestEdge || !bestLand) return false;
+
+        try {
+            if (bot.entity.position.distanceTo(bestEdge.offset(0.5, 0, 0.5)) > 1.2) {
+                bot.pathfinder.setMovements(this.buildMovements(bot, 'parkour_sprint'));
+                await bot.pathfinder.goto(new pf.goals.GoalBlock(bestEdge.x, bestEdge.y, bestEdge.z));
+            }
+            await bot.lookAt(bestLand.offset(0.5, 0.8, 0.5), true);
+            bot.setControlState('forward', true);
+            const t0 = Date.now();
+            while (Date.now() - t0 < 2400 && !bot.interrupt_code) {
+                await sleep(50);
+                if (bot.entity.position.y <= bestEdge.y - 1.5 && (bot.entity.onGround || bot.entity.isInWater)) {
+                    break;
+                }
+            }
+            bot.clearControlStates();
+            await sleep(120);
+            return bot.entity.position.y < bestEdge.y - 1.0;
+        } catch {
+            bot.clearControlStates();
+            return false;
+        }
+    }
+
     async navigateWaypoints(bot, x, y, z, minDistance = 2) {
         const target = new Vec3(x, y, z);
         let hops = 0;
@@ -900,6 +1028,14 @@ export class AdaptiveNavigator {
                     console.warn(`[AdaptiveNav] Falha no trecho final (${Math.round(dist2D)}m): ${err?.message || err}`);
                 }
                 if (bot.entity.position.distanceTo(target) <= minDistance + 1.5) return true;
+                // Se estiver preso num telhado/copa elevada (queda de 4-6 blocos), desce pela borda mais segura!
+                if (bot.entity.position.y - target.y >= 3.2) {
+                    const stepped = await this.stepDownFromElevatedLedge(bot, target);
+                    if (stepped) {
+                        hops++;
+                        continue;
+                    }
+                }
                 // Se travou na aproximação direta curta, faz 1 contorno lateral de 10 blocos antes de desistir
                 const sideAng = Math.atan2(dz, dx) + (hops % 2 === 0 ? Math.PI / 3 : -Math.PI / 3);
                 const sx = pos.x + Math.cos(sideAng) * 10;
@@ -1094,7 +1230,7 @@ export class AdaptiveNavigator {
                 const low = bot.blockAt(pos.offset(dx, 1, dz));
                 const high = bot.blockAt(pos.offset(dx, 2, dz));
                 for (const blk of [low, high]) {
-                    if (blk && blk.diggable && blk.name !== 'bedrock') {
+                    if (blk && blk.diggable && blk.name !== 'bedrock' && !this.isProtectedHomeBlock(blk.position)) {
                         await bot.tool.equipForBlock(blk);
                         if (blk.canHarvest(bot.heldItem ? bot.heldItem.type : null)) {
                             try { await bot.dig(blk); } catch {}
@@ -1118,7 +1254,7 @@ export class AdaptiveNavigator {
                 if (!blk) continue;
                 if (blk.name.includes('door') || blk.name.includes('fence_gate') || blk.name.includes('trapdoor')) {
                     try { await bot.activateBlock(blk); } catch {}
-                } else if (blk.name.includes('leaves') || blk.name.includes('vine') || blk.name === 'dirt' || blk.name === 'sand' || blk.name === 'gravel') {
+                } else if (!this.isProtectedHomeBlock(blk.position) && (blk.name.includes('leaves') || blk.name.includes('vine'))) {
                     await bot.tool.equipForBlock(blk);
                     try { await bot.dig(blk); } catch {}
                 }
@@ -1166,7 +1302,7 @@ export class AdaptiveNavigator {
         st.lastTs = now;
 
         const stationaryActions = new Set([
-            'action:givePlayer', 'action:buildSimpleHouse', 'action:placeBlockAt', 'action:placeHere',
+            'action:givePlayer', 'action:buildSimpleHouse', 'action:beautifyHouse', 'action:placeBlockAt', 'action:placeHere',
             'action:craftRecipe', 'action:smeltItem', 'action:clearFurnace', 'action:putInChest',
             'action:takeFromChest', 'action:stay', 'action:discard', 'action:mineStaircase', 'action:digDown',
         ]);

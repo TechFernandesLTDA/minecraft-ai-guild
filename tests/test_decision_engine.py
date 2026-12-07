@@ -240,6 +240,63 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertTrue(res["vetoVertical"])
         self.assertTrue(res["allowStaircase"])
 
+    def test_inventory_and_chest_pre_validation_and_snapshot(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import {{ DecisionEngine }} from '{(ROOT / "mindcraft/src/agent/decision_engine.js").as_posix()}';
+            process.chdir({json.dumps(tmp)});
+            const eng = new DecisionEngine({{ name: 'UnitChestGuard' }});
+            eng.bot = {{
+                health: 20,
+                food: 20,
+                inventory: {{
+                    items: () => [
+                        {{ name: 'cooked_mutton', count: 3 }},
+                        {{ name: 'stone_sword', count: 1 }},
+                    ],
+                }},
+            }};
+
+            // 1. Bloqueia putInChest de item ausente na mochila (caso real das 22:35:23: acacia_log=0)
+            const missPut = await eng.evaluatePreAction('!putInChest', ['acacia_log', 1]);
+            // 2. Faz clamp automático quando pede guardar 5 mas tem 3
+            const clampPut = await eng.evaluatePreAction('!putInChest', ['cooked_mutton', 5]);
+            // 3. Registra snapshot do baú e valida !takeFromChest
+            eng.recordChestSnapshot([
+                {{ name: 'brown_wool', count: 4 }},
+                {{ name: 'cooked_chicken', count: 3 }},
+            ]);
+            const missTake = await eng.evaluatePreAction('!takeFromChest', ['diamond', 1]);
+            const clampTake = await eng.evaluatePreAction('!takeFromChest', ['brown_wool', 6]);
+
+            console.log(JSON.stringify({{
+                missPutBlocked: missPut.blocked,
+                clampPutBlocked: clampPut.blocked,
+                clampPutCount: clampPut.args[1],
+                missTakeBlocked: missTake.blocked,
+                clampTakeBlocked: clampTake.blocked,
+                clampTakeCount: clampTake.args[1],
+                savedWool: eng.state.home_chest_contents.brown_wool,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out)
+
+        self.assertTrue(res["missPutBlocked"])
+        self.assertFalse(res["clampPutBlocked"])
+        self.assertEqual(res["clampPutCount"], 3)
+        self.assertTrue(res["missTakeBlocked"])
+        self.assertFalse(res["clampTakeBlocked"])
+        self.assertEqual(res["clampTakeCount"], 4)
+        self.assertEqual(res["savedWool"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()
