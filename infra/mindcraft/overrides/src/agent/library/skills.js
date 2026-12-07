@@ -3065,22 +3065,35 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         return Math.floor(footBlocks / 2);
     };
 
-    // Helper para descer ao 1º andar pela escotilha (-5, 68, 220) se estiver no 2º andar
+    // Helper para descer ao 1º andar pela escotilha (-5, 68, 220) desobstruindo o poço da escada se necessário
     const ensureOnFirstFloor = async () => {
         if (bot.entity.position.y < secondY - 0.5) return;
         bot.pathfinder.stop();
         bot.clearControlStates();
-        try {
-            const mv = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
-            mv.maxDropDown = 4;
-            bot.pathfinder.setMovements(mv);
-            await bot.pathfinder.goto(new pf.goals.GoalNear(ladderX + 1, secondY, ladderZ, 0.7));
-        } catch {}
-        await bot.lookAt(new Vec3(ladderX + 0.45, oy + 1, ladderZ + 0.5), true);
-        bot.setControlState('forward', true);
+        // Desobstrui qualquer bloco sólido (ex: dirt temporário) dentro do poço da escada (-5, 64..67, 220)
+        for (let ly = oy + 3; ly >= oy; ly--) {
+            const sb = bot.blockAt(new Vec3(ladderX, ly, ladderZ));
+            if (sb && sb.boundingBox === 'block' && sb.name !== 'ladder') {
+                try {
+                    await bot.tool.equipForBlock(sb);
+                    await bot.lookAt(sb.position.offset(0.5, 0.5, 0.5), true);
+                    await bot.dig(sb);
+                } catch {}
+            }
+        }
+        // Posiciona sobre o poço (-4.5, 68, 220.5) sem apertar forward contra a parede oeste para descer a ladder livremente!
+        await bot.lookAt(new Vec3(ladderX + 0.65, oy, ladderZ + 0.5), true);
+        if (Math.hypot(bot.entity.position.x - (ladderX + 0.6), bot.entity.position.z - (ladderZ + 0.5)) > 0.45) {
+            await bot.lookAt(new Vec3(ladderX + 0.6, secondY, ladderZ + 0.5), true);
+            bot.setControlState('forward', true);
+            await new Promise(r => setTimeout(r, 380));
+            bot.clearControlStates();
+        }
+        // Afasta levemente da face oeste (-6) para descer rápido pela coluna de ladders até oy (64)
+        await bot.lookAt(new Vec3(ladderX + 2.0, oy + 1.0, ladderZ + 0.5), true);
         const t0 = Date.now();
-        while (Date.now() - t0 < 2800 && bot.entity.position.y > oy + 0.6) {
-            await new Promise(r => setTimeout(r, 80));
+        while (Date.now() - t0 < 4500 && bot.entity.position.y > oy + 0.5) {
+            await new Promise(r => setTimeout(r, 100));
         }
         bot.clearControlStates();
     };
@@ -3184,9 +3197,9 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         inv = world.getInventoryCounts(bot);
     }
 
-    // 2. Repara eventuais frestas no teto/parede oeste do 1º andar antes de instalar a escada em (-5, 64..67, 220)
+    // 2. Repara eventuais frestas no piso/teto/parede oeste do 1º andar antes de instalar a escada em (-5, 64..67, 220)
     await goToPosition(bot, ladderX + 1, oy, ladderZ, 1);
-    for (const patchPos of [new Vec3(ox, oy, oz + 2), new Vec3(ladderX, oy + 3, oz + l - 2)]) {
+    for (const patchPos of [new Vec3(ox, oy, oz + 2), new Vec3(ladderX, oy - 1, oz + 2), new Vec3(ladderX, oy + 3, oz + l - 2)]) {
         const pb = bot.blockAt(patchPos);
         if (pb && emptyNames.has(pb.name)) {
             const pMat = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_planks') && world.getInventoryCounts(bot)[k] > 0);
