@@ -1071,7 +1071,20 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             await useToolOnBlock(bot, item_name, buildOffBlock);
         }
         else {
-            const interactiveBase = ['crafting_table', 'furnace', 'blast_furnace', 'smoker', 'chest', 'trapped_chest', 'barrel', 'anvil'].includes(buildOffBlock.name);
+            if (isAdaptiveMoveEnabled() && item_name.endsWith('_door')) {
+                const floorBelowDoor = bot.blockAt(target_dest.offset(0, -1, 0));
+                if (!floorBelowDoor || floorBelowDoor.boundingBox !== 'block') {
+                    log(bot, `Cannot place ${blockType} at ${target_dest}: no solid floor below door.`);
+                    return false;
+                }
+                buildOffBlock = floorBelowDoor;
+                faceVec = new Vec3(0, 1, 0);
+            }
+            const bName = buildOffBlock.name || '';
+            const interactiveBase = (
+                ['crafting_table', 'furnace', 'blast_furnace', 'smoker', 'chest', 'trapped_chest', 'barrel', 'anvil'].includes(bName) ||
+                bName.includes('door') || bName.includes('trapdoor') || bName.includes('fence_gate') || bName.includes('bed')
+            );
             await bot.equip(block_item, 'hand');
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
             if (interactiveBase && isAdaptiveMoveEnabled()) {

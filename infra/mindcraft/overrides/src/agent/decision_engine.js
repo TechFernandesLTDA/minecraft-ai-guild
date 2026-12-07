@@ -1326,11 +1326,14 @@ export class DecisionEngine {
             let visibleDirtTiles = 0;
             let hasBed = false;
             let porchTorches = 0;
-            let missingFrontDoor = false;
+            let missingDoorX = null;
             const isFurn = (n) => n === 'crafting_table' || n === 'furnace' || n === 'chest' || n.includes('bed') || n.includes('door');
             for (const dx of [-4, -3]) {
                 const db = bot.blockAt?.({ x: dx, y: 64, z: 217, floored() { return this; }, offset(ox, oy, oz) { return { x: dx + ox, y: 64 + oy, z: 217 + oz }; } });
-                if (db && db.name === 'air') missingFrontDoor = true;
+                if (db && db.name === 'air') {
+                    missingDoorX = dx;
+                    break;
+                }
             }
             for (let x = -5; x <= -2; x++) {
                 for (let z = 218; z <= 221; z++) {
@@ -1346,8 +1349,8 @@ export class DecisionEngine {
                 const pb = bot.blockAt?.({ x: px, y: 65, z: 216, floored() { return this; }, offset(dx, dy, dz) { return { x: px + dx, y: 65 + dy, z: 216 + dz }; } });
                 if (pb && pb.name?.includes('torch')) porchTorches++;
             }
-            if (missingFrontDoor) {
-                recommendations.unshift('URGENT HOUSE SECURITY: front doorway (-3, 64, 217) is missing a door! Run !beautifyHouse("acacia_planks", -6, 64, 217, 6, 6) to auto-install oak_door from chest.');
+            if (missingDoorX !== null) {
+                recommendations.unshift(`URGENT HOUSE SECURITY: front doorway (${missingDoorX}, 64, 217) is missing a door! Run !placeBlockAt("oak_door", ${missingDoorX}, 64, 217) or !beautifyHouse("acacia_planks", -6, 64, 217, 6, 6).`);
             }
             if (visibleDirtTiles > 0) {
                 recommendations.push(`Finish 100% wood floor: ${visibleDirtTiles} visible dirt tile(s) left -> have >=${visibleDirtTiles} acacia_planks and run !beautifyHouse("acacia_planks", -6, 64, 217, 6, 6)`);
