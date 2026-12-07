@@ -401,7 +401,7 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertLessEqual(res["memoryLen"], 1405)
 
     def test_cooperative_guild_board_syncs_allies_chests_hotspots_and_radio(self) -> None:
-        for prof_name in ("antigravity.json", "atlas.json", "flora.json"):
+        for prof_name in ("antigravity.json", "atlas.json", "flora.json", "orion.json", "iris.json"):
             prof_path = ROOT / "profiles" / prof_name
             self.assertTrue(prof_path.exists(), f"Perfil {prof_name} ausente")
             prof_data = json.loads(prof_path.read_text(encoding="utf-8"))

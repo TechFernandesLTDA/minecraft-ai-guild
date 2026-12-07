@@ -702,6 +702,29 @@ export const actionsList = [
             }, false, 12)
         },
         {
+            name: '!patrolAndLightPerimeter',
+            description: 'Patrol an 8-waypoint security ring around the village (recommended: -2, 64, 216, radius 16), clear nearby hostile monsters safely away from walls, plant an 8-torch anti-spawn ring, and map rare resource hotspots (clay, sugar_cane, sand, ores) to the shared GuildBoard!',
+            params: {
+                'x': { type: 'int', description: 'Center x of village patrol (e.g. -2).' },
+                'y': { type: 'int', description: 'Ground y level (e.g. 64).' },
+                'z': { type: 'int', description: 'Center z of village patrol (e.g. 216).' },
+                'radius': { type: 'int', description: 'Patrol ring radius in blocks (e.g. 16).', domain: [11, 28] },
+            },
+            perform: runAsAction(async (agent, x, y, z, radius) => {
+                await skills.patrolAndLightPerimeter(agent.bot, x, y, z, radius);
+            }, false, 12)
+        },
+        {
+            name: '!craftGuildComfortAndBeds',
+            description: 'Quartermaster & Artisan pass: ensure the mansion has enough installed beds for all Guild members (recommended target_beds: 5), gathering wool/sand if needed, and refine idle raw materials (bone -> bone_meal for the farm, sand -> glass, sugar_cane -> paper) into community chests!',
+            params: {
+                'target_beds': { type: 'int', description: 'Total installed beds desired in the mansion (e.g. 5).', domain: [3, 6] },
+            },
+            perform: runAsAction(async (agent, target_beds) => {
+                await skills.craftGuildComfortAndBeds(agent.bot, target_beds);
+            }, false, 12)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {

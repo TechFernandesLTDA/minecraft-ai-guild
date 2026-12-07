@@ -4863,3 +4863,235 @@ export async function buildGuildPlaza(bot, px = -6, py = 64, pz = 207) {
     );
     return paved > 0 || installed.length > 0;
 }
+
+export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, radius = 16) {
+    /**
+     * Vocação Tática & Cartográfica (`Orion` — Patrulheiro-Sentinela & Cartógrafo):
+     *   1. Garante arma corpo-a-corpo e fabrica tochas se houver carvão/gravetos;
+     *   2. Percorre um anel de 8 waypoints externos ao redor da vila (`radius = 16`, fora da cerca);
+     *   3. Elimina monstros hostis na rota (mantendo Creepers longe das estruturas!), instala um
+     *      Anel Anti-Spawn de 8 tochas perimetrais e mapeia recursos raros (`clay`, `sugar_cane`,
+     *      `sand`, `coal_ore`) nos hotspots AMEP do GuildBoard para todos os 5 agentes!
+     **/
+    const r = Math.max(11, Math.min(28, Math.floor(radius)));
+    const dec = getDecisionEngine(bot);
+    const ignoreTop = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass', 'dandelion', 'poppy', 'torch', 'wall_torch']);
+    const findGroundY = (x, z) => {
+        for (let y = cy + 6; y >= cy - 6; y--) {
+            const b = bot.blockAt(new Vec3(x, y, z));
+            if (!b || ignoreTop.has(b.name) || b.name.includes('leaves')) continue;
+            if (b.boundingBox === 'block' || b.name === 'water') return y;
+        }
+        return cy - 1;
+    };
+
+    // Prepara arma básica e tochas antes da ronda se tiver material
+    let inv = world.getInventoryCounts(bot);
+    const hasWeapon = Object.keys(inv).some(k => (k.endsWith('_sword') || k.endsWith('_axe')) && inv[k] > 0);
+    if (!hasWeapon) {
+        if ((inv.cobblestone || 0) >= 2) {
+            try { await craftRecipe(bot, 'stone_sword', 1); } catch {}
+        } else {
+            const hasWood = Object.keys(inv).some(k => (k.endsWith('_log') || k.endsWith('_planks')) && inv[k] >= 2);
+            if (hasWood) {
+                try { await craftRecipe(bot, 'wooden_sword', 1); } catch {}
+            }
+        }
+    }
+    inv = world.getInventoryCounts(bot);
+    if ((inv.torch || 0) < 8 && ((inv.coal || 0) + (inv.charcoal || 0)) > 0) {
+        const batches = Math.min(4, (inv.coal || 0) + (inv.charcoal || 0));
+        try { await craftRecipe(bot, 'torch', batches); } catch {}
+    }
+
+    const angles = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, (5 * Math.PI) / 4, (3 * Math.PI) / 2, (7 * Math.PI) / 4];
+    let hostilesCleared = 0;
+    let beaconsLit = 0;
+    const mappedResources = [];
+
+    for (const ang of angles) {
+        if (bot.interrupt_code) break;
+        const wx = Math.round(cx + Math.cos(ang) * r);
+        const wz = Math.round(cz + Math.sin(ang) * r);
+        const gy = findGroundY(wx, wz);
+        const floorBlk = bot.blockAt(new Vec3(wx, gy, wz));
+        if (floorBlk?.name === 'water') continue;
+
+        try {
+            await goToPosition(bot, wx, gy + 1, wz, 3);
+        } catch {}
+
+        // 1. Varre e elimina ameaças hostis seguras num raio de 12m (respeitando distância de construções p/ Creepers)
+        const threat = world.getNearestEntityWhere(
+            bot,
+            e => mc.isHostile(e) && !(e.name === 'creeper' && e.position.distanceTo(new Vec3(cx, cy, cz)) < 14),
+            12
+        );
+        if (threat && (bot.health ?? 20) >= 9) {
+            try {
+                if (await attackEntity(bot, threat, true)) hostilesCleared++;
+            } catch {}
+        }
+
+        // 2. Instala tocha de segurança anti-spawn no waypoint se não houver tocha num raio de 7m
+        const nearTorch = bot.findBlock({
+            matching: b => Boolean(b && b.name?.includes('torch')),
+            maxDistance: 7,
+        });
+        if (!nearTorch && (world.getInventoryCounts(bot).torch || 0) > 0) {
+            const tp = new Vec3(wx, findGroundY(wx, wz) + 1, wz);
+            if (bot.blockAt(tp)?.name === 'air') {
+                if (await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'bottom')) {
+                    beaconsLit++;
+                }
+            }
+        } else if (nearTorch) {
+            beaconsLit++;
+        }
+
+        // 3. Cartografia AMEP: mapeia recursos estratégicos próximos para compartilhar no GuildBoard!
+        for (const resType of ['sugar_cane', 'clay', 'sand', 'coal_ore', 'iron_ore', 'pumpkin']) {
+            const found = world.getNearestBlock(bot, resType, 24);
+            if (found?.position) {
+                dec?.noteResourceHotspot(resType, found.position, 1);
+                if (!mappedResources.includes(resType)) mappedResources.push(resType);
+            }
+        }
+    }
+
+    await pickupNearbyItems(bot);
+    dec?.scheduleSave();
+    log(
+        bot,
+        `Perimeter Patrol & Security Ring around (${cx}, ${cy}, ${cz}, r=${r}m) COMPLETE: cleared ${hostilesCleared} hostile(s), lit/verified ${beaconsLit}/8 anti-spawn beacons, and mapped hotspots=[${mappedResources.join(', ') || 'all clear'}]!`
+    );
+    return true;
+}
+
+export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
+    /**
+     * Vocação Artesã & Quartermaster (`Iris` — Artesã-Mestre, Vidreira & Guardiã do Conforto):
+     *   1. Conta quantas camas instaladas já existem na Mansão (`1º e 2º andar`, `x=-5..-2, z=218..221`);
+     *   2. Se houver menos que `targetBeds` (`5` para o quinteto dormir!), coleta lã/areia/madeira
+     *      (dos baús ou via `gatherWoolAndSand`), fabrica as camas novas e as instala organizadas;
+     *   3. Refina recursos parados para o bem comum: `bone -> bone_meal` (para a horta da Flora),
+     *      `sand -> glass` e `sugar_cane -> paper`, guardando os excedentes nos baús comunitários!
+     **/
+    const goalBeds = Math.max(3, Math.min(6, Math.floor(targetBeds)));
+    const dec = getDecisionEngine(bot);
+    const chestMap = dec?.state?.home_chest_contents || {};
+
+    // Puxa lãs, camas prontas, areia, ossos e cana dos baús se disponíveis
+    for (const [k, cnt] of Object.entries(chestMap)) {
+        if (cnt > 0 && (k.endsWith('_wool') || k.endsWith('_bed') || k === 'sand' || k === 'bone' || k === 'sugar_cane' || k.endsWith('_planks') || k.endsWith('_log'))) {
+            try { await takeFromChest(bot, k, Math.min(cnt, 24)); } catch {}
+        }
+    }
+
+    const countInstalledBeds = () => {
+        let bedHalves = 0;
+        for (const y of [64, 68]) {
+            for (let x = -5; x <= -2; x++) {
+                for (let z = 218; z <= 221; z++) {
+                    const b = bot.blockAt(new Vec3(x, y, z));
+                    if (b && b.name?.includes('_bed')) bedHalves++;
+                }
+            }
+        }
+        return Math.floor(bedHalves / 2);
+    };
+
+    await goToPosition(bot, -4, 64, 219, 2);
+    let bedsNow = countInstalledBeds();
+    let inv = world.getInventoryCounts(bot);
+
+    // Conta quantas camas na mochila + lãs suficientes (3 da mesma cor = 1 cama) temos
+    const countBedsInBag = () => Object.entries(world.getInventoryCounts(bot))
+        .reduce((s, [k, v]) => s + (k.endsWith('_bed') ? v : 0), 0);
+
+    const missingBeds = Math.max(0, goalBeds - bedsNow);
+    if (missingBeds > countBedsInBag()) {
+        const woolsCraftable = Object.entries(inv)
+            .filter(([k, v]) => k.endsWith('_wool') && v >= 3)
+            .reduce((s, [, v]) => s + Math.floor(v / 3), 0);
+        const stillNeedBeds = missingBeds - countBedsInBag() - woolsCraftable;
+        if (stillNeedBeds > 0) {
+            try { await gatherWoolAndSand(bot, Math.min(2, stillNeedBeds), 4); } catch {}
+            await goToPosition(bot, -4, 64, 219, 2);
+        }
+    }
+
+    // Converte madeira para tábuas e crafta todas as camas possíveis até atingir `missingBeds`
+    inv = world.getInventoryCounts(bot);
+    for (const lk of Object.keys(inv).filter(k => k.endsWith('_log') && inv[k] > 0)) {
+        try { await craftRecipe(bot, lk.replace(/_log$/, '_planks'), Math.min(inv[lk], 4)); } catch {}
+    }
+    inv = world.getInventoryCounts(bot);
+    for (const [wk, wcnt] of Object.entries(inv)) {
+        if (!wk.endsWith('_wool') || wcnt < 3) continue;
+        if (countBedsInBag() + countInstalledBeds() >= goalBeds) break;
+        const color = wk.replace(/_wool$/, '');
+        const qty = Math.min(Math.floor(wcnt / 3), goalBeds - (countBedsInBag() + countInstalledBeds()));
+        if (qty > 0) {
+            try { await craftRecipe(bot, `${color}_bed`, qty); } catch {}
+        }
+    }
+
+    // Instala camas da mochila nos slots livres do 2º andar (Y=68) e térreo (Y=64)
+    const bedCandidates = [
+        new Vec3(-3, 68, 220),
+        new Vec3(-5, 68, 218),
+        new Vec3(-2, 68, 218),
+        new Vec3(-4, 64, 219),
+        new Vec3(-2, 64, 219),
+    ];
+    let bedsPlaced = 0;
+    for (const slotPos of bedCandidates) {
+        if (bot.interrupt_code || countInstalledBeds() >= goalBeds) break;
+        const bagBed = Object.keys(world.getInventoryCounts(bot)).find(
+            k => k.endsWith('_bed') && world.getInventoryCounts(bot)[k] > 0
+        );
+        if (!bagBed) break;
+        if (bot.blockAt(slotPos)?.name !== 'air') continue;
+        await goToPosition(bot, slotPos.x, slotPos.y, slotPos.z, 2);
+        if (await placeBlock(bot, bagBed, slotPos.x, slotPos.y, slotPos.z, 'bottom')) {
+            bedsPlaced++;
+        }
+    }
+
+    // Refino Quartermaster: bone -> bone_meal, sugar_cane -> paper, sand -> glass
+    const refined = [];
+    inv = world.getInventoryCounts(bot);
+    if ((inv.bone || 0) > 0) {
+        if (await craftRecipe(bot, 'bone_meal', inv.bone)) {
+            const bm = world.getInventoryCounts(bot).bone_meal || 0;
+            refined.push(`bone_meal:${bm}`);
+            try { await putInChest(bot, 'bone_meal', bm); } catch {}
+        }
+    }
+    inv = world.getInventoryCounts(bot);
+    if ((inv.sugar_cane || 0) >= 3) {
+        const batches = Math.floor(inv.sugar_cane / 3);
+        if (await craftRecipe(bot, 'paper', batches)) {
+            const pp = world.getInventoryCounts(bot).paper || 0;
+            refined.push(`paper:${pp}`);
+            try { await putInChest(bot, 'paper', pp); } catch {}
+        }
+    }
+    inv = world.getInventoryCounts(bot);
+    if ((inv.sand || 0) >= 2 && ((inv.coal || 0) + (inv.charcoal || 0) > 0)) {
+        const qtyGlass = Math.min(inv.sand, 6);
+        if (await smeltItem(bot, 'sand', qtyGlass)) {
+            const gl = world.getInventoryCounts(bot).glass || 0;
+            refined.push(`glass:${gl}`);
+            try { await putInChest(bot, 'glass', gl); } catch {}
+        }
+    }
+
+    bedsNow = countInstalledBeds();
+    log(
+        bot,
+        `Guild Comfort & Quartermaster pass: installed_beds=${bedsNow}/${goalBeds} (newly placed=${bedsPlaced}), refined_for_guild=[${refined.join(', ') || 'none'}]!`
+    );
+    return bedsNow >= goalBeds || bedsPlaced > 0 || refined.length > 0;
+}

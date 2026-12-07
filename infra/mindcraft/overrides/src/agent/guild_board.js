@@ -21,8 +21,10 @@ const ACTIVE_TTL_SEC = 90;
 
 const ROLE_BY_NAME = {
     Antigravity: 'Arquiteto-Coordenador & Urbanista (infraestrutura, oficinas, baús e coordenação)',
-    Atlas: 'Mestre Minerador, Ferreiro & Guardião (mineração em escadaria, ferro, ferramentas/escudos para o trio e defesa)',
-    Flora: 'Agrônoma, Nutricionista & Exploradora (horta irrigada, caça/comida assada para o trio e madeira sustentável)',
+    Atlas: 'Mestre Minerador, Ferreiro & Guardião (mineração em escadaria, ferro, ferramentas/escudos para a equipe e defesa)',
+    Flora: 'Agrônoma, Nutricionista & Silvicultora (horta irrigada, caça/comida assada para todos e madeira sustentável)',
+    Orion: 'Patrulheiro-Sentinela, Cartógrafo & Guarda-Costas (segurança perimetral, anel de tochas anti-spawn, caça de hostis/bone_meal e mapeamento AMEP)',
+    Iris: 'Artesã-Mestre, Vidreira, Bibliotecária & Quartermaster (5 camas para o quinteto, refino de vidro/cerâmica/livros e logística multi-baú)',
 };
 
 const COOKED_FOOD_KEYS = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'golden_carrot'];

@@ -59,24 +59,35 @@ def _detect_agent_name(messages: list) -> str:
         content = m.get("content", "")
         if isinstance(content, list):
             content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
-        for candidate in ("Antigravity", "Atlas", "Flora"):
+        for candidate in ("Antigravity", "Atlas", "Flora", "Orion", "Iris"):
             if f"Você é {candidate}," in content or f"named {candidate}" in content:
                 return candidate
+        match = re.search(r"Você é ([A-Za-z0-9_]+),", content)
+        if match:
+            return match.group(1)
     return "Antigravity"
 
 
 GUILD_PERSONA_HINTS = {
     "Antigravity": (
-        "You are `Antigravity` (Arquiteto-Coordenador & Urbanista da Guilda), working alongside your AI teammates "
-        "`Atlas` (Mestre Minerador & Ferreiro) and `Flora` (Agrônoma & Nutricionista), plus human partner `Renan_kakinho`."
+        "You are `Antigravity` (Arquiteto-Coordenador & Urbanista da Guilda), working alongside your 4 AI teammates "
+        "`Atlas` (Ferreiro), `Flora` (Agrônoma), `Orion` (Patrulheiro-Sentinela) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
     ),
     "Atlas": (
-        "You are `Atlas` (Mestre Minerador, Ferreiro Metalurgista & Guardião da Guilda), working alongside your AI teammates "
-        "`Antigravity` (Arquiteto-Coordenador) and `Flora` (Agrônoma & Nutricionista), plus human partner `Renan_kakinho`."
+        "You are `Atlas` (Mestre Minerador, Ferreiro Metalurgista & Guardião da Guilda), working alongside your 4 AI teammates "
+        "`Antigravity` (Arquiteto), `Flora` (Agrônoma), `Orion` (Patrulheiro-Sentinela) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
     ),
     "Flora": (
-        "You are `Flora` (Agrônoma, Nutricionista, Silvicultora & Exploradora da Guilda), working alongside your AI teammates "
-        "`Antigravity` (Arquiteto-Coordenador) and `Atlas` (Mestre Minerador & Ferreiro), plus human partner `Renan_kakinho`."
+        "You are `Flora` (Agrônoma, Nutricionista, Silvicultora & Exploradora da Guilda), working alongside your 4 AI teammates "
+        "`Antigravity` (Arquiteto), `Atlas` (Ferreiro), `Orion` (Patrulheiro-Sentinela) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
+    ),
+    "Orion": (
+        "You are `Orion` (Patrulheiro-Sentinela, Cartógrafo Tático & Guarda-Costas da Guilda), working alongside your 4 AI teammates "
+        "`Antigravity` (Arquiteto), `Atlas` (Ferreiro), `Flora` (Agrônoma) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
+    ),
+    "Iris": (
+        "You are `Iris` (Artesã-Mestre, Vidreira, Bibliotecária & Quartermaster do Conforto da Guilda), working alongside your 4 AI teammates "
+        "`Antigravity` (Arquiteto), `Atlas` (Ferreiro), `Flora` (Agrônoma) and `Orion` (Patrulheiro-Sentinela), plus human partner `Renan_kakinho`."
     ),
 }
 
@@ -179,12 +190,12 @@ if not world_dest.exists() and ai_world_src.exists():
 (coop_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
 rcon_pw = secrets.token_hex(8)
 props = {
-    "motd": "AI World 26.3 - Guilda Antigravity, Atlas & Flora",
+    "motd": "AI World 26.3 - Guilda (Antigravity, Atlas, Flora, Orion & Iris)",
     "server-port": str(COOP_PORT),
     "online-mode": "false",
     "enforce-secure-profile": "false",
     "white-list": "false",
-    "max-players": "8",
+    "max-players": "12",
     "spawn-protection": "0",
     "view-distance": "12",
     "simulation-distance": "8",
@@ -273,8 +284,8 @@ await rcon_proc.communicate()
 node_candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
 node_bin = str(node_candidates[-1])
 
-profile_names = ["antigravity.json", "atlas.json", "flora.json"]
-for bname in ("Antigravity", "Atlas", "Flora"):
+profile_names = ["antigravity.json", "atlas.json", "flora.json", "orion.json", "iris.json"]
+for bname in ("Antigravity", "Atlas", "Flora", "Orion", "Iris"):
     bdir = root / "mindcraft" / "bots" / bname
     bdir.mkdir(parents=True, exist_ok=True)
     (bdir / ".adaptive_move").write_text("1\n", encoding="utf-8")
