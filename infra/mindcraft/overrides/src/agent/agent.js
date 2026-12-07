@@ -344,6 +344,9 @@ export class Agent {
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
             let history = this.history.getHistory();
+            if (this.decision_engine) {
+                await this.decision_engine.assessTurnWithJev(history, !self_prompt && i === 0);
+            }
             let res = await this.prompter.promptConvo(history);
 
             console.log(`${this.name} full response to ${source}: ""${res}""`);

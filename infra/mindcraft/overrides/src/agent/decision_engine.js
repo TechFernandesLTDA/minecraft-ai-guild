@@ -19,6 +19,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
 import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
+import { JevClient } from './jev_client.js';
+import {
+    TURN_EVALUATION_QUESTIONS,
+    COMMAND_AUDIT_QUESTIONS,
+    evaluateTurnTruthTable,
+    evaluateAuditTruthTable,
+} from './jev_questions.js';
 import * as mc from '../utils/mcdata.js';
 
 const botToDecision = new WeakMap();
@@ -256,6 +263,10 @@ export class DecisionEngine {
         this._humanInterrupt = false;
         this._pendingQueue = [];
         this._recentWindow = []; // [{ sig, failed, ts, cmd }]
+
+        // System-1 Jev 1.14.0 (TypeSafe / Defapi)
+        this.jev = new JevClient();
+        this.lastJevVerdict = null;
     }
 
     _load() {
@@ -265,6 +276,9 @@ export class DecisionEngine {
                 if (parsed && parsed.version === 1) {
                     parsed.action_stats = parsed.action_stats || {};
                     parsed.partner_goals = parsed.partner_goals || [];
+                    parsed.partner_constraints = parsed.partner_constraints || [
+                        'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
+                    ];
                     return parsed;
                 }
             }
@@ -274,6 +288,10 @@ export class DecisionEngine {
             updated_at: new Date().toISOString(),
             action_stats: {},
             partner_goals: [],
+            partner_constraints: [
+                'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
+            ],
+            jev_metrics: null,
             last_death: null,
         };
     }
@@ -437,7 +455,41 @@ export class DecisionEngine {
             }
         }
 
-        // 3. Auto-alimentação preventiva antes de ações longas/expostas
+        // 3. System-1 Jev Auditor ("Verify and Escalate") quando a ação proposta é sensível
+        const riskyForAudit = new Set(['!digDown', '!buildSimpleHouse', '!discard', '!attackPlayer']);
+        const shouldAuditWithJev = (
+            this.jev?.isConfigured() &&
+            this.state.partner_goals.length > 0 &&
+            (
+                riskyForAudit.has(commandName) ||
+                this.lastJevVerdict?.mode === 'CONVERSATIONAL_REPLY' ||
+                (this.lastJevVerdict?.probabilities?.pMistake ?? 0) >= 0.65
+            )
+        );
+        if (shouldAuditWithJev) {
+            const latestGoal = this.state.partner_goals[this.state.partner_goals.length - 1]?.text || '';
+            const auditState = {
+                latest_partner_message: latestGoal,
+                active_partner_constraints: this.state.partner_constraints.slice(-4),
+                proposed_bot_command: this._signature(commandName, newArgs),
+            };
+            const auditRes = await this.jev.ask(auditState, COMMAND_AUDIT_QUESTIONS);
+            if (auditRes?.answers) {
+                this.state.jev_metrics = { ...this.jev.metrics };
+                const verdict = evaluateAuditTruthTable(auditRes.answers);
+                if (verdict.veto) {
+                    this.scheduleSave();
+                    return {
+                        blocked: true,
+                        reason: verdict.reason,
+                        args: newArgs,
+                        notes,
+                    };
+                }
+            }
+        }
+
+        // 4. Auto-alimentação preventiva antes de ações longas/expostas
         const longActions = new Set([
             '!collectBlocks', '!mineStaircase', '!attack', '!goToCoordinates', '!goToPlayer', '!buildSimpleHouse',
         ]);
@@ -472,6 +524,91 @@ export class DecisionEngine {
         st.ema_ms = Math.round(0.8 * (st.ema_ms || dtMs) + 0.2 * dtMs);
         this.state.action_stats[commandName] = st;
         this.scheduleSave();
+    }
+
+    // --------------------------------------------------- System-1 Jev Turn Assessment
+    _buildSemanticSituation() {
+        const bot = this.bot;
+        if (!bot?.entity?.position) return 'spawning in world';
+        const tod = bot.time?.timeOfDay ?? 0;
+        const period = (tod >= 12542 && tod <= 23458) ? 'nighttime (dark, monsters spawn)' : 'daytime';
+        const hp = Math.round(bot.health ?? 20);
+        const food = Math.round(bot.food ?? 20);
+        const healthBucket = hp <= 6 ? `critical low health (${hp}/20 HP)` : hp <= 13 ? `wounded (${hp}/20 HP)` : `healthy (${hp}/20 HP)`;
+        const foodBucket = food <= 8 ? `starving (${food}/20 food)` : `fed (${food}/20 food)`;
+
+        const items = bot.inventory?.items?.() || [];
+        const hasWeapon = items.some(i => i.name.includes('sword') || (i.name.includes('axe') && !i.name.includes('pickaxe')));
+        const weaponDesc = hasWeapon ? 'armed with melee weapon' : 'unarmed (no sword or axe)';
+
+        const hostiles = [];
+        for (const ent of Object.values(bot.entities || {})) {
+            if (!ent?.position || ent === bot.entity) continue;
+            const d = ent.position.distanceTo(bot.entity.position);
+            if (d <= 20 && mc.isHostile(ent)) {
+                hostiles.push(`${ent.name} at ${Math.round(d)}m`);
+            }
+        }
+        const threatDesc = hostiles.length > 0
+            ? `${hostiles.length} nearby hostile(s): ${hostiles.slice(0, 3).join(', ')}`
+            : 'no nearby hostile monsters';
+
+        return `${period}, ${healthBucket}, ${foodBucket}, ${weaponDesc}, ${threatDesc}`;
+    }
+
+    async assessTurnWithJev(historyMessages = [], isHumanMessageTurn = false) {
+        if (!this.jev?.isConfigured()) return null;
+
+        const latestPartner = this.state.partner_goals.length > 0
+            ? this.state.partner_goals[this.state.partner_goals.length - 1].text
+            : '';
+        if (!latestPartner && !this.bot?.entity) return null;
+
+        let lastActionOut = 'none';
+        for (let i = historyMessages.length - 1; i >= 0; i--) {
+            const m = historyMessages[i];
+            if (m?.role === 'system' && typeof m.content === 'string' && m.content.includes('Action output:')) {
+                lastActionOut = m.content.replace(/^Action output:\s*/i, '').trim().slice(0, 260);
+                break;
+            }
+        }
+
+        const statePayload = {
+            latest_partner_message: latestPartner || 'Work with partner on survival and shelter.',
+            bot_vitals_and_threats: this._buildSemanticSituation(),
+            last_action_result: lastActionOut,
+        };
+
+        const res = await this.jev.ask(statePayload, TURN_EVALUATION_QUESTIONS);
+        if (!res?.answers) return null;
+
+        const verdict = evaluateTurnTruthTable(res.answers, isHumanMessageTurn);
+        verdict.provider = res.provider;
+        verdict.model = res.model;
+        verdict.latency_ms = res.latency_ms;
+        this.lastJevVerdict = verdict;
+        this.state.jev_metrics = { ...this.jev.metrics };
+
+        if (verdict.cancelResume && this.agent?.actions) {
+            this.agent.actions.cancelResume();
+        }
+        if (isHumanMessageTurn && (verdict.probabilities?.pMistake ?? 0) >= 0.68 && latestPartner) {
+            const ruleNote = `Partner rule feedback: "${latestPartner.slice(0, 140)}"`;
+            if (!this.state.partner_constraints.includes(ruleNote)) {
+                this.state.partner_constraints.push(ruleNote);
+                if (this.state.partner_constraints.length > 6) {
+                    this.state.partner_constraints = [
+                        this.state.partner_constraints[0],
+                        ...this.state.partner_constraints.slice(-5),
+                    ];
+                }
+            }
+        }
+        this.scheduleSave();
+        console.log(
+            `[Jev System-1] ${res.provider}/${res.model} (${res.latency_ms}ms) -> mode=${verdict.mode}, domain=${verdict.domain}, P(act)=${verdict.probabilities.pAction.toFixed(2)}`
+        );
+        return verdict;
     }
 
     // ---------------------------------------------------------- Tactical HUD
@@ -553,6 +690,16 @@ export class DecisionEngine {
         }
         if (recommendations.length > 0) {
             lines.push(`- Tactical Suggestions: ${recommendations.slice(0, 3).join(' ; ')}`);
+        }
+        if (this.lastJevVerdict) {
+            const v = this.lastJevVerdict;
+            const p = v.probabilities || {};
+            lines.push(
+                `- System-1 Jev (${v.provider}/${v.model}, ${v.latency_ms}ms): mode=${v.mode} | domain=${v.domain || 'n/a'} | P(action)=${(p.pAction ?? 0).toFixed(2)}, P(redirect)=${(p.pRedirect ?? 0).toFixed(2)}, danger=${(p.dangerScore ?? 0).toFixed(2)}`
+            );
+            if (v.directives?.length > 0) {
+                lines.push(`- System-1 Directives: ${v.directives.join(' | ')}`);
+            }
         }
         lines.push('- Engine Capabilities: `!craftRecipe` auto-crafts planks/sticks/table in 1 step; `!runPlan("cmd1 | cmd2 | cmd3")` chains up to 4 deterministic commands in a single turn.');
         return lines.join('\n');

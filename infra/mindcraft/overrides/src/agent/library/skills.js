@@ -1414,7 +1414,19 @@ function startDoorInterval(bot) {
                      block.name.includes('fence_gate') ||
                      block.name.includes('trapdoor'))) 
                 {
+                    const doorPos = block.position.clone();
                     bot.activateBlock(block);
+                    if (isAdaptiveMoveEnabled() && block.name.includes('door')) {
+                        // Fecha a porta automaticamente 1.6s após atravessar para proteger contra monstros à noite
+                        setTimeout(() => {
+                            try {
+                                const curDoor = bot.blockAt(doorPos);
+                                if (curDoor && curDoor.name.includes('door') && curDoor._properties?.open && bot.entity?.position?.distanceTo(doorPos) <= 4.2) {
+                                    bot.activateBlock(curDoor).catch(() => {});
+                                }
+                            } catch {}
+                        }, 1600);
+                    }
                     break;
                 }
             }
@@ -1452,7 +1464,13 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
 
     const nav = getAdaptiveNav(bot);
     if (nav) {
-        const reached = await nav.navigateWaypoints(bot, x, y, z, min_distance);
+        const doorCheckInterval = startDoorInterval(bot);
+        let reached = false;
+        try {
+            reached = await nav.navigateWaypoints(bot, x, y, z, min_distance);
+        } finally {
+            clearInterval(doorCheckInterval);
+        }
         const distance = bot.entity.position.distanceTo(new Vec3(x, y, z));
         if (reached || distance <= min_distance + 1.5) {
             log(bot, `You have reached at ${x}, ${y}, ${z}.`);

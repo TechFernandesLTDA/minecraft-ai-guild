@@ -171,6 +171,45 @@ def _check_disk(rep: Report) -> None:
         rep.fail("disco", f"{free_gb:.0f} GB livres (mínimo {MIN_FREE_GB} GB)")
 
 
+def _check_jev_keys(rep: Report) -> None:
+    jev_file = ROOT / ".secrets" / "jev.env"
+    if not jev_file.exists():
+        rep.warn("Jev / TypeSafe (.secrets/jev.env)", "ausente (opcional para System-1 Jev 1.14.0)")
+        return
+    kv: dict[str, str] = {}
+    for raw in jev_file.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            kv[k.strip()] = v.strip()
+    has_ts = bool(kv.get("TYPESAFE_API_KEY"))
+    has_def = bool(kv.get("DEFAPI_API_KEY"))
+    if not has_ts and not has_def:
+        rep.warn("Jev / TypeSafe", ".secrets/jev.env sem chaves preenchidas")
+        return
+    providers = [p for p, ok in [("TypeSafe nativo", has_ts), ("Defapi", has_def)] if ok]
+    detail = ", ".join(providers)
+    if has_def:
+        try:
+            import urllib.request
+
+            req = urllib.request.Request(
+                f"{kv.get('DEFAPI_BASE_URL', 'https://api.defapi.org').rstrip('/')}/api/user",
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {kv['DEFAPI_API_KEY']}",
+                    "User-Agent": "tcc2-minecraft-doctor/1.0",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            credit = float((body.get("data") or {}).get("credit", 0))
+            detail += f" (saldo Defapi: US$ {credit:.2f})"
+        except Exception as exc:  # noqa: BLE001
+            detail += f" (consulta saldo Defapi falhou: {type(exc).__name__})"
+    rep.ok("Jev 1.14.0 (System-1)", detail)
+
+
 def main() -> int:
     rep = Report()
     print("Ambiente do harness experimental\n")
@@ -180,6 +219,7 @@ def main() -> int:
     _check_mindcraft(rep)
     _check_config(rep)
     _check_key(rep)
+    _check_jev_keys(rep)
     _check_disk(rep)
 
     print()

@@ -183,6 +183,63 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertGreaterEqual(res["inv"].get("crafting_table", 0), 1)
         self.assertGreaterEqual(len(res["steps"]), 3)
 
+    def test_jev_truth_tables_separate_judgments_from_code_policy(self) -> None:
+        script = f"""
+        import {{
+            evaluateTurnTruthTable,
+            evaluateAuditTruthTable,
+        }} from '{(ROOT / "mindcraft/src/agent/jev_questions.js").as_posix()}';
+
+        const pureQuestion = evaluateTurnTruthTable({{
+            partner_requests_action: {{ noul: 0.08 }},
+            partner_redirects_or_cancels: {{ noul: 0.03 }},
+            partner_points_out_mistake: {{ noul: 0.02 }},
+            action_domain: {{ choice: 'build_or_place_structure', probabilities: {{ build_or_place_structure: 0.6 }} }},
+            survival_danger_level: {{ score: 0.05, probabilities: {{ '0': 0.95, '1': 0.05, '2': 0.0 }} }},
+            request_already_fulfilled: {{ noul: 0.1 }},
+        }}, true);
+
+        const acuteDangerAndRedirect = evaluateTurnTruthTable({{
+            partner_requests_action: {{ noul: 0.92 }},
+            partner_redirects_or_cancels: {{ noul: 0.89 }},
+            partner_points_out_mistake: {{ noul: 0.81 }},
+            action_domain: {{ choice: 'mine_staircase_underground', probabilities: {{ mine_staircase_underground: 0.91 }} }},
+            survival_danger_level: {{ score: 1.85, probabilities: {{ '0': 0.02, '1': 0.11, '2': 0.87 }} }},
+            request_already_fulfilled: {{ noul: 0.02 }},
+        }}, true);
+
+        const vetoVertical = evaluateAuditTruthTable({{
+            matches_partner_goal: {{ noul: 0.55 }},
+            violates_partner_rules: {{ noul: 0.93 }},
+        }});
+
+        const allowStaircase = evaluateAuditTruthTable({{
+            matches_partner_goal: {{ noul: 0.82 }},
+            violates_partner_rules: {{ noul: 0.09 }},
+        }});
+
+        console.log(JSON.stringify({{
+            pureMode: pureQuestion.mode,
+            dangerMode: acuteDangerAndRedirect.mode,
+            cancelResume: acuteDangerAndRedirect.cancelResume,
+            forbidVert: acuteDangerAndRedirect.forbidVerticalDig,
+            vetoVertical: vetoVertical.veto,
+            allowStaircase: !allowStaircase.veto,
+        }}));
+        """
+        out = subprocess.check_output(
+            [_node_bin(), "--input-type=module", "-e", script],
+            cwd=ROOT / "mindcraft",
+            text=True,
+        ).strip()
+        res = json.loads(out)
+        self.assertEqual(res["pureMode"], "CONVERSATIONAL_REPLY")
+        self.assertEqual(res["dangerMode"], "SURVIVAL_PRIORITY")
+        self.assertTrue(res["cancelResume"])
+        self.assertTrue(res["forbidVert"])
+        self.assertTrue(res["vetoVertical"])
+        self.assertTrue(res["allowStaircase"])
+
 
 if __name__ == "__main__":
     unittest.main()
