@@ -3197,9 +3197,16 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         inv = world.getInventoryCounts(bot);
     }
 
-    // 2. Repara eventuais frestas no piso/teto/parede oeste do 1º andar antes de instalar a escada em (-5, 64..67, 220)
+    // 2. Repara eventuais frestas no piso/teto/parede oeste do 1º andar antes de subir pela escada (-5, 64..67, 220)
     await goToPosition(bot, ladderX + 1, oy, ladderZ, 1);
-    for (const patchPos of [new Vec3(ox, oy, oz + 2), new Vec3(ladderX, oy - 1, oz + 2), new Vec3(ladderX, oy + 3, oz + l - 2)]) {
+    const patchTargets = [new Vec3(ox, oy, oz + 2), new Vec3(ladderX, oy - 1, oz + 2)];
+    for (let dx = 1; dx <= w - 2; dx++) {
+        for (let dz = 1; dz <= l - 2; dz++) {
+            if (ox + dx === ladderX && oz + dz === ladderZ) continue;
+            patchTargets.push(new Vec3(ox + dx, oy + 3, oz + dz));
+        }
+    }
+    for (const patchPos of patchTargets) {
         const pb = bot.blockAt(patchPos);
         if (pb && emptyNames.has(pb.name)) {
             const pMat = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_planks') && world.getInventoryCounts(bot)[k] > 0);
@@ -3245,36 +3252,39 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         }
     }
 
-    // 3. Sobe pela escada até o 2º andar (Y = 68), com fallback seguro de pillar interno se necessário
+    // 3. Sobe pela escada até o 2º andar (Y = 68) sem chamar pathfinder enquanto pendurado na ladder!
     let tempPillarPositions = [];
     const climbLadderToSecondFloor = async () => {
         if (bot.entity.position.y >= secondY - 0.15) return true;
-        for (let attempt = 0; attempt < 2; attempt++) {
-            bot.pathfinder.stop();
-            bot.clearControlStates();
-            try {
-                const mv = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
-                bot.pathfinder.setMovements(mv);
-                await bot.pathfinder.goto(new pf.goals.GoalBlock(ladderX, oy, ladderZ));
-            } catch {
-                await goToPosition(bot, ladderX, oy, ladderZ, 0.5);
-            }
-            // Encosta na ladder (-5, y, 220) olhando oeste (-6) e segura jump + forward
-            await bot.lookAt(new Vec3(ox + 0.2, oy + 2.5, ladderZ + 0.5), true);
+        bot.pathfinder.stop();
+        bot.clearControlStates();
+        if (bot.entity.position.y < oy + 0.5) {
+            await goToPosition(bot, ladderX + 1, oy, ladderZ, 0.8);
+            await bot.lookAt(new Vec3(ox + 0.2, oy + 1.0, ladderZ + 0.5), true);
             bot.setControlState('forward', true);
-            bot.setControlState('jump', true);
-            const t0 = Date.now();
-            while (Date.now() - t0 < 4200 && bot.entity.position.y < secondY + 0.05) {
-                await new Promise(r => setTimeout(r, 80));
-            }
+            await new Promise(r => setTimeout(r, 450));
             bot.clearControlStates();
-            if (bot.entity.position.y >= secondY - 0.1) {
-                await bot.lookAt(new Vec3(ox + 2.5, secondY + 1.0, oz + 2.5), true);
-                bot.setControlState('forward', true);
-                await new Promise(r => setTimeout(r, 450));
-                bot.clearControlStates();
-                if (bot.entity.position.y >= secondY - 0.1) return true;
-            }
+        }
+        // Escala a ladder segurando apenas forward olhando para a parede oeste (-6)
+        await bot.lookAt(new Vec3(ox + 0.1, secondY + 1.5, ladderZ + 0.5), true);
+        bot.setControlState('forward', true);
+        const t0 = Date.now();
+        while (Date.now() - t0 < 5500 && bot.entity.position.y < secondY + 0.05) {
+            await new Promise(r => setTimeout(r, 80));
+        }
+        bot.clearControlStates();
+        if (bot.entity.position.y >= secondY - 0.1) {
+            // Desembarca para leste (-4, 68, 219)
+            await bot.lookAt(new Vec3(ox + 2.8, secondY + 1.0, oz + 2.2), true);
+            bot.setControlState('forward', true);
+            await new Promise(r => setTimeout(r, 480));
+            bot.clearControlStates();
+            if (bot.entity.position.y >= secondY - 0.1) return true;
+        }
+        // Se estiver pendurado na metade da ladder, solta olhando leste para descer até oy antes do fallback
+        const tDrop = Date.now();
+        while (Date.now() - tDrop < 2500 && bot.entity.position.y > oy + 0.4) {
+            await new Promise(r => setTimeout(r, 80));
         }
         // Fallback determinístico: abre temporariamente (-4, 67, 219), faz pillar de 4 blocos, sobe e fecha (-4, 67, 219)!
         const liftX = ox + 2; // -4
