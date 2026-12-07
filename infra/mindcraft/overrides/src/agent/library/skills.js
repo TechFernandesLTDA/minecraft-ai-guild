@@ -4258,18 +4258,34 @@ export async function buildSwimmingPool(bot, px = 1, py = 64, pz = 217, width = 
                     20
                 ).filter(b => b?.position && (b.position.x < px || b.position.x > px + w || b.position.z < pz || b.position.z > pz + l));
                 const src = lakeBlocks[0];
-                if (!src) {
-                    await goToPosition(bot, 8, 63, 253, 3);
-                } else {
+                if (src) {
                     await goToPosition(bot, src.position.x, src.position.y + 1, src.position.z, 2);
+                    const bkt = bot.inventory.findInventoryItem('bucket');
+                    if (bkt) {
+                        await bot.equip(bkt, 'hand');
+                        await bot.lookAt(src.position.offset(0.5, 0.85, 0.5), true);
+                        await new Promise(r => setTimeout(r, 120));
+                        bot.activateItem();
+                        await new Promise(r => setTimeout(r, 300));
+                    }
+                } else {
+                    await goToPosition(bot, 8, 63, 253, 3);
+                    await useToolOn(bot, 'bucket', 'water');
                 }
-                await useToolOn(bot, 'bucket', 'water');
             }
             if ((world.getInventoryCounts(bot).water_bucket || 0) > 0) {
                 const floorBelow = bot.blockAt(wt.offset(0, -1, 0));
                 if (floorBelow) {
-                    await goToPosition(bot, px, py, wt.z, 2);
-                    await useToolOnBlock(bot, 'water_bucket', floorBelow);
+                    const edgeX = wt.x <= px + Math.floor(w / 2) ? px : px + w - 1;
+                    await goToPosition(bot, edgeX, py, wt.z, 1.5);
+                    const wbkt = bot.inventory.findInventoryItem('water_bucket');
+                    if (wbkt) {
+                        await bot.equip(wbkt, 'hand');
+                        await bot.lookAt(floorBelow.position.offset(0.5, 0.98, 0.5), true);
+                        await new Promise(r => setTimeout(r, 120));
+                        bot.activateItem();
+                        await new Promise(r => setTimeout(r, 350));
+                    }
                 }
             }
             if (countWaterCells() >= totalBasinCells) break;
