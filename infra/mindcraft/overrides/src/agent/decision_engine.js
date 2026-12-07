@@ -793,7 +793,12 @@ export class DecisionEngine {
             let visibleDirtTiles = 0;
             let hasBed = false;
             let porchTorches = 0;
+            let missingFrontDoor = false;
             const isFurn = (n) => n === 'crafting_table' || n === 'furnace' || n === 'chest' || n.includes('bed') || n.includes('door');
+            for (const dx of [-4, -3]) {
+                const db = bot.blockAt?.({ x: dx, y: 64, z: 217, floored() { return this; }, offset(ox, oy, oz) { return { x: dx + ox, y: 64 + oy, z: 217 + oz }; } });
+                if (db && db.name === 'air') missingFrontDoor = true;
+            }
             for (let x = -5; x <= -2; x++) {
                 for (let z = 218; z <= 221; z++) {
                     const above = bot.blockAt?.({ x, y: 64, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 64 + dy, z: z + dz }; } });
@@ -808,6 +813,9 @@ export class DecisionEngine {
                 const pb = bot.blockAt?.({ x: px, y: 65, z: 216, floored() { return this; }, offset(dx, dy, dz) { return { x: px + dx, y: 65 + dy, z: 216 + dz }; } });
                 if (pb && pb.name?.includes('torch')) porchTorches++;
             }
+            if (missingFrontDoor) {
+                recommendations.unshift('URGENT HOUSE SECURITY: front doorway (-3, 64, 217) is missing a door! Run !beautifyHouse("acacia_planks", -6, 64, 217, 6, 6) to auto-install oak_door from chest.');
+            }
             if (visibleDirtTiles > 0) {
                 recommendations.push(`Finish 100% wood floor: ${visibleDirtTiles} visible dirt tile(s) left -> have >=${visibleDirtTiles} acacia_planks and run !beautifyHouse("acacia_planks", -6, 64, 217, 6, 6)`);
             }
@@ -819,13 +827,15 @@ export class DecisionEngine {
                 if (bedItem) {
                     recommendations.push(`Place ${bedItem} inside house via !placeBlockAt("${bedItem}", -5, 64, 219)`);
                 } else {
+                    const totalPlanksAvailable = Object.entries(counts)
+                        .reduce((acc, [k, v]) => acc + (k.endsWith('_planks') ? v : k.endsWith('_log') ? v * 4 : 0), 0);
                     const woolKey = [...new Set([...Object.keys(counts), ...Object.keys(chestMap)])]
                         .find(k => k.endsWith('_wool') && ((counts[k] || 0) + (chestMap[k] || 0)) >= 3);
-                    if (woolKey) {
+                    if (woolKey && totalPlanksAvailable >= 3) {
                         const color = woolKey.replace(/_wool$/, '');
                         const needFromChest = Math.max(0, 3 - (counts[woolKey] || 0));
                         const pullHint = needFromChest > 0 ? `!takeFromChest("${woolKey}", ${needFromChest}) then ` : '';
-                        recommendations.push(`Comfort upgrade: ${pullHint}!craftRecipe("${color}_bed", 1) (needs 3 planks) and !placeBlockAt("${color}_bed", -5, 64, 219)`);
+                        recommendations.push(`Comfort upgrade: ${pullHint}!craftRecipe("${color}_bed", 1) and !placeBlockAt("${color}_bed", -5, 64, 219)`);
                     }
                 }
             }

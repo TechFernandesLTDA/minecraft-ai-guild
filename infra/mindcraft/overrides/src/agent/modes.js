@@ -4,6 +4,7 @@ import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
 import { getAdaptiveNav, swimShoreEscape } from './adaptive_nav.js';
+import { getDecisionEngine } from './decision_engine.js';
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
@@ -87,11 +88,31 @@ const modes_list = [
                 }
             }
             else if (Date.now() - bot.lastDamageTime < 3000 && (bot.health < 5 || bot.lastDamageTaken >= bot.health)) {
+                const nav = getAdaptiveNav(bot);
+                if (nav && nav.isProtectedHomeBlock(bot.entity.position)) {
+                    // Dentro de casa fechada, correr 20m bate na parede! Termina o combate se armado e come logo em seguida.
+                    const hasWeapon = bot.inventory.items().some(
+                        it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
+                    );
+                    const closeHostile = world.getNearestEntityWhere(bot, e => mc.isHostile(e), 5);
+                    if (hasWeapon && closeHostile) {
+                        if (agent.actions?.currentActionLabel === 'mode:self_defense') return;
+                        execute(this, agent, async () => {
+                            await skills.defendSelf(bot, 5);
+                            const foods = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'apple'];
+                            const food = bot.inventory.items().find(it => foods.includes(it.name));
+                            if (food && bot.food < 20) {
+                                try { await skills.consume(bot, food.name); } catch {}
+                            }
+                        });
+                        return;
+                    }
+                }
                 say(agent, 'I\'m dying!');
                 execute(this, agent, async () => {
                     await skills.moveAway(bot, 20);
-                    if (getAdaptiveNav(bot) && bot.food < 20) {
-                        const foods = ['cooked_porkchop', 'cooked_beef', 'bread', 'cooked_mutton', 'apple', 'porkchop', 'beef', 'mutton'];
+                    if (nav && bot.food < 20) {
+                        const foods = ['cooked_porkchop', 'cooked_beef', 'bread', 'cooked_mutton', 'cooked_chicken', 'apple', 'porkchop', 'beef', 'mutton'];
                         const food = bot.inventory.items().find(it => foods.includes(it.name));
                         if (food) {
                             try { await skills.consume(bot, food.name); } catch {}
@@ -217,6 +238,7 @@ const modes_list = [
         on: true,
         active: false,
         update: async function (agent) {
+            if (getDecisionEngine(agent.bot)?._turnBusy) return;
             const huntable = world.getNearestEntityWhere(agent.bot, entity => mc.isHuntable(entity), 8);
             if (huntable && await world.isClearPath(agent.bot, huntable)) {
                 execute(this, agent, async () => {
@@ -237,6 +259,7 @@ const modes_list = [
         prev_item: null,
         noticed_at: -1,
         update: async function (agent) {
+            if (getDecisionEngine(agent.bot)?._turnBusy) return;
             if (getAdaptiveNav(agent.bot) && agent.bot._ignorePickupUntil && Date.now() < agent.bot._ignorePickupUntil) {
                 this.noticed_at = -1;
                 return;
@@ -279,13 +302,24 @@ const modes_list = [
         cooldown: 5,
         last_place: Date.now(),
         update: function (agent) {
+            const adaptive = Boolean(getAdaptiveNav(agent.bot));
+            if (adaptive) {
+                // Nunca interrompe chamada ativa do LLM nem tenta colocar tocha em folhas/ar/água!
+                if (getDecisionEngine(agent.bot)?._turnBusy) return;
+                if (Date.now() - this.last_place < 25000) return;
+                const p = agent.bot.entity?.position?.floored?.();
+                const ground = p ? agent.bot.blockAt(p.offset(0, -1, 0)) : null;
+                if (!ground || ground.boundingBox !== 'block' || ground.name.includes('leaves') || ground.name.includes('glass') || ground.name.includes('door') || ground.name === 'chest' || ground.name === 'furnace' || ground.name === 'crafting_table') {
+                    return;
+                }
+            }
             if (world.shouldPlaceTorch(agent.bot)) {
                 if (Date.now() - this.last_place < this.cooldown * 1000) return;
+                this.last_place = Date.now();
                 execute(this, agent, async () => {
                     const pos = agent.bot.entity.position;
                     await skills.placeBlock(agent.bot, 'torch', pos.x, pos.y, pos.z, 'bottom', true);
                 });
-                this.last_place = Date.now();
             }
         }
     },

@@ -14,6 +14,13 @@ export function log(bot, message) {
 }
 
 async function autoLight(bot) {
+    if (isAdaptiveMoveEnabled()) {
+        const p = bot.entity?.position?.floored?.();
+        const ground = p ? bot.blockAt(p.offset(0, -1, 0)) : null;
+        if (!ground || ground.boundingBox !== 'block' || ground.name.includes('leaves') || ground.name.includes('glass')) {
+            return false;
+        }
+    }
     if (world.shouldPlaceTorch(bot)) {
         try {
             const pos = world.getPosition(bot);
@@ -149,6 +156,12 @@ export async function craftRecipe(bot, itemName, num=1) {
     
     try {
         await bot.craft(recipe, Math.min(craftLimit.num, num), craftingTable);
+        if (!craftingTable && smartCraft) {
+            if (typeof bot._syncWindow === 'function') {
+                try { await bot._syncWindow(bot.inventory); } catch {}
+            }
+            await new Promise(resolve => setTimeout(resolve, 140));
+        }
         if(craftLimit.num<num) log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftLimit.num}. You now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
         else log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
     } finally {
@@ -2503,6 +2516,50 @@ export async function beautifyHouse(bot, floorBlock = 'cobblestone', x = -6, y =
         }
     }
 
+    // 1b. Nivela buracos na calçada da porta (z = oz - 1, y = oy - 1) e garante as 2 portas fechando o vão frontal!
+    for (let dx = 1; dx <= w - 2; dx++) {
+        const porchGround = new Vec3(ox + dx, oy - 1, oz - 1);
+        const pb = bot.blockAt(porchGround);
+        if (pb && pb.boundingBox !== 'block') {
+            const inv = world.getInventoryCounts(bot);
+            const mat = inv.cobblestone > 0 ? 'cobblestone' : inv.dirt > 0 ? 'dirt' : inv[floorBlock] > 0 ? floorBlock : null;
+            if (mat) {
+                try { await placeBlock(bot, mat, porchGround.x, porchGround.y, porchGround.z); } catch {}
+            }
+        }
+    }
+    let doorsInstalled = 0;
+    const doorOffsets = w >= 6 ? [Math.floor(w / 2) - 1, Math.floor(w / 2)] : [Math.floor(w / 2)];
+    for (const ddx of doorOffsets) {
+        const dp = new Vec3(ox + ddx, oy, oz);
+        const curDoor = bot.blockAt(dp);
+        if (curDoor && curDoor.name === 'air') {
+            let inv = world.getInventoryCounts(bot);
+            let doorItem = Object.keys(inv).find(k => k.endsWith('_door') && inv[k] > 0);
+            if (!doorItem) {
+                const chestBlk = world.getNearestBlock(bot, 'chest', 12);
+                if (chestBlk) {
+                    const dec = getDecisionEngine(bot);
+                    const knownDoors = Object.keys(dec?.state?.home_chest_contents || {}).find(
+                        k => k.endsWith('_door') && (dec.state.home_chest_contents[k] || 0) > 0
+                    );
+                    if (knownDoors) {
+                        try { await takeFromChest(bot, knownDoors, 1); } catch {}
+                        inv = world.getInventoryCounts(bot);
+                        doorItem = Object.keys(inv).find(k => k.endsWith('_door') && inv[k] > 0);
+                    }
+                }
+            }
+            if (doorItem) {
+                try {
+                    if (await placeBlock(bot, doorItem, dp.x, dp.y, dp.z, 'bottom')) {
+                        doorsInstalled++;
+                    }
+                } catch {}
+            }
+        }
+    }
+
     // 2. Remove blocos intrusos (terra/pedra solta) no meio da sala interna (dx=1..w-2, dz=1..l-2, dy=0..1)
     for (let dx = 1; dx <= w - 2; dx++) {
         for (let dz = 1; dz <= l - 2; dz++) {
@@ -2620,7 +2677,7 @@ export async function beautifyHouse(bot, floorBlock = 'cobblestone', x = -6, y =
 
     log(
         bot,
-        `House beautify complete at (${ox}, ${oy}, ${oz}): fixed ${holesFixed} floor hole(s), cleared ${clutterCleared} clutter block(s), upgraded ${floorUpgraded} floor tile(s) to ${floorBlock}, placed ${torchesPlaced} interior torch(es)${windowsInstalled > 0 ? `, installed ${windowsInstalled} window(s)` : ''}.`
+        `House beautify complete at (${ox}, ${oy}, ${oz}): fixed ${holesFixed} floor hole(s), installed ${doorsInstalled} missing door(s), cleared ${clutterCleared} clutter block(s), upgraded ${floorUpgraded} floor tile(s) to ${floorBlock}, placed ${torchesPlaced} torch(es)${windowsInstalled > 0 ? `, installed ${windowsInstalled} window(s)` : ''}.`
     );
     return true;
 }
