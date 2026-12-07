@@ -412,10 +412,16 @@ export class AdaptiveNavigator {
             zMin: Math.floor(oz),
             zMax: Math.floor(oz + length - 1),
         };
-        const exists = wm.protected_zones.some(
+        const existing = wm.protected_zones.find(
             z => z.xMin === zone.xMin && z.zMin === zone.zMin && z.xMax === zone.xMax && z.zMax === zone.zMax
         );
-        if (!exists) {
+        if (existing) {
+            if (zone.yMax > existing.yMax || zone.yMin < existing.yMin) {
+                existing.yMax = Math.max(existing.yMax, zone.yMax);
+                existing.yMin = Math.min(existing.yMin, zone.yMin);
+                this.scheduleSave();
+            }
+        } else {
             wm.protected_zones.push(zone);
             this.scheduleSave();
         }
@@ -1302,7 +1308,7 @@ export class AdaptiveNavigator {
         st.lastTs = now;
 
         const stationaryActions = new Set([
-            'action:givePlayer', 'action:buildSimpleHouse', 'action:beautifyHouse', 'action:placeBlockAt', 'action:placeHere',
+            'action:givePlayer', 'action:buildSimpleHouse', 'action:buildSecondFloor', 'action:beautifyHouse', 'action:placeBlockAt', 'action:placeHere',
             'action:craftRecipe', 'action:smeltItem', 'action:clearFurnace', 'action:putInChest',
             'action:takeFromChest', 'action:stay', 'action:discard', 'action:mineStaircase', 'action:digDown',
         ]);

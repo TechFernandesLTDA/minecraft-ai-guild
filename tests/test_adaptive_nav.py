@@ -286,13 +286,14 @@ class AdaptiveNavTests(unittest.TestCase):
             process.chdir({json.dumps(tmp)});
             const nav = new AdaptiveNavigator({{ name: 'AntigravityUnit' }});
             nav.noteHomeBounds(-6, 64, 217, 6, 6, 3);
+            nav.noteHomeBounds(-6, 64, 217, 6, 6, 7);
             nav.flushSync();
 
             const navReload = new AdaptiveNavigator({{ name: 'AntigravityUnit' }});
             console.log(JSON.stringify({{
                 floorProtected: navReload.isProtectedHomeBlock({{ x: -4, y: 63, z: 219 }}),
                 wallProtected: navReload.isProtectedHomeBlock({{ x: -6, y: 65, z: 217 }}),
-                roofProtected: navReload.isProtectedHomeBlock({{ x: -3, y: 67, z: 220 }}),
+                roofProtected: navReload.isProtectedHomeBlock({{ x: -3, y: 71, z: 220 }}),
                 outsideFree: !navReload.isProtectedHomeBlock({{ x: -9, y: 64, z: 219 }}),
             }}));
             """

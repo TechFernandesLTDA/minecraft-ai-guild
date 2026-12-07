@@ -902,8 +902,50 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
 
     const pos = bot.entity.position;
     const pos_above = pos.plus(Vec3(0,1,0));
-    const dont_move_for = ['torch', 'redstone_torch', 'redstone', 'lever', 'button', 'rail', 'detector_rail', 
+    const dont_move_for = ['torch', 'redstone_torch', 'ladder', 'redstone', 'lever', 'button', 'rail', 'detector_rail', 
         'powered_rail', 'activator_rail', 'tripwire_hook', 'tripwire', 'water_bucket', 'string'];
+    if (isAdaptiveMoveEnabled() && item_name.endsWith('_bed')) {
+        // Cama ocupa 2 blocos: pé em target_dest e cabeceira 1 bloco na direção horizontal do olhar do bot!
+        const floorSupport = bot.blockAt(target_dest.offset(0, -1, 0));
+        if (!floorSupport || floorSupport.boundingBox !== 'block') {
+            log(bot, `Cannot place ${blockType} at ${target_dest}: no solid floor below.`);
+            return false;
+        }
+        const cardinals = [new Vec3(0, 0, 1), new Vec3(0, 0, -1), new Vec3(1, 0, 0), new Vec3(-1, 0, 0)];
+        let headDir = null;
+        for (const cd of cardinals) {
+            const headBlk = bot.blockAt(target_dest.plus(cd));
+            const headFloor = bot.blockAt(target_dest.plus(cd).offset(0, -1, 0));
+            if (headBlk && empty_blocks.includes(headBlk.name) && headFloor && headFloor.boundingBox === 'block') {
+                headDir = cd;
+                break;
+            }
+        }
+        if (!headDir) {
+            log(bot, `Cannot place ${blockType} at ${target_dest}: need 2 adjacent empty floor spaces for bed.`);
+            return false;
+        }
+        const standSpot = target_dest.minus(headDir);
+        const standBlk = bot.blockAt(standSpot);
+        const standFloor = bot.blockAt(standSpot.offset(0, -1, 0));
+        if (standBlk && empty_blocks.includes(standBlk.name) && standFloor && standFloor.boundingBox === 'block') {
+            const nav = getAdaptiveNav(bot);
+            bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
+            try { await bot.pathfinder.goto(new pf.goals.GoalBlock(standSpot.x, standSpot.y, standSpot.z)); } catch {}
+        }
+        try {
+            await bot.equip(block_item, 'hand');
+            await bot.lookAt(target_dest.offset(0.5 + headDir.x * 3, 0.2, 0.5 + headDir.z * 3), true);
+            await new Promise(resolve => setTimeout(resolve, 60));
+            await bot.placeBlock(floorSupport, new Vec3(0, 1, 0));
+            log(bot, `Placed ${blockType} at ${target_dest}.`);
+            await new Promise(resolve => setTimeout(resolve, 200));
+            return true;
+        } catch (err) {
+            log(bot, `Failed to place ${blockType} at ${target_dest}.`);
+            return false;
+        }
+    }
     if (!dont_move_for.includes(item_name) && (pos.distanceTo(targetBlock.position) < 1.1 || pos_above.distanceTo(targetBlock.position) < 1.1)) {
         // too close
         let goal = new pf.goals.GoalNear(targetBlock.position.x, targetBlock.position.y, targetBlock.position.z, 2);
@@ -915,7 +957,8 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     if (bot.entity.position.distanceTo(targetBlock.position) > 4.5) {
         // too far
         let pos = targetBlock.position;
-        let movements = new pf.Movements(bot);
+        const nav = getAdaptiveNav(bot);
+        let movements = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
         bot.pathfinder.setMovements(movements);
         await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
     }
@@ -2748,6 +2791,518 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
     const gained = Math.max(0, countRawMeat() - startMeat);
     log(bot, `Daytime hunt complete: hunted ${kills} animal(s), gained ${gained} raw meat (total raw meat in bag: ${countRawMeat()}), and returned safely home.`);
     return gained > 0 || kills > 0;
+}
+
+export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, homeX = -4, homeY = 64, homeZ = 219) {
+    /**
+     * Coleta areia seca da margem sul (`(6, 62, 255)`) para janelas de vidro e caça ovelhas nas
+     * campinas próximas até completar conjuntos de 3 lãs da mesma cor para `bedsTarget` camas novas.
+     * Se estiver de noite e houver cama próxima, dorme primeiro para trabalhar com luz do dia!
+     **/
+    let tod = bot.time?.timeOfDay ?? 0;
+    if (tod >= 12550 && tod <= 23450) {
+        try { await goToBed(bot); } catch {}
+        tod = bot.time?.timeOfDay ?? 0;
+        if (tod >= 12550 && tod <= 23450) {
+            log(bot, `Still nighttime (t=${tod}) — wait or sleep in bed before gathering wool and sand outside.`);
+            return false;
+        }
+    }
+
+    const dec = getDecisionEngine(bot);
+    const countBedSetsReady = () => {
+        const inv = world.getInventoryCounts(bot);
+        const chest = dec?.state?.home_chest_contents || {};
+        let sets = Object.entries(inv).reduce((acc, [k, v]) => acc + (k.endsWith('_bed') ? v : 0), 0);
+        const colors = new Set([
+            ...Object.keys(inv).filter(k => k.endsWith('_wool')),
+            ...Object.keys(chest).filter(k => k.endsWith('_wool')),
+        ]);
+        for (const wk of colors) {
+            const totalW = (inv[wk] || 0) + (chest[wk] || 0);
+            sets += Math.floor(totalW / 3);
+        }
+        return sets;
+    };
+    const countGlassSupply = () => {
+        const inv = world.getInventoryCounts(bot);
+        const chest = dec?.state?.home_chest_contents || {};
+        return (inv.sand || 0) + (inv.glass || 0) + (chest.glass || 0) + (chest.sand || 0) + Math.floor(((inv.glass_pane || 0) + (chest.glass_pane || 0)) / 2);
+    };
+
+    // Sai pela frente da casa se estiver no interior
+    if (bot.entity.position.distanceTo(new Vec3(homeX, homeY, homeZ)) < 6) {
+        await goToPosition(bot, homeX, homeY, homeZ - 5, 2);
+    }
+
+    // 1. Coleta areia seca na praia ao sul (6, 62, 255) se faltar vidro/areia
+    let sandCollected = 0;
+    if (countGlassSupply() < sandTarget) {
+        await goToPosition(bot, 6, 63, 253, 3);
+        const needSand = Math.max(1, sandTarget - countGlassSupply());
+        for (let i = 0; i < needSand && !bot.interrupt_code; i++) {
+            const drySands = world.getNearestBlocksWhere(
+                bot,
+                b => b && b.name === 'sand' && bot.blockAt(b.position.offset(0, 1, 0))?.name === 'air',
+                32,
+                4
+            );
+            const targetSand = drySands[0];
+            if (!targetSand) break;
+            if (await breakBlockAt(bot, targetSand.position.x, targetSand.position.y, targetSand.position.z)) {
+                sandCollected++;
+                await pickupNearbyItems(bot);
+            }
+        }
+    }
+
+    // 2. Patrulha campinas com ovelhas até fechar `bedsTarget` conjuntos de 3 lãs da mesma cor
+    await equipHighestAttack(bot);
+    const sheepWaypoints = [
+        new Vec3(50, 65, 255),
+        new Vec3(60, 68, 220),
+        new Vec3(26, 72, 130),
+        new Vec3(-52, 70, 145),
+        new Vec3(-35, 69, 175),
+    ];
+    let wpIdx = 0;
+    let sheepHunted = 0;
+
+    while (!bot.interrupt_code && countBedSetsReady() < bedsTarget) {
+        const curTod = bot.time?.timeOfDay ?? 0;
+        if ((curTod >= 11500 && curTod <= 23450) || (bot.health ?? 20) <= 9) {
+            log(bot, `Dusk approaching or health low — returning safely home.`);
+            break;
+        }
+        const sheepList = world.getNearbyEntities(bot, 96).filter(
+            e => e && e.name === 'sheep' && !(e.metadata && e.metadata[16] === true)
+        );
+        if (sheepList.length > 0) {
+            const target = sheepList[0];
+            if (bot.entity.position.distanceTo(target.position) > 16) {
+                await goToPosition(bot, target.position.x, target.position.y, target.position.z, 4);
+            }
+            if (await attackEntity(bot, target, true)) {
+                sheepHunted++;
+                await pickupNearbyItems(bot);
+            }
+            continue;
+        }
+        if (wpIdx >= sheepWaypoints.length) break;
+        const wp = sheepWaypoints[wpIdx++];
+        await goToPosition(bot, wp.x, wp.y, wp.z, 3);
+    }
+
+    // Retorna em segurança para dentro da casa
+    await goToPosition(bot, homeX, homeY, homeZ - 3, 1);
+    await goToPosition(bot, homeX, homeY, homeZ, 1);
+    log(
+        bot,
+        `Wool & sand expedition complete: collected ${sandCollected} sand (glass/sand supply=${countGlassSupply()}/${sandTarget}), hunted ${sheepHunted} sheep (complete 3-wool bed sets ready=${countBedSetsReady()}/${bedsTarget}), and returned safely home.`
+    );
+    return countGlassSupply() >= sandTarget || countBedSetsReady() >= bedsTarget || sandCollected > 0 || sheepHunted > 0;
+}
+
+export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6, oy = 64, oz = 217, width = 6, length = 6) {
+    /**
+     * Constrói de forma idempotente e retomável o 2º andar completo (`6x6x3` + telhado) sobre a casa
+     * em `(ox, oy, oz)`:
+     *   1. Prepara vidro (`sand -> glass`), escadas (`ladder`) e 2 camas (`*_bed`) no 1º andar;
+     *   2. Abre escotilha em `(ox+1, oy+3, oz+length-2)` (`-5, 67, 220`) e instala 4 `ladder`s;
+     *   3. Sobe pela escada até `Y = oy + 4` (`68`) e ergue de dentro (sem pisar no telhado!) as
+     *      paredes `Y=68..70`, 8 janelas panorâmicas em `Y=69`, telhado `6x6` em `Y=71`, 2 tochas
+     *      e 2 camas lado a lado em `Y=68`.
+     **/
+    const w = Math.max(5, Math.min(10, Math.floor(width)));
+    const l = Math.max(5, Math.min(10, Math.floor(length)));
+    const secondY = oy + 4; // 68
+    const roofY = secondY + 3; // 71
+    const ladderX = ox + 1; // -5
+    const ladderZ = oz + l - 2; // 220
+
+    const nav = getAdaptiveNav(bot);
+    const dec = getDecisionEngine(bot);
+    nav?.noteHomeBounds(ox, oy, oz, w, l, 7);
+
+    const emptyNames = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass']);
+    const isWindowSpot = (x, y, z) => {
+        if (y !== secondY + 1) return false;
+        const midX1 = ox + Math.floor(w / 2) - 1;
+        const midX2 = ox + Math.floor(w / 2);
+        const midZ1 = oz + Math.floor(l / 2) - 1;
+        const midZ2 = oz + Math.floor(l / 2);
+        if ((z === oz || z === oz + l - 1) && (x === midX1 || x === midX2)) return true;
+        if ((x === ox || x === ox + w - 1) && (z === midZ1 || z === midZ2)) return true;
+        return false;
+    };
+
+    const countExistingSecondFloorBeds = () => {
+        let footBlocks = 0;
+        for (let x = ox + 1; x <= ox + w - 2; x++) {
+            for (let z = oz + 1; z <= oz + l - 2; z++) {
+                const b = bot.blockAt(new Vec3(x, secondY, z));
+                if (b && b.name.includes('bed')) footBlocks++;
+            }
+        }
+        return Math.floor(footBlocks / 2);
+    };
+
+    // Helper para descer ao 1º andar se já estiver no 2º andar precisando usar fornalha/bancada/baú
+    const ensureOnFirstFloor = async () => {
+        if (bot.entity.position.y < secondY - 0.5) return;
+        bot.pathfinder.stop();
+        bot.clearControlStates();
+        try {
+            const mv = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
+            bot.pathfinder.setMovements(mv);
+            await bot.pathfinder.goto(new pf.goals.GoalBlock(ladderX, secondY, ladderZ));
+        } catch {
+            await bot.lookAt(new Vec3(ladderX + 0.5, secondY, ladderZ + 0.5), true);
+            bot.setControlState('forward', true);
+            await new Promise(r => setTimeout(r, 700));
+            bot.clearControlStates();
+        }
+        const t0 = Date.now();
+        while (Date.now() - t0 < 3500 && bot.entity.position.y > oy + 0.6) {
+            await new Promise(r => setTimeout(r, 120));
+        }
+        bot.clearControlStates();
+    };
+
+    // 1. Prepara materiais no 1º andar (tábuas, vidro na fornalha, camas e escadas na bancada)
+    await ensureOnFirstFloor();
+    if (bot.entity.position.distanceTo(new Vec3(ox + 2, oy, oz + 2)) > 5) {
+        await goToPosition(bot, ox + 2, oy, oz + 2, 2);
+    }
+
+    // Retira areia/vidro/lã/madeira úteis do baú se houver
+    const chestMap = dec?.state?.home_chest_contents || {};
+    for (const [k, cnt] of Object.entries(chestMap)) {
+        if (cnt > 0 && (k === 'sand' || k === 'glass' || k === 'glass_pane' || k.endsWith('_log') || k.endsWith('_planks') || (k.endsWith('_wool') && cnt >= 1))) {
+            try { await takeFromChest(bot, k, cnt); } catch {}
+        }
+    }
+
+    // Converte toras em tábuas (mantendo até 1 tora se não houver carvão nem tábuas suficientes p/ combustível)
+    let inv = world.getInventoryCounts(bot);
+    for (const logKey of Object.keys(inv).filter(k => k.endsWith('_log') && inv[k] > 0)) {
+        const plankName = logKey.replace(/_log$/, '_planks');
+        try { await craftRecipe(bot, plankName, inv[logKey]); } catch {}
+    }
+    inv = world.getInventoryCounts(bot);
+
+    // Conta quantas janelas ainda faltam no 2º andar
+    let windowsAlready = 0;
+    for (let x = ox; x < ox + w; x++) {
+        for (let z = oz; z < oz + l; z++) {
+            if (isWindowSpot(x, secondY + 1, z)) {
+                const wb = bot.blockAt(new Vec3(x, secondY + 1, z));
+                if (wb && wb.name.includes('glass')) windowsAlready++;
+            }
+        }
+    }
+    const windowsNeeded = Math.max(0, 8 - windowsAlready);
+    const curGlass = (inv.glass || 0) + (inv.glass_pane || 0);
+    if (curGlass < windowsNeeded && (inv.sand || 0) > 0) {
+        const smeltCnt = Math.min(inv.sand, windowsNeeded - curGlass);
+        if (smeltCnt > 0) {
+            try { await smeltItem(bot, 'sand', smeltCnt); } catch {}
+            inv = world.getInventoryCounts(bot);
+        }
+    }
+    // Se tiver >= 6 glass e precisar de 8 janelas, transforma 6 glass -> 16 glass_pane!
+    if ((inv.glass || 0) >= 6 && (inv.glass || 0) < windowsNeeded) {
+        try { await craftRecipe(bot, 'glass_pane', 1); } catch {}
+        inv = world.getInventoryCounts(bot);
+    }
+
+    // Prepara camas faltantes para o 2º andar (meta: 2 camas instaladas em Y=68)
+    const bedsInSecond = countExistingSecondFloorBeds();
+    let bedsInBag = Object.entries(inv).reduce((a, [k, v]) => a + (k.endsWith('_bed') ? v : 0), 0);
+    let bedsToCraft = Math.max(0, 2 - bedsInSecond - bedsInBag);
+    if (bedsToCraft > 0) {
+        for (const wk of Object.keys(inv).filter(k => k.endsWith('_wool') && inv[k] >= 3)) {
+            while (bedsToCraft > 0 && (world.getInventoryCounts(bot)[wk] || 0) >= 3) {
+                const color = wk.replace(/_wool$/, '');
+                const ok = await craftRecipe(bot, `${color}_bed`, 1);
+                if (!ok) break;
+                bedsToCraft--;
+            }
+        }
+        inv = world.getInventoryCounts(bot);
+    }
+
+    // Verifica quantas ladders já existem na coluna (-5, 64..67, 220)
+    let laddersExisting = 0;
+    for (let ly = oy; ly <= oy + 3; ly++) {
+        if (bot.blockAt(new Vec3(ladderX, ly, ladderZ))?.name === 'ladder') laddersExisting++;
+    }
+    const laddersMissing = Math.max(0, 4 - laddersExisting);
+    if ((inv.ladder || 0) < laddersMissing) {
+        const batches = Math.ceil((laddersMissing - (inv.ladder || 0)) / 3);
+        try { await craftRecipe(bot, 'ladder', batches); } catch {}
+        inv = world.getInventoryCounts(bot);
+    }
+
+    // 2. Abre escotilha (-5, 67, 220) e instala as 4 ladders encostadas na parede oeste (-6, y, 220)
+    await goToPosition(bot, ladderX + 1, oy, ladderZ, 1);
+    const hatchPos = new Vec3(ladderX, oy + 3, ladderZ);
+    const hatchBlk = bot.blockAt(hatchPos);
+    if (hatchBlk && hatchBlk.boundingBox === 'block' && hatchBlk.name !== 'ladder') {
+        await breakBlockAt(bot, hatchPos.x, hatchPos.y, hatchPos.z);
+        await pickupNearbyItems(bot);
+    }
+    let laddersPlaced = 0;
+    for (let ly = oy; ly <= oy + 3; ly++) {
+        const lp = new Vec3(ladderX, ly, ladderZ);
+        if (bot.blockAt(lp)?.name === 'ladder') continue;
+        if ((world.getInventoryCounts(bot).ladder || 0) <= 0) break;
+        if (await placeBlock(bot, 'ladder', lp.x, lp.y, lp.z, 'west')) {
+            laddersPlaced++;
+        }
+    }
+
+    // 3. Sobe pela escada até o 2º andar (Y = 68)
+    const climbLadderToSecondFloor = async () => {
+        if (bot.entity.position.y >= secondY - 0.15) return true;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            bot.pathfinder.stop();
+            bot.clearControlStates();
+            try {
+                const mv = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
+                bot.pathfinder.setMovements(mv);
+                await bot.pathfinder.goto(new pf.goals.GoalBlock(ladderX, oy, ladderZ));
+            } catch {
+                await goToPosition(bot, ladderX, oy, ladderZ, 0.6);
+            }
+            // Olha para a parede oeste (-6) e segura forward + jump para escalar a ladder
+            await bot.lookAt(new Vec3(ox + 0.2, oy + 2.5, ladderZ + 0.5), true);
+            bot.setControlState('forward', true);
+            bot.setControlState('jump', true);
+            const t0 = Date.now();
+            while (Date.now() - t0 < 4500 && bot.entity.position.y < secondY + 0.05) {
+                await new Promise(r => setTimeout(r, 80));
+            }
+            bot.clearControlStates();
+            if (bot.entity.position.y >= secondY - 0.1) {
+                // Sai da escotilha para o piso sólido (-4, 68, 219)
+                await bot.lookAt(new Vec3(ox + 2.5, secondY + 1.0, oz + 2.5), true);
+                bot.setControlState('forward', true);
+                await new Promise(r => setTimeout(r, 420));
+                bot.clearControlStates();
+                if (bot.entity.position.y >= secondY - 0.1) return true;
+            }
+        }
+        return bot.entity.position.y >= secondY - 0.1;
+    };
+
+    const reachedTop = await climbLadderToSecondFloor();
+    if (!reachedTop) {
+        log(bot, `Installed ${laddersPlaced} ladder(s), but could not climb to second floor (y=${secondY}) yet — check ladder column at (${ladderX}, ${oy}..${oy + 3}, ${ladderZ}).`);
+        return false;
+    }
+
+    // Helper seguro para caminhar apenas sobre a laje do 2º andar evitando cair na escotilha (-5, 68, 220)
+    const moveInsideUpper = async (tx, tz) => {
+        const safeX = Math.max(ox + 1, Math.min(ox + w - 2, tx));
+        const safeZ = Math.max(oz + 1, Math.min(oz + l - 2, tz));
+        const goalX = (safeX === ladderX && safeZ === ladderZ) ? safeX + 1 : safeX;
+        if (Math.hypot(bot.entity.position.x - (goalX + 0.5), bot.entity.position.z - (safeZ + 0.5)) < 0.85) return;
+        const mv = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
+        mv.maxDropDown = 1;
+        mv.exclusionAreasStep = [
+            ...(mv.exclusionAreasStep || []),
+            (b) => (b?.position && b.position.x === ladderX && b.position.z === ladderZ) ? 100 : 0,
+        ];
+        bot.pathfinder.setMovements(mv);
+        try {
+            await bot.pathfinder.goto(new pf.goals.GoalNear(goalX, secondY, safeZ, 0.8));
+        } catch {
+            bot.clearControlStates();
+        }
+    };
+
+    const pickPlankItem = () => {
+        const curInv = world.getInventoryCounts(bot);
+        if ((curInv[wallBlock] || 0) > 0) return wallBlock;
+        return Object.keys(curInv).find(k => k.endsWith('_planks') && curInv[k] > 0) || null;
+    };
+    const pickWindowItem = () => {
+        const curInv = world.getInventoryCounts(bot);
+        if ((curInv.glass_pane || 0) > 0) return 'glass_pane';
+        if ((curInv.glass || 0) > 0) return 'glass';
+        return null;
+    };
+
+    const placeVoxelFromUpperRoom = async (dest, itemName) => {
+        const itemObj = bot.inventory.findInventoryItem(itemName);
+        if (!itemObj) return false;
+        const cur = bot.blockAt(dest);
+        if (cur && cur.name === itemName) return true;
+        if (cur && !emptyNames.has(cur.name)) {
+            // Permite substituir tábua provisória por vidro nas janelas!
+            if (itemName.includes('glass') && cur.name.endsWith('_planks')) {
+                await breakBlockAt(bot, dest.x, dest.y, dest.z);
+                await new Promise(r => setTimeout(r, 150));
+            } else {
+                return false;
+            }
+        }
+        // Posiciona o bot a ~1.8m dentro do 2º andar sem sobrepor o bloco-alvo
+        const standX = dest.x <= ox + 1 ? ox + 2 : dest.x >= ox + w - 2 ? ox + w - 3 : dest.x;
+        const standZ = dest.z <= oz + 1 ? oz + 2 : dest.z >= oz + l - 2 ? oz + l - 3 : dest.z;
+        await moveInsideUpper(standX, standZ);
+
+        const dirs = [
+            new Vec3(0, -1, 0), new Vec3(0, 1, 0),
+            new Vec3(1, 0, 0), new Vec3(-1, 0, 0),
+            new Vec3(0, 0, 1), new Vec3(0, 0, -1),
+        ];
+        let refBlk = null;
+        let face = null;
+        for (const d of dirs) {
+            const nb = bot.blockAt(dest.plus(d));
+            if (nb && nb.boundingBox === 'block') {
+                refBlk = nb;
+                face = new Vec3(-d.x, -d.y, -d.z);
+                break;
+            }
+        }
+        if (!refBlk) return false;
+        try {
+            await bot.equip(itemObj, 'hand');
+            await bot.lookAt(refBlk.position.offset(0.5 + face.x * 0.4, 0.5 + face.y * 0.4, 0.5 + face.z * 0.4), true);
+            await bot.placeBlock(refBlk, face);
+            await new Promise(r => setTimeout(r, 90));
+            return true;
+        } catch {
+            return bot.blockAt(dest)?.name === itemName;
+        }
+    };
+
+    // 4. Constrói paredes Y = 68, 69, 70 + 8 janelas em Y = 69
+    let wallsPlaced = 0;
+    let windowsPlaced = 0;
+    for (let dy = 0; dy < 3 && !bot.interrupt_code; dy++) {
+        const y = secondY + dy;
+        for (let dx = 0; dx < w; dx++) {
+            for (let dz = 0; dz < l; dz++) {
+                if (dx !== 0 && dx !== w - 1 && dz !== 0 && dz !== l - 1) continue;
+                const dest = new Vec3(ox + dx, y, oz + dz);
+                if (isWindowSpot(dest.x, dest.y, dest.z)) {
+                    const winItem = pickWindowItem();
+                    if (winItem) {
+                        if (await placeVoxelFromUpperRoom(dest, winItem)) windowsPlaced++;
+                    }
+                    continue;
+                }
+                const cur = bot.blockAt(dest);
+                if (cur && cur.boundingBox === 'block') continue;
+                const plank = pickPlankItem();
+                if (!plank) break;
+                if (await placeVoxelFromUpperRoom(dest, plank)) wallsPlaced++;
+            }
+        }
+    }
+
+    // 5. Constrói telhado 6x6 em Y = 71 (primeiro bordas sobre as paredes, depois miolo em anéis!)
+    let roofPlaced = 0;
+    const roofOrder = [];
+    for (let ring = 0; ring <= Math.ceil(Math.max(w, l) / 2); ring++) {
+        for (let dx = ring; dx < w - ring; dx++) {
+            for (let dz = ring; dz < l - ring; dz++) {
+                if (dx === ring || dx === w - 1 - ring || dz === ring || dz === l - 1 - ring) {
+                    roofOrder.push(new Vec3(ox + dx, roofY, oz + dz));
+                }
+            }
+        }
+    }
+    for (const rp of roofOrder) {
+        if (bot.interrupt_code) break;
+        const cur = bot.blockAt(rp);
+        if (cur && cur.boundingBox === 'block') continue;
+        const plank = pickPlankItem();
+        if (!plank) break;
+        if (await placeVoxelFromUpperRoom(rp, plank)) roofPlaced++;
+    }
+
+    // 6. Iluminação interna do 2º andar (2 tochas simétricas em (-5, 69, 218) e (-2, 69, 218))
+    let torchesUpper = 0;
+    for (const tx of [ox + 1, ox + w - 2]) {
+        const tp = new Vec3(tx, secondY + 1, oz + 1);
+        const cur = bot.blockAt(tp);
+        if (cur && cur.name.includes('torch')) {
+            torchesUpper++;
+            continue;
+        }
+        if (cur && cur.name === 'air' && (world.getInventoryCounts(bot).torch || 0) > 0) {
+            await moveInsideUpper(tx === ladderX ? tx + 1 : tx, oz + 2);
+            if (await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'north')) {
+                torchesUpper++;
+            }
+        }
+    }
+
+    // 7. Instala as 2 camas no 2º andar: Cama 1 em (-4, 68, 220..221) e Cama 2 em (-2, 68, 220..221)
+    const bedSpots = [
+        new Vec3(ox + 2, secondY, oz + l - 3), // (-4, 68, 220) -> head (-4, 68, 221)
+        new Vec3(ox + w - 2, secondY, oz + l - 3), // (-2, 68, 220) -> head (-2, 68, 221)
+    ];
+    for (const bp of bedSpots) {
+        const cur = bot.blockAt(bp);
+        if (cur && cur.name.includes('bed')) continue;
+        const curInv = world.getInventoryCounts(bot);
+        const bedItem = Object.keys(curInv).find(k => k.endsWith('_bed') && curInv[k] > 0);
+        if (!bedItem) break;
+        await moveInsideUpper(bp.x, bp.z - 1);
+        await placeBlock(bot, bedItem, bp.x, bp.y, bp.z);
+    }
+
+    // Contagem final verificada em blocos reais do mundo
+    let missingWalls = 0;
+    let totalWindowsNow = 0;
+    for (let dy = 0; dy < 3; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+            for (let dz = 0; dz < l; dz++) {
+                if (dx !== 0 && dx !== w - 1 && dz !== 0 && dz !== l - 1) continue;
+                const p = new Vec3(ox + dx, secondY + dy, oz + dz);
+                const b = bot.blockAt(p);
+                if (isWindowSpot(p.x, p.y, p.z)) {
+                    if (b && b.name.includes('glass')) totalWindowsNow++;
+                } else if (!b || b.boundingBox !== 'block') {
+                    missingWalls++;
+                }
+            }
+        }
+    }
+    let missingRoof = 0;
+    for (let dx = 0; dx < w; dx++) {
+        for (let dz = 0; dz < l; dz++) {
+            const b = bot.blockAt(new Vec3(ox + dx, roofY, oz + dz));
+            if (!b || b.boundingBox !== 'block') missingRoof++;
+        }
+    }
+    const finalBeds = countExistingSecondFloorBeds();
+
+    if (missingWalls > 0 || missingRoof > 0 || totalWindowsNow < 8 || finalBeds < 2) {
+        // Desce para o 1º andar para facilitar coleta do que faltar lá fora!
+        await ensureOnFirstFloor();
+        const needed = [];
+        if (missingWalls + missingRoof > 0) needed.push(`${missingWalls + missingRoof} more planks (~${Math.ceil((missingWalls + missingRoof) / 4)} logs)`);
+        if (totalWindowsNow < 8) needed.push(`${8 - totalWindowsNow} more glass/sand`);
+        if (finalBeds < 2) needed.push(`${2 - finalBeds} more bed(s) (gather wool with !gatherWoolAndSand)`);
+        log(
+            bot,
+            `Second floor partial progress: placed ${wallsPlaced} wall(s) + ${roofPlaced} roof block(s), windows=${totalWindowsNow}/8, beds_upstairs=${finalBeds}/2. Still need: ${needed.join(', ')}. Gather missing items and call !buildSecondFloor again to finish!`
+        );
+        return wallsPlaced + roofPlaced + windowsPlaced + laddersPlaced > 0;
+    }
+
+    log(
+        bot,
+        `Second floor 100% COMPLETE at (${ox}, ${secondY}, ${oz}): 4-block ladder access installed, all 52 wall blocks & 36 roof blocks built, ${totalWindowsNow}/8 glass windows installed, ${torchesUpper} interior torch(es) lit, and ${finalBeds}/2 beds ready upstairs!`
+    );
+    return true;
 }
 
 export async function useToolOn(bot, toolName, targetName) {

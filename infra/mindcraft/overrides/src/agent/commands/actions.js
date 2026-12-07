@@ -566,6 +566,32 @@ export const actionsList = [
             }, false, 8)
         },
         {
+            name: '!gatherWoolAndSand',
+            description: 'Gather dry shoreline sand for glass windows and hunt sheep across nearby meadows until enough same-color 3-wool sets are ready for `beds_target` new beds, sleeping first if nighttime and returning safely home.',
+            params: {
+                'beds_target': { type: 'int', description: 'Number of 3-wool bed sets needed (e.g. 2).', domain: [1, 5] },
+                'sand_target': { type: 'int', description: 'Number of sand/glass blocks needed for windows (e.g. 8).', domain: [2, 20] },
+            },
+            perform: runAsAction(async (agent, beds_target, sand_target) => {
+                await skills.gatherWoolAndSand(agent.bot, beds_target, sand_target, -4, 64, 219);
+            }, false, 10)
+        },
+        {
+            name: '!buildSecondFloor',
+            description: 'Resumable second-floor builder on top of the house at (x, y, z): smelts sand->glass, crafts ladders & beds, installs 4-block interior ladder access, climbs to second floor (y+4), builds walls + 8 glass windows + 6x6 roof from inside, lights with torches, and places 2 beds side-by-side upstairs!',
+            params: {
+                'wall_block': { type: 'BlockName', description: 'Plank material for second-floor walls and roof (e.g. acacia_planks, oak_planks).' },
+                'x': { type: 'int', description: 'Ground-floor corner x (e.g. -6).' },
+                'y': { type: 'int', description: 'Ground-floor walk y (e.g. 64).' },
+                'z': { type: 'int', description: 'Ground-floor corner z (e.g. 217).' },
+                'width': { type: 'int', description: 'House width along X (e.g. 6).', domain: [5, 10] },
+                'length': { type: 'int', description: 'House length along Z (e.g. 6).', domain: [5, 10] },
+            },
+            perform: runAsAction(async (agent, wall_block, x, y, z, width, length) => {
+                await skills.buildSecondFloor(agent.bot, wall_block, x, y, z, width, length);
+            }, false, 12)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {

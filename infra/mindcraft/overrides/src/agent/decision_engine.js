@@ -535,7 +535,8 @@ export class DecisionEngine {
 
         // 4. Auto-alimentação preventiva antes de ações longas/expostas
         const longActions = new Set([
-            '!collectBlocks', '!mineStaircase', '!attack', '!goToCoordinates', '!goToPlayer', '!buildSimpleHouse',
+            '!collectBlocks', '!mineStaircase', '!attack', '!goToCoordinates', '!goToPlayer',
+            '!buildSimpleHouse', '!buildSecondFloor', '!gatherWoolAndSand', '!huntFoodDaytime',
         ]);
         if (longActions.has(commandName) && this.bot?.inventory && helpers.consumeFn) {
             const hp = this.bot.health ?? 20;
@@ -656,7 +657,28 @@ export class DecisionEngine {
         const chestMap = this.state.home_chest_contents || {};
         const cookedInChest = (chestMap.cooked_porkchop || 0) + (chestMap.cooked_beef || 0) + (chestMap.cooked_mutton || 0) + (chestMap.cooked_chicken || 0) + (chestMap.bread || 0);
 
-        return `${floorDesc}; bed_placed_in_house=${hasBedPlaced}; porch_torches=${porchTorches}/2; chest_placed_in_house=${hasChestBlock}; furnace_placed=${hasFurnaceBlock}; raw_meat_in_bag=${rawMeat}; cooked_food_in_bag=${cookedFood}; cooked_food_in_chest=${cookedInChest}; torches_in_bag=${counts.torch || 0}`;
+        // Status do 2º andar (Y=68..71) quando próximo da base
+        let upperDesc = 'second_floor=unknown';
+        if (bot.entity.position.distanceTo({ x: -3.5, y: 66, z: 219.5 }) < 32) {
+            let upperBedBlocks = 0;
+            let upperWindows = 0;
+            let upperRoofSolid = 0;
+            for (let x = -6; x <= -1; x++) {
+                for (let z = 217; z <= 222; z++) {
+                    const rb = bot.blockAt?.({ x, y: 71, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 71 + dy, z: z + dz }; } });
+                    if (rb && rb.boundingBox === 'block') upperRoofSolid++;
+                    const wb = bot.blockAt?.({ x, y: 69, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 69 + dy, z: z + dz }; } });
+                    if (wb && wb.name?.includes('glass')) upperWindows++;
+                    if (x >= -5 && x <= -2 && z >= 218 && z <= 221) {
+                        const bb = bot.blockAt?.({ x, y: 68, z, floored() { return this; }, offset(dx, dy, dz) { return { x: x + dx, y: 68 + dy, z: z + dz }; } });
+                        if (bb && bb.name?.includes('bed')) upperBedBlocks++;
+                    }
+                }
+            }
+            upperDesc = `second_floor_roof=${upperRoofSolid}/36, second_floor_windows=${upperWindows}/8, second_floor_beds=${Math.floor(upperBedBlocks / 2)}/2`;
+        }
+
+        return `${floorDesc}; ${upperDesc}; bed_placed_in_house=${hasBedPlaced}; porch_torches=${porchTorches}/2; chest_placed_in_house=${hasChestBlock}; furnace_placed=${hasFurnaceBlock}; raw_meat_in_bag=${rawMeat}; cooked_food_in_bag=${cookedFood}; cooked_food_in_chest=${cookedInChest}; torches_in_bag=${counts.torch || 0}`;
     }
 
     async assessTurnWithJev(historyMessages = [], isHumanMessageTurn = false) {

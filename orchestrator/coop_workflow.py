@@ -144,8 +144,8 @@ ai_world_src = Path.home() / "Library" / "Application Support" / "minecraft" / "
 world_dest = coop_dir / "world"
 if not world_dest.exists() and ai_world_src.exists():
     shutil.copytree(ai_world_src, world_dest)
-    (world_dest / "session.lock").unlink(missing_ok=True)
     log("AI World copiado para runs/coop_26_3/server/world (26.3 nativo)")
+(world_dest / "session.lock").unlink(missing_ok=True)
 
 (coop_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
 rcon_pw = secrets.token_hex(8)
