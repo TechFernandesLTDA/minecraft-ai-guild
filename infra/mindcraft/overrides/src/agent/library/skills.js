@@ -647,7 +647,17 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 success = true;
             }
             else {
-                await bot.collectBlock.collect(block);
+                let timerId = null;
+                try {
+                    await Promise.race([
+                        bot.collectBlock.collect(block),
+                        new Promise((_, reject) => {
+                            timerId = setTimeout(() => reject(new Error('CollectBlockTimeout')), 18000);
+                        }),
+                    ]);
+                } finally {
+                    if (timerId) clearTimeout(timerId);
+                }
                 success = true;
             }
             if (success)
@@ -655,6 +665,9 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             await autoLight(bot);
         }
         catch (err) {
+            try { bot.pathfinder?.stop?.(); } catch {}
+            try { bot.stopDigging?.(); } catch {}
+            bot.clearControlStates?.();
             if (motorFix) {
                 failedCoords.add(`${block.position.x},${block.position.y},${block.position.z}`);
             }
