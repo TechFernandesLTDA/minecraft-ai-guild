@@ -3205,12 +3205,17 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
     let laddersPlaced = 0;
     for (let ly = oy; ly <= oy + 3; ly++) {
         const lp = new Vec3(ladderX, ly, ladderZ);
-        if (bot.blockAt(lp)?.name === 'ladder') continue;
+        const curLp = bot.blockAt(lp);
+        if (curLp?.name === 'ladder') continue;
+        if (curLp && curLp.boundingBox === 'block') {
+            await breakBlockAt(bot, lp.x, lp.y, lp.z);
+            await pickupNearbyItems(bot);
+        }
         if ((world.getInventoryCounts(bot).ladder || 0) <= 0) {
             if ((world.getInventoryCounts(bot).stick || 0) < 7) {
                 try { await craftRecipe(bot, 'stick', 2); } catch {}
             }
-            try { await craftRecipe(bot, 'ladder', 2); } catch {}
+            try { await craftRecipe(bot, 'ladder', 1); } catch {}
         }
         const ladderItem = bot.inventory.findInventoryItem('ladder');
         if (!ladderItem) break;
@@ -3221,7 +3226,7 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
                 await bot.equip(ladderItem, 'hand');
                 await bot.lookAt(westWall.position.offset(0.95, 0.5, 0.5), true);
                 await bot.placeBlock(westWall, new Vec3(1, 0, 0));
-                await new Promise(r => setTimeout(r, 120));
+                await new Promise(r => setTimeout(r, 140));
                 if (bot.blockAt(lp)?.name === 'ladder') laddersPlaced++;
             } catch {}
         }
@@ -3428,11 +3433,17 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
             torchesUpper++;
             continue;
         }
-        if (cur && cur.name === 'air' && (world.getInventoryCounts(bot).torch || 0) > 0) {
+        const torchItem = bot.inventory.findInventoryItem('torch');
+        const northWall = bot.blockAt(new Vec3(tx, secondY + 1, oz));
+        if (cur && cur.name === 'air' && torchItem && northWall && northWall.boundingBox === 'block') {
             await moveInsideUpper(tx === ladderX ? tx + 1 : tx, oz + 2);
-            if (await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'north')) {
-                torchesUpper++;
-            }
+            try {
+                await bot.equip(torchItem, 'hand');
+                await bot.lookAt(northWall.position.offset(0.5, 0.5, 0.95), true);
+                await bot.placeBlock(northWall, new Vec3(0, 0, 1));
+                await new Promise(r => setTimeout(r, 140));
+                if (bot.blockAt(tp)?.name?.includes('torch')) torchesUpper++;
+            } catch {}
         }
     }
 
