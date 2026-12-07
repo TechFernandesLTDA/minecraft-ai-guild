@@ -55,6 +55,8 @@ comandos (58,6 vs 35,0; IC95% da diferença [+9,6; +39,7]).
   - **3º Andar — Mirante Panorâmico (`Y=72..75`)**: `19/19` guarda-corpo, `4` colunas, `19/19` pérgola aérea e `4/4` tochas acesas;
   - **Piscina Leste (`1..5, 63, 217..222`)**: bacia revestida em pedra e **`12/12` células de água cristalina** (após minerar `iron_ore` em `(15, 14, 198)`, fundir `3 iron_ingot` e craftar `bucket`);
   - **Cercado do Quintal (`-9..7, 213..224`)**: **100% concluído (`54/54` postes e portão duplo frontal `2/2`)**, com **`2/2` portas frontais** da casa instaladas.
+- **Expansão Multi-Agente — Guilda Cooperativa de 3 Agentes (`3d5e7f6`, 07/12/2026 19:33)**:
+  - Criadas duas novas personalidades completas com capacidades superiores (`Atlas` — Mestre Minerador, Ferreiro Metalurgista & Guardião; `Flora` — Agrônoma, Nutricionista & Exploradora) atuando em paralelo real com `Antigravity` (Arquiteto-Coordenador) via `GuildBoard` lock-free (`guild_member_<Name>.json` + `guild_radio.jsonl`), fusão automática de baús/hotspots AMEP, anti-colisão social no A\*, guardião *anti-chatterbox deadlock* em `conversation.js` e skills coletivas (`!teamChat`, `!claimGuildTask`, `!shareWithAlly`, `!forgeTeamGear`, `!buildCommunityFarm`, `!buildGuildPlaza`), validadas por `20/20` testes em `make test` e em operação viva no mundo `AI World` (`26.3`).
 
 ## como usar
 
@@ -63,6 +65,15 @@ make blog-snapshot     # acrescenta um snapshot datado abaixo
 ```
 
 <!-- snapshots automáticos abaixo -->
+
+### 07/12/2026 19:33 — snapshot `principal`
+
+- runs: **59** · sucessos: **28 (47.5%)** · IC95% [35.3%; 60.0%]
+- custo: US$ 0.97 · por run US$ 0.0164 · por sucesso US$ 0.0346
+- por tarefa: iron_pickaxe 13/20 · book 11/20 · flower_pot 4/19
+- por modelo: deepseek 9/15 · luna 8/15 · haiku 6/15 · qwen4 5/14
+- comandos: sucesso 37.2 vs falha 48.5
+
 
 ### 07/12/2026 17:53 — snapshot `principal`
 
