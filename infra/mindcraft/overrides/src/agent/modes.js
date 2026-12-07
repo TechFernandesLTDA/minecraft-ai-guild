@@ -52,12 +52,16 @@ const modes_list = [
                     bot.setControlState('jump', true);
                 }
             }
-            else if (isFallingAbove || (getAdaptiveNav(bot) && blockAbove && blockAbove.boundingBox === 'block')) {
+            else if (isFallingAbove) {
                 execute(this, agent, async () => {
-                    // Melhoria #13b (Baritone Auto-Desenterramento Anti-Sufocamento):
-                    // Se cascalho/areia já caiu na cabeça do bot, escava imediatamente antes de andar!
+                    // Melhoria #13b (Baritone Auto-Desenterramento Anti-Sufocamento apenas p/ blocos de gravidade):
+                    // Se cascalho/areia caiu na cabeça do bot fora da zona protegida da casa, escava antes de andar!
                     const headNow = bot.blockAt(bot.entity.position.offset(0, 1, 0));
-                    if (headNow && headNow.boundingBox === 'block' && headNow.diggable) {
+                    const headFalling = headNow && (
+                        headNow.name === 'sand' || headNow.name === 'red_sand' ||
+                        headNow.name === 'gravel' || headNow.name?.endsWith('concrete_powder')
+                    );
+                    if (getAdaptiveNav(bot) && headFalling && headNow.diggable && !nav?.isProtectedHomeBlock(headNow.position)) {
                         try {
                             bot.pathfinder?.stop?.();
                             await bot.tool.equipForBlock(headNow);

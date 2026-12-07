@@ -239,6 +239,9 @@ export async function autoResolveCraftPrerequisites(bot, itemName, num = 1, getI
         const recs = bot.recipesFor(itemId, null, 1, null);
         if (!recs || recs.length === 0) return false;
         await bot.craft(recs[0], batches, null);
+        if (typeof bot._syncWindow === 'function') {
+            try { await bot._syncWindow(bot.inventory); } catch {}
+        }
         autoSteps.push(`${targetName}x${batches}`);
         return true;
     };
