@@ -354,8 +354,9 @@ export class DecisionEngine {
     }
 
     // ------------------------------------------------------- Turn Arbitrator
-    shouldAbortCurrentTurn(isSelfPrompt) {
-        return isSelfPrompt && this._humanInterrupt;
+    shouldAbortCurrentTurn(_isSelfPrompt) {
+        // Qualquer nova mensagem humana na fila interrompe imediatamente tanto self-prompt quanto loops multi-step anteriores!
+        return Boolean(this._humanInterrupt);
     }
 
     /**
@@ -536,7 +537,8 @@ export class DecisionEngine {
         // 4. Auto-alimentação preventiva antes de ações longas/expostas
         const longActions = new Set([
             '!collectBlocks', '!mineStaircase', '!attack', '!goToCoordinates', '!goToPlayer',
-            '!buildSimpleHouse', '!buildSecondFloor', '!gatherWoolAndSand', '!huntFoodDaytime',
+            '!buildSimpleHouse', '!buildSecondFloor', '!buildRooftopGazebo', '!buildSwimmingPool', '!buildYardFence',
+            '!gatherWoolAndSand', '!huntFoodDaytime',
         ]);
         if (longActions.has(commandName) && this.bot?.inventory && helpers.consumeFn) {
             const hp = this.bot.health ?? 20;
@@ -718,8 +720,14 @@ export class DecisionEngine {
         this.state.jev_metrics = { ...this.jev.metrics };
 
         // Só atualiza `active_mission` quando a fala do parceiro é um pedido de ação real (não uma pergunta!)
-        if (isHumanMessageTurn && (verdict.probabilities?.pAction ?? 0) >= 0.55 && latestUtterance) {
-            this.state.active_mission = latestUtterance;
+        // Se `pRedirect < 0.55` (ex.: "depois disso faça uma piscina e uma cerca"), acumula com a missão em andamento!
+        if (isHumanMessageTurn && (verdict.probabilities?.pAction ?? 0) >= 0.50 && latestUtterance) {
+            const pRedir = verdict.probabilities?.pRedirect ?? 0;
+            if (pRedir >= 0.55 || !this.state.active_mission) {
+                this.state.active_mission = latestUtterance;
+            } else if (!this.state.active_mission.includes(latestUtterance)) {
+                this.state.active_mission = `${this.state.active_mission} -> Em seguida: ${latestUtterance}`.slice(-450);
+            }
         }
         if (verdict.cancelResume && this.agent?.actions) {
             this.agent.actions.cancelResume();

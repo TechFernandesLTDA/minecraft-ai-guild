@@ -1308,7 +1308,9 @@ export class AdaptiveNavigator {
         st.lastTs = now;
 
         const stationaryActions = new Set([
-            'action:givePlayer', 'action:buildSimpleHouse', 'action:buildSecondFloor', 'action:beautifyHouse', 'action:placeBlockAt', 'action:placeHere',
+            'action:givePlayer', 'action:buildSimpleHouse', 'action:buildSecondFloor',
+            'action:buildRooftopGazebo', 'action:buildSwimmingPool', 'action:buildYardFence',
+            'action:beautifyHouse', 'action:placeBlockAt', 'action:placeHere',
             'action:craftRecipe', 'action:smeltItem', 'action:clearFurnace', 'action:putInChest',
             'action:takeFromChest', 'action:stay', 'action:discard', 'action:mineStaircase', 'action:digDown',
         ]);

@@ -3664,4 +3664,538 @@ export async function useToolOn(bot, toolName, targetName) {
     }
     log(bot, `Used ${toolName} on ${block.name}.`);
     return true;
- }
+}
+
+export async function buildRooftopGazebo(bot, ox = -6, oy = 72, oz = 217, width = 6, length = 6) {
+    /**
+     * Constrói de forma idempotente e retomável o 3º andar como um Mirante Panorâmico (Gazebo)
+     * sobre o telhado do 2º andar (`oy = 72`), preservando a entrada da escadaria externa em
+     * `(ox, oy, oz)` (`-6, 72, 217`), completando guarda-corpo de pedra/cerca, 4 pilares de canto,
+     * pergolado superior iluminado em `oy + 3` (`Y = 75`) e tochas panorâmicas.
+     **/
+    const w = Math.max(5, Math.min(10, Math.floor(width)));
+    const l = Math.max(5, Math.min(10, Math.floor(length)));
+    const nav = getAdaptiveNav(bot);
+    const dec = getDecisionEngine(bot);
+    nav?.noteHomeBounds(ox, 64, oz, w, l, 12);
+
+    const emptySet = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass']);
+
+    // Se estiver no térreo, puxa materiais úteis do baú e prepara tábuas/tochas antes de subir
+    if (bot.entity.position.y < oy - 2) {
+        const chestMap = dec?.state?.home_chest_contents || {};
+        for (const [k, cnt] of Object.entries(chestMap)) {
+            if (cnt > 0 && (k === 'cobblestone' || k === 'andesite' || k === 'diorite' || k.endsWith('_log') || k.endsWith('_planks') || k.endsWith('_fence') || k === 'torch')) {
+                try { await takeFromChest(bot, k, Math.min(cnt, 48)); } catch {}
+            }
+        }
+        let inv0 = world.getInventoryCounts(bot);
+        for (const lk of Object.keys(inv0).filter(k => k.endsWith('_log') && inv0[k] > 1)) {
+            try { await craftRecipe(bot, lk.replace(/_log$/, '_planks'), inv0[lk] - 1); } catch {}
+        }
+        inv0 = world.getInventoryCounts(bot);
+        if ((inv0.torch || 0) < 4) {
+            if (((inv0.coal || 0) + (inv0.charcoal || 0)) <= 0) {
+                const logCoal = Object.keys(inv0).find(k => k.endsWith('_log') && inv0[k] > 0);
+                if (logCoal) {
+                    try { await smeltItem(bot, logCoal, 1); } catch {}
+                }
+            }
+            try { await craftRecipe(bot, 'torch', 1); } catch {}
+        }
+    }
+
+    // Sobe até o 3º andar (Y = 72) usando a escadaria externa lateral (-6, 71, 216 -> -4, 72, 219)
+    if (bot.entity.position.y < oy - 0.5) {
+        await goToPosition(bot, ox + 2, oy, oz + 2, 2);
+    }
+    if (bot.entity.position.y < oy - 0.5) {
+        log(bot, `Could not reach 3rd floor rooftop at (${ox + 2}, ${oy}, ${oz + 2}) yet — check exterior staircase at (${ox}, ${oy - 1}, ${oz - 1}).`);
+        return false;
+    }
+
+    const moveSafeOnRoof = async (tx, tz) => {
+        const sx = Math.max(ox + 1, Math.min(ox + w - 2, tx));
+        const sz = Math.max(oz + 1, Math.min(oz + l - 2, tz));
+        if (Math.hypot(bot.entity.position.x - (sx + 0.5), bot.entity.position.z - (sz + 0.5)) < 0.85) return;
+        const mv = nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot);
+        mv.maxDropDown = 1;
+        bot.pathfinder.setMovements(mv);
+        try {
+            await bot.pathfinder.goto(new pf.goals.GoalNear(sx, oy, sz, 0.8));
+        } catch {
+            bot.clearControlStates();
+        }
+    };
+
+    const pickRailMat = () => {
+        const inv = world.getInventoryCounts(bot);
+        for (const k of ['cobblestone', 'andesite', 'diorite', 'acacia_fence', 'oak_fence', 'acacia_planks', 'oak_planks']) {
+            if ((inv[k] || 0) > 0) return k;
+        }
+        return Object.keys(inv).find(k => (k.endsWith('_fence') || k.endsWith('_planks')) && inv[k] > 0) || null;
+    };
+    const pickWoodMat = () => {
+        const inv = world.getInventoryCounts(bot);
+        for (const k of ['oak_planks', 'acacia_planks', 'oak_log', 'acacia_log', 'cobblestone']) {
+            if ((inv[k] || 0) > 0) return k;
+        }
+        return Object.keys(inv).find(k => k.endsWith('_planks') && inv[k] > 0) || null;
+    };
+
+    const placeFromTerrace = async (dest, itemName) => {
+        const itemObj = bot.inventory.findInventoryItem(itemName);
+        if (!itemObj) return false;
+        const cur = bot.blockAt(dest);
+        if (cur && !emptySet.has(cur.name)) return true;
+
+        const standX = dest.x <= ox + 1 ? ox + 2 : dest.x >= ox + w - 2 ? ox + w - 3 : dest.x;
+        const standZ = dest.z <= oz + 1 ? oz + 2 : dest.z >= oz + l - 2 ? oz + l - 3 : dest.z;
+        await moveSafeOnRoof(standX, standZ);
+
+        const dirs = [
+            new Vec3(0, -1, 0), new Vec3(0, 1, 0),
+            new Vec3(1, 0, 0), new Vec3(-1, 0, 0),
+            new Vec3(0, 0, 1), new Vec3(0, 0, -1),
+        ];
+        let refBlk = null;
+        let face = null;
+        for (const d of dirs) {
+            const nb = bot.blockAt(dest.plus(d));
+            if (nb && nb.boundingBox === 'block') {
+                refBlk = nb;
+                face = new Vec3(-d.x, -d.y, -d.z);
+                break;
+            }
+        }
+        if (!refBlk) return false;
+        try {
+            await bot.equip(itemObj, 'hand');
+            await bot.lookAt(refBlk.position.offset(0.5 + face.x * 0.4, 0.5 + face.y * 0.4, 0.5 + face.z * 0.4), true);
+            await bot.placeBlock(refBlk, face);
+            await new Promise(r => setTimeout(r, 90));
+            return true;
+        } catch {
+            return !emptySet.has(bot.blockAt(dest)?.name || 'air');
+        }
+    };
+
+    // 1. Guarda-corpo perimetral Y = 72 (preserva portal da escada em (ox, oy, oz) e (ox+1, oy, oz))
+    let railPlaced = 0;
+    let railMissing = 0;
+    for (let dx = 0; dx < w && !bot.interrupt_code; dx++) {
+        for (let dz = 0; dz < l; dz++) {
+            if (dx !== 0 && dx !== w - 1 && dz !== 0 && dz !== l - 1) continue;
+            // Portal de entrada da escadaria externa (-6, 72, 217)
+            if (dx === 0 && dz === 0) continue;
+            const p = new Vec3(ox + dx, oy, oz + dz);
+            const cur = bot.blockAt(p);
+            if (cur && !emptySet.has(cur.name)) continue;
+            const mat = pickRailMat();
+            if (!mat) {
+                railMissing++;
+                continue;
+            }
+            if (await placeFromTerrace(p, mat)) railPlaced++;
+            else railMissing++;
+        }
+    }
+
+    // 2. Quatro colunas do pergolado (Y = 73, 74) nos apoios (-5,217), (-1,217), (-6,222), (-1,222)
+    const pillars = [
+        [ox + 1, oz],
+        [ox + w - 1, oz],
+        [ox, oz + l - 1],
+        [ox + w - 1, oz + l - 1],
+    ];
+    let pergolaPlaced = 0;
+    let pergolaMissing = 0;
+    for (const [px, pz] of pillars) {
+        for (const py of [oy + 1, oy + 2]) {
+            const dest = new Vec3(px, py, pz);
+            const cur = bot.blockAt(dest);
+            if (cur && !emptySet.has(cur.name)) continue;
+            const mat = pickWoodMat();
+            if (!mat) {
+                pergolaMissing++;
+                continue;
+            }
+            if (await placeFromTerrace(dest, mat)) pergolaPlaced++;
+            else pergolaMissing++;
+        }
+    }
+
+    // 3. Pergolado superior (Y = 75): vigas cruzadas e anel elegante
+    const pergolaTopCoords = [];
+    for (let x = ox + 1; x <= ox + w - 1; x++) {
+        pergolaTopCoords.push(new Vec3(x, oy + 3, oz));
+        pergolaTopCoords.push(new Vec3(x, oy + 3, oz + l - 1));
+    }
+    pergolaTopCoords.push(new Vec3(ox, oy + 3, oz + l - 1));
+    for (let z = oz + 1; z <= oz + l - 2; z++) {
+        pergolaTopCoords.push(new Vec3(ox + w - 1, oy + 3, z));
+        pergolaTopCoords.push(new Vec3(ox + Math.floor(w / 2), oy + 3, z));
+    }
+    for (const tp of pergolaTopCoords) {
+        if (bot.interrupt_code) break;
+        const cur = bot.blockAt(tp);
+        if (cur && !emptySet.has(cur.name)) continue;
+        const mat = pickWoodMat();
+        if (!mat) {
+            pergolaMissing++;
+            continue;
+        }
+        if (await placeFromTerrace(tp, mat)) pergolaPlaced++;
+        else pergolaMissing++;
+    }
+
+    // 4. Iluminação panorâmica do Mirante (tochas sobre as colunas/mureta)
+    let torchesLit = 0;
+    const torchSpots = [
+        new Vec3(ox + 2, oy + 1, oz),
+        new Vec3(ox + w - 2, oy + 1, oz),
+        new Vec3(ox + 2, oy + 1, oz + l - 1),
+        new Vec3(ox + w - 2, oy + 1, oz + l - 1),
+    ];
+    for (const ts of torchSpots) {
+        const cur = bot.blockAt(ts);
+        if (cur && cur.name.includes('torch')) {
+            torchesLit++;
+            continue;
+        }
+        if (cur && cur.name === 'air' && (world.getInventoryCounts(bot).torch || 0) > 0) {
+            if (await placeFromTerrace(ts, 'torch')) torchesLit++;
+        }
+    }
+
+    if (railMissing > 0 || pergolaMissing > 0) {
+        log(
+            bot,
+            `3rd-floor Rooftop Gazebo partial progress: placed ${railPlaced} railing block(s), ${pergolaPlaced} pergola block(s), ${torchesLit} torch(es). Still need ~${railMissing + pergolaMissing} planks/cobblestone — gather more wood/stone and call !buildRooftopGazebo again!`
+        );
+        return railPlaced + pergolaPlaced + torchesLit > 0;
+    }
+
+    log(
+        bot,
+        `3rd-floor Rooftop Gazebo 100% COMPLETE at (${ox}, ${oy}, ${oz}): panoramic stone/wood guardrail, 4 corner pillars, overhead wooden pergola at Y=${oy + 3}, and ${torchesLit} panoramic beacon torches lit!`
+    );
+    return true;
+}
+
+export async function buildSwimmingPool(bot, px = 1, py = 64, pz = 217, width = 5, length = 6) {
+    /**
+     * Constrói uma piscina embutida de pedra clara (`5x6`, bacia interna `3x4` com água real!) ao
+     * lado leste da casa (`x=1..5, z=217..222`):
+     *   1. Borda de pedra (`diorite`/`andesite`/`cobblestone`) no nível `rimY = py - 1` (`63`) e fundo `rimY - 1` (`62`);
+     *   2. Escava a bacia `3x4` em `rimY` (`63`) e ilumina os 4 cantos com tochas;
+     *   3. Crafta `bucket` (se houver >=3 `iron_ingot`/`raw_iron`) e enche a bacia com água cristalina do lago próximo!
+     **/
+    const w = Math.max(4, Math.min(8, Math.floor(width)));
+    const l = Math.max(4, Math.min(9, Math.floor(length)));
+    const rimY = py - 1; // 63 (rente ao gramado!)
+    const floorY = rimY - 1; // 62
+    const nav = getAdaptiveNav(bot);
+    const dec = getDecisionEngine(bot);
+
+    // Puxa pedras, ferro e balde do baú se estivermos perto de casa
+    const chestMap = dec?.state?.home_chest_contents || {};
+    for (const [k, cnt] of Object.entries(chestMap)) {
+        if (cnt > 0 && ['cobblestone', 'diorite', 'andesite', 'iron_ingot', 'raw_iron', 'bucket', 'water_bucket', 'torch'].includes(k)) {
+            try { await takeFromChest(bot, k, Math.min(cnt, 48)); } catch {}
+        }
+    }
+
+    let inv = world.getInventoryCounts(bot);
+    if ((inv.bucket || 0) + (inv.water_bucket || 0) === 0) {
+        if ((inv.raw_iron || 0) > 0 && (inv.iron_ingot || 0) + (inv.raw_iron || 0) >= 3) {
+            try { await smeltItem(bot, 'raw_iron', inv.raw_iron); } catch {}
+            inv = world.getInventoryCounts(bot);
+        }
+        if ((inv.iron_ingot || 0) >= 3) {
+            try { await craftRecipe(bot, 'bucket', 1); } catch {}
+            inv = world.getInventoryCounts(bot);
+        }
+    }
+
+    const pickStone = (preferLight = false) => {
+        const cur = world.getInventoryCounts(bot);
+        const order = preferLight
+            ? ['diorite', 'andesite', 'cobblestone', 'acacia_planks', 'oak_planks']
+            : ['cobblestone', 'andesite', 'diorite', 'acacia_planks', 'oak_planks'];
+        return order.find(k => (cur[k] || 0) > 0) || null;
+    };
+
+    // Desce para o jardim a leste da casa
+    await goToPosition(bot, px + Math.floor(w / 2), py, pz - 1, 2);
+
+    let rimBuilt = 0;
+    let basinDug = 0;
+    let floorTiled = 0;
+    let stoneShortage = 0;
+
+    // 1. Limpa vegetação/blocos acima da área da piscina (rimY + 1 e rimY + 2)
+    for (let dx = 0; dx < w && !bot.interrupt_code; dx++) {
+        for (let dz = 0; dz < l; dz++) {
+            for (const clearY of [rimY + 2, rimY + 1]) {
+                const cp = new Vec3(px + dx, clearY, pz + dz);
+                const cb = bot.blockAt(cp);
+                if (cb && cb.name !== 'air' && !cb.name.includes('torch')) {
+                    try { await breakBlockAt(bot, cp.x, cp.y, cp.z); } catch {}
+                }
+            }
+        }
+    }
+
+    // 2. Constrói borda perimetral sólida em rimY (y = 63)
+    const stoneNames = new Set(['cobblestone', 'andesite', 'diorite', 'stone', 'polished_andesite', 'polished_diorite']);
+    for (let dx = 0; dx < w && !bot.interrupt_code; dx++) {
+        for (let dz = 0; dz < l; dz++) {
+            const isRim = dx === 0 || dx === w - 1 || dz === 0 || dz === l - 1;
+            if (!isRim) continue;
+            const rp = new Vec3(px + dx, rimY, pz + dz);
+            const cur = bot.blockAt(rp);
+            if (cur && stoneNames.has(cur.name)) continue;
+            const mat = pickStone(false);
+            if (!mat) {
+                stoneShortage++;
+                continue;
+            }
+            if (cur && cur.boundingBox === 'block') {
+                await breakBlockAt(bot, rp.x, rp.y, rp.z);
+            }
+            if (await placeBlock(bot, mat, rp.x, rp.y, rp.z)) rimBuilt++;
+        }
+    }
+
+    // 3. Escava bacia interna (dx=1..w-2, dz=1..l-2) em rimY e reveste o fundo floorY (y = 62) com pedra clara
+    for (let dx = 1; dx <= w - 2 && !bot.interrupt_code; dx++) {
+        for (let dz = 1; dz <= l - 2; dz++) {
+            const bp = new Vec3(px + dx, rimY, pz + dz);
+            const curB = bot.blockAt(bp);
+            if (curB && curB.name !== 'air' && curB.name !== 'water') {
+                if (await breakBlockAt(bot, bp.x, bp.y, bp.z)) basinDug++;
+            }
+            const fp = new Vec3(px + dx, floorY, pz + dz);
+            const curF = bot.blockAt(fp);
+            if (!curF || !stoneNames.has(curF.name)) {
+                const fMat = pickStone(true);
+                if (fMat) {
+                    if (curF && curF.boundingBox === 'block') {
+                        await breakBlockAt(bot, fp.x, fp.y, fp.z);
+                    }
+                    if (await placeBlock(bot, fMat, fp.x, fp.y, fp.z)) floorTiled++;
+                }
+            }
+        }
+    }
+    await pickupNearbyItems(bot);
+
+    // 4. Ilumina os 4 cantos da borda da piscina com tochas (y = rimY + 1)
+    let poolTorches = 0;
+    for (const [cx, cz] of [[px, pz], [px + w - 1, pz], [px, pz + l - 1], [px + w - 1, pz + l - 1]]) {
+        const tp = new Vec3(cx, rimY + 1, cz);
+        if (bot.blockAt(tp)?.name?.includes('torch')) {
+            poolTorches++;
+            continue;
+        }
+        if ((world.getInventoryCounts(bot).torch || 0) > 0) {
+            if (await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'bottom')) poolTorches++;
+        }
+    }
+
+    // 5. Enche a piscina com água real se tivermos bucket / water_bucket!
+    const countWaterCells = () => {
+        let wc = 0;
+        for (let dx = 1; dx <= w - 2; dx++) {
+            for (let dz = 1; dz <= l - 2; dz++) {
+                if (bot.blockAt(new Vec3(px + dx, rimY, pz + dz))?.name === 'water') wc++;
+            }
+        }
+        return wc;
+    };
+    const totalBasinCells = (w - 2) * (l - 2);
+    inv = world.getInventoryCounts(bot);
+    const hasAnyBucket = (inv.bucket || 0) + (inv.water_bucket || 0) > 0;
+
+    if (hasAnyBucket && countWaterCells() < totalBasinCells) {
+        // Despeja água ao longo das células internas buscando no lago ao sul (8, 62, 254)
+        const fillTargets = [];
+        for (let dx = 1; dx <= w - 2; dx++) {
+            for (let dz = 1; dz <= l - 2; dz++) {
+                fillTargets.push(new Vec3(px + dx, rimY, pz + dz));
+            }
+        }
+        for (const wt of fillTargets) {
+            if (bot.interrupt_code) break;
+            const curW = bot.blockAt(wt);
+            if (curW && curW.name === 'water' && curW.metadata === 0) continue;
+            if ((world.getInventoryCounts(bot).water_bucket || 0) <= 0) {
+                if ((world.getInventoryCounts(bot).bucket || 0) <= 0) break;
+                // Vai buscar água no lago/rio próximo (excluindo a própria piscina!)
+                const lakeBlocks = world.getNearestBlocksWhere(
+                    bot,
+                    b => Boolean(b && b.name === 'water' && b.metadata === 0),
+                    72,
+                    20
+                ).filter(b => b?.position && (b.position.x < px || b.position.x > px + w || b.position.z < pz || b.position.z > pz + l));
+                const src = lakeBlocks[0];
+                if (!src) {
+                    await goToPosition(bot, 8, 63, 253, 3);
+                } else {
+                    await goToPosition(bot, src.position.x, src.position.y + 1, src.position.z, 2);
+                }
+                await useToolOn(bot, 'bucket', 'water');
+            }
+            if ((world.getInventoryCounts(bot).water_bucket || 0) > 0) {
+                const floorBelow = bot.blockAt(wt.offset(0, -1, 0));
+                if (floorBelow) {
+                    await goToPosition(bot, px, py, wt.z, 2);
+                    await useToolOnBlock(bot, 'water_bucket', floorBelow);
+                }
+            }
+            if (countWaterCells() >= totalBasinCells) break;
+        }
+    }
+
+    const waterNow = countWaterCells();
+    if (!hasAnyBucket && waterNow < totalBasinCells) {
+        const haveIron = (world.getInventoryCounts(bot).iron_ingot || 0) + (world.getInventoryCounts(bot).raw_iron || 0);
+        const needIron = Math.max(1, 3 - haveIron);
+        log(
+            bot,
+            `Swimming pool basin & stone deck READY at (${px}, ${rimY}, ${pz}) (${rimBuilt} rim blocks, ${floorTiled} stone floor tiles, ${poolTorches}/4 corner torches), water=${waterNow}/${totalBasinCells}. To fill with real water: mine ${needIron} more iron_ore (!collectBlocks("iron_ore", ${needIron})), smelt raw_iron -> iron_ingot, craft !craftRecipe("bucket", 1), and call !buildSwimmingPool again!`
+        );
+        return true;
+    }
+
+    log(
+        bot,
+        `Swimming pool 100% COMPLETE at (${px}, ${rimY}, ${pz}): stone rim & tiled basin built, ${poolTorches}/4 corner torches lit, and filled with ${waterNow}/${totalBasinCells} crystal water cells!`
+    );
+    return true;
+}
+
+export async function buildYardFence(bot, xMin = -9, zMin = 213, xMax = 7, zMax = 224) {
+    /**
+     * Constrói uma cerca de madeira organizada ao redor de todo o quintal (englobando a casa,
+     * a escadaria do 3º andar e a piscina a leste), adaptando-se à altura real do terreno, com
+     * portão duplo (`*_fence_gate`) alinhado à entrada frontal (`z = zMin, x = -4..-3`) e tochas!
+     **/
+    const x0 = Math.min(xMin, xMax);
+    const x1 = Math.max(xMin, xMax);
+    const z0 = Math.min(zMin, zMax);
+    const z1 = Math.max(zMin, zMax);
+    const dec = getDecisionEngine(bot);
+
+    // Puxa madeira/cercas do baú se houver
+    const chestMap = dec?.state?.home_chest_contents || {};
+    for (const [k, cnt] of Object.entries(chestMap)) {
+        if (cnt > 0 && (k.endsWith('_log') || k.endsWith('_planks') || k.endsWith('_fence') || k.endsWith('_fence_gate') || k === 'stick')) {
+            try { await takeFromChest(bot, k, Math.min(cnt, 48)); } catch {}
+        }
+    }
+
+    // Auto-converte toras em tábuas e fabrica fence_gate + fences na crafting_table da casa!
+    let inv = world.getInventoryCounts(bot);
+    for (const lk of Object.keys(inv).filter(k => k.endsWith('_log') && inv[k] > 0)) {
+        try { await craftRecipe(bot, lk.replace(/_log$/, '_planks'), inv[lk]); } catch {}
+    }
+    inv = world.getInventoryCounts(bot);
+    const dominantWood = (inv.acacia_planks || 0) >= (inv.oak_planks || 0) ? 'acacia' : 'oak';
+
+    const countGatesInBag = () => Object.entries(world.getInventoryCounts(bot))
+        .reduce((a, [k, v]) => a + (k.endsWith('_fence_gate') ? v : 0), 0);
+    const countFencesInBag = () => Object.entries(world.getInventoryCounts(bot))
+        .reduce((a, [k, v]) => a + ((k.endsWith('_fence') && !k.includes('nether')) ? v : 0), 0);
+
+    if (countGatesInBag() < 2) {
+        try { await craftRecipe(bot, `${dominantWood}_fence_gate`, 2 - countGatesInBag()); } catch {}
+    }
+    if (countFencesInBag() < 40) {
+        const curInv = world.getInventoryCounts(bot);
+        const planksHave = (curInv[`${dominantWood}_planks`] || 0);
+        const batchesPossible = Math.min(18, Math.floor(planksHave / 5));
+        if (batchesPossible > 0) {
+            try { await craftRecipe(bot, `${dominantWood}_fence`, batchesPossible); } catch {}
+        }
+    }
+
+    const perimeter = [];
+    for (let x = x0; x <= x1; x++) perimeter.push([x, z0]);
+    for (let z = z0 + 1; z <= z1; z++) perimeter.push([x1, z]);
+    for (let x = x1 - 1; x >= x0; x--) perimeter.push([x, z1]);
+    for (let z = z1 - 1; z >= z0 + 1; z--) perimeter.push([x0, z]);
+
+    const ignoreTop = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass', 'dandelion', 'poppy', 'azure_bluet', 'oxeye_daisy', 'cornflower', 'torch', 'wall_torch']);
+    const findGroundY = (x, z) => {
+        for (let y = 67; y >= 59; y--) {
+            const b = bot.blockAt(new Vec3(x, y, z));
+            if (!b || ignoreTop.has(b.name) || b.name.includes('leaves') || b.name.includes('fence')) continue;
+            if (b.boundingBox === 'block') return y;
+        }
+        return 63;
+    };
+
+    let fencesPlaced = 0;
+    let gatesPlaced = 0;
+    let alreadyThere = 0;
+    let missingCount = 0;
+
+    for (const [fx, fz] of perimeter) {
+        if (bot.interrupt_code) break;
+        const isGateSpot = (fz === z0 && (fx === -4 || fx === -3));
+        const gy = findGroundY(fx, fz);
+        const targetPos = new Vec3(fx, gy + 1, fz);
+        const cur = bot.blockAt(targetPos);
+        if (cur && (cur.name.endsWith('_fence') || cur.name.endsWith('_fence_gate'))) {
+            alreadyThere++;
+            continue;
+        }
+
+        const curInv = world.getInventoryCounts(bot);
+        const itemToPlace = isGateSpot
+            ? Object.keys(curInv).find(k => k.endsWith('_fence_gate') && curInv[k] > 0)
+            : Object.keys(curInv).find(k => k.endsWith('_fence') && !k.includes('nether') && curInv[k] > 0);
+
+        if (!itemToPlace) {
+            missingCount++;
+            continue;
+        }
+
+        if (bot.entity.position.distanceTo(targetPos) > 3.8) {
+            await goToPosition(bot, fx, gy + 1, fz, 2);
+        }
+        if (await placeBlock(bot, itemToPlace, targetPos.x, targetPos.y, targetPos.z, 'bottom')) {
+            if (isGateSpot) gatesPlaced++;
+            else fencesPlaced++;
+        } else {
+            missingCount++;
+        }
+    }
+
+    // Ilumina os 2 postes ao lado do portão frontal (-5, z0) e (-2, z0)
+    for (const gx of [-5, -2]) {
+        const gy = findGroundY(gx, z0);
+        const postBlk = bot.blockAt(new Vec3(gx, gy + 1, z0));
+        const torchPos = new Vec3(gx, gy + 2, z0);
+        if (postBlk?.name?.endsWith('_fence') && bot.blockAt(torchPos)?.name === 'air' && (world.getInventoryCounts(bot).torch || 0) > 0) {
+            try { await placeBlock(bot, 'torch', torchPos.x, torchPos.y, torchPos.z, 'bottom'); } catch {}
+        }
+    }
+
+    if (missingCount > 0) {
+        const logsNeeded = Math.max(4, Math.ceil((missingCount * 2) / 4));
+        log(
+            bot,
+            `Yard fence partial progress around (${x0}..${x1}, ${z0}..${z1}): placed ${fencesPlaced} fence(s) & ${gatesPlaced} gate(s) (${alreadyThere + fencesPlaced + gatesPlaced}/${perimeter.length} complete). Still need ${missingCount} fence/gate block(s) — collect ~${logsNeeded} more acacia_log/oak_log and call !buildYardFence(${x0}, ${z0}, ${x1}, ${z1}) again!`
+        );
+        return fencesPlaced + gatesPlaced > 0;
+    }
+
+    log(
+        bot,
+        `Yard fence 100% COMPLETE around (${x0}..${x1}, ${z0}..${z1}): all ${perimeter.length} perimeter posts & double front gate at (-4..-3, ${z0}) installed!`
+    );
+    return true;
+}

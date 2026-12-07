@@ -249,6 +249,7 @@ settings = {
     "minecraft_version": "1.21.6",
     "auth": "offline",
     "profiles": [str((root / "profiles" / "antigravity.json").resolve())],
+    "load_memory": True,
     "auto_open_ui": False,
     "render_bot_view": False,
     "chat_ingame": True,

@@ -592,6 +592,47 @@ export const actionsList = [
             }, false, 12)
         },
         {
+            name: '!buildRooftopGazebo',
+            description: 'Build a scenic 3rd-floor Rooftop Gazebo / Mirante on top of the 2nd-floor roof at (x, y, z) (default -6, 72, 217, 6, 6): completes perimeter guardrail leaving the exterior stair portal open, raises 4 corner pillars, builds an overhead wooden pergola at Y=75, and lights 4 panoramic torches! Resumable.',
+            params: {
+                'x': { type: 'int', description: 'House corner x (e.g. -6).' },
+                'y': { type: 'int', description: '3rd-floor terrace walk y (e.g. 72).' },
+                'z': { type: 'int', description: 'House corner z (e.g. 217).' },
+                'width': { type: 'int', description: 'Width along X (e.g. 6).', domain: [5, 10] },
+                'length': { type: 'int', description: 'Length along Z (e.g. 6).', domain: [5, 10] },
+            },
+            perform: runAsAction(async (agent, x, y, z, width, length) => {
+                await skills.buildRooftopGazebo(agent.bot, x, y, z, width, length);
+            }, false, 10)
+        },
+        {
+            name: '!buildSwimmingPool',
+            description: 'Build an in-ground stone-tiled swimming pool next to the house at (x, y, z) (default 1, 64, 217, width 5, length 6), light its 4 corners with torches, and fill the basin with real crystal water if a bucket/iron is available! Resumable.',
+            params: {
+                'x': { type: 'int', description: 'Pool west x coordinate (e.g. 1).' },
+                'y': { type: 'int', description: 'Ground walk level y (e.g. 64).' },
+                'z': { type: 'int', description: 'Pool north z coordinate (e.g. 217).' },
+                'width': { type: 'int', description: 'Pool outer width along X (e.g. 5).', domain: [4, 8] },
+                'length': { type: 'int', description: 'Pool outer length along Z (e.g. 6).', domain: [4, 9] },
+            },
+            perform: runAsAction(async (agent, x, y, z, width, length) => {
+                await skills.buildSwimmingPool(agent.bot, x, y, z, width, length);
+            }, false, 12)
+        },
+        {
+            name: '!buildYardFence',
+            description: 'Auto-craft wooden fences and double front gates, then enclose the entire yard around the house, exterior stairs, and swimming pool from (x_min, z_min) to (x_max, z_max) (recommended: -9, 213, 7, 224) following natural terrain height! Resumable.',
+            params: {
+                'x_min': { type: 'int', description: 'West fence x (e.g. -9).' },
+                'z_min': { type: 'int', description: 'North/front fence z (e.g. 213).' },
+                'x_max': { type: 'int', description: 'East fence x (e.g. 7).' },
+                'z_max': { type: 'int', description: 'South/back fence z (e.g. 224).' },
+            },
+            perform: runAsAction(async (agent, x_min, z_min, x_max, z_max) => {
+                await skills.buildYardFence(agent.bot, x_min, z_min, x_max, z_max);
+            }, false, 12)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {

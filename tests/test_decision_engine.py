@@ -110,7 +110,9 @@ class DecisionEngineTests(unittest.TestCase):
             const handler = async (source, msg) => {{
                 if (order.length === 0) {{
                     await new Promise(r => setTimeout(r, 40));
-                    sawAbortDuringFirst = eng.shouldAbortCurrentTurn(true);
+                    // Mesmo quando isSelfPrompt === false (turno multi-step anterior de humano),
+                    // uma nova mensagem humana DEVE interromper o loop para ser lida imediatamente!
+                    sawAbortDuringFirst = eng.shouldAbortCurrentTurn(true) && eng.shouldAbortCurrentTurn(false);
                 }}
                 order.push({{ source, msg }});
                 return true;
