@@ -2914,13 +2914,13 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         await goToPosition(bot, 6, 63, 253, 3);
         const needSand = Math.max(1, sandTarget - countGlassSupply());
         for (let i = 0; i < needSand && !bot.interrupt_code; i++) {
-            const drySands = world.getNearestBlocksWhere(
+            const sandCands = world.getNearestBlocksWhere(
                 bot,
-                b => b && b.name === 'sand' && bot.blockAt(b.position.offset(0, 1, 0))?.name === 'air',
+                b => Boolean(b && b.name === 'sand'),
                 32,
-                4
-            );
-            const targetSand = drySands[0];
+                16
+            ).filter(b => b?.position && bot.blockAt(b.position.offset(0, 1, 0))?.name === 'air');
+            const targetSand = sandCands[0];
             if (!targetSand) break;
             if (await breakBlockAt(bot, targetSand.position.x, targetSand.position.y, targetSand.position.z)) {
                 sandCollected++;
