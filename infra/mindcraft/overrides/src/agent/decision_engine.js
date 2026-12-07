@@ -825,7 +825,7 @@ export class DecisionEngine {
             if (!hasBed) {
                 const bedItem = Object.keys(counts).find(k => k.endsWith('_bed') && counts[k] > 0);
                 if (bedItem) {
-                    recommendations.push(`Place ${bedItem} inside house via !placeBlockAt("${bedItem}", -5, 64, 219)`);
+                    recommendations.push(`Place ${bedItem} inside house via !placeBlockAt("${bedItem}", -3, 64, 219)`);
                 } else {
                     const totalPlanksAvailable = Object.entries(counts)
                         .reduce((acc, [k, v]) => acc + (k.endsWith('_planks') ? v : k.endsWith('_log') ? v * 4 : 0), 0);
@@ -835,7 +835,7 @@ export class DecisionEngine {
                         const color = woolKey.replace(/_wool$/, '');
                         const needFromChest = Math.max(0, 3 - (counts[woolKey] || 0));
                         const pullHint = needFromChest > 0 ? `!takeFromChest("${woolKey}", ${needFromChest}) then ` : '';
-                        recommendations.push(`Comfort upgrade: ${pullHint}!craftRecipe("${color}_bed", 1) and !placeBlockAt("${color}_bed", -5, 64, 219)`);
+                        recommendations.push(`Comfort upgrade: ${pullHint}!craftRecipe("${color}_bed", 1) and !placeBlockAt("${color}_bed", -3, 64, 219)`);
                     }
                 }
             }
