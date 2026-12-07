@@ -8,8 +8,9 @@ import { containsCommand, commandExists, executeCommand, truncCommandMessage, is
 import { ActionManager } from './action_manager.js';
 import { NPCContoller } from './npc/controller.js';
 import { MemoryBank } from './memory_bank.js';
-import { registerAdaptiveNav } from './adaptive_nav.js';
+import { isAdaptiveMoveEnabled, registerAdaptiveNav } from './adaptive_nav.js';
 import { registerDecisionEngine } from './decision_engine.js';
+import { GuildBoard } from './guild_board.js';
 import { SelfPrompter } from './self_prompter.js';
 import convoManager from './conversation.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
@@ -47,6 +48,7 @@ export class Agent {
         this.memory_bank = new MemoryBank();
         this.adaptive_nav = registerAdaptiveNav(this);
         this.decision_engine = registerDecisionEngine(this);
+        this.guild_board = isAdaptiveMoveEnabled() ? new GuildBoard(this) : null;
         this.self_prompter = new SelfPrompter(this);
         convoManager.initAgent(this);
         await this.prompter.initExamples();
@@ -192,7 +194,28 @@ export class Agent {
         this.bot.on('whisper', respondFunc);
         
         this.bot.on('chat', (username, message) => {
-            if (serverProxy.getNumOtherAgents() > 0) return;
+            if (username === this.name) return;
+            if (serverProxy.getNumOtherAgents() > 0) {
+                if (!this.adaptive_nav) return;
+                // Se a fala veio de outro bot aliado via [Guilda], anexa de forma passiva na memória
+                // quando mencionar este agente (sem travar ação nem pausar self_prompter!)
+                if (convoManager.isOtherAgent(username)) {
+                    if (message.startsWith('[Guilda]') && message.toLowerCase().includes(this.name.toLowerCase())) {
+                        this.history.add('system', `[Guild Radio from ${username}]: ${message}`);
+                    }
+                    return;
+                }
+                // Fala aberta de jogador HUMANO num servidor com múltiplos agentes:
+                // responde se citar o nome deste bot, se falar com todos, ou se nenhum bot for citado e este for o coordenador Antigravity!
+                const lower = message.toLowerCase();
+                const myMention = lower.includes(this.name.toLowerCase());
+                const teamMention = /\b(todos|galera|equipe|time|pessoal|voces|vocês)\b/i.test(lower);
+                const anyBotMentioned = convoManager.getInGameAgents().some(b => lower.includes(b.toLowerCase()));
+                if (myMention || teamMention || (!anyBotMentioned && this.name === 'Antigravity')) {
+                    respondFunc(username, message);
+                }
+                return;
+            }
             // only respond to open chat messages when there are no other agents
             respondFunc(username, message);
         });
@@ -551,6 +574,7 @@ export class Agent {
 
     async update(delta) {
         this.adaptive_nav?.tick(delta);
+        this.guild_board?.publishSnapshot();
         await this.bot.modes.update();
         this.self_prompter.update(delta);
         await this.checkTaskDone();
@@ -563,6 +587,8 @@ export class Agent {
 
     cleanKill(msg='Killing agent process...', code=1) {
         this.adaptive_nav?.flushSync();
+        this.decision_engine?.flushSync();
+        this.guild_board?.publishSnapshot(true);
         this.history.add('system', msg);
         this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
         this.history.save();

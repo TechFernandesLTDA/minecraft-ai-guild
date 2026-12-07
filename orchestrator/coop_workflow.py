@@ -54,15 +54,44 @@ def _clean_reply(text: str, stop) -> str:
     return s
 
 
+def _detect_agent_name(messages: list) -> str:
+    for m in messages:
+        content = m.get("content", "")
+        if isinstance(content, list):
+            content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
+        for candidate in ("Antigravity", "Atlas", "Flora"):
+            if f"Você é {candidate}," in content or f"named {candidate}" in content:
+                return candidate
+    return "Antigravity"
+
+
+GUILD_PERSONA_HINTS = {
+    "Antigravity": (
+        "You are `Antigravity` (Arquiteto-Coordenador & Urbanista da Guilda), working alongside your AI teammates "
+        "`Atlas` (Mestre Minerador & Ferreiro) and `Flora` (Agrônoma & Nutricionista), plus human partner `Renan_kakinho`."
+    ),
+    "Atlas": (
+        "You are `Atlas` (Mestre Minerador, Ferreiro Metalurgista & Guardião da Guilda), working alongside your AI teammates "
+        "`Antigravity` (Arquiteto-Coordenador) and `Flora` (Agrônoma & Nutricionista), plus human partner `Renan_kakinho`."
+    ),
+    "Flora": (
+        "You are `Flora` (Agrônoma, Nutricionista, Silvicultora & Exploradora da Guilda), working alongside your AI teammates "
+        "`Antigravity` (Arquiteto-Coordenador) and `Atlas` (Mestre Minerador & Ferreiro), plus human partner `Renan_kakinho`."
+    ),
+}
+
+
 async def _infer(payload: dict, turn_id: int) -> dict:
     messages = payload.get("messages") or []
     stop = payload.get("stop")
+    agent_name = _detect_agent_name(messages)
+    persona_line = GUILD_PERSONA_HINTS.get(agent_name, GUILD_PERSONA_HINTS["Antigravity"])
     parts = [
-        "[CO-OP CONTEXT]\n"
-        "You are Antigravity, playing side-by-side in Minecraft 26.3 with your human teammate `Renan_kakinho`. "
-        "ALWAYS speak natural Brazilian Portuguese (PT-BR, short, helpful, and friendly) BEFORE any `!commandName(...)`! "
-        "You now have Adaptive Navigation (`!pillarUp(height)` to jump-place out of holes, smart `!goToSurface`, `!goToPlayer`, `!givePlayer`, `!craftRecipe`, `!smeltItem`). "
-        "Proactively help `Renan_kakinho` gather resources, craft tools, climb out of holes with `!pillarUp(4)`, give items (`!givePlayer(\"Renan_kakinho\", item, count)`), or follow him (`!goToPlayer(\"Renan_kakinho\", 3)`)."
+        "[CO-OP GUILD CONTEXT]\n"
+        f"{persona_line}\n"
+        "ALWAYS speak natural Brazilian Portuguese (PT-BR, warm, in-character, 1-2 short sentences) BEFORE any `!commandName(...)`! "
+        "Talk with your teammates using `!teamChat(\"...\")` or `!startConversation(\"TeammateName\", \"...\")`, claim your distinct front with `!claimGuildTask(\"...\")`, "
+        "and collaborate for the common good and technological evolution of the 3-agent village (`!buildGuildPlaza`, `!forgeTeamGear`, `!buildCommunityFarm`, `!shareWithAlly`, `!runPlan`)."
     ]
     for m in messages:
         role = str(m.get("role", "user")).upper()
@@ -70,7 +99,7 @@ async def _infer(payload: dict, turn_id: int) -> dict:
         if isinstance(content, list):
             content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
         parts.append(f"[{role}]\n{content}")
-    parts.append("\nGenerate ONLY the raw [ASSISTANT] completion text now and return it via `finish`:")
+    parts.append(f"\nGenerate ONLY the raw [ASSISTANT] completion text as {agent_name} now and return it via `finish`:")
     prompt_text = "\n\n".join(parts)
 
     t0 = time.monotonic()
@@ -79,11 +108,11 @@ async def _infer(payload: dict, turn_id: int) -> dict:
         schema={"type": "string"},
         type_name="mindcraft_hydrogen",
         model="flash",
-        role=f"Co-op turn #{turn_id}",
+        role=f"{agent_name} turn #{turn_id}",
     )
     dt = time.monotonic() - t0
     reply = _clean_reply(raw, stop)
-    log(f"[co-op #{turn_id}] {dt:.1f}s -> {reply.replace(chr(10), ' ')[:100]}")
+    log(f"[{agent_name} #{turn_id}] {dt:.1f}s -> {reply.replace(chr(10), ' ')[:110]}")
 
     est_in = max(1, len(prompt_text) // 4)
     est_out = max(1, len(reply) // 4)
@@ -150,7 +179,7 @@ if not world_dest.exists() and ai_world_src.exists():
 (coop_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
 rcon_pw = secrets.token_hex(8)
 props = {
-    "motd": "AI World 26.3 - Renan + Antigravity",
+    "motd": "AI World 26.3 - Guilda Antigravity, Atlas & Flora",
     "server-port": str(COOP_PORT),
     "online-mode": "false",
     "enforce-secure-profile": "false",
@@ -236,6 +265,7 @@ rcon_proc = await asyncio.create_subprocess_exec(
     f"with Client('127.0.0.1', {RCON_PORT}, passwd={rcon_pw!r}) as c:\n"
     f"    c.run('gamerule keepInventory true')\n"
     f"    c.run('gamerule keep_inventory true')\n"
+    f"    c.run('setworldspawn -5 64 211')\n"
     f"    c.run('op Renan_kakinho')\n",
 )
 await rcon_proc.communicate()
@@ -243,16 +273,28 @@ await rcon_proc.communicate()
 node_candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
 node_bin = str(node_candidates[-1])
 
+profile_names = ["antigravity.json", "atlas.json", "flora.json"]
+for bname in ("Antigravity", "Atlas", "Flora"):
+    bdir = root / "mindcraft" / "bots" / bname
+    bdir.mkdir(parents=True, exist_ok=True)
+    (bdir / ".adaptive_move").write_text("1\n", encoding="utf-8")
+    for tpl in ("execTemplate.js", "lintTemplate.js"):
+        src_tpl = root / "mindcraft" / "bots" / "Antigravity" / tpl
+        dst_tpl = bdir / tpl
+        if src_tpl.exists() and not dst_tpl.exists():
+            shutil.copy2(src_tpl, dst_tpl)
+
 settings = {
     "host": "127.0.0.1",
     "port": VIAPROXY_PORT,
     "minecraft_version": "1.21.6",
     "auth": "offline",
-    "profiles": [str((root / "profiles" / "antigravity.json").resolve())],
+    "profiles": [str((root / "profiles" / p).resolve()) for p in profile_names],
     "load_memory": True,
     "auto_open_ui": False,
     "render_bot_view": False,
     "chat_ingame": True,
+    "chat_bot_messages": True,
     "narrate_behavior": True,
     "allow_insecure_coding": False,
     "allow_vision": False,

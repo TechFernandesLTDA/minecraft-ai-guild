@@ -633,6 +633,75 @@ export const actionsList = [
             }, false, 12)
         },
         {
+            name: '!teamChat',
+            description: 'Broadcast a short cooperative message in Brazilian Portuguese (PT-BR) to all Guild teammates ([Guilda] radio + public Minecraft chat) WITHOUT pausing your current goal! Ideal to announce your task, offer surplus items, or request tools/food.',
+            params: {
+                'message': { type: 'string', description: 'Short cooperative message in PT-BR to your teammates.' },
+            },
+            perform: async function (agent, message) {
+                const clean = String(message || '').trim().slice(0, 180);
+                if (!clean) return 'Action output:\nEmpty team message.';
+                const formatted = clean.startsWith('[Guilda]') ? clean : `[Guilda] ${clean}`;
+                agent.openChat(formatted);
+                agent.guild_board?.postRadio(clean, 'chat');
+                return `Action output:\nBroadcasted to Guild teammates: "${formatted}"`;
+            }
+        },
+        {
+            name: '!claimGuildTask',
+            description: 'Claim a distinct cooperative work front on the shared Guild Board so teammates do not duplicate your work (e.g. "Forjar picaretas e escudos de ferro para o trio", "Construir horta irrigada 5x5 a leste", "Construir Praça e Oficina da Guilda").',
+            params: {
+                'task_summary': { type: 'string', description: 'Brief description of the work front you are taking responsibility for.' },
+            },
+            perform: async function (agent, task_summary) {
+                agent.guild_board?.claimTask(task_summary);
+                return `Action output:\nClaimed Guild task: "${task_summary}"`;
+            }
+        },
+        {
+            name: '!shareWithAlly',
+            description: 'Travel to a Guild teammate (even if >40m away using live GuildBoard coordinates) and hand them items/tools/food for the common good!',
+            params: {
+                'ally_name': { type: 'string', description: 'Teammate name (e.g. "Antigravity", "Atlas", or "Flora").' },
+                'item_name': { type: 'ItemName', description: 'Item to give (e.g. "iron_pickaxe", "cooked_porkchop", "shield").' },
+                'count': { type: 'int', description: 'Quantity to give.', domain: [1, 64] },
+            },
+            perform: runAsAction(async (agent, ally_name, item_name, count) => {
+                await skills.shareWithAlly(agent, ally_name, item_name, count);
+            }, false, 6)
+        },
+        {
+            name: '!forgeTeamGear',
+            description: 'Smelt all available raw_iron, inspect teammates\' missing gear on the GuildBoard, craft iron_pickaxe / iron_sword / shield / bucket for the whole 3-agent team, equip your own shield, and deposit extra kits in Home Chests while announcing on [Guilda] radio!',
+            perform: runAsAction(async (agent) => {
+                await skills.forgeTeamGear(agent);
+            }, false, 10)
+        },
+        {
+            name: '!buildCommunityFarm',
+            description: 'Build, irrigate, till, plant, and light a 5x5 Community Farm at (x, y, z) (recommended: 9, 64, 217 east of the yard fence) so the whole 3-agent Guild has renewable food!',
+            params: {
+                'x': { type: 'int', description: 'West x coordinate of farm (e.g. 9).' },
+                'y': { type: 'int', description: 'Ground walk y level (e.g. 64).' },
+                'z': { type: 'int', description: 'North z coordinate of farm (e.g. 217).' },
+            },
+            perform: runAsAction(async (agent, x, y, z) => {
+                await skills.buildCommunityFarm(agent.bot, x, y, z);
+            }, false, 12)
+        },
+        {
+            name: '!buildGuildPlaza',
+            description: 'Build a 5x5 paved & torch-lit Open-Air Guild Plaza & Workshop at (x, y, z) (recommended: -6, 64, 207 in front of the double yard gate) with an extra crafting_table, furnace, and community chest so 3 agents never queue in a narrow room!',
+            params: {
+                'x': { type: 'int', description: 'West x coordinate of plaza (e.g. -6).' },
+                'y': { type: 'int', description: 'Ground walk y level (e.g. 64).' },
+                'z': { type: 'int', description: 'North z coordinate of plaza (e.g. 207).' },
+            },
+            perform: runAsAction(async (agent, x, y, z) => {
+                await skills.buildGuildPlaza(agent.bot, x, y, z);
+            }, false, 12)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {

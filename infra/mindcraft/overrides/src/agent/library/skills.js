@@ -4446,3 +4446,420 @@ export async function buildYardFence(bot, xMin = -9, zMin = 213, xMax = 7, zMax 
     );
     return true;
 }
+
+export async function shareWithAlly(agent, allyName, itemName, count = 1) {
+    /**
+     * Encontra um companheiro da guilda (usando a coordenada em tempo real do GuildBoard caso esteja longe),
+     * navega até ele e entrega `count` unidades de `itemName` para o bem comum da equipe.
+     **/
+    const bot = agent.bot;
+    const inv = world.getInventoryCounts(bot);
+    const have = inv[itemName] || 0;
+    if (have <= 0) {
+        log(bot, `You have 0 ${itemName} in inventory to share with ${allyName}.`);
+        return false;
+    }
+    const qty = Math.max(1, Math.min(count, have));
+    const allies = agent.guild_board?.readActiveMembers(false) || [];
+    const targetAlly = allies.find(a => a.name.toLowerCase() === String(allyName).toLowerCase());
+    const resolvedName = targetAlly?.name || allyName;
+
+    if (!bot.players?.[resolvedName]?.entity && targetAlly?.pos) {
+        await goToPosition(bot, targetAlly.pos.x, targetAlly.pos.y, targetAlly.pos.z, 3);
+    }
+    const ok = await giveToPlayer(bot, itemName, resolvedName, qty);
+    if (ok) {
+        agent.guild_board?.postRadio(`Entreguei ${qty}x ${itemName} para ${resolvedName}!`, 'share');
+    }
+    return ok;
+}
+
+export async function forgeTeamGear(agent) {
+    /**
+     * Vocação Metalúrgica Cooperativa (Idade do Ferro para toda a Guilda):
+     *   1. Retira `raw_iron` / `iron_ingot` excedente do baú e funde todo `raw_iron` na fornalha;
+     *   2. Verifica no GuildBoard quais membros da equipe ainda precisam de `iron_pickaxe`, `iron_sword`,
+     *      `shield` ou `iron_axe`;
+     *   3. Forja os equipamentos possíveis na `crafting_table`, equipa o próprio kit e deposita os kits
+     *      extras no baú comunitário anunciando no rádio `[Guilda]` para os aliados retirarem!
+     **/
+    const bot = agent.bot;
+    const dec = getDecisionEngine(bot);
+    const chestMap = dec?.state?.home_chest_contents || {};
+    for (const k of ['raw_iron', 'iron_ingot', 'coal', 'charcoal', 'stick', 'acacia_planks', 'oak_planks']) {
+        if ((chestMap[k] || 0) > 0 && k !== 'iron_pickaxe' && k !== 'iron_sword' && k !== 'shield') {
+            try { await takeFromChest(bot, k, Math.min(chestMap[k], 24)); } catch {}
+        }
+    }
+
+    let inv = world.getInventoryCounts(bot);
+    if ((inv.raw_iron || 0) > 0) {
+        // Garante combustível (carvão ou tábuas) antes de fundir
+        if ((inv.coal || 0) + (inv.charcoal || 0) <= 0) {
+            const logKey = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] > 0);
+            if (logKey) {
+                try { await craftRecipe(bot, logKey.replace(/_log$/, '_planks'), Math.min(inv[logKey], 3)); } catch {}
+            }
+        }
+        try { await smeltItem(bot, 'raw_iron', inv.raw_iron); } catch {}
+        inv = world.getInventoryCounts(bot);
+    }
+
+    if ((inv.iron_ingot || 0) <= 0) {
+        log(bot, `No iron_ingot or raw_iron available yet to forge team gear. Mine iron_ore underground (!mineStaircase(8) then !collectBlocks("iron_ore", 6)) and run !forgeTeamGear again!`);
+        return false;
+    }
+
+    // Garante madeira/gravetos mínimos para cabos e escudos
+    const totalPlanks = Object.entries(inv).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
+    if (totalPlanks < 8) {
+        const logKey = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] >= 2);
+        if (logKey) {
+            try { await craftRecipe(bot, logKey.replace(/_log$/, '_planks'), 2); } catch {}
+        }
+    }
+
+    const members = agent.guild_board?.readActiveMembers(true) || [];
+    const teamSize = Math.max(3, members.length);
+    const chestNow = dec?.state?.home_chest_contents || {};
+
+    const countAcrossGuild = (itemKey) => {
+        let total = (world.getInventoryCounts(bot)[itemKey] || 0) + (chestNow[itemKey] || 0);
+        for (const m of members) {
+            if (m.name === agent.name) continue;
+            const gb = m.gear_and_bag || {};
+            if (itemKey === 'iron_pickaxe' && gb.pick === 'iron_pickaxe') total++;
+            if (itemKey === 'iron_sword' && gb.sword === 'iron_sword') total++;
+            if (itemKey === 'shield' && gb.has_shield) total++;
+        }
+        return total;
+    };
+
+    const forged = [];
+    const priorityTargets = [
+        { item: 'shield', cost: 1, desired: teamSize },
+        { item: 'iron_pickaxe', cost: 3, desired: teamSize },
+        { item: 'iron_sword', cost: 2, desired: teamSize },
+        { item: 'bucket', cost: 3, desired: 2 },
+    ];
+
+    for (const tgt of priorityTargets) {
+        while ((world.getInventoryCounts(bot).iron_ingot || 0) >= tgt.cost && countAcrossGuild(tgt.item) < tgt.desired) {
+            const ok = await craftRecipe(bot, tgt.item, 1);
+            if (!ok) break;
+            forged.push(tgt.item);
+        }
+    }
+
+    // Equipa 1 escudo próprio na off-hand se tiver
+    if (!bot.inventory.slots[45] && (world.getInventoryCounts(bot).shield || 0) > 0) {
+        try { await equip(bot, 'shield'); } catch {}
+    }
+
+    // Deposita ferramentas/escudos duplicados no baú comunitário para os aliados pegarem!
+    const depositedForAllies = [];
+    const curBag = world.getInventoryCounts(bot);
+    for (const gearKey of ['iron_pickaxe', 'iron_sword', 'shield', 'bucket']) {
+        const keepSelf = gearKey === 'shield' && bot.inventory.slots[45] ? 0 : 1;
+        const extra = (curBag[gearKey] || 0) - keepSelf;
+        if (extra > 0) {
+            if (await putInChest(bot, gearKey, extra)) {
+                depositedForAllies.push(`${extra}x ${gearKey}`);
+            }
+        }
+    }
+
+    if (forged.length === 0 && depositedForAllies.length === 0) {
+        log(bot, `Have ${world.getInventoryCounts(bot).iron_ingot || 0} iron_ingot, need more iron/wood to complete next team gear tier (collect more iron_ore or planks).`);
+        return false;
+    }
+
+    const msg = `[Guilda] Forjei [${forged.join(', ') || 'equipamentos'}] para a equipe${depositedForAllies.length ? ` e deixei ${depositedForAllies.join(', ')} no baú da base para vocês!` : '!'}`;
+    agent.openChat(msg);
+    agent.guild_board?.postRadio(msg, 'forge');
+    log(bot, `Team forge complete: crafted [${forged.join(', ')}], deposited for allies: [${depositedForAllies.join(', ') || 'none'}].`);
+    return true;
+}
+
+export async function buildCommunityFarm(bot, fx = 9, fy = 64, fz = 217) {
+    /**
+     * Constrói e cultiva uma Horta Comunitária Irrigada & Iluminada (`5x5`) para alimentar os 3 agentes:
+     *   1. Protege a área no `HomeSanctuary` para nenhum bot pisotear;
+     *   2. Coleta sementes quebrando grama alta próxima caso tenha poucas (`wheat_seeds`/`carrot`/`potato`);
+     *   3. Abre canal central de irrigação em `(fx+2, groundY, fz+2)` com `water_bucket` (se disponível);
+     *   4. Garante enxada (`stone_hoe`/`wooden_hoe`), ara as 24 células em `farmland`, planta as sementes
+     *      e ilumina os 4 cantos com tochas!
+     **/
+    const nav = getAdaptiveNav(bot);
+    const ignoreTop = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass', 'dandelion', 'poppy', 'azure_bluet', 'oxeye_daisy', 'cornflower', 'torch', 'wheat', 'carrots', 'potatoes']);
+    const findSoilY = (x, z) => {
+        for (let y = fy + 3; y >= fy - 4; y--) {
+            const b = bot.blockAt(new Vec3(x, y, z));
+            if (!b || ignoreTop.has(b.name) || b.name.includes('leaves') || b.name.includes('fence')) continue;
+            if (b.boundingBox === 'block' || b.name === 'farmland' || b.name === 'water') return y;
+        }
+        return fy - 1;
+    };
+
+    await goToPosition(bot, fx + 2, fy, fz - 1, 2);
+    const baseSoilY = findSoilY(fx + 2, fz + 2);
+    nav?.noteHomeBounds(fx, baseSoilY + 1, fz, 5, 5, 3);
+
+    // 1. Se tiver menos de 6 sementes, colhe grama próxima para conseguir wheat_seeds
+    const countPlantables = () => {
+        const c = world.getInventoryCounts(bot);
+        return (c.wheat_seeds || 0) + (c.carrot || 0) + (c.potato || 0) + (c.beetroot_seeds || 0);
+    };
+    if (countPlantables() < 6) {
+        const grasses = world.getNearestBlocksWhere(
+            bot,
+            b => Boolean(b && (b.name === 'short_grass' || b.name === 'tall_grass' || b.name === 'grass')),
+            28,
+            14
+        );
+        for (const g of grasses) {
+            if (bot.interrupt_code || countPlantables() >= 10) break;
+            try {
+                await goToPosition(bot, g.position.x, g.position.y, g.position.z, 3);
+                await bot.dig(g, true);
+            } catch {}
+        }
+        await pickupNearbyItems(bot);
+    }
+
+    // 2. Garante enxada (`*_hoe`) para arar a terra
+    let inv = world.getInventoryCounts(bot);
+    let hoeName = Object.keys(inv).find(k => k.endsWith('_hoe') && inv[k] > 0);
+    if (!hoeName) {
+        const targetHoe = (inv.cobblestone || 0) >= 2 ? 'stone_hoe' : 'wooden_hoe';
+        try { await craftRecipe(bot, targetHoe, 1); } catch {}
+        inv = world.getInventoryCounts(bot);
+        hoeName = Object.keys(inv).find(k => k.endsWith('_hoe') && inv[k] > 0);
+    }
+
+    // 3. Irrigação central em (fx + 2, baseSoilY, fz + 2)
+    const centerPos = new Vec3(fx + 2, baseSoilY, fz + 2);
+    let irrigated = bot.blockAt(centerPos)?.name === 'water';
+    if (!irrigated && ((inv.water_bucket || 0) + (inv.bucket || 0) > 0)) {
+        if ((inv.water_bucket || 0) === 0) {
+            const lakeSrc = world.getNearestBlocksWhere(
+                bot,
+                b => Boolean(b && b.name === 'water' && b.metadata === 0),
+                72,
+                20
+            ).filter(b => b?.position && (b.position.x < 1 || b.position.x > 6 || b.position.z < 216 || b.position.z > 223))[0];
+            if (lakeSrc) {
+                await goToPosition(bot, lakeSrc.position.x, lakeSrc.position.y + 1, lakeSrc.position.z, 2);
+                const bkt = bot.inventory.findInventoryItem('bucket');
+                if (bkt) {
+                    await bot.equip(bkt, 'hand');
+                    await bot.lookAt(lakeSrc.position.offset(0.5, 0.85, 0.5), true);
+                    await new Promise(r => setTimeout(r, 120));
+                    bot.activateItem();
+                    await new Promise(r => setTimeout(r, 300));
+                }
+            }
+        }
+        if ((world.getInventoryCounts(bot).water_bucket || 0) > 0) {
+            const curCenter = bot.blockAt(centerPos);
+            if (curCenter && curCenter.boundingBox === 'block') {
+                await breakBlockAt(bot, centerPos.x, centerPos.y, centerPos.z);
+            }
+            const belowCenter = bot.blockAt(centerPos.offset(0, -1, 0));
+            if (belowCenter) {
+                await goToPosition(bot, centerPos.x - 1, baseSoilY + 1, centerPos.z, 1.8);
+                const wb = bot.inventory.findInventoryItem('water_bucket');
+                if (wb) {
+                    await bot.equip(wb, 'hand');
+                    await bot.lookAt(belowCenter.position.offset(0.5, 0.98, 0.5), true);
+                    await new Promise(r => setTimeout(r, 120));
+                    bot.activateItem();
+                    await new Promise(r => setTimeout(r, 300));
+                    irrigated = bot.blockAt(centerPos)?.name === 'water';
+                }
+            }
+        }
+    }
+
+    // 4. Limpa vegetação, ara 24 células em farmland e planta sementes!
+    let tilled = 0;
+    let planted = 0;
+    for (let dx = 0; dx < 5 && !bot.interrupt_code; dx++) {
+        for (let dz = 0; dz < 5; dz++) {
+            if (dx === 2 && dz === 2) continue;
+            const sx = fx + dx;
+            const sz = fz + dz;
+            const sy = findSoilY(sx, sz);
+            const soilPos = new Vec3(sx, sy, sz);
+            const abovePos = soilPos.offset(0, 1, 0);
+            const aboveBlk = bot.blockAt(abovePos);
+            if (aboveBlk && ['wheat', 'carrots', 'potatoes', 'beetroots'].includes(aboveBlk.name)) {
+                planted++;
+                continue;
+            }
+            if (aboveBlk && aboveBlk.name !== 'air' && !aboveBlk.name.includes('torch')) {
+                try { await breakBlockAt(bot, abovePos.x, abovePos.y, abovePos.z); } catch {}
+            }
+            let soilBlk = bot.blockAt(soilPos);
+            if (soilBlk && (soilBlk.name === 'grass_block' || soilBlk.name === 'dirt') && hoeName) {
+                await goToPosition(bot, sx, sy + 1, sz, 2.2);
+                const hoeItem = bot.inventory.findInventoryItem(hoeName);
+                if (hoeItem) {
+                    try {
+                        await bot.equip(hoeItem, 'hand');
+                        await bot.lookAt(soilPos.offset(0.5, 0.95, 0.5), true);
+                        await bot.activateBlock(soilBlk);
+                        await new Promise(r => setTimeout(r, 120));
+                        soilBlk = bot.blockAt(soilPos);
+                        if (soilBlk?.name === 'farmland') tilled++;
+                    } catch {}
+                }
+            } else if (soilBlk?.name === 'farmland') {
+                tilled++;
+            }
+
+            if (bot.blockAt(soilPos)?.name === 'farmland' && bot.blockAt(abovePos)?.name === 'air') {
+                const curInv = world.getInventoryCounts(bot);
+                const seedKey = ['carrot', 'potato', 'wheat_seeds', 'beetroot_seeds'].find(k => (curInv[k] || 0) > 0);
+                if (seedKey) {
+                    const seedItem = bot.inventory.findInventoryItem(seedKey);
+                    if (seedItem) {
+                        try {
+                            await bot.equip(seedItem, 'hand');
+                            await bot.lookAt(soilPos.offset(0.5, 0.98, 0.5), true);
+                            await bot.activateBlock(bot.blockAt(soilPos));
+                            await new Promise(r => setTimeout(r, 100));
+                            planted++;
+                        } catch {}
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Postes com tochas nos cantos externos para iluminação 24h
+    let torches = 0;
+    for (const [tx, tz] of [[fx - 1, fz - 1], [fx + 5, fz - 1], [fx - 1, fz + 5], [fx + 5, fz + 5]]) {
+        const ty = findSoilY(tx, tz) + 1;
+        if (bot.blockAt(new Vec3(tx, ty, tz))?.name?.includes('torch')) {
+            torches++;
+            continue;
+        }
+        if ((world.getInventoryCounts(bot).torch || 0) > 0) {
+            if (await placeBlock(bot, 'torch', tx, ty, tz, 'bottom')) torches++;
+        }
+    }
+
+    log(
+        bot,
+        `Community Farm at (${fx}, ${baseSoilY + 1}, ${fz}): irrigated=${irrigated}, farmland_tilled=${tilled}/24, crops_planted=${planted}/24, corner_torches=${torches}/4!`
+    );
+    return tilled + planted > 0;
+}
+
+export async function buildGuildPlaza(bot, px = -6, py = 64, pz = 207) {
+    /**
+     * Constrói uma Praça & Oficina Comunitária Externa (`5x5`) na entrada da vila (`x=-6..-2, z=207..211`),
+     * com piso pavimentado, poste iluminado central e estações compartilhadas ao ar livre
+     * (`crafting_table`, `furnace` e `chest` extra) para eliminar filas entre os 3 agentes!
+     **/
+    const nav = getAdaptiveNav(bot);
+    const ignoreTop = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass', 'dandelion', 'poppy', 'torch']);
+    const findFloorY = (x, z) => {
+        for (let y = py + 2; y >= py - 4; y--) {
+            const b = bot.blockAt(new Vec3(x, y, z));
+            if (!b || ignoreTop.has(b.name) || b.name.includes('leaves')) continue;
+            if (b.boundingBox === 'block') return y;
+        }
+        return py - 1;
+    };
+
+    await goToPosition(bot, px + 2, py, pz + 2, 2);
+    const floorY = findFloorY(px + 2, pz + 2);
+    nav?.noteHomeBounds(px, floorY + 1, pz, 5, 5, 3);
+
+    // Prepara tábuas, baú comunitário, fornalha e bancada se houver material na mochila
+    let inv = world.getInventoryCounts(bot);
+    for (const lk of Object.keys(inv).filter(k => k.endsWith('_log') && inv[k] > 1)) {
+        try { await craftRecipe(bot, lk.replace(/_log$/, '_planks'), Math.min(inv[lk], 4)); } catch {}
+    }
+    inv = world.getInventoryCounts(bot);
+    if ((inv.chest || 0) === 0) {
+        try { await craftRecipe(bot, 'chest', 1); } catch {}
+    }
+    if ((inv.furnace || 0) === 0 && (inv.cobblestone || 0) >= 8) {
+        try { await craftRecipe(bot, 'furnace', 1); } catch {}
+    }
+    if ((inv.crafting_table || 0) === 0) {
+        try { await craftRecipe(bot, 'crafting_table', 1); } catch {}
+    }
+
+    const paveSet = new Set(['cobblestone', 'andesite', 'diorite', 'acacia_planks', 'oak_planks', 'stone']);
+    const pickPaveMat = () => {
+        const cur = world.getInventoryCounts(bot);
+        return ['cobblestone', 'andesite', 'diorite', 'acacia_planks', 'oak_planks'].find(k => (cur[k] || 0) > 0) || null;
+    };
+
+    let paved = 0;
+    for (let dx = 0; dx < 5 && !bot.interrupt_code; dx++) {
+        for (let dz = 0; dz < 5; dz++) {
+            const fp = new Vec3(px + dx, floorY, pz + dz);
+            const above = bot.blockAt(fp.offset(0, 1, 0));
+            if (above && ['chest', 'furnace', 'crafting_table'].includes(above.name)) {
+                paved++;
+                continue;
+            }
+            const cur = bot.blockAt(fp);
+            if (cur && paveSet.has(cur.name)) {
+                paved++;
+                continue;
+            }
+            const mat = pickPaveMat();
+            if (!mat) continue;
+            if (cur && cur.boundingBox === 'block') {
+                await breakBlockAt(bot, fp.x, fp.y, fp.z);
+            }
+            if (await placeBlock(bot, mat, fp.x, fp.y, fp.z)) paved++;
+        }
+    }
+    await pickupNearbyItems(bot);
+
+    // Estações comunitárias na borda norte da praça + poste iluminado central
+    const stations = [
+        { item: 'crafting_table', pos: new Vec3(px + 1, floorY + 1, pz) },
+        { item: 'furnace', pos: new Vec3(px + 2, floorY + 1, pz) },
+        { item: 'chest', pos: new Vec3(px + 3, floorY + 1, pz) },
+    ];
+    const installed = [];
+    for (const st of stations) {
+        const cur = bot.blockAt(st.pos);
+        if (cur?.name === st.item) {
+            installed.push(st.item);
+            continue;
+        }
+        if ((world.getInventoryCounts(bot)[st.item] || 0) > 0) {
+            if (await placeBlock(bot, st.item, st.pos.x, st.pos.y, st.pos.z, 'bottom')) {
+                installed.push(st.item);
+            }
+        }
+    }
+
+    // Iluminação da praça
+    let lit = 0;
+    for (const [tx, tz] of [[px, pz], [px + 4, pz], [px, pz + 4], [px + 4, pz + 4]]) {
+        const tp = new Vec3(tx, floorY + 1, tz);
+        if (bot.blockAt(tp)?.name?.includes('torch')) {
+            lit++;
+            continue;
+        }
+        if ((world.getInventoryCounts(bot).torch || 0) > 0) {
+            if (await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'bottom')) lit++;
+        }
+    }
+
+    log(
+        bot,
+        `Guild Plaza & Open-Air Workshop at (${px}, ${floorY + 1}, ${pz}): paved=${paved}/25 tiles, stations=[${installed.join(', ') || 'none'}], torches=${lit}/4!`
+    );
+    return paved > 0 || installed.length > 0;
+}

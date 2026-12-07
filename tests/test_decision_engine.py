@@ -400,6 +400,92 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertGreater(res["memoryLen"], 500)
         self.assertLessEqual(res["memoryLen"], 1405)
 
+    def test_cooperative_guild_board_syncs_allies_chests_hotspots_and_radio(self) -> None:
+        for prof_name in ("antigravity.json", "atlas.json", "flora.json"):
+            prof_path = ROOT / "profiles" / prof_name
+            self.assertTrue(prof_path.exists(), f"Perfil {prof_name} ausente")
+            prof_data = json.loads(prof_path.read_text(encoding="utf-8"))
+            self.assertIn("conversing", prof_data)
+            self.assertIn("guild_role", prof_data)
+
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import {{ DecisionEngine }} from '{(ROOT / "mindcraft/src/agent/decision_engine.js").as_posix()}';
+            import {{ GuildBoard }} from '{(ROOT / "mindcraft/src/agent/guild_board.js").as_posix()}';
+
+            process.chdir({json.dumps(tmp)});
+
+            const makeFakeAgent = (name, pos, items, role) => {{
+                const ag = {{
+                    name,
+                    prompter: {{ profile: {{ guild_role: role }} }},
+                    isIdle: () => false,
+                    actions: {{ currentActionLabel: 'action:work' }},
+                    bot: {{
+                        username: name,
+                        health: 20,
+                        food: 15,
+                        time: {{ timeOfDay: 4000 }},
+                        entity: {{ position: {{ ...pos, distanceTo: (o) => Math.hypot(pos.x - o.x, pos.y - o.y, pos.z - o.z) }} }},
+                        players: {{}},
+                        entities: {{}},
+                        inventory: {{
+                            items: () => items,
+                            slots: [],
+                            emptySlotCount: () => 20,
+                        }},
+                    }},
+                }};
+                ag.decision_engine = new DecisionEngine(ag);
+                ag.decision_engine.bot = ag.bot;
+                ag.guild_board = new GuildBoard(ag);
+                return ag;
+            }};
+
+            const agAnti = makeFakeAgent('Antigravity', {{ x: -5, y: 64, z: 210 }}, [{{ name: 'stone_pickaxe', count: 1 }}], 'Arquiteto');
+            const agAtlas = makeFakeAgent('Atlas', {{ x: 15, y: 14, z: 198 }}, [{{ name: 'iron_pickaxe', count: 1 }}, {{ name: 'iron_ingot', count: 6 }}], 'Ferreiro');
+            const agFlora = makeFakeAgent('Flora', {{ x: 10, y: 64, z: 218 }}, [{{ name: 'cooked_porkchop', count: 10 }}, {{ name: 'wheat_seeds', count: 8 }}], 'Agronoma');
+
+            // Atlas descobre veio de ferro e deposita escudos no bau
+            agAtlas.decision_engine.noteResourceHotspot('iron_ore', {{ x: 15, y: 14, z: 198 }}, 4);
+            agAtlas.decision_engine.recordChestSnapshot([{{ name: 'shield', count: 2 }}, {{ name: 'iron_pickaxe', count: 2 }}], {{ x: -3, y: 64, z: 221 }});
+            agAtlas.guild_board.claimTask('Forjar picaretas e escudos de ferro para o trio');
+            agAtlas.guild_board.postRadio('Deixei 2 escudos e 2 picaretas de ferro no baú para vocês!');
+
+            // Flora assume a horta comunitária
+            agFlora.guild_board.claimTask('Construir horta irrigada 5x5 a leste');
+            agFlora.guild_board.publishSnapshot(true);
+            agAnti.guild_board.publishSnapshot(true);
+
+            // Antigravity renderiza HUD -> deve enxergar Atlas + Flora, o rádio, o baú de Atlas e o hotspot de iron_ore!
+            const hud = agAnti.decision_engine.formatTacticalHUD();
+
+            console.log(JSON.stringify({{
+                alliesSeenByAnti: agAnti.guild_board.readActiveMembers(false).map(m => m.name),
+                syncedShieldInChest: agAnti.decision_engine.state.home_chest_contents.shield,
+                syncedHotspotX: agAnti.decision_engine.state.resource_hotspots.iron_ore?.x,
+                hudHasAtlas: hud.includes('Ally Atlas'),
+                hudHasFlora: hud.includes('Ally Flora'),
+                hudHasRadio: hud.includes('Deixei 2 escudos'),
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out.splitlines()[-1])
+
+        self.assertEqual(res["alliesSeenByAnti"], ["Atlas", "Flora"])
+        self.assertEqual(res["syncedShieldInChest"], 2)
+        self.assertEqual(res["syncedHotspotX"], 15)
+        self.assertTrue(res["hudHasAtlas"])
+        self.assertTrue(res["hudHasFlora"])
+        self.assertTrue(res["hudHasRadio"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1087,6 +1087,7 @@ export class DecisionEngine {
             this.state.home_chest_contents = summary;
         }
         this.scheduleSave();
+        this.agent?.guild_board?.publishSnapshot(true);
     }
 
     // --------------------------------------------------- System-1 Jev Turn Assessment
@@ -1262,6 +1263,7 @@ export class DecisionEngine {
     formatTacticalHUD() {
         const bot = this.bot;
         if (!bot?.entity?.position) return '';
+        this.agent?.guild_board?.syncSharedKnowledgeToEngine(this);
 
         const tod = bot.time?.timeOfDay ?? 0;
         const isNight = tod >= 12542 && tod <= 23458;
@@ -1431,6 +1433,10 @@ export class DecisionEngine {
             }
         }
         lines.push('- Engine Capabilities: `!craftRecipe` auto-crafts planks/sticks/table in 1 step; `!runPlan("cmd1 | cmd2 | cmd3")` chains up to 4 deterministic commands in a single turn.');
+        const guildHud = this.agent?.guild_board?.formatGuildHUD(bot.entity.position) || '';
+        if (guildHud) {
+            lines.push(guildHud);
+        }
         return lines.join('\n');
     }
 }

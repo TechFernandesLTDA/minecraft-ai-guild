@@ -23,8 +23,10 @@ const botToNav = new WeakMap();
 
 export function isAdaptiveMoveEnabled() {
     if (process.env.MINDCRAFT_ADAPTIVE_MOVE === '1') return true;
-    if (process.argv.includes('Antigravity') && existsSync(path.resolve('./bots/Antigravity/.adaptive_move'))) {
-        return true;
+    for (const arg of process.argv) {
+        if (/^[A-Za-z0-9_]{2,20}$/.test(arg) && existsSync(path.resolve(`./bots/${arg}/.adaptive_move`))) {
+            return true;
+        }
     }
     return false;
 }
@@ -661,8 +663,9 @@ export class AdaptiveNavigator {
             return 1000;
         }
         total = Math.min(80, total);
-        // Melhoria #16a (PIANO Social Awareness / BioShock Frustum Avoidance):
-        // Penaliza pisar diretamente no cone frontal de mira/construção (30 graus, <= 4m) do parceiro humano!
+        // Melhoria #16a (PIANO Social Awareness / BioShock Frustum Avoidance + Anti-Colisão de Aliados):
+        // Penaliza pisar diretamente no cone frontal de mira/construção (30 graus, <= 4m) de humanos
+        // e evita empurrar outro agente aliado parado na mesma estação (< 1.3m)!
         let sightlinePenalty = 0;
         for (const [uname, pl] of Object.entries(this.bot?.players || {})) {
             if (uname === this.bot?.username || !pl?.entity?.position) continue;
@@ -670,6 +673,9 @@ export class AdaptiveNavigator {
             const dx = pos.x - ep.x;
             const dz = pos.z - ep.z;
             const distH = Math.hypot(dx, dz);
+            if (distH < 1.25 && Math.abs(pos.y - ep.y) <= 1.5) {
+                sightlinePenalty = Math.max(sightlinePenalty, 22);
+            }
             if (distH > 0.3 && distH <= 4.0 && Math.abs(pos.y - ep.y) <= 2) {
                 const lookX = -Math.sin(pl.entity.yaw || 0);
                 const lookZ = -Math.cos(pl.entity.yaw || 0);
