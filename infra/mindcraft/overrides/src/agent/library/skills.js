@@ -1551,6 +1551,48 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
 
     const nav = getAdaptiveNav(bot);
     if (nav) {
+        // Travessia Indoor <-> Outdoor: impede que GoalNear(baú/fornalha/cama, 2..4) pare do lado de fora da parede!
+        const botPos = bot.entity?.position;
+        const destVec = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
+        if (botPos) {
+            const botInside = nav.isProtectedHomeBlock(botPos);
+            const destInside = nav.isProtectedHomeBlock(destVec);
+            const zone = nav._worldMem()?.protected_zones?.[0];
+            if (zone && !botInside && destInside && Math.floor(y) <= zone.yMin + 3) {
+                const doorX = zone.xMin + 2;
+                const doorY = zone.yMin + 1;
+                const doorZ = zone.zMin;
+                const doorCheck = startDoorInterval(bot);
+                try {
+                    if (botPos.distanceTo(new Vec3(doorX, doorY, doorZ - 1)) > 2.2) {
+                        await nav.navigateWaypoints(bot, doorX, doorY, doorZ - 1, 1);
+                    }
+                    const dBlk = bot.blockAt(new Vec3(doorX, doorY, doorZ));
+                    if (dBlk && dBlk.name.includes('door') && !dBlk._properties?.open) {
+                        try { await bot.activateBlock(dBlk); await new Promise(r => setTimeout(r, 180)); } catch {}
+                    }
+                    await nav.navigateWaypoints(bot, doorX, doorY, doorZ + 2, 1);
+                } finally {
+                    clearInterval(doorCheck);
+                }
+            } else if (zone && botInside && !destInside && Math.floor(botPos.y) <= zone.yMin + 3) {
+                const doorX = zone.xMin + 2;
+                const doorY = zone.yMin + 1;
+                const doorZ = zone.zMin;
+                const doorCheck = startDoorInterval(bot);
+                try {
+                    await nav.navigateWaypoints(bot, doorX, doorY, doorZ + 1, 1);
+                    const dBlk = bot.blockAt(new Vec3(doorX, doorY, doorZ));
+                    if (dBlk && dBlk.name.includes('door') && !dBlk._properties?.open) {
+                        try { await bot.activateBlock(dBlk); await new Promise(r => setTimeout(r, 180)); } catch {}
+                    }
+                    await nav.navigateWaypoints(bot, doorX, doorY, doorZ - 2, 1);
+                } finally {
+                    clearInterval(doorCheck);
+                }
+            }
+        }
+
         const doorCheckInterval = startDoorInterval(bot);
         let reached = false;
         try {
@@ -1951,12 +1993,30 @@ export async function goToBed(bot) {
         return false;
     }
     let loc = beds[0];
-    await goToPosition(bot, loc.x, loc.y, loc.z);
+    await goToPosition(bot, loc.x, loc.y, loc.z, 1);
     const bed = bot.blockAt(loc);
-    await bot.sleep(bed);
+    if (!bed || !bed.name.includes('bed')) {
+        log(bot, `Bed at ${loc} is no longer available.`);
+        return false;
+    }
+    let sleepTimer = null;
+    try {
+        await Promise.race([
+            bot.sleep(bed),
+            new Promise((_, reject) => {
+                sleepTimer = setTimeout(() => reject(new Error('SleepTimeout')), 8000);
+            }),
+        ]);
+    } catch (err) {
+        log(bot, `Could not sleep right now (${err?.message || err}).`);
+        return false;
+    } finally {
+        if (sleepTimer) clearTimeout(sleepTimer);
+    }
     log(bot, `You are in bed.`);
     bot.modes.pause('unstuck');
-    while (bot.isSleeping) {
+    const wakeStart = Date.now();
+    while (bot.isSleeping && Date.now() - wakeStart < 15000) {
         await new Promise(resolve => setTimeout(resolve, 500));
     }
     log(bot, `You have woken up.`);
