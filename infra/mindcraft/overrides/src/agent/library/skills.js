@@ -268,6 +268,14 @@ export async function smeltItem(bot, itemName, num=1) {
     // fuel the furnace
     if (!furnace.fuelItem()) {
         let fuel = mc.getSmeltingFuel(bot);
+        if (isAdaptiveMoveEnabled() && bot.inventory) {
+            // Escolhe um combustível cujo estoque realmente cubra `put_fuel` (evita falhar com 1 oak_planks solto tendo 36 acacia_planks!)
+            const candidates = bot.inventory.items().filter(it => mc.getFuelSmeltOutput(it.name) > 0);
+            const sufficient = candidates.find(it => it.count >= Math.ceil(num / mc.getFuelSmeltOutput(it.name)));
+            if (sufficient) {
+                fuel = sufficient;
+            }
+        }
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
             if (placedFurnace)
@@ -2991,7 +2999,7 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
     const secondY = oy + 4; // 68
     const roofY = secondY + 3; // 71
     const ladderX = ox + 1; // -5
-    const ladderZ = oz + l - 2; // 220
+    const ladderZ = oz + l - 3; // 220 (livre na frente da crafting_table z=221!)
 
     const nav = getAdaptiveNav(bot);
     const dec = getDecisionEngine(bot);
@@ -3117,8 +3125,18 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         inv = world.getInventoryCounts(bot);
     }
 
-    // 2. Abre escotilha (-5, 67, 220) e instala as 4 ladders encostadas na parede oeste (-6, y, 220)
+    // 2. Repara eventuais frestas no teto/parede oeste do 1º andar antes de instalar a escada em (-5, 64..67, 220)
     await goToPosition(bot, ladderX + 1, oy, ladderZ, 1);
+    for (const patchPos of [new Vec3(ox, oy, oz + 2), new Vec3(ladderX, oy + 3, oz + l - 2)]) {
+        const pb = bot.blockAt(patchPos);
+        if (pb && emptyNames.has(pb.name)) {
+            const pMat = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_planks') && world.getInventoryCounts(bot)[k] > 0);
+            if (pMat) {
+                try { await placeBlock(bot, pMat, patchPos.x, patchPos.y, patchPos.z); } catch {}
+            }
+        }
+    }
+
     const hatchPos = new Vec3(ladderX, oy + 3, ladderZ);
     const hatchBlk = bot.blockAt(hatchPos);
     if (hatchBlk && hatchBlk.boundingBox === 'block' && hatchBlk.name !== 'ladder') {
@@ -3129,16 +3147,20 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
     for (let ly = oy; ly <= oy + 3; ly++) {
         const lp = new Vec3(ladderX, ly, ladderZ);
         if (bot.blockAt(lp)?.name === 'ladder') continue;
+        if ((world.getInventoryCounts(bot).ladder || 0) <= 0) {
+            try { await craftRecipe(bot, 'ladder', 2); } catch {}
+        }
         if ((world.getInventoryCounts(bot).ladder || 0) <= 0) break;
         if (await placeBlock(bot, 'ladder', lp.x, lp.y, lp.z, 'west')) {
             laddersPlaced++;
         }
     }
 
-    // 3. Sobe pela escada até o 2º andar (Y = 68)
+    // 3. Sobe pela escada até o 2º andar (Y = 68), com fallback seguro de pillar interno se necessário
+    let tempPillarPositions = [];
     const climbLadderToSecondFloor = async () => {
         if (bot.entity.position.y >= secondY - 0.15) return true;
-        for (let attempt = 0; attempt < 3; attempt++) {
+        for (let attempt = 0; attempt < 2; attempt++) {
             bot.pathfinder.stop();
             bot.clearControlStates();
             try {
@@ -3146,27 +3168,54 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
                 bot.pathfinder.setMovements(mv);
                 await bot.pathfinder.goto(new pf.goals.GoalBlock(ladderX, oy, ladderZ));
             } catch {
-                await goToPosition(bot, ladderX, oy, ladderZ, 0.6);
+                await goToPosition(bot, ladderX, oy, ladderZ, 0.5);
             }
-            // Olha para a parede oeste (-6) e segura forward + jump para escalar a ladder
+            // Encosta na ladder (-5, y, 220) olhando oeste (-6) e segura jump + forward
             await bot.lookAt(new Vec3(ox + 0.2, oy + 2.5, ladderZ + 0.5), true);
             bot.setControlState('forward', true);
             bot.setControlState('jump', true);
             const t0 = Date.now();
-            while (Date.now() - t0 < 4500 && bot.entity.position.y < secondY + 0.05) {
+            while (Date.now() - t0 < 4200 && bot.entity.position.y < secondY + 0.05) {
                 await new Promise(r => setTimeout(r, 80));
             }
             bot.clearControlStates();
             if (bot.entity.position.y >= secondY - 0.1) {
-                // Sai da escotilha para o piso sólido (-4, 68, 219)
                 await bot.lookAt(new Vec3(ox + 2.5, secondY + 1.0, oz + 2.5), true);
                 bot.setControlState('forward', true);
-                await new Promise(r => setTimeout(r, 420));
+                await new Promise(r => setTimeout(r, 450));
                 bot.clearControlStates();
                 if (bot.entity.position.y >= secondY - 0.1) return true;
             }
         }
-        return bot.entity.position.y >= secondY - 0.1;
+        // Fallback determinístico: abre temporariamente (-4, 67, 219), faz pillar de 4 blocos, sobe e fecha (-4, 67, 219)!
+        const liftX = ox + 2; // -4
+        const liftZ = oz + 2; // 219
+        await goToPosition(bot, liftX, oy, liftZ, 0.5);
+        const ceilBlk = bot.blockAt(new Vec3(liftX, oy + 3, liftZ));
+        if (ceilBlk && ceilBlk.boundingBox === 'block') {
+            await breakBlockAt(bot, liftX, oy + 3, liftZ);
+        }
+        await adaptivePillarUp(bot, 4);
+        for (let py = oy; py <= oy + 2; py++) {
+            tempPillarPositions.push(new Vec3(liftX, py, liftZ));
+        }
+        if (bot.entity.position.y >= secondY - 0.1) {
+            // Garante que (-4, 67, 219) na laje do 2º andar seja de tábua!
+            const underLift = bot.blockAt(new Vec3(liftX, oy + 3, liftZ));
+            const pMat = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_planks') && world.getInventoryCounts(bot)[k] > 0);
+            if (underLift && underLift.name === 'dirt' && pMat) {
+                await bot.lookAt(new Vec3(liftX + 1.5, secondY + 1, liftZ + 0.5), true);
+                bot.setControlState('forward', true);
+                await new Promise(r => setTimeout(r, 380));
+                bot.clearControlStates();
+                try {
+                    await breakBlockAt(bot, liftX, oy + 3, liftZ);
+                    await placeBlock(bot, pMat, liftX, oy + 3, liftZ);
+                } catch {}
+            }
+            return true;
+        }
+        return false;
     };
 
     const reachedTop = await climbLadderToSecondFloor();
@@ -3375,6 +3424,13 @@ export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6
         bot,
         `Second floor 100% COMPLETE at (${ox}, ${secondY}, ${oz}): 4-block ladder access installed, all 52 wall blocks & 36 roof blocks built, ${totalWindowsNow}/8 glass windows installed, ${torchesUpper} interior torch(es) lit, and ${finalBeds}/2 beds ready upstairs!`
     );
+    if (tempPillarPositions.length > 0) {
+        await ensureOnFirstFloor();
+        for (const tp of tempPillarPositions) {
+            try { await breakBlockAt(bot, tp.x, tp.y, tp.z); } catch {}
+        }
+        await pickupNearbyItems(bot);
+    }
     return true;
 }
 
