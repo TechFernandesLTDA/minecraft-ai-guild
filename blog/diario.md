@@ -55,8 +55,9 @@ comandos (58,6 vs 35,0; IC95% da diferença [+9,6; +39,7]).
   - **3º Andar — Mirante Panorâmico (`Y=72..75`)**: `19/19` guarda-corpo, `4` colunas, `19/19` pérgola aérea e `4/4` tochas acesas;
   - **Piscina Leste (`1..5, 63, 217..222`)**: bacia revestida em pedra e **`12/12` células de água cristalina** (após minerar `iron_ore` em `(15, 14, 198)`, fundir `3 iron_ingot` e craftar `bucket`);
   - **Cercado do Quintal (`-9..7, 213..224`)**: **100% concluído (`54/54` postes e portão duplo frontal `2/2`)**, com **`2/2` portas frontais** da casa instaladas.
-- **Expansão Multi-Agente — Guilda Cooperativa de 3 Agentes (`3d5e7f6`, 07/12/2026 19:33)**:
-  - Criadas duas novas personalidades completas com capacidades superiores (`Atlas` — Mestre Minerador, Ferreiro Metalurgista & Guardião; `Flora` — Agrônoma, Nutricionista & Exploradora) atuando em paralelo real com `Antigravity` (Arquiteto-Coordenador) via `GuildBoard` lock-free (`guild_member_<Name>.json` + `guild_radio.jsonl`), fusão automática de baús/hotspots AMEP, anti-colisão social no A\*, guardião *anti-chatterbox deadlock* em `conversation.js` e skills coletivas (`!teamChat`, `!claimGuildTask`, `!shareWithAlly`, `!forgeTeamGear`, `!buildCommunityFarm`, `!buildGuildPlaza`), validadas por `20/20` testes em `make test` e em operação viva no mundo `AI World` (`26.3`).
+- **Expansão Multi-Agente — Guilda Cooperativa de 5 Agentes (`3d5e7f6`, `abc1d4d`, 07/12/2026 19:45)**:
+  - Criadas quatro novas personalidades completas com capacidades superiores complementares a `Antigravity` (Arquiteto-Coordenador): `Atlas` (Mestre Minerador, Ferreiro Metalurgista & Guardião), `Flora` (Agrônoma, Nutricionista & Exploradora), `Orion` (Patrulheiro-Sentinela, Cartógrafo Tático & Guarda-Costas com `!patrolAndLightPerimeter`) e `Iris` (Artesã-Mestre, Vidreira, Bibliotecária & Quartermaster do Conforto com `!craftGuildComfortAndBeds(5)`).
+  - Coordenação paralela via `GuildBoard` lock-free (`guild_member_<Name>.json` + `guild_radio.jsonl`), fusão automática de baús/hotspots AMEP, anti-colisão social no A\*, guardião *anti-chatterbox deadlock* em `conversation.js` e skills coletivas (`!teamChat`, `!claimGuildTask`, `!shareWithAlly`, `!forgeTeamGear`, `!buildCommunityFarm`, `!buildGuildPlaza`, `!patrolAndLightPerimeter`, `!craftGuildComfortAndBeds`), validadas por `20/20` testes em `make test`.
 
 ## como usar
 
