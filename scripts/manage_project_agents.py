@@ -33,42 +33,18 @@ EPHEMERAL_TURN_RE = re.compile(
 
 
 def _discover_ls_credentials() -> tuple[str, str]:
-    """Lê `ANTIGRAVITY_LS_ADDRESS` e `ANTIGRAVITY_CSRF_TOKEN` do ambiente,
-    ou descobre automaticamente do processo `language_server` local do usuário no macOS.
+    """Lê `ANTIGRAVITY_LS_ADDRESS` e `ANTIGRAVITY_CSRF_TOKEN` injetados pelo Antigravity
+    nos comandos executados pelo agente (conforme skill oficial `conversations`).
     """
     addr = (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or "").strip()
     csrf = (os.environ.get("ANTIGRAVITY_CSRF_TOKEN") or "").strip()
-    if addr and csrf:
-        return addr, csrf
-
-    try:
-        ps_out = subprocess.check_output(["ps", "auxww"], text=True, stderr=subprocess.DEVNULL)
-        for line in ps_out.splitlines():
-            if "csrf_token" in line and ("language_server" in line or "antigravity" in line.lower()):
-                m_tok = re.search(r"--csrf_token[=\s]+([A-Za-z0-9_\-]+)", line)
-                if m_tok and not csrf:
-                    csrf = m_tok.group(1)
-                    pid = line.split()[1]
-                    lsof_out = subprocess.check_output(
-                        ["lsof", "-Pan", "-p", pid, "-iTCP", "-sTCP:LISTEN"],
-                        text=True,
-                        stderr=subprocess.DEVNULL,
-                    )
-                    ports = re.findall(r"(?:127\.0\.0\.1|localhost|\*):(\d+)", lsof_out)
-                    for pt in ports:
-                        candidate = f"127.0.0.1:{pt}"
-                        try:
-                            _rpc(candidate, csrf, "ListConversations", {"pageSize": 1})
-                            return candidate, csrf
-                        except Exception:
-                            continue
-    except Exception:
-        pass
-
     if not addr or not csrf:
         raise SystemExit(
-            "ERRO: Não foi possível localizar ANTIGRAVITY_LS_ADDRESS / ANTIGRAVITY_CSRF_TOKEN.\n"
-            "Execute este comando diretamente no terminal integrado do Antigravity IDE: `make agents-clean`."
+            "ERRO: ANTIGRAVITY_LS_ADDRESS e ANTIGRAVITY_CSRF_TOKEN só são injetados nos comandos "
+            "executados pelo próprio agente dentro do Antigravity (não em terminais externos do macOS).\n"
+            "Para permitir que o agente execute `make agents-clean`, libere `localhost` em "
+            "Settings -> Project Settings -> Permission Grants (ou desative temporariamente o Sandbox Mode do projeto) "
+            "e peça ao agente para rodar `make agents-clean`."
         )
     return addr, csrf
 
