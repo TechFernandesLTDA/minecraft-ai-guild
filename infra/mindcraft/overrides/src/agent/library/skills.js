@@ -706,8 +706,26 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         return false;
     };
 
+    const isWoodLog = isAdaptiveMoveEnabled() && blockType.endsWith('_log');
+    const isGroundedLog = (pos) => {
+        if (!pos) return false;
+        for (let dy = 1; dy <= 5; dy++) {
+            let anyLogAtLevel = false;
+            for (const [dx, dz] of [[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+                const b = bot.blockAt(pos.offset(dx, -dy, dz));
+                if (!b) continue;
+                if (['grass_block', 'dirt', 'podzol', 'coarse_dirt', 'rooted_dirt', 'stone', 'sand'].includes(b.name)) {
+                    return true;
+                }
+                if (b.name?.endsWith('_log')) anyLogAtLevel = true;
+            }
+            if (!anyLogAtLevel) return false;
+        }
+        return true;
+    };
+
     for (let i=0; i<num; i++) {
-        const maxCandidates = (motorFix && blockType === 'clay') ? 24 : 1;
+        const maxCandidates = (motorFix && (blockType === 'clay' || isWoodLog)) ? 24 : 1;
         let skippedBuried = false;
         let blocks = world.getNearestBlocksWhere(bot, block => {
             if (!blocktypes.includes(block.name)) {
@@ -740,6 +758,17 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             
             return movements.safeToBreak(block) || unsafeBlocks.includes(block.name);
         }, 64, maxCandidates);
+
+        if (isWoodLog && blocks.length > 1) {
+            // Prioriza árvores enraizadas ao alcance do chão para não travar mirando galhos órfãos no céu
+            const grounded = blocks.filter(b => isGroundedLog(b.position));
+            if (grounded.length > 0) blocks = grounded;
+            blocks.sort((a, b) => {
+                const da = bot.entity.position.distanceTo(a.position) + Math.max(0, a.position.y - bot.entity.position.y - 3) * 6;
+                const db = bot.entity.position.distanceTo(b.position) + Math.max(0, b.position.y - bot.entity.position.y - 3) * 6;
+                return da - db;
+            });
+        }
 
         if (motorFix && blockType === 'clay' && blocks.length > 1) {
             blocks.sort((a, b) => {
@@ -813,8 +842,14 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 }
                 success = true;
             }
-            if (success)
+            if (success) {
                 collected++;
+                if (isWoodLog && block?.position) {
+                    // Silvicultura Limpa: ao abater uma árvore, remove também os galhos/troncos superiores conectados para NUNCA deixar folhas voando!
+                    const extraLogs = await _fellRemainingCanopyLogs(bot, block.position);
+                    collected += extraLogs;
+                }
+            }
             await autoLight(bot);
         }
         catch (err) {
@@ -1111,6 +1146,9 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             log(bot, `Failed to place ${blockType} at ${target_dest}.`);
             return false;
         }
+    }
+    if (isAdaptiveMoveEnabled() && item_name === 'chest') {
+        return await placeAlignedChest(bot, target_dest.x, target_dest.y, target_dest.z, null);
     }
     if (!dont_move_for.includes(item_name) && (pos.distanceTo(targetBlock.position) < 1.1 || pos_above.distanceTo(targetBlock.position) < 1.1)) {
         // too close
@@ -1417,7 +1455,13 @@ export async function putInChest(bot, itemName, num=-1) {
         return true;
     }
 
-    const chests = _findNearbyChests(bot, 24, 6);
+    const itemCategory = classifyStorageCategory(itemName);
+    if (itemCategory === 'JUNK') {
+        log(bot, `${itemName} is classified as junk/clutter; discarding instead of wasting chest slots.`);
+        return await discard(bot, itemName, num);
+    }
+
+    const chests = _findNearbyChests(bot, 26, 8);
     if (chests.length === 0) {
         log(bot, `Could not find a chest nearby.`);
         return false;
@@ -1430,14 +1474,25 @@ export async function putInChest(bot, itemName, num=-1) {
     }
     const dec = getDecisionEngine(bot);
     const chestsByPos = dec?.state?.chests_by_pos || {};
-    chests.sort((a, b) => {
-        const ka = `${a.position.x},${a.position.y},${a.position.z}`;
-        const kb = `${b.position.x},${b.position.y},${b.position.z}`;
-        const hasA = (chestsByPos[ka]?.items?.[itemName] || 0) > 0 ? 1 : 0;
-        const hasB = (chestsByPos[kb]?.items?.[itemName] || 0) > 0 ? 1 : 0;
-        if (hasA !== hasB) return hasB - hasA;
-        return bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position);
-    });
+    const scoreChestForDeposit = (c) => {
+        const k = `${c.position.x},${c.position.y},${c.position.z}`;
+        let score = 0;
+        const stationCat = getCanonicalStationCategoryForPos(c.position);
+        if (stationCat === itemCategory) score += 45;
+        else if (stationCat && stationCat !== itemCategory) score -= 20;
+        const knownItems = chestsByPos[k]?.items || {};
+        if ((knownItems[itemName] || 0) > 0) score += 30; // consolida stack parcial existente!
+        let sameCatCount = 0;
+        for (const [ik, icnt] of Object.entries(knownItems)) {
+            if (icnt > 0 && classifyStorageCategory(ik) === itemCategory) sameCatCount++;
+        }
+        score += Math.min(18, sameCatCount * 3);
+        const cType = c.getProperties?.()?.type;
+        if (cType === 'left' || cType === 'right') score += 16; // prefere Baú Duplo real de 54 slots!
+        score -= (bot.entity?.position?.distanceTo(c.position) || 0) * 0.5;
+        return score;
+    };
+    chests.sort((a, b) => scoreChestForDeposit(b) - scoreChestForDeposit(a));
 
     let remaining = num === -1 ? totalInBag : Math.min(num, totalInBag);
     let depositedTotal = 0;
@@ -4756,9 +4811,9 @@ export async function forgeTeamGear(agent) {
     const bot = agent.bot;
     const dec = getDecisionEngine(bot);
     const chestMap = dec?.state?.home_chest_contents || {};
-    for (const k of ['raw_iron', 'iron_ingot', 'coal', 'charcoal', 'stick', 'acacia_planks', 'oak_planks']) {
-        if ((chestMap[k] || 0) > 0 && k !== 'iron_pickaxe' && k !== 'iron_sword' && k !== 'shield') {
-            try { await takeFromChest(bot, k, Math.min(chestMap[k], 24)); } catch {}
+    for (const k of ['diamond', 'raw_iron', 'iron_ingot', 'coal', 'charcoal', 'stick', 'acacia_planks', 'oak_planks']) {
+        if ((chestMap[k] || 0) > 0) {
+            try { await takeFromChest(bot, k, Math.min(chestMap[k], 28)); } catch {}
         }
     }
 
@@ -4775,8 +4830,8 @@ export async function forgeTeamGear(agent) {
         inv = world.getInventoryCounts(bot);
     }
 
-    if ((inv.iron_ingot || 0) <= 0) {
-        log(bot, `No iron_ingot or raw_iron available yet to forge team gear. Mine iron_ore underground (!mineStaircase(8) then !collectBlocks("iron_ore", 6)) and run !forgeTeamGear again!`);
+    if ((inv.iron_ingot || 0) <= 0 && (inv.diamond || 0) < 2) {
+        log(bot, `No iron_ingot, raw_iron or diamond available yet to forge team gear. Run !mineResourcesExpedition(10) to extract iron_ore/diamond_ore and run !forgeTeamGear again!`);
         return false;
     }
 
@@ -4790,7 +4845,7 @@ export async function forgeTeamGear(agent) {
     }
 
     const members = agent.guild_board?.readActiveMembers(true) || [];
-    const teamSize = Math.max(3, members.length);
+    const teamSize = Math.max(5, members.length);
     const chestNow = dec?.state?.home_chest_contents || {};
 
     const countAcrossGuild = (itemKey) => {
@@ -4798,23 +4853,46 @@ export async function forgeTeamGear(agent) {
         for (const m of members) {
             if (m.name === agent.name) continue;
             const gb = m.gear_and_bag || {};
-            if (itemKey === 'iron_pickaxe' && gb.pick === 'iron_pickaxe') total++;
-            if (itemKey === 'iron_sword' && gb.sword === 'iron_sword') total++;
+            if (itemKey === 'iron_pickaxe' && (gb.pick === 'iron_pickaxe' || gb.pick === 'diamond_pickaxe')) total++;
+            if (itemKey === 'iron_sword' && (gb.sword === 'iron_sword' || gb.sword === 'diamond_sword')) total++;
             if (itemKey === 'shield' && gb.has_shield) total++;
+            if (itemKey.startsWith('iron_') && ['helmet', 'chestplate', 'leggings', 'boots'].some(s => itemKey.endsWith(s))) {
+                // Estima distribuição proporcional quando aliados já vestem set completo 4/4
+                if ((gb.armor_pieces || 0) >= 4) total++;
+            }
         }
         return total;
     };
 
     const forged = [];
+    // Se já houver diamantes, evolui para a Era do Diamante!
+    const diamondTargets = [
+        { item: 'diamond_pickaxe', cost: 3, desired: teamSize },
+        { item: 'diamond_sword', cost: 2, desired: teamSize },
+        { item: 'diamond_chestplate', cost: 8, desired: teamSize },
+        { item: 'diamond_helmet', cost: 5, desired: teamSize },
+        { item: 'diamond_leggings', cost: 7, desired: teamSize },
+        { item: 'diamond_boots', cost: 4, desired: teamSize },
+    ];
+    for (const dt of diamondTargets) {
+        while ((world.getInventoryCounts(bot).diamond || 0) >= dt.cost && ((world.getInventoryCounts(bot)[dt.item] || 0) + (chestNow[dt.item] || 0)) < dt.desired) {
+            const ok = await craftRecipe(bot, dt.item, 1);
+            if (!ok) break;
+            forged.push(dt.item);
+        }
+    }
+
     const priorityTargets = [
         { item: 'shield', cost: 1, desired: teamSize },
-        { item: 'iron_sword', cost: 2, desired: teamSize },
         { item: 'iron_pickaxe', cost: 3, desired: teamSize },
+        { item: 'iron_sword', cost: 2, desired: teamSize },
         { item: 'bucket', cost: 3, desired: 2 },
+        { item: 'shears', cost: 2, desired: 2 },
         { item: 'iron_chestplate', cost: 8, desired: teamSize },
-        { item: 'iron_helmet', cost: 5, desired: teamSize },
         { item: 'iron_leggings', cost: 7, desired: teamSize },
+        { item: 'iron_helmet', cost: 5, desired: teamSize },
         { item: 'iron_boots', cost: 4, desired: teamSize },
+        { item: 'iron_axe', cost: 3, desired: 3 },
     ];
 
     for (const tgt of priorityTargets) {
@@ -4831,7 +4909,11 @@ export async function forgeTeamGear(agent) {
 
     const depositedForAllies = [];
     const curBag = world.getInventoryCounts(bot);
-    for (const gearKey of ['iron_pickaxe', 'iron_sword', 'shield', 'bucket', 'iron_chestplate', 'iron_helmet', 'iron_leggings', 'iron_boots']) {
+    for (const gearKey of [
+        'diamond_pickaxe', 'diamond_sword', 'diamond_chestplate', 'diamond_helmet', 'diamond_leggings', 'diamond_boots',
+        'iron_pickaxe', 'iron_sword', 'iron_axe', 'shield', 'bucket', 'shears',
+        'iron_chestplate', 'iron_leggings', 'iron_helmet', 'iron_boots',
+    ]) {
         const keepSelf = gearKey === 'shield' && bot.inventory.slots[45] ? 0 : 1;
         const extra = (curBag[gearKey] || 0) - keepSelf;
         if (extra > 0) {
@@ -5462,4 +5544,1095 @@ export async function buildWatchtower(bot, tx = -11, ty = 64, tz = 211) {
         `Fortified Stone Watchtower at (${tx}, ${baseY + 1}, ${tz}) COMPLETE: placed ${placed} structural/battlement blocks and ${ladders}/4 climbing ladders!`
     );
     return placed + ladders > 0;
+}
+
+// ============================================================================
+// CONHECIMENTO AVANÇADO DO MINECRAFT: BAÚS DUPLOS (54 SLOTS), CATEGORIZAÇÃO
+// TEMÁTICA, SILVICULTURA LIMPA (ZERO FOLHAS VOANDO) & EXPEDIÇÕES DE EVOLUÇÃO
+// ============================================================================
+
+export const GUILD_DOUBLE_CHEST_STATIONS = [
+    {
+        id: 'PLAZA_NORTH_ORES',
+        category: 'ORES_AND_STONE',
+        label: 'Minerais, Metais & Pedras (Praca Norte)',
+        facing: 'south',
+        halves: [{ x: -3, y: 64, z: 207 }, { x: -2, y: 64, z: 207 }],
+    },
+    {
+        id: 'PLAZA_EAST_GEAR',
+        category: 'GEAR_AND_DEFENSE',
+        label: 'Arsenal, Armaduras & Ferramentas (Praca Leste)',
+        facing: 'west',
+        halves: [{ x: -2, y: 64, z: 209 }, { x: -2, y: 64, z: 210 }],
+    },
+    {
+        id: 'PLAZA_WEST_FOOD',
+        category: 'FOOD_AND_FARM',
+        label: 'Alimentos Assados & Agricultura (Praca Oeste)',
+        facing: 'east',
+        halves: [{ x: -6, y: 64, z: 209 }, { x: -6, y: 64, z: 210 }],
+    },
+    {
+        id: 'HOUSE_WEST_WOOD',
+        category: 'WOOD_AND_BUILD',
+        label: 'Madeiras, Vidros & Marcenaria (Mansao Oeste)',
+        facing: 'east',
+        halves: [{ x: -5, y: 64, z: 219 }, { x: -5, y: 64, z: 220 }],
+    },
+    {
+        id: 'HOUSE_SOUTH_RESERVE',
+        category: 'WOOD_AND_BUILD',
+        label: 'Construcao & Reserva Geral (Mansao Sul)',
+        facing: 'north',
+        halves: [{ x: -3, y: 64, z: 221 }, { x: -2, y: 64, z: 221 }],
+    },
+];
+
+const JUNK_ITEMS_SET = new Set([
+    'rotten_flesh', 'poisonous_potato', 'spider_eye', 'dead_bush',
+    'dandelion', 'poppy', 'azure_bluet', 'oxeye_daisy', 'cornflower',
+    'lily_of_the_valley', 'kelp', 'seagrass', 'fern', 'short_grass', 'tall_grass',
+]);
+
+const ORES_AND_STONE_SET = new Set([
+    'diamond', 'diamond_ore', 'deepslate_diamond_ore', 'emerald', 'emerald_ore',
+    'iron_ingot', 'raw_iron', 'iron_ore', 'deepslate_iron_ore', 'iron_block',
+    'gold_ingot', 'raw_gold', 'gold_ore', 'copper_ingot', 'raw_copper', 'copper_ore',
+    'coal', 'charcoal', 'coal_ore', 'lapis_lazuli', 'redstone', 'quartz',
+    'cobblestone', 'stone', 'stone_bricks', 'smooth_stone', 'cobbled_deepslate',
+    'andesite', 'diorite', 'granite', 'sand', 'sandstone', 'glass', 'glass_pane',
+    'clay_ball', 'clay', 'brick', 'bricks', 'flint', 'gravel', 'obsidian',
+]);
+
+const GEAR_EXACT_SET = new Set([
+    'shield', 'bow', 'crossbow', 'arrow', 'spectral_arrow', 'torch', 'lantern',
+    'bucket', 'water_bucket', 'lava_bucket', 'shears', 'flint_and_steel',
+    'compass', 'clock', 'lead', 'saddle',
+]);
+
+const FOOD_AND_FARM_SET = new Set([
+    'bread', 'apple', 'golden_apple', 'golden_carrot', 'carrot', 'baked_potato', 'potato',
+    'beetroot', 'beetroot_soup', 'mushroom_stew', 'pumpkin', 'melon_slice', 'sweet_berries',
+    'beef', 'porkchop', 'mutton', 'chicken', 'rabbit', 'cod', 'salmon',
+    'wheat', 'wheat_seeds', 'beetroot_seeds', 'pumpkin_seeds', 'melon_seeds',
+    'bone', 'bone_meal', 'sugar_cane', 'sugar', 'egg', 'leather', 'feather', 'string', 'milk_bucket',
+]);
+
+export function classifyStorageCategory(itemName) {
+    if (!itemName) return 'WOOD_AND_BUILD';
+    const n = String(itemName).toLowerCase();
+    if (JUNK_ITEMS_SET.has(n) || n.endsWith('_button') || n.endsWith('_pressure_plate')) {
+        return 'JUNK';
+    }
+    if (ORES_AND_STONE_SET.has(n)) {
+        return 'ORES_AND_STONE';
+    }
+    if (
+        GEAR_EXACT_SET.has(n) ||
+        n.endsWith('_sword') || n.endsWith('_pickaxe') || n.endsWith('_axe') ||
+        n.endsWith('_shovel') || n.endsWith('_hoe') ||
+        n.endsWith('_helmet') || n.endsWith('_chestplate') ||
+        n.endsWith('_leggings') || n.endsWith('_boots') || n.endsWith('_bed')
+    ) {
+        return 'GEAR_AND_DEFENSE';
+    }
+    if (n.startsWith('cooked_') || FOOD_AND_FARM_SET.has(n) || n.endsWith('_wool')) {
+        return 'FOOD_AND_FARM';
+    }
+    return 'WOOD_AND_BUILD';
+}
+
+export function getCanonicalStationCategoryForPos(pos) {
+    if (!pos) return null;
+    for (const st of GUILD_DOUBLE_CHEST_STATIONS) {
+        if (st.halves.some(h => h.x === pos.x && h.y === pos.y && h.z === pos.z)) {
+            return st.category;
+        }
+    }
+    return null;
+}
+
+const FACING_VECTORS = {
+    north: { fdx: 0, fdz: -1, lookDx: 0, lookDz: 1 },
+    south: { fdx: 0, fdz: 1, lookDx: 0, lookDz: -1 },
+    east: { fdx: 1, fdz: 0, lookDx: -1, lookDz: 0 },
+    west: { fdx: -1, fdz: 0, lookDx: 1, lookDz: 0 },
+};
+
+function _chooseBestChestFacing(bot, x, y, z) {
+    // 1. Se for metade de uma Estação Canônica, usa o facing canônico da estação!
+    for (const st of GUILD_DOUBLE_CHEST_STATIONS) {
+        if (st.halves.some(h => h.x === x && h.y === y && h.z === z)) {
+            return st.facing;
+        }
+    }
+    // 2. Se houver um baú solteiro adjacente compatível, usa EXATAMENTE o mesmo facing dele para formar Baú Duplo (54 slots)!
+    for (const dx of [-1, 1]) {
+        const nb = bot.blockAt(new Vec3(x + dx, y, z));
+        if (nb?.name === 'chest') {
+            const props = nb.getProperties?.() || {};
+            if (props.type === 'single' && (props.facing === 'north' || props.facing === 'south')) {
+                return props.facing;
+            }
+        }
+    }
+    for (const dz of [-1, 1]) {
+        const nb = bot.blockAt(new Vec3(x, y, z + dz));
+        if (nb?.name === 'chest') {
+            const props = nb.getProperties?.() || {};
+            if (props.type === 'single' && (props.facing === 'east' || props.facing === 'west')) {
+                return props.facing;
+            }
+        }
+    }
+    // 3. Caso contrário, aponta a fechadura para um lado cardeal aberto (`air`) onde o jogador caminha
+    for (const [fName, fv] of Object.entries(FACING_VECTORS)) {
+        const frontBlk = bot.blockAt(new Vec3(x + fv.fdx, y, z + fv.fdz));
+        if (frontBlk && frontBlk.boundingBox === 'empty') {
+            return fName;
+        }
+    }
+    return 'south';
+}
+
+export async function placeAlignedChest(bot, x, y, z, desiredFacing = null) {
+    /**
+     * Coloca um `chest` em `(x, y, z)` com `facing` cardeal exato (`north|south|east|west`),
+     * `sneak = false` e `forceLook: 'ignore'` para que dois baús lado a lado SEMPRE se fundam
+     * em um Baú Duplo real de 54 slots (`type=left` + `type=right`) no Minecraft 1.13+ / 26.3!
+     **/
+    const dest = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
+    const facing = FACING_VECTORS[desiredFacing] ? desiredFacing : _chooseBestChestFacing(bot, dest.x, dest.y, dest.z);
+    const fv = FACING_VECTORS[facing];
+
+    let chestItem = bot.inventory.findInventoryItem('chest');
+    if (!chestItem) {
+        log(bot, `Don't have any chest in inventory to place at ${dest}.`);
+        return false;
+    }
+
+    const existing = bot.blockAt(dest);
+    if (existing?.name === 'chest') {
+        const ep = existing.getProperties?.() || {};
+        if (ep.facing === facing) {
+            return true;
+        }
+    } else if (existing && !['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass'].includes(existing.name)) {
+        // Se for uma tocha na Praça (ex.: -2,64,207), reloca depois
+        const wasTorch = existing.name === 'torch';
+        if (!(await breakBlockAt(bot, dest.x, dest.y, dest.z))) return false;
+        await new Promise(r => setTimeout(r, 150));
+        if (wasTorch) {
+            await pickupNearbyItems(bot);
+            const altTorch = dest.offset(0, 0, -1);
+            if (bot.blockAt(altTorch)?.name === 'air' && bot.blockAt(altTorch.offset(0, -1, 0))?.boundingBox === 'block') {
+                try { await placeBlock(bot, 'torch', altTorch.x, altTorch.y, altTorch.z, 'bottom'); } catch {}
+            }
+        }
+    }
+
+    // Garante 1 bloco livre em cima para a tampa do Baú Duplo nunca travar!
+    const above = bot.blockAt(dest.offset(0, 1, 0));
+    const nav = getAdaptiveNav(bot);
+    if (above && above.boundingBox === 'block' && !nav?.isProtectedHomeBlock(above.position)) {
+        try { await breakBlockAt(bot, dest.x, dest.y + 1, dest.z); } catch {}
+    }
+
+    let floorSupport = bot.blockAt(dest.offset(0, -1, 0));
+    if (!floorSupport || floorSupport.boundingBox !== 'block') {
+        const fillMat = ['cobblestone', 'acacia_planks', 'oak_planks', 'dirt'].find(m => (world.getInventoryCounts(bot)[m] || 0) > 0);
+        if (fillMat) {
+            try { await placeBlock(bot, fillMat, dest.x, dest.y - 1, dest.z); } catch {}
+            floorSupport = bot.blockAt(dest.offset(0, -1, 0));
+        }
+        if (!floorSupport || floorSupport.boundingBox !== 'block') {
+            log(bot, `Cannot place chest at ${dest}: no solid floor below.`);
+            return false;
+        }
+    }
+
+    // Posiciona o bot na frente do baú (entre 1.3m e 3.8m, sem pisar no próprio bloco dest)
+    const standCandidates = [
+        new Vec3(dest.x + fv.fdx * 2, dest.y, dest.z + fv.fdz * 2),
+        new Vec3(dest.x + fv.fdx, dest.y, dest.z + fv.fdz),
+    ];
+    const curDist = bot.entity.position.distanceTo(dest.offset(0.5, 0, 0.5));
+    if (curDist < 1.25 || curDist > 4.1) {
+        for (const sp of standCandidates) {
+            const sb = bot.blockAt(sp);
+            const sf = bot.blockAt(sp.offset(0, -1, 0));
+            if (sb && sb.boundingBox === 'empty' && sf && sf.boundingBox === 'block') {
+                try {
+                    await goToPosition(bot, sp.x, sp.y, sp.z, 1);
+                    break;
+                } catch {}
+            }
+        }
+    }
+    // Se ainda estiver muito em cima do bloco alvo, dá um passo para trás na direção da frente do baú
+    if (bot.entity.position.distanceTo(dest.offset(0.5, 0, 0.5)) < 1.15) {
+        const goal = new pf.goals.GoalNear(dest.x, dest.y, dest.z, 1);
+        bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
+        try { await bot.pathfinder.goto(new pf.goals.GoalInvert(goal)); } catch {}
+    }
+
+    chestItem = bot.inventory.findInventoryItem('chest');
+    if (!chestItem) return false;
+
+    try {
+        bot.setControlState?.('sneak', false);
+        await bot.equip(chestItem, 'hand');
+        const eyeOrigin = bot.entity.position.offset(0, 1.5, 0);
+        await bot.lookAt(eyeOrigin.offset(fv.lookDx * 12, -0.25, fv.lookDz * 12), true);
+        await new Promise(r => setTimeout(r, 90));
+        if (typeof bot._placeBlockWithOptions === 'function') {
+            await bot._placeBlockWithOptions(floorSupport, new Vec3(0, 1, 0), {
+                forceLook: 'ignore',
+                swingArm: 'right',
+            });
+        } else {
+            await bot.placeBlock(floorSupport, new Vec3(0, 1, 0));
+        }
+        await new Promise(r => setTimeout(r, 180));
+        const placed = bot.blockAt(dest);
+        const props = placed?.getProperties?.() || {};
+        const isDouble = props.type === 'left' || props.type === 'right';
+        log(
+            bot,
+            `Placed aligned chest at (${dest.x}, ${dest.y}, ${dest.z}) [facing=${props.facing || facing}, type=${props.type || 'single'}]${isDouble ? ' -> DOUBLE CHEST (54 slots) FORMED!' : '.'}`
+        );
+        return placed?.name === 'chest';
+    } catch (err) {
+        log(bot, `Failed to place aligned chest at ${dest}: ${err.message || err}`);
+        return false;
+    }
+}
+
+async function _climbAndClearCanopyCluster(bot, targetPositions) {
+    /**
+     * Ergue um andaime temporário seguro (`dirt` ou `cobblestone`), remove todos os troncos
+     * aéreos e folhas flutuantes em `targetPositions`, e DESMONTA 100% do andaime na descida!
+     **/
+    if (!targetPositions || targetPositions.length === 0) return { logsBroken: 0, leavesBroken: 0 };
+    const nav = getAdaptiveNav(bot);
+    const topY = Math.max(...targetPositions.map(p => p.y));
+    const avgX = Math.round(targetPositions.reduce((s, p) => s + p.x, 0) / targetPositions.length);
+    const avgZ = Math.round(targetPositions.reduce((s, p) => s + p.z, 0) / targetPositions.length);
+
+    // Encontra coluna segura no chão a <= 2m horizontal do centro da copa (sem água, lavoura, cerca ou baú)
+    let standBase = null;
+    const offsets = [[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[-2,0],[0,2],[0,-2]];
+    const baseSearchY = Math.round(bot.entity.position.y);
+    for (const [ox, oz] of offsets) {
+        const cx = avgX + ox;
+        const cz = avgZ + oz;
+        for (let y = baseSearchY + 3; y >= baseSearchY - 5; y--) {
+            const ground = bot.blockAt(new Vec3(cx, y, cz));
+            const foot = bot.blockAt(new Vec3(cx, y + 1, cz));
+            const head = bot.blockAt(new Vec3(cx, y + 2, cz));
+            if (!ground || ground.boundingBox !== 'block') continue;
+            if (['water', 'farmland', 'chest', 'furnace', 'crafting_table'].includes(ground.name)) break;
+            if (ground.name?.includes('fence') || ground.name?.includes('door') || ground.name?.includes('bed')) break;
+            if (nav?.isProtectedHomeBlock(ground.position) && (cx >= -6 && cx <= -1 && cz >= 217 && cz <= 222)) break;
+            if (foot && (foot.boundingBox === 'empty' || foot.name?.includes('leaves'))) {
+                if (head && (head.boundingBox === 'empty' || head.name?.includes('leaves'))) {
+                    standBase = new Vec3(cx, y + 1, cz);
+                    break;
+                }
+            }
+            break;
+        }
+        if (standBase) break;
+    }
+
+    if (!standBase) return { logsBroken: 0, leavesBroken: 0 };
+
+    try {
+        await goToPosition(bot, standBase.x, standBase.y, standBase.z, 1);
+    } catch {}
+
+    const scaffoldPlaced = [];
+    const neededClimb = Math.max(0, Math.min(6, topY - Math.floor(bot.entity.position.y) - 3));
+    if (neededClimb > 0 && bot.entity.position.distanceTo(standBase) <= 2.4) {
+        // Centraliza no bloco antes de subir o andaime temporário
+        try {
+            bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
+            await bot.pathfinder.goto(new pf.goals.GoalBlock(standBase.x, standBase.y, standBase.z));
+        } catch {}
+
+        for (let step = 0; step < neededClimb && !bot.interrupt_code; step++) {
+            const scafMat = ['dirt', 'cobblestone', 'andesite', 'diorite'].find(m => (world.getInventoryCounts(bot)[m] || 0) > 0);
+            if (!scafMat) break;
+            const scafItem = bot.inventory.findInventoryItem(scafMat);
+            if (!scafItem) break;
+
+            // Abre espaço em folhas logo acima da cabeça antes de pular
+            for (const dy of [2, 3]) {
+                const overhead = bot.blockAt(bot.entity.position.floored().offset(0, dy, 0));
+                if (overhead && (overhead.name?.includes('leaves') || overhead.name?.endsWith('_log'))) {
+                    try {
+                        await bot.tool.equipForBlock(overhead);
+                        await bot.dig(overhead, true);
+                    } catch {}
+                }
+            }
+
+            const footPos = bot.entity.position.floored();
+            const underBlk = bot.blockAt(footPos.offset(0, -1, 0));
+            if (!underBlk || underBlk.boundingBox !== 'block') break;
+
+            try {
+                await bot.equip(scafItem, 'hand');
+                await bot.lookAt(underBlk.position.offset(0.5, 1.0, 0.5), true);
+                bot.setControlState('jump', true);
+                let placedStep = false;
+                const tStart = Date.now();
+                while (Date.now() - tStart < 650) {
+                    if (bot.entity.position.y >= footPos.y + 1.08) {
+                        try {
+                            await bot.placeBlock(underBlk, new Vec3(0, 1, 0));
+                            placedStep = true;
+                        } catch {}
+                        break;
+                    }
+                    await new Promise(r => setTimeout(r, 25));
+                }
+                bot.setControlState('jump', false);
+                await new Promise(r => setTimeout(r, 140));
+                if (placedStep || bot.blockAt(footPos)?.boundingBox === 'block') {
+                    scaffoldPlaced.push(footPos.clone());
+                } else {
+                    break;
+                }
+            } catch {
+                bot.setControlState('jump', false);
+                break;
+            }
+        }
+    }
+
+    let logsBroken = 0;
+    let leavesBroken = 0;
+    try {
+        // 1. Quebra TODOS os troncos aéreos ao alcance primeiro (libera decaimento natural da copa inteira!)
+        const sortedTargets = [...targetPositions].sort((a, b) => {
+            const ba = bot.blockAt(a);
+            const bb = bot.blockAt(b);
+            const aLog = ba?.name?.endsWith('_log') ? 1 : 0;
+            const bLog = bb?.name?.endsWith('_log') ? 1 : 0;
+            if (aLog !== bLog) return bLog - aLog;
+            return bot.entity.position.offset(0, 1.5, 0).distanceTo(a) - bot.entity.position.offset(0, 1.5, 0).distanceTo(b);
+        });
+
+        const equipLeafBreaker = async () => {
+            const shears = bot.inventory.findInventoryItem('shears');
+            if (shears) { await bot.equip(shears, 'hand'); return; }
+            const sword = bot.inventory.items().find(it => it.name?.endsWith('_sword') || it.name?.endsWith('_hoe'));
+            if (sword) { await bot.equip(sword, 'hand'); return; }
+            const nonTool = bot.inventory.items().find(it => !it.name?.includes('pickaxe') && !it.name?.includes('shovel'));
+            if (nonTool) { await bot.equip(nonTool, 'hand'); } else { try { await bot.unequip('hand'); } catch {} }
+        };
+
+        for (const tp of sortedTargets) {
+            if (bot.interrupt_code) break;
+            const blk = bot.blockAt(tp);
+            if (!blk || blk.boundingBox === 'empty') continue;
+            const distEye = bot.entity.position.offset(0, 1.55, 0).distanceTo(tp.offset(0.5, 0.5, 0.5));
+            if (distEye > 4.75) continue;
+            if (blk.name?.endsWith('_log')) {
+                try {
+                    await bot.tool.equipForBlock(blk);
+                    await bot.dig(blk, true);
+                    logsBroken++;
+                } catch {}
+            } else if (blk.name?.includes('leaves') && leavesBroken < 26) {
+                try {
+                    await equipLeafBreaker();
+                    await bot.dig(blk, true);
+                    leavesBroken++;
+                } catch {}
+            }
+        }
+    } finally {
+        // 2. DESMONTA 100% do andaime temporário de cima para baixo!
+        for (let idx = scaffoldPlaced.length - 1; idx >= 0; idx--) {
+            const sp = scaffoldPlaced[idx];
+            const sb = bot.blockAt(sp);
+            if (sb && sb.boundingBox === 'block') {
+                try {
+                    await bot.tool.equipForBlock(sb);
+                    await bot.dig(sb, true);
+                    await new Promise(r => setTimeout(r, 120));
+                } catch {}
+            }
+        }
+    }
+
+    return { logsBroken, leavesBroken };
+}
+
+async function _fellRemainingCanopyLogs(bot, brokenLogPos) {
+    /**
+     * Chamado automaticamente após quebrar um `*_log` em `collectBlock`:
+     * remove todos os galhos/troncos superiores restantes daquela árvore (mesmo diagonais de acácia!)
+     * para que 100% das folhas decaiam naturalmente e NUNCA fiquem voando!
+     **/
+    if (!brokenLogPos) return 0;
+    const nav = getAdaptiveNav(bot);
+    const remainingLogs = [];
+    for (let dy = 0; dy <= 7; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+            for (let dz = -3; dz <= 3; dz++) {
+                const p = brokenLogPos.offset(dx, dy, dz);
+                if (nav?.isProtectedHomeBlock(p)) continue;
+                const b = bot.blockAt(p);
+                if (b && b.name?.endsWith('_log')) {
+                    remainingLogs.push(p);
+                }
+            }
+        }
+    }
+    if (remainingLogs.length === 0) return 0;
+
+    // Quebra primeiro os que já estão ao alcance direto do chão
+    let extra = 0;
+    const highOnes = [];
+    for (const lp of remainingLogs) {
+        const blk = bot.blockAt(lp);
+        if (!blk || !blk.name?.endsWith('_log')) continue;
+        const dist = bot.entity.position.offset(0, 1.55, 0).distanceTo(lp.offset(0.5, 0.5, 0.5));
+        if (dist <= 4.5) {
+            try {
+                await bot.tool.equipForBlock(blk);
+                await bot.dig(blk, true);
+                extra++;
+            } catch {
+                highOnes.push(lp);
+            }
+        } else {
+            highOnes.push(lp);
+        }
+    }
+
+    if (highOnes.length > 0 && !bot.interrupt_code) {
+        const res = await _climbAndClearCanopyCluster(bot, highOnes);
+        extra += res.logsBroken;
+    }
+    if (extra > 0) {
+        try { await pickupNearbyItems(bot); } catch {}
+    }
+    return extra;
+}
+
+export function scanFloatingCanopiesNear(bot, centerPos, radius = 34) {
+    /**
+     * Detecta troncos aéreos órfãos (sem conexão contínua até o solo) e copas de folhas flutuantes
+     * (sem árvore enraizada num raio horizontal de 4 blocos).
+     **/
+    if (!bot || !centerPos) return { orphanLogs: [], floatingLeaves: [] };
+    const nav = getAdaptiveNav(bot);
+    const naturalGround = new Set(['grass_block', 'dirt', 'coarse_dirt', 'podzol', 'rooted_dirt', 'stone', 'sand', 'mud']);
+
+    const isLogConnectedToGround = (startPos) => {
+        const visited = new Set();
+        const queue = [startPos];
+        visited.add(`${startPos.x},${startPos.y},${startPos.z}`);
+        let steps = 0;
+        while (queue.length > 0 && steps < 48) {
+            steps++;
+            const cur = queue.shift();
+            // Verifica se o bloco imediatamente abaixo é solo natural
+            const below = bot.blockAt(cur.offset(0, -1, 0));
+            if (below && naturalGround.has(below.name)) return true;
+            // Desce ou caminha lateralmente/diagonalmente pelos blocos de tronco da árvore
+            for (const dy of [-1, 0]) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    for (let dz = -1; dz <= 1; dz++) {
+                        if (dx === 0 && dy === 0 && dz === 0) continue;
+                        const np = cur.offset(dx, dy, dz);
+                        const k = `${np.x},${np.y},${np.z}`;
+                        if (visited.has(k)) continue;
+                        const nb = bot.blockAt(np);
+                        if (nb && nb.name?.endsWith('_log')) {
+                            visited.add(k);
+                            queue.push(np);
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    };
+
+    const allLogs = bot.findBlocks({
+        point: centerPos,
+        matching: b => Boolean(b && b.name?.endsWith('_log')),
+        maxDistance: radius,
+        count: 90,
+    });
+
+    const groundedLogCols = new Set();
+    const orphanLogs = [];
+    for (const lp of allLogs) {
+        if (nav?.isProtectedHomeBlock(lp) && lp.x >= -6 && lp.x <= -1 && lp.z >= 217 && lp.z <= 222) continue;
+        if (isLogConnectedToGround(lp)) {
+            groundedLogCols.add(`${lp.x},${lp.z}`);
+        } else {
+            orphanLogs.push(lp);
+        }
+    }
+
+    const allLeaves = bot.findBlocks({
+        point: centerPos,
+        matching: b => Boolean(b && b.name?.includes('leaves')),
+        maxDistance: Math.min(radius, 28),
+        count: 140,
+    });
+
+    const floatingLeaves = [];
+    for (const lfp of allLeaves) {
+        let nearGroundedTree = false;
+        for (let dx = -4; dx <= 4 && !nearGroundedTree; dx++) {
+            for (let dz = -4; dz <= 4; dz++) {
+                if (groundedLogCols.has(`${lfp.x + dx},${lfp.z + dz}`)) {
+                    nearGroundedTree = true;
+                    break;
+                }
+            }
+        }
+        if (!nearGroundedTree) {
+            floatingLeaves.push(lfp);
+        }
+    }
+
+    return { orphanLogs, floatingLeaves };
+}
+
+export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
+    /**
+     * Engenharia Ambiental & Paisagismo da Vila (`!cleanFloatingCanopiesAndTerrain`):
+     *   1. Varre o entorno da vila e do agente em busca de troncos aéreos órfãos (ex.: pontas de acácia
+     *      deixadas no alto) e copas de folhas que ficaram voando sem tronco;
+     *   2. Sobe com andaime temporário limpo, elimina os troncos órfãos e poda as folhas flutuantes,
+     *      desmontando 100% do andaime na descida;
+     *   3. Nivela pequenos buracos de 1 bloco no gramado ao redor da Praça/Quintal, recolhe drops
+     *      (`sapling`, `stick`, `apple`, `log`) e replanta mudas organizadas fora das rotas da vila!
+     **/
+    const r = Math.max(18, Math.min(48, Math.floor(radius)));
+    const villageAnchor = new Vec3(0, 64, 217);
+    if (bot.entity.position.distanceTo(villageAnchor) > r) {
+        try { await goToPosition(bot, 0, 64, 214, 3); } catch {}
+    }
+
+    let totalOrphanLogsCleared = 0;
+    let totalLeavesCleared = 0;
+    let clustersHandled = 0;
+
+    for (let pass = 0; pass < 4 && !bot.interrupt_code; pass++) {
+        const scanCenter = pass === 0 ? villageAnchor : bot.entity.position;
+        const { orphanLogs, floatingLeaves } = scanFloatingCanopiesNear(bot, scanCenter, r);
+        if (orphanLogs.length === 0 && floatingLeaves.length === 0) break;
+
+        // Agrupa em torno do tronco órfão mais próximo da vila (ou folha flutuante se não houver mais troncos)
+        const seed = orphanLogs.length > 0
+            ? orphanLogs.sort((a, b) => a.distanceTo(villageAnchor) - b.distanceTo(villageAnchor))[0]
+            : floatingLeaves.sort((a, b) => a.distanceTo(villageAnchor) - b.distanceTo(villageAnchor))[0];
+
+        const cluster = [
+            ...orphanLogs.filter(p => Math.hypot(p.x - seed.x, p.z - seed.z) <= 4.2),
+            ...floatingLeaves.filter(p => Math.hypot(p.x - seed.x, p.z - seed.z) <= 3.6).slice(0, 24),
+        ];
+
+        const { logsBroken, leavesBroken } = await _climbAndClearCanopyCluster(bot, cluster);
+        totalOrphanLogsCleared += logsBroken;
+        totalLeavesCleared += leavesBroken;
+        clustersHandled++;
+        if (logsBroken === 0 && leavesBroken === 0) break;
+        try { await pickupNearbyItems(bot); } catch {}
+    }
+
+    // Nivelamento de buracos rasos (1 bloco) no gramado externo da Praça/Quintal (-12..14, z=203..226)
+    let holesFilled = 0;
+    const nav = getAdaptiveNav(bot);
+    for (let x = -11; x <= 12 && holesFilled < 6 && !bot.interrupt_code; x++) {
+        for (let z = 204; z <= 225 && holesFilled < 6; z++) {
+            // Não mexe na piscina (1..5, 217..222), nem na horta (9..13, 217..221), nem dentro da casa (-6..-1, 217..222)
+            if (x >= 1 && x <= 5 && z >= 217 && z <= 222) continue;
+            if (x >= 9 && x <= 13 && z >= 217 && z <= 221) continue;
+            if (x >= -6 && x <= -1 && z >= 217 && z <= 222) continue;
+            const holePos = new Vec3(x, 63, z);
+            if (nav?.isProtectedHomeBlock(holePos)) continue;
+            const b = bot.blockAt(holePos);
+            const below = bot.blockAt(holePos.offset(0, -1, 0));
+            if (b?.name === 'air' && below?.boundingBox === 'block') {
+                let solidNeighbors = 0;
+                for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                    if (bot.blockAt(holePos.offset(dx, 0, dz))?.boundingBox === 'block') solidNeighbors++;
+                }
+                if (solidNeighbors >= 3 && (world.getInventoryCounts(bot).dirt || 0) > 0) {
+                    if (await placeBlock(bot, 'dirt', holePos.x, holePos.y, holePos.z)) holesFilled++;
+                }
+            }
+        }
+    }
+
+    // Replantio sustentável de até 2 mudas em bosque organizado ao norte (-14..-10, z=198..202)
+    let saplingsPlanted = 0;
+    const saplingKey = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_sapling') && world.getInventoryCounts(bot)[k] > 0);
+    if (saplingKey) {
+        for (const [sx, sz] of [[-14, 200], [-14, 194], [-20, 200]]) {
+            if (saplingsPlanted >= 2 || (world.getInventoryCounts(bot)[saplingKey] || 0) <= 0) break;
+            const ground = bot.blockAt(new Vec3(sx, 63, sz));
+            const spot = bot.blockAt(new Vec3(sx, 64, sz));
+            if (ground && ['grass_block', 'dirt'].includes(ground.name) && spot?.name === 'air') {
+                if (await placeBlock(bot, saplingKey, sx, 64, sz, 'bottom')) saplingsPlanted++;
+            }
+        }
+    }
+
+    try { await pickupNearbyItems(bot); } catch {}
+    log(
+        bot,
+        `Terrain & Canopy Cleanup COMPLETE: removed ${totalOrphanLogsCleared} floating/orphan trunk log(s) and ${totalLeavesCleared} floating leaf block(s) across ${clustersHandled} canopy cluster(s) (remaining leaves will naturally decay!), filled ${holesFilled} ground hole(s), planted ${saplingsPlanted} sapling(s)!`
+    );
+    return totalOrphanLogsCleared + totalLeavesCleared + holesFilled + saplingsPlanted > 0 || clustersHandled === 0;
+}
+
+export async function organizeGuildDoubleChests(bot) {
+    /**
+     * Engenharia Logística & Arquivística de Armazém (`!organizeGuildDoubleChests`, vocação de `Iris`):
+     *   1. Converte baús solteiros/tortos da Praça e da Mansão nos 5 Baús Duplos Canônicos de 54 slots
+     *      (`type=left` + `type=right` com o mesmo `facing`, sem perder nenhum item!);
+     *   2. Expurga lixo (`rotten_flesh`, flores soltas, excesso de `dirt`) liberando slots preciosos;
+     *   3. Reorganiza todos os itens por categoria temática (Minerais/Pedras, Arsenal/Armaduras,
+     *      Alimentos/Agricultura e Madeiras/Construção), consolidando stacks parciais no mesmo Baú Duplo!
+     **/
+    const dec = getDecisionEngine(bot);
+    await goToPosition(bot, -4, 64, 209, 2);
+
+    // 1. Fabrica 2 baús extras se tiver madeira na mochila/baús para facilitar a montagem dos pares duplos
+    let inv = world.getInventoryCounts(bot);
+    if ((inv.chest || 0) < 2) {
+        const logKey = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] >= 2);
+        if (logKey) {
+            try { await craftRecipe(bot, logKey.replace(/_log$/, '_planks'), 2); } catch {}
+        }
+        const totalPlanks = Object.entries(world.getInventoryCounts(bot)).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
+        if (totalPlanks >= 8) {
+            try { await craftRecipe(bot, 'chest', Math.min(2, Math.floor(totalPlanks / 8))); } catch {}
+        }
+    }
+
+    const canonicalMap = new Map();
+    for (const st of GUILD_DOUBLE_CHEST_STATIONS) {
+        for (const h of st.halves) {
+            canonicalMap.set(`${h.x},${h.y},${h.z}`, st);
+        }
+    }
+
+    // Instala primeiro qualquer metade canônica vazia na Praça usando baús já na mochila
+    let doubleChestsFormed = 0;
+    const installMissingCanonicalHalves = async () => {
+        for (const st of GUILD_DOUBLE_CHEST_STATIONS) {
+            for (const h of st.halves) {
+                if ((world.getInventoryCounts(bot).chest || 0) <= 0) return;
+                const blk = bot.blockAt(new Vec3(h.x, h.y, h.z));
+                if (blk?.name !== 'chest') {
+                    await placeAlignedChest(bot, h.x, h.y, h.z, st.facing);
+                }
+            }
+        }
+    };
+    await installMissingCanonicalHalves();
+
+    // 2. Localiza baús fora de lugar OU com `facing` errado que impedem a formação de Baú Duplo!
+    const allChestPositions = bot.findBlocks({
+        point: new Vec3(-4, 64, 214),
+        matching: b => Boolean(b && b.name === 'chest'),
+        maxDistance: 18,
+        count: 24,
+    });
+
+    const misalignedOrStray = [];
+    for (const cp of allChestPositions) {
+        const blk = bot.blockAt(cp);
+        if (!blk || blk.name !== 'chest') continue;
+        const k = `${cp.x},${cp.y},${cp.z}`;
+        const st = canonicalMap.get(k);
+        const props = blk.getProperties?.() || {};
+        if (!st) {
+            misalignedOrStray.push({ pos: cp, targetStation: null });
+        } else if (props.facing && props.facing !== st.facing) {
+            misalignedOrStray.push({ pos: cp, targetStation: st });
+        }
+    }
+
+    // Ordena priorizando corrigir metades com facing errado e baús vazios/pequenos primeiro
+    let realignedCount = 0;
+    for (const entry of misalignedOrStray.slice(0, 6)) {
+        if (bot.interrupt_code) break;
+        const cp = entry.pos;
+        const blk = bot.blockAt(cp);
+        if (!blk || blk.name !== 'chest') continue;
+
+        // Se a mochila estiver quase cheia, descarrega nos baús canônicos já alinhados antes de esvaziar este baú!
+        if (bot.inventory.emptySlotCount() < 8) {
+            for (const bagIt of bot.inventory.items()) {
+                if (bagIt.name === 'chest' || bagIt.name.includes('axe') || bagIt.name.includes('pickaxe') || bagIt.name.includes('sword') || bagIt.name === 'shield') continue;
+                const cat = classifyStorageCategory(bagIt.name);
+                if (cat === 'JUNK') {
+                    try { await discard(bot, bagIt.name, bagIt.count); } catch {}
+                } else {
+                    try { await putInChest(bot, bagIt.name, bagIt.count); } catch {}
+                }
+            }
+        }
+
+        await goToPosition(bot, cp.x, cp.y, cp.z, 2);
+        const cont = await openContainerSafe(bot, blk, 4200);
+        let emptiedCleanly = false;
+        if (cont) {
+            try {
+                const itemsInside = cont.containerItems();
+                for (const it of itemsInside) {
+                    if (bot.inventory.emptySlotCount() < 1) break;
+                    try { await cont.withdraw(it.type, null, it.count); } catch {}
+                }
+                emptiedCleanly = cont.containerItems().length === 0;
+                dec?.recordChestSnapshot(cont.containerItems(), cp);
+            } finally {
+                try { await cont.close(); } catch {}
+            }
+        }
+        if (!emptiedCleanly) continue; // Segurança total: NUNCA quebra um baú que ainda tenha itens!
+
+        if (await breakBlockAt(bot, cp.x, cp.y, cp.z)) {
+            await new Promise(r => setTimeout(r, 200));
+            await pickupNearbyItems(bot);
+            if (dec?.state?.chests_by_pos) {
+                delete dec.state.chests_by_pos[`${cp.x},${cp.y},${cp.z}`];
+            }
+            if (entry.targetStation) {
+                if (await placeAlignedChest(bot, cp.x, cp.y, cp.z, entry.targetStation.facing)) {
+                    realignedCount++;
+                }
+            } else {
+                await installMissingCanonicalHalves();
+                realignedCount++;
+            }
+        }
+    }
+
+    await installMissingCanonicalHalves();
+
+    // 3. Triagem Temática + Expurgo de Lixo + Consolidação de Stacks nos Baús Duplos Canônicos!
+    let sortedStacks = 0;
+    let junkPurged = 0;
+    let dirtSeenTotal = 0;
+
+    for (const st of GUILD_DOUBLE_CHEST_STATIONS) {
+        if (bot.interrupt_code) break;
+        const h0 = st.halves[0];
+        const chestBlk = bot.blockAt(new Vec3(h0.x, h0.y, h0.z));
+        if (!chestBlk || chestBlk.name !== 'chest') continue;
+
+        const props = chestBlk.getProperties?.() || {};
+        if (props.type === 'left' || props.type === 'right') {
+            doubleChestsFormed++;
+        }
+
+        await goToPosition(bot, h0.x, h0.y, h0.z, 2);
+        const cont = await openContainerSafe(bot, chestBlk, 4200);
+        if (!cont) continue;
+
+        const toRelocate = [];
+        try {
+            const cItems = cont.containerItems();
+            dec?.recordChestSnapshot(cItems, chestBlk.position);
+            for (const it of cItems) {
+                if (bot.inventory.emptySlotCount() < 2) break;
+                const cat = classifyStorageCategory(it.name);
+                if (it.name === 'dirt') {
+                    dirtSeenTotal += it.count;
+                    if (dirtSeenTotal > 64) {
+                        try {
+                            await cont.withdraw(it.type, null, it.count);
+                            toRelocate.push({ name: it.name, count: it.count, junk: true });
+                        } catch {}
+                        continue;
+                    }
+                }
+                if (cat === 'JUNK' || (it.name === 'wooden_pickaxe' || it.name === 'wooden_sword')) {
+                    try {
+                        await cont.withdraw(it.type, null, it.count);
+                        toRelocate.push({ name: it.name, count: it.count, junk: true });
+                    } catch {}
+                } else if (cat !== st.category) {
+                    try {
+                        await cont.withdraw(it.type, null, it.count);
+                        toRelocate.push({ name: it.name, count: it.count, junk: false });
+                    } catch {}
+                }
+            }
+            dec?.recordChestSnapshot(cont.containerItems(), chestBlk.position);
+        } finally {
+            try { await cont.close(); } catch {}
+        }
+
+        for (const rel of toRelocate) {
+            if (rel.junk) {
+                try {
+                    await discard(bot, rel.name, rel.count);
+                    junkPurged += rel.count;
+                } catch {}
+            } else {
+                if (await putInChest(bot, rel.name, rel.count)) {
+                    sortedStacks++;
+                }
+            }
+        }
+    }
+
+    // Guarda também qualquer excedente de recursos brutos na mochila de Iris nos Baús Duplos certos
+    for (const bagIt of bot.inventory.items()) {
+        const keepTools = bagIt.name.endsWith('_pickaxe') || bagIt.name.endsWith('_sword') || bagIt.name.endsWith('_axe') ||
+            bagIt.name === 'shield' || bagIt.name === 'shears' || bagIt.name === 'torch' || bagIt.name.startsWith('cooked_') || bagIt.name === 'bread';
+        if (keepTools) continue;
+        const cat = classifyStorageCategory(bagIt.name);
+        if (cat === 'JUNK') {
+            try { await discard(bot, bagIt.name, bagIt.count); junkPurged += bagIt.count; } catch {}
+        } else if (bagIt.count > 0) {
+            try {
+                if (await putInChest(bot, bagIt.name, bagIt.count)) sortedStacks++;
+            } catch {}
+        }
+    }
+
+    dec?.scheduleSave();
+    log(
+        bot,
+        `Guild Double-Chest Warehouse Organization COMPLETE: ${doubleChestsFormed} active Double Chest(s) (54 slots each), realigned ${realignedCount} chest(s), sorted & consolidated ${sortedStacks} item stack(s) by category [Ores/Gear/Food/Wood], and purged ${junkPurged} junk item(s)!`
+    );
+    return doubleChestsFormed > 0 || realignedCount > 0 || sortedStacks > 0;
+}
+
+export async function equipBestFromGuildChests(bot) {
+    /**
+     * Auto-Upgrade de Sobrevivência & Combate (`!equipBestFromGuildChests`):
+     * Qualquer agente pode chamar para retirar imediatamente dos Baús Duplos da Guilda upgrades
+     * disponíveis de picareta, espada, machado, escudo, armadura completa (4/4) e comida assada!
+     **/
+    const tierScore = (name) => {
+        if (!name) return 0;
+        if (name.startsWith('netherite_')) return 5;
+        if (name.startsWith('diamond_')) return 4;
+        if (name.startsWith('iron_')) return 3;
+        if (name.startsWith('chainmail_')) return 2.5;
+        if (name.startsWith('stone_')) return 2;
+        if (name.startsWith('golden_')) return 1.8;
+        if (name.startsWith('leather_') || name.startsWith('wooden_')) return 1;
+        return 0;
+    };
+
+    const chests = _findNearbyChests(bot, 26, 8);
+    if (chests.length === 0) {
+        log(bot, `No nearby guild chests within 26m to check for gear upgrades.`);
+        return false;
+    }
+
+    const upgradesTaken = [];
+    const dec = getDecisionEngine(bot);
+
+    for (const chest of chests.slice(0, 4)) {
+        if (bot.interrupt_code) break;
+        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        const cont = await openContainerSafe(bot, chest, 4200);
+        if (!cont) continue;
+        try {
+            const cItems = cont.containerItems();
+            dec?.recordChestSnapshot(cItems, chest.position);
+
+            const myItems = bot.inventory.items();
+            const bestInBag = (suffix) => Math.max(0, ...myItems.filter(i => i.name?.endsWith(suffix)).map(i => tierScore(i.name)));
+
+            // 1. Upgrade de Picareta, Espada e Machado
+            for (const toolSuffix of ['_pickaxe', '_sword', '_axe']) {
+                const curBest = bestInBag(toolSuffix);
+                const better = cItems
+                    .filter(i => i.name?.endsWith(toolSuffix) && tierScore(i.name) > curBest)
+                    .sort((a, b) => tierScore(b.name) - tierScore(a.name))[0];
+                if (better) {
+                    try {
+                        await cont.withdraw(better.type, null, 1);
+                        upgradesTaken.push(better.name);
+                    } catch {}
+                }
+            }
+
+            // 2. Escudo na off-hand
+            const hasShield = Boolean(bot.inventory.slots?.[45] || myItems.some(i => i.name === 'shield'));
+            if (!hasShield) {
+                const sh = cItems.find(i => i.name === 'shield');
+                if (sh) {
+                    try {
+                        await cont.withdraw(sh.type, null, 1);
+                        upgradesTaken.push('shield');
+                    } catch {}
+                }
+            }
+
+            // 3. Upgrade das 4 peças de Armadura (head=5, torso=6, legs=7, feet=8)
+            const armorMap = [
+                { slotIdx: 5, dest: 'head', suffix: '_helmet' },
+                { slotIdx: 6, dest: 'torso', suffix: '_chestplate' },
+                { slotIdx: 7, dest: 'legs', suffix: '_leggings' },
+                { slotIdx: 8, dest: 'feet', suffix: '_boots' },
+            ];
+            for (const am of armorMap) {
+                const wornScore = tierScore(bot.inventory.slots?.[am.slotIdx]?.name);
+                const bagScore = bestInBag(am.suffix);
+                const curMax = Math.max(wornScore, bagScore);
+                const betterArmor = cItems
+                    .filter(i => i.name?.endsWith(am.suffix) && tierScore(i.name) > curMax)
+                    .sort((a, b) => tierScore(b.name) - tierScore(a.name))[0];
+                if (betterArmor) {
+                    try {
+                        await cont.withdraw(betterArmor.type, null, 1);
+                        upgradesTaken.push(betterArmor.name);
+                    } catch {}
+                }
+            }
+
+            // 4. Ração de campanha assada se estiver com menos de 4 unidades
+            const myCooked = myItems
+                .filter(i => i.name?.startsWith('cooked_') || i.name === 'bread' || i.name === 'baked_potato')
+                .reduce((s, i) => s + i.count, 0);
+            if (myCooked < 4) {
+                const foodInChest = cItems.find(i => (i.name?.startsWith('cooked_') || i.name === 'bread') && i.count >= 2);
+                if (foodInChest) {
+                    const takeQty = Math.min(4, foodInChest.count);
+                    try {
+                        await cont.withdraw(foodInChest.type, null, takeQty);
+                        upgradesTaken.push(`${takeQty}x ${foodInChest.name}`);
+                    } catch {}
+                }
+            }
+
+            dec?.recordChestSnapshot(cont.containerItems(), chest.position);
+        } finally {
+            try { await cont.close(); } catch {}
+        }
+    }
+
+    // Veste imediatamente armaduras e escudo recém-retirados!
+    for (const [dest, suffix] of [['off-hand', 'shield'], ['head', '_helmet'], ['torso', '_chestplate'], ['legs', '_leggings'], ['feet', '_boots']]) {
+        const candidates = bot.inventory.items()
+            .filter(i => suffix === 'shield' ? i.name === 'shield' : i.name?.endsWith(suffix))
+            .sort((a, b) => tierScore(b.name) - tierScore(a.name));
+        if (candidates[0]) {
+            try { await bot.equip(candidates[0], dest); } catch {}
+        }
+    }
+
+    log(
+        bot,
+        upgradesTaken.length > 0
+            ? `Equipped & upgraded from Guild Chests: [${upgradesTaken.join(', ')}]!`
+            : `Checked Guild Chests: already carrying best available gear tier.`
+    );
+    return upgradesTaken.length > 0;
+}
+
+export async function mineResourcesExpedition(bot, steps = 10) {
+    /**
+     * Expedição Especializada de Mineração & Prospecção (`!mineResourcesExpedition`, vocação de `Atlas` e batedores):
+     *   1. Faz upgrade no Baú Duplo de Arsenal se estiver perto da base e garante picareta + tochas;
+     *   2. Se já houver veios expostos (`diamond_ore`, `iron_ore`, `coal_ore`) num raio de 36m ou no hotspot AMEP,
+     *      extrai o veio completo e mapeia o hotspot para a Guilda;
+     *   3. Caso contrário, desce em escadaria limpa iluminada (`adaptiveStaircaseDown`) fora das zonas protegidas
+     *      da vila (`(-14, 64, 198)` ou posição atual da mina) e extrai os minérios descobertos!
+     **/
+    const dec = getDecisionEngine(bot);
+    const nav = getAdaptiveNav(bot);
+    if (bot.entity.position.distanceTo(new Vec3(-3, 64, 209)) <= 18) {
+        try { await equipBestFromGuildChests(bot); } catch {}
+    }
+
+    // Garante pelo menos uma picareta antes de sair para minerar
+    let inv = world.getInventoryCounts(bot);
+    const hasPick = Object.keys(inv).some(k => k.endsWith('_pickaxe') && inv[k] > 0);
+    if (!hasPick) {
+        if ((inv.iron_ingot || 0) >= 3) {
+            try { await craftRecipe(bot, 'iron_pickaxe', 1); } catch {}
+        } else if ((inv.cobblestone || 0) >= 3) {
+            try { await craftRecipe(bot, 'stone_pickaxe', 1); } catch {}
+        } else {
+            try { await craftRecipe(bot, 'wooden_pickaxe', 1); } catch {}
+        }
+    }
+    inv = world.getInventoryCounts(bot);
+    if ((inv.torch || 0) < 6 && ((inv.coal || 0) + (inv.charcoal || 0)) >= 1) {
+        try { await craftRecipe(bot, 'torch', 2); } catch {}
+    }
+
+    const hasIronOrDiamondPick = Object.keys(world.getInventoryCounts(bot)).some(
+        k => (k === 'iron_pickaxe' || k === 'diamond_pickaxe' || k === 'netherite_pickaxe') && world.getInventoryCounts(bot)[k] > 0
+    );
+
+    const targetOres = hasIronOrDiamondPick
+        ? ['diamond_ore', 'deepslate_diamond_ore', 'iron_ore', 'deepslate_iron_ore', 'coal_ore']
+        : ['iron_ore', 'deepslate_iron_ore', 'coal_ore'];
+
+    let minedOres = [];
+    for (const ore of targetOres) {
+        if (bot.interrupt_code) break;
+        const found = world.getNearestBlock(bot, ore, 36);
+        if (found?.position && !nav?.isProtectedHomeBlock(found.position)) {
+            dec?.noteResourceHotspot(ore, found.position, 1);
+            const before = world.getInventoryCounts(bot);
+            const ok = await collectBlock(bot, ore, ore.includes('coal') ? 6 : 5);
+            if (ok) {
+                const after = world.getInventoryCounts(bot);
+                const dropKey = ore.includes('diamond') ? 'diamond' : ore.includes('iron') ? 'raw_iron' : 'coal';
+                const delta = Math.max(1, (after[dropKey] || 0) - (before[dropKey] || 0));
+                minedOres.push(`${delta}x ${dropKey}`);
+                dec?.noteResourceHotspot(ore, found.position, delta);
+            }
+        }
+    }
+
+    if (minedOres.length === 0 && !bot.interrupt_code) {
+        // Se estiver muito perto das construções da vila, vai para a entrada oficial da mina ao noroeste (-14, 64, 198)
+        const p = bot.entity.position;
+        if (p.x >= -10 && p.x <= 15 && p.z >= 204 && p.z <= 226 && p.y >= 61) {
+            const hotIron = dec?.state?.resource_hotspots?.iron_ore;
+            if (hotIron && Math.hypot(hotIron.x - p.x, hotIron.z - p.z) <= 48) {
+                try { await goToPosition(bot, hotIron.x, hotIron.y, hotIron.z, 3); } catch {}
+            } else {
+                try { await goToPosition(bot, -14, 64, 198, 2); } catch {}
+            }
+        }
+        const stairRes = await adaptiveStaircaseDown(bot, Math.max(4, Math.min(14, Math.floor(steps))));
+        await autoLight(bot);
+        // Varre novamente minérios revelados pelas paredes da nova galeria!
+        for (const ore of targetOres) {
+            if (bot.interrupt_code) break;
+            const found = world.getNearestBlock(bot, ore, 22);
+            if (found?.position) {
+                dec?.noteResourceHotspot(ore, found.position, 1);
+                if (await collectBlock(bot, ore, 5)) {
+                    minedOres.push(ore);
+                }
+            }
+        }
+        log(
+            bot,
+            `Mining Expedition staircase descended ${stairRes.descended} step(s) to Y=${Math.floor(bot.entity.position.y)} (stop=${stairRes.reason}) and extracted ores=[${minedOres.join(', ') || 'cobblestone/stone gallery opened'}]!`
+        );
+        return stairRes.descended > 0 || minedOres.length > 0;
+    }
+
+    log(bot, `Mining Expedition COMPLETE at Y=${Math.floor(bot.entity.position.y)}: extracted [${minedOres.join(', ')}]!`);
+    return minedOres.length > 0;
 }

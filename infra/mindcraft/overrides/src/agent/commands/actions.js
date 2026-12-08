@@ -737,6 +737,42 @@ export const actionsList = [
             }, false, 12)
         },
         {
+            name: '!cleanFloatingCanopiesAndTerrain',
+            description: 'Terrain & Forestry Cleanup Specialist skill: scan around the village for ugly floating tree leaves and orphan high acacia/oak logs left in the sky, safely scaffold up, remove every floating log/leaf canopy, dismantle 100% of temporary scaffold on descent, fill 1-block dirt holes around the yard, and replant saplings neatly away from doors!',
+            params: {
+                'radius': { type: 'int', description: 'Scan radius around the village/agent in blocks (recommended: 36).', domain: [18, 48] },
+            },
+            perform: runAsAction(async (agent, radius) => {
+                await skills.cleanFloatingCanopiesAndTerrain(agent.bot, radius);
+            }, false, 12)
+        },
+        {
+            name: '!organizeGuildDoubleChests',
+            description: 'Warehouse & Double-Chest Quartermaster skill: align and merge single/crooked chests in the Plaza and Mansion into true 54-slot Double Chests (matching facing side-by-side without losing items!), purge useless junk (rotten_flesh, excess dirt), and sort all items into dedicated Double Chests by category [Ores & Stone | Gear, Armor & Tools | Cooked Food & Farm | Wood & Building] to consolidate partial stacks and maximize space!',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.organizeGuildDoubleChests(agent.bot);
+            }, false, 12)
+        },
+        {
+            name: '!equipBestFromGuildChests',
+            description: 'Check nearby Guild Double Chests and immediately withdraw + equip any available upgrades for yourself: iron/diamond pickaxe, iron/diamond sword, shield (off-hand), full 4-piece armor (helmet, chestplate, leggings, boots), and cooked food rations!',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.equipBestFromGuildChests(agent.bot);
+            }, false, 6)
+        },
+        {
+            name: '!mineResourcesExpedition',
+            description: 'Resource Mining Expedition skill: equip best pickaxe/shield/torches, mine exposed diamond_ore, iron_ore, and coal_ore veins (mapping hotspots for the Guild), or descend safely in a lit staircase gallery outside village walls to discover new iron and diamond veins for continuous armor/weapon/pickaxe upgrades!',
+            params: {
+                'steps': { type: 'int', description: 'Staircase descent steps when opening a new gallery (recommended: 10).', domain: [4, 14] },
+            },
+            perform: runAsAction(async (agent, steps) => {
+                await skills.mineResourcesExpedition(agent.bot, steps);
+            }, false, 12)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {

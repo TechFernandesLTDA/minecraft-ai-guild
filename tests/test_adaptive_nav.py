@@ -578,6 +578,124 @@ class AdaptiveNavTests(unittest.TestCase):
         self.assertLess(res["elapsedWdMs"], 900)
         self.assertFalse(res["killed"])
 
+    def test_double_chest_alignment_storage_categories_and_floating_canopy_detection(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import Vec3 from 'vec3';
+            import {{
+                classifyStorageCategory,
+                getCanonicalStationCategoryForPos,
+                placeAlignedChest,
+                scanFloatingCanopiesNear,
+            }} from '{(ROOT / "mindcraft/src/agent/library/skills.js").as_posix()}';
+
+            process.chdir({json.dumps(tmp)});
+
+            let placedOpts = null;
+            let sneakDuringPlace = null;
+            let lookTarget = null;
+            const worldMap = new Map();
+            // Chão sólido em y=63
+            for (let x = -10; x <= 15; x++) {{
+                for (let z = 200; z <= 230; z++) {{
+                    worldMap.set(`${{x}},63,${{z}}`, {{ name: 'grass_block', boundingBox: 'block', position: new Vec3(x, 63, z) }});
+                }}
+            }}
+            // Metade esquerda do Baú Duplo na Praça Norte (-3, 64, 207) com facing=south, type=single
+            worldMap.set('-3,64,207', {{
+                name: 'chest',
+                boundingBox: 'block',
+                position: new Vec3(-3, 64, 207),
+                getProperties: () => ({{ facing: 'south', type: 'single' }}),
+            }});
+            // Árvore viva enraizada em (-8, 64..67, 205) + folhas em (-8, 68, 205) -> NÃO deve ser marcada como órfã!
+            for (let y = 64; y <= 67; y++) {{
+                worldMap.set(`-8,${{y}},205`, {{ name: 'acacia_log', boundingBox: 'block', position: new Vec3(-8, y, 205) }});
+            }}
+            worldMap.set('-8,68,205', {{ name: 'acacia_leaves', boundingBox: 'block', position: new Vec3(-8, 68, 205) }});
+            // Copa flutuante órfã em (8, 71, 221) + folhas em (8, 71, 220) sem tronco embaixo!
+            worldMap.set('8,71,221', {{ name: 'acacia_log', boundingBox: 'block', position: new Vec3(8, 71, 221) }});
+            worldMap.set('8,71,220', {{ name: 'acacia_leaves', boundingBox: 'block', position: new Vec3(8, 71, 220) }});
+
+            let currentSneak = true;
+            const fakeBot = {{
+                username: 'Iris',
+                output: '',
+                entity: {{ position: new Vec3(-2, 64, 209) }},
+                inventory: {{
+                    findInventoryItem: (n) => n === 'chest' ? {{ name: 'chest', type: 54, count: 2 }} : null,
+                    items: () => [{{ name: 'chest', type: 54, count: 2 }}],
+                }},
+                setControlState(k, v) {{ if (k === 'sneak') currentSneak = v; }},
+                async equip() {{}},
+                async lookAt(v) {{ lookTarget = v; }},
+                blockAt(pos) {{
+                    return worldMap.get(`${{pos.x}},${{pos.y}},${{pos.z}}`) || {{ name: 'air', boundingBox: 'empty', position: pos }};
+                }},
+                findBlocks({{ matching }}) {{
+                    const out = [];
+                    for (const blk of worldMap.values()) {{
+                        if (matching(blk)) out.push(blk.position);
+                    }}
+                    return out;
+                }},
+                async _placeBlockWithOptions(refBlk, faceVec, opts) {{
+                    placedOpts = opts;
+                    sneakDuringPlace = currentSneak;
+                    const dest = refBlk.position.plus(faceVec);
+                    // Como o bot olhou para Norte (-Z) sem sneak, o servidor funde os dois em Baú Duplo facing=south!
+                    worldMap.set(`${{dest.x}},${{dest.y}},${{dest.z}}`, {{
+                        name: 'chest',
+                        boundingBox: 'block',
+                        position: dest,
+                        getProperties: () => ({{ facing: 'south', type: 'right' }}),
+                    }});
+                }},
+            }};
+
+            const placedOk = await placeAlignedChest(fakeBot, -2, 64, 207, null);
+            const canopy = scanFloatingCanopiesNear(fakeBot, new Vec3(0, 64, 217), 34);
+
+            console.log(JSON.stringify({{
+                catIron: classifyStorageCategory('iron_ingot'),
+                catArmor: classifyStorageCategory('iron_chestplate'),
+                catFood: classifyStorageCategory('cooked_mutton'),
+                catWood: classifyStorageCategory('acacia_planks'),
+                catJunk: classifyStorageCategory('rotten_flesh'),
+                stationGear: getCanonicalStationCategoryForPos({{ x: -2, y: 64, z: 209 }}),
+                placedOk,
+                forceLookIgnored: placedOpts?.forceLook === 'ignore',
+                sneakOff: sneakDuringPlace === false,
+                lookedNorthForSouthFacing: Boolean(lookTarget && lookTarget.z < fakeBot.entity.position.z),
+                orphanLogsCount: canopy.orphanLogs.length,
+                orphanLogX: canopy.orphanLogs[0]?.x,
+                floatingLeavesCount: canopy.floatingLeaves.length,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out.splitlines()[-1])
+
+        self.assertEqual(res["catIron"], "ORES_AND_STONE")
+        self.assertEqual(res["catArmor"], "GEAR_AND_DEFENSE")
+        self.assertEqual(res["catFood"], "FOOD_AND_FARM")
+        self.assertEqual(res["catWood"], "WOOD_AND_BUILD")
+        self.assertEqual(res["catJunk"], "JUNK")
+        self.assertEqual(res["stationGear"], "GEAR_AND_DEFENSE")
+        self.assertTrue(res["placedOk"])
+        self.assertTrue(res["forceLookIgnored"])
+        self.assertTrue(res["sneakOff"])
+        self.assertTrue(res["lookedNorthForSouthFacing"])
+        self.assertEqual(res["orphanLogsCount"], 1)
+        self.assertEqual(res["orphanLogX"], 8)
+        self.assertEqual(res["floatingLeavesCount"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

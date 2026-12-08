@@ -15,16 +15,18 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
+import Vec3 from 'vec3';
 import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
+import { scanFloatingCanopiesNear } from './library/skills.js';
 
 const ACTIVE_TTL_SEC = 90;
 
 const ROLE_BY_NAME = {
-    Antigravity: 'Arquiteto-Coordenador & Urbanista (infraestrutura, oficinas, baús e coordenação)',
-    Atlas: 'Mestre Minerador, Ferreiro & Guardião (mineração em escadaria, ferro, ferramentas/escudos para a equipe e defesa)',
-    Flora: 'Agrônoma, Nutricionista & Silvicultora (horta irrigada, caça/comida assada para todos e madeira sustentável)',
-    Orion: 'Patrulheiro-Sentinela, Cartógrafo & Guarda-Costas (segurança perimetral, anel de tochas anti-spawn, caça de hostis/bone_meal e mapeamento AMEP)',
-    Iris: 'Artesã-Mestre, Vidreira, Bibliotecária & Quartermaster (5 camas para o quinteto, refino de vidro/cerâmica/livros e logística multi-baú)',
+    Antigravity: 'Engenheiro de Terreno, Paisagista & Mestre de Fortificações (limpeza de folhas voando, nivelamento do terreno, Torres de Vigia e madeira sustentável)',
+    Atlas: 'Chefe de Expedição Mineral & Mestre Armeiro (mineração profunda de ferro/carvão/diamante e forja contínua de armaduras, espadas, escudos e picaretas)',
+    Flora: 'Agrônoma-Chefe, Caçadora & Nutricionista (horta irrigada 24/24, produção farta de carnes assadas e pães para os 5 agentes)',
+    Orion: 'Batedor de Recursos, Guarda-Florestal & Comandante de Defesa (ronda iluminada, prospecção mineral/superficial e apoio na limpeza de copas)',
+    Iris: 'Quartermaster de Baús Duplos & Intendente (formação de Baús Duplos de 54 slots alinhados, organização temática por categoria, 5 camas e vidros)',
 };
 
 const COOKED_FOOD_KEYS = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'golden_carrot'];
@@ -306,11 +308,65 @@ export class GuildBoard {
         const ironPickCount = allMembers.filter(m => m.gear_and_bag?.pick === 'iron_pickaxe' || m.gear_and_bag?.pick === 'diamond_pickaxe').length;
         const armorSum = allMembers.reduce((s, m) => s + (m.gear_and_bag?.armor_pieces || 0), 0);
         const foodSum = allMembers.reduce((s, m) => s + (m.gear_and_bag?.cooked_food || 0), 0);
+
+        // Diagnóstico Físico Real do Mundo (Folhas Voando, Baús Duplos vs Solteiros e Estoques)
+        const bot = this.agent?.bot;
+        let worldAuditLine = '';
+        let specialistOrder = '';
+        if (bot?.entity?.position && typeof bot.findBlocks === 'function') {
+            try {
+                const villageCenter = new Vec3(0, 64, 217);
+                const canopy = scanFloatingCanopiesNear(bot, villageCenter, 34);
+                const chestPositions = bot.findBlocks({
+                    point: new Vec3(-4, 64, 214),
+                    matching: b => Boolean(b && b.name === 'chest'),
+                    maxDistance: 18,
+                    count: 24,
+                });
+                let doubleChestHalves = 0;
+                let singleChests = 0;
+                for (const cp of chestPositions) {
+                    const pr = bot.blockAt(cp)?.getProperties?.() || {};
+                    if (pr.type === 'left' || pr.type === 'right') doubleChestHalves++;
+                    else singleChests++;
+                }
+                const doubleChestsCount = Math.floor(doubleChestHalves / 2);
+                const chestTotals = this.agent?.decision_engine?.state?.home_chest_contents || {};
+                const chestCooked = COOKED_FOOD_KEYS.reduce((s, k) => s + (chestTotals[k] || 0), 0);
+                const chestIron = (chestTotals.iron_ingot || 0) + (chestTotals.raw_iron || 0);
+
+                worldAuditLine = `- VILLAGE PHYSICAL KNOWLEDGE AUDIT: FloatingLogs=${canopy.orphanLogs.length} | FloatingLeaves=${canopy.floatingLeaves.length} | DoubleChests(54-slot)=${doubleChestsCount} | MisalignedSingleChests=${singleChests} | ChestCookedFood=${chestCooked} | ChestIron=${chestIron}`;
+
+                if (this.name === 'Antigravity') {
+                    specialistOrder = (canopy.orphanLogs.length > 0 || canopy.floatingLeaves.length > 0)
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Terrain & Fortifications): ${canopy.orphanLogs.length} orphan logs and ${canopy.floatingLeaves.length} floating leaves are hovering near the village! Run !cleanFloatingCanopiesAndTerrain(36) RIGHT NOW to clear all floating leaves/logs and level the terrain, then build !buildWatchtower(-11, 64, 211) and equip upgrades via !equipBestFromGuildChests()!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Terrain & Fortifications): Terrain canopies clean! Equip upgrades with !equipBestFromGuildChests(), build watchtowers (!buildWatchtower(-11, 64, 211) / !buildWatchtower(9, 64, 211)), harvest whole trees cleanly and supply Wood/Stone Double Chests!`;
+                } else if (this.name === 'Iris') {
+                    specialistOrder = (singleChests > 0 || doubleChestsCount < 4)
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): ${singleChests} chest(s) are still single/misaligned (only ${doubleChestsCount} true Double Chests)! Run !organizeGuildDoubleChests() RIGHT NOW to merge them into aligned 54-slot Double Chests, purge junk, and sort all items by category [Ores | Gear | Food | Wood], then complete 5 beds with !craftGuildComfortAndBeds(5)!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): Keep all Double Chests sorted with !organizeGuildDoubleChests(), finish 5/5 beds (!craftGuildComfortAndBeds(5)), smelt glass, and craft torches/shields for the team!`;
+                } else if (this.name === 'Atlas') {
+                    const myIronTotal = (myBag.iron_ingot || 0) + (myBag.raw_iron || 0) + chestIron;
+                    specialistOrder = myIronTotal >= 3
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): ${myIronTotal} iron available! Run !forgeTeamGear RIGHT NOW to smelt & craft iron pickaxes (${ironPickCount}/${totalTeam}), iron swords, shields (${shieldCount}/${totalTeam}) and full iron armor (${armorSum}/${totalTeam * 4}) into the Gear Double Chest, then go back underground with !mineResourcesExpedition(10)!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): Guild needs iron & diamonds for full armor (${armorSum}/${totalTeam * 4}) and tools! Run !mineResourcesExpedition(10) to extract iron_ore, coal_ore & diamond_ore, then return to run !forgeTeamGear!`;
+                } else if (this.name === 'Flora') {
+                    specialistOrder = `- YOUR SPECIALIST PRIORITY NOW (Flora - Chief Agronomist & Nutritionist): Keep cooked food abundant (chests=${chestCooked}, bags=${foodSum})! Equip upgrades via !equipBestFromGuildChests(), cultivate & irrigate 24/24 plots with !buildCommunityFarm(9, 64, 217), hunt & cook meat/bread with !huntFoodDaytime(6), and stock the Plaza West Food Double Chest (-6, 64, 209)!`;
+                } else if (this.name === 'Orion') {
+                    specialistOrder = canopy.orphanLogs.length > 2
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Orion - Scout, Forester & Defense Guard): Equip upgrades via !equipBestFromGuildChests(), help clear outer floating tree canopies with !cleanFloatingCanopiesAndTerrain(38), patrol & light the perimeter with !patrolAndLightPerimeter(-2, 64, 214, 18), and prospect surface coal_ore/iron_ore/clay!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Orion - Scout, Forester & Defense Guard): Equip best armor/sword/shield via !equipBestFromGuildChests(), run !patrolAndLightPerimeter(-2, 64, 214, 18), and go on resource scouting runs (!mineResourcesExpedition(8) or clay/sand/coal collection) to feed Atlas & Iris!`;
+                }
+            } catch {}
+        }
+
         lines.push(
             `- EVOLUTIONARY SURVIVAL & DEFENSE SCORE (${totalTeam} agents): Armed=${armedCount}/${totalTeam} | Shields=${shieldCount}/${totalTeam} | IronPicks=${ironPickCount}/${totalTeam} | ArmorPieces=${armorSum}/${totalTeam * 4} | BagCookedFood=${foodSum}`
         );
+        if (worldAuditLine) lines.push(worldAuditLine);
+        if (specialistOrder) lines.push(specialistOrder);
         lines.push(
-            '- ZERO-IDLE DIRECTIVE: NEVER stand still! Always push evolutionary survival & village defense forward: withdraw/equip shields, iron weapons & armor from Plaza/Home chests, build defense towers (`!buildWatchtower(-11, 64, 211)`), light & patrol the perimeter (`!patrolAndLightPerimeter`), forge iron armor/shields (`!forgeTeamGear`), expand irrigated crops (`!buildCommunityFarm`), and keep 5/5 beds & cooked food stocked!'
+            '- DIVISION OF LABOR & MINECRAFT MASTERY RULES: (1) Never duplicate a teammate\'s specialty — follow YOUR SPECIALIST PRIORITY above; (2) Never leave floating tree tops (always fell the whole tree or run !cleanFloatingCanopiesAndTerrain); (3) Always store items in the aligned 54-slot Double Chests by category (Plaza North=Ores/Stone, Plaza East=Gear/Armor, Plaza West=Food/Farm, Mansion=Wood/Build); (4) Periodically call !equipBestFromGuildChests() to wear newly forged iron/diamond armor, shields, swords & pickaxes!'
         );
         return lines.join('\n');
     }

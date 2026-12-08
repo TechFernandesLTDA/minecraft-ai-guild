@@ -77,8 +77,8 @@ export class ActionManager {
 
     _adaptiveWatchdogMs(actionLabel) {
         if (!isAdaptiveMoveEnabled() || actionLabel === 'action:stay') return 0;
-        if (/build|patrol|forge|hunt|gather|mineStaircase/i.test(actionLabel)) return 110000;
-        if (/Chest|viewChest|equip|consume|craft|useOn/i.test(actionLabel)) return 25000;
+        if (/build|patrol|forge|hunt|gather|mine|cleanFloating|organizeGuild/i.test(actionLabel)) return 115000;
+        if (/Chest|viewChest|equip|consume|craft|useOn/i.test(actionLabel)) return 28000;
         return 65000;
     }
 
