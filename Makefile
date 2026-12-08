@@ -8,17 +8,20 @@ MINDCRAFT_SHA := e1c1fc3
 MINDCRAFT_LOCK := infra/mindcraft/package-lock.json
 NVM := export NVM_DIR="$$HOME/.nvm" && . "$$NVM_DIR/nvm.sh" && nvm use $(NODE_VERSION) >/dev/null
 
-.PHONY: help setup venv mindcraft server models-check seeds pilot run-all report doctor test clean-check
+.PHONY: help setup venv mindcraft server models-check seeds pilot run-all report doctor test clean-check agents-audit agents-archive agents-clean
 
 help:
-	@echo "make setup         venv + MindCraft (commit pinado, Node 20) + validação do painel + seeds"
-	@echo "make models-check  confere os 4 slugs do painel no catálogo do OpenRouter"
-	@echo "make server        baixa e verifica o server.jar da versão pinada"
-	@echo "make seeds         gera as 30 seeds (idempotente)"
-	@echo "make doctor        checa toolchain, chave, disco e versões"
-	@echo "make pilot         piloto F4b: 4 modelos x 3 tarefas x seed 1, 600 s"
-	@echo "make run-all       executa a grade principal (360 runs, 2 em paralelo)"
-	@echo "make report        consolida CSV/XLSX, figuras e trechos LaTeX"
+	@echo "make setup          venv + MindCraft (commit pinado, Node 20) + validação do painel + seeds"
+	@echo "make models-check   confere os 4 slugs do painel no catálogo do OpenRouter"
+	@echo "make server         baixa e verifica o server.jar da versão pinada"
+	@echo "make seeds          gera as 30 seeds (idempotente)"
+	@echo "make doctor         checa toolchain, chave, disco e versões"
+	@echo "make pilot          piloto F4b: 4 modelos x 3 tarefas x seed 1, 600 s"
+	@echo "make run-all        executa a grade principal (360 runs, 2 em paralelo)"
+	@echo "make report         consolida CSV/XLSX, figuras e trechos LaTeX"
+	@echo "make agents-audit   audita agentes efêmeros (turn #N) vs os 5 agentes fixos da Guilda"
+	@echo "make agents-archive arquiva agentes efêmeros antigos no Antigravity IDE (reversível)"
+	@echo "make agents-clean   remove permanentemente agentes efêmeros antigos (turn #N)"
 
 setup: venv mindcraft models-check seeds
 
@@ -100,3 +103,12 @@ blog-snapshot:
 
 clean-check:
 	@find . -path ./mindcraft -prune -o -path ./.venv -prune -o -name '*.pyc' -print -delete
+
+agents-audit:
+	@$(PY) scripts/manage_project_agents.py --mode audit
+
+agents-archive:
+	@$(PY) scripts/manage_project_agents.py --mode archive
+
+agents-clean:
+	@$(PY) scripts/manage_project_agents.py --mode delete

@@ -1,11 +1,9 @@
-"""Modo Co-op nativo na Última versão (26.3):
-  - Sobe `server-26.3.jar` (Java 25) na porta `25555` (`online-mode=false`,
-    `white-list=false`) carregando uma cópia persistente do `AI World` do usuário;
-  - Sobe `ViaProxy-3.4.14.jar` em `127.0.0.1:25554` traduzindo `1.21.6 <-> 26.3`
-    (incluindo `client_tick_end` e chunks `fluidCount` da 26.3);
-  - Conecta o player `Antigravity` (Gemini 4 Hydrogen High) via ViaProxy para
-    trabalhar lado a lado com `Renan_kakinho` conectado direto na `26.3` em
-    `localhost:25555`!
+"""Modo Co-op nativo na Última versão (26.3) com 5 Agentes Persistentes Fixos:
+  - Sobe (ou reutiliza sem downtime, se já ativo) `server-26.3.jar` na porta `25555`
+    carregando o `AI World` persistente e `ViaProxy-3.4.14.jar` em `127.0.0.1:25554`;
+  - Mantém EXATAMENTE 5 instâncias persistentes de `agent(...)` (1 por membro da Guilda:
+    `Antigravity`, `Atlas`, `Flora`, `Orion` e `Iris`), reutilizando a mesma conversa
+    por personagem via `await brain(prompt, schema)` — ZERO agentes descartáveis criados por turno!
 """
 import asyncio
 import json
@@ -13,6 +11,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,10 +22,76 @@ VIAPROXY_PORT = COOP_PORT - 1
 RCON_PORT = COOP_PORT + 1
 MINDSERVER_PORT = 8055
 SESSION_MINUTES = int(args.get("minutes", 180)) if "args" in dir() and args else 180
+MAX_TURNS_BEFORE_COMPACT_RESET = 180
+
+GUILD_ORDER = ("Antigravity", "Atlas", "Flora", "Orion", "Iris")
+
+GUILD_ROLES_CARD = {
+    "Antigravity": "Guilda [1/5] Antigravity — Terreno & Fortificações",
+    "Atlas": "Guilda [2/5] Atlas — Mineração & Forja",
+    "Flora": "Guilda [3/5] Flora — Agricultura & Comida",
+    "Orion": "Guilda [4/5] Orion — Patrulha & Prospecção",
+    "Iris": "Guilda [5/5] Iris — Baús Duplos & Armazém",
+}
+
+GUILD_PERSONA_HINTS = {
+    "Antigravity": (
+        "You are `Antigravity` (Engenheiro de Terreno, Silvicultura Limpa & Fortificações da Guilda), working alongside "
+        "`Atlas` (Mineração/Forja), `Flora` (Comida/Horta), `Orion` (Patrulha/Prospecção) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
+    ),
+    "Atlas": (
+        "You are `Atlas` (Chefe de Expedição Mineral & Mestre Armeiro da Guilda), working alongside "
+        "`Antigravity` (Terreno/Obras), `Flora` (Comida/Horta), `Orion` (Patrulha/Prospecção) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
+    ),
+    "Flora": (
+        "You are `Flora` (Agrônoma-Chefe, Caçadora & Nutricionista da Guilda), working alongside "
+        "`Antigravity` (Terreno/Obras), `Atlas` (Mineração/Forja), `Orion` (Patrulha/Prospecção) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
+    ),
+    "Orion": (
+        "You are `Orion` (Batedor de Recursos, Guarda-Florestal & Comandante de Defesa da Guilda), working alongside "
+        "`Antigravity` (Terreno/Obras), `Atlas` (Mineração/Forja), `Flora` (Comida/Horta) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
+    ),
+    "Iris": (
+        "You are `Iris` (Quartermaster de Baús Duplos de 54 slots & Artesã-Mestre da Guilda), working alongside "
+        "`Antigravity` (Terreno/Obras), `Atlas` (Mineração/Forja), `Flora` (Comida/Horta) and `Orion` (Patrulha/Prospecção), plus human partner `Renan_kakinho`. "
+        "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
+    ),
+}
 
 main_loop = asyncio.get_running_loop()
 turn_counter = 0
 counter_lock = threading.Lock()
+
+# Exatamente 5 agentes persistentes fixos (1 por personagem) — NUNCA cria 1 agente novo por turno!
+PERSISTENT_BRAINS = {}
+BRAIN_LOCKS = {name: asyncio.Lock() for name in GUILD_ORDER}
+BRAIN_TURN_COUNTS = {name: 0 for name in GUILD_ORDER}
+
+
+def _is_port_open(host: str, port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
+def _get_or_init_brain(agent_name: str):
+    if agent_name not in PERSISTENT_BRAINS or BRAIN_TURN_COUNTS.get(agent_name, 0) >= MAX_TURNS_BEFORE_COMPACT_RESET:
+        if agent_name in PERSISTENT_BRAINS:
+            old = PERSISTENT_BRAINS.pop(agent_name)
+            del old
+        PERSISTENT_BRAINS[agent_name] = agent(
+            GUILD_PERSONA_HINTS[agent_name],
+            schema={"type": "string"},
+            type_name="mindcraft_hydrogen",
+            model="flash",
+            role=GUILD_ROLES_CARD[agent_name],
+        )
+        BRAIN_TURN_COUNTS[agent_name] = 0
+    return PERSISTENT_BRAINS[agent_name]
 
 
 def _clean_reply(text: str, stop) -> str:
@@ -59,71 +124,72 @@ def _detect_agent_name(messages: list) -> str:
         content = m.get("content", "")
         if isinstance(content, list):
             content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
-        for candidate in ("Antigravity", "Atlas", "Flora", "Orion", "Iris"):
+        for candidate in GUILD_ORDER:
             if f"Você é {candidate}," in content or f"named {candidate}" in content:
                 return candidate
         match = re.search(r"Você é ([A-Za-z0-9_]+),", content)
-        if match:
+        if match and match.group(1) in GUILD_ORDER:
             return match.group(1)
     return "Antigravity"
 
 
-GUILD_PERSONA_HINTS = {
-    "Antigravity": (
-        "You are `Antigravity` (Arquiteto-Coordenador & Urbanista da Guilda), working alongside your 4 AI teammates "
-        "`Atlas` (Ferreiro), `Flora` (Agrônoma), `Orion` (Patrulheiro-Sentinela) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
-    ),
-    "Atlas": (
-        "You are `Atlas` (Mestre Minerador, Ferreiro Metalurgista & Guardião da Guilda), working alongside your 4 AI teammates "
-        "`Antigravity` (Arquiteto), `Flora` (Agrônoma), `Orion` (Patrulheiro-Sentinela) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
-    ),
-    "Flora": (
-        "You are `Flora` (Agrônoma, Nutricionista, Silvicultora & Exploradora da Guilda), working alongside your 4 AI teammates "
-        "`Antigravity` (Arquiteto), `Atlas` (Ferreiro), `Orion` (Patrulheiro-Sentinela) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
-    ),
-    "Orion": (
-        "You are `Orion` (Patrulheiro-Sentinela, Cartógrafo Tático & Guarda-Costas da Guilda), working alongside your 4 AI teammates "
-        "`Antigravity` (Arquiteto), `Atlas` (Ferreiro), `Flora` (Agrônoma) and `Iris` (Artesã & Quartermaster), plus human partner `Renan_kakinho`."
-    ),
-    "Iris": (
-        "You are `Iris` (Artesã-Mestre, Vidreira, Bibliotecária & Quartermaster do Conforto da Guilda), working alongside your 4 AI teammates "
-        "`Antigravity` (Arquiteto), `Atlas` (Ferreiro), `Flora` (Agrônoma) and `Orion` (Patrulheiro-Sentinela), plus human partner `Renan_kakinho`."
-    ),
-}
+def _compact_system_for_followup_turn(sys_text: str) -> str:
+    """Após o 1º turno na mesma conversa persistente do agente, evita reenviar 15 KB
+    idênticos de `*COMMAND DOCS*` estáticos a cada passo, preservando 100% de STATS,
+    GUILD BOARD, INVENTORY, MEMORY e lembrete rápido das skills especialistas!
+    """
+    marker = "*COMMAND DOCS"
+    end_marker = "Início da Conversa:"
+    if marker in sys_text and end_marker in sys_text:
+        i0 = sys_text.find(marker)
+        i1 = sys_text.find(end_marker, i0)
+        if i0 > 0 and i1 > i0:
+            reminder = (
+                "[COMMAND DOCS ALREADY IN YOUR CONVERSATION CONTEXT — KEY SPECIALIST COMMANDS: "
+                "!cleanFloatingCanopiesAndTerrain(36), !organizeGuildDoubleChests(), !equipBestFromGuildChests(), "
+                "!mineResourcesExpedition(10), !forgeTeamGear(), !buildCommunityFarm(9, 64, 217), "
+                "!buildWatchtower(-11, 64, 211), !patrolAndLightPerimeter(-2, 64, 214, 18), "
+                "!craftGuildComfortAndBeds(5), !teamChat('...'), !claimGuildTask('...'), !shareWithAlly('Name','item',qty), "
+                "!putInChest('item',qty), !takeFromChest('item',qty), !craftRecipe('item',qty), !smeltItem('item',qty), "
+                "!collectBlocks('block',qty), !goToCoordinates(x,y,z,closeness), !goToSurface(), !runPlan('cmd1 | cmd2')]\n"
+            )
+            return sys_text[:i0] + reminder + sys_text[i1:]
+    return sys_text
 
 
 async def _infer(payload: dict, turn_id: int) -> dict:
     messages = payload.get("messages") or []
     stop = payload.get("stop")
     agent_name = _detect_agent_name(messages)
-    persona_line = GUILD_PERSONA_HINTS.get(agent_name, GUILD_PERSONA_HINTS["Antigravity"])
-    parts = [
-        "[CO-OP GUILD CONTEXT]\n"
-        f"{persona_line}\n"
-        "ALWAYS speak natural Brazilian Portuguese (PT-BR, warm, in-character, 1-2 short sentences) BEFORE any `!commandName(...)`! "
-        "Talk with your teammates using `!teamChat(\"...\")` or `!startConversation(\"TeammateName\", \"...\")`, claim your distinct front with `!claimGuildTask(\"...\")`, "
-        "and collaborate for the common good and technological evolution of the 3-agent village (`!buildGuildPlaza`, `!forgeTeamGear`, `!buildCommunityFarm`, `!shareWithAlly`, `!runPlan`)."
-    ]
-    for m in messages:
-        role = str(m.get("role", "user")).upper()
-        content = m.get("content", "")
-        if isinstance(content, list):
-            content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
-        parts.append(f"[{role}]\n{content}")
-    parts.append(f"\nGenerate ONLY the raw [ASSISTANT] completion text as {agent_name} now and return it via `finish`:")
-    prompt_text = "\n\n".join(parts)
+    lock = BRAIN_LOCKS[agent_name]
 
-    t0 = time.monotonic()
-    raw = await agent(
-        prompt_text,
-        schema={"type": "string"},
-        type_name="mindcraft_hydrogen",
-        model="flash",
-        role=f"{agent_name} turn #{turn_id}",
-    )
-    dt = time.monotonic() - t0
+    async with lock:
+        brain = _get_or_init_brain(agent_name)
+        is_first_turn = BRAIN_TURN_COUNTS[agent_name] == 0
+        BRAIN_TURN_COUNTS[agent_name] += 1
+        local_turn = BRAIN_TURN_COUNTS[agent_name]
+
+        parts = []
+        recent_msgs = messages if is_first_turn else (messages[:1] + messages[-6:] if len(messages) > 7 else messages)
+        for idx, m in enumerate(recent_msgs):
+            role = str(m.get("role", "user")).upper()
+            content = m.get("content", "")
+            if isinstance(content, list):
+                content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
+            if idx == 0 and role == "SYSTEM" and not is_first_turn:
+                content = _compact_system_for_followup_turn(content)
+            parts.append(f"[{role}]\n{content}")
+        parts.append(
+            f"\n[TURN #{local_turn} FOR {agent_name}] Speak 1-2 short natural PT-BR sentences + emit your real `!commandName(...)` (unless saving pure memory text), and return ONLY the raw [ASSISTANT] text via `finish`:"
+        )
+        prompt_text = "\n\n".join(parts)
+
+        t0 = time.monotonic()
+        raw = await brain(prompt_text, {"type": "string"})
+        dt = time.monotonic() - t0
+
     reply = _clean_reply(raw, stop)
-    log(f"[{agent_name} #{turn_id}] {dt:.1f}s -> {reply.replace(chr(10), ' ')[:110]}")
+    log(f"[{agent_name} t{local_turn} / global#{turn_id}] {dt:.1f}s -> {reply.replace(chr(10), ' ')[:110]}")
 
     est_in = max(1, len(prompt_text) // 4)
     est_out = max(1, len(reply) // 4)
@@ -171,7 +237,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.wfile.write(err)
 
 
-phase("Subindo servidor Minecraft 26.3 (AI World) + ViaProxy 3.4.14")
+phase("Inicializando 5 Cérebros Persistentes da Guilda (Zero Agentes Efêmeros)")
+for gname in GUILD_ORDER:
+    _get_or_init_brain(gname)
+log("5 agentes persistentes fixos prontos: " + ", ".join(GUILD_ORDER))
+
 httpd = ThreadingHTTPServer(("127.0.0.1", 0), BridgeHandler)
 bridge_port = httpd.server_address[1]
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -180,127 +250,149 @@ root = Path.cwd()
 coop_dir = root / "runs" / "coop_26_3" / "server"
 coop_dir.mkdir(parents=True, exist_ok=True)
 
-ai_world_src = Path.home() / "Library" / "Application Support" / "minecraft" / "saves" / "AI World"
-world_dest = coop_dir / "world"
-if not world_dest.exists() and ai_world_src.exists():
-    shutil.copytree(ai_world_src, world_dest)
-    log("AI World copiado para runs/coop_26_3/server/world (26.3 nativo)")
-(world_dest / "session.lock").unlink(missing_ok=True)
+srv_proc = None
+vp_proc = None
+srv_fh = None
+vp_fh = None
 
-(coop_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
-rcon_pw = secrets.token_hex(8)
-props = {
-    "motd": "AI World 26.3 - Guilda (Antigravity, Atlas, Flora, Orion & Iris)",
-    "server-port": str(COOP_PORT),
-    "online-mode": "false",
-    "enforce-secure-profile": "false",
-    "white-list": "false",
-    "max-players": "12",
-    "spawn-protection": "0",
-    "view-distance": "12",
-    "simulation-distance": "8",
-    "difficulty": "normal",
-    "spawn-monsters": "true",
-    "level-name": "world",
-    "level-type": "minecraft:normal",
-    "allow-nether": "true",
-    "enable-rcon": "true",
-    "rcon.port": str(RCON_PORT),
-    "rcon.password": rcon_pw,
-    "broadcast-rcon-to-ops": "false",
-}
-(coop_dir / "server.properties").write_text(
-    "".join(f"{k}={v}\n" for k, v in props.items()),
-    encoding="utf-8",
-)
+if _is_port_open("127.0.0.1", COOP_PORT):
+    props_txt = (coop_dir / "server.properties").read_text(encoding="utf-8")
+    m_pw = re.search(r"rcon\.password=(.+)", props_txt)
+    rcon_pw = m_pw.group(1).strip() if m_pw else ""
+    log(f"Reutilizando servidor Minecraft 26.3 já online em localhost:{COOP_PORT} (zero downtime!)")
+else:
+    phase("Subindo servidor Minecraft 26.3 (AI World) + ViaProxy 3.4.14")
+    ai_world_src = Path.home() / "Library" / "Application Support" / "minecraft" / "saves" / "AI World"
+    world_dest = coop_dir / "world"
+    if not world_dest.exists() and ai_world_src.exists():
+        shutil.copytree(ai_world_src, world_dest)
+        log("AI World copiado para runs/coop_26_3/server/world (26.3 nativo)")
+    (world_dest / "session.lock").unlink(missing_ok=True)
 
-java25 = (
-    Path.home()
-    / "Library/Application Support/minecraft/runtime/java-runtime-epsilon/mac-os-arm64/java-runtime-epsilon/jre.bundle/Contents/Home/bin/java"
-)
-bundler_cache = root / "infra" / "server" / "bundler_cache_26_3"
-bundler_cache.mkdir(parents=True, exist_ok=True)
-srv_jar = root / "infra" / "server" / "jars" / "server-26.3.jar"
-vp_jar = root / "infra" / "server" / "jars" / "ViaProxy-3.4.14.jar"
+    (coop_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    rcon_pw = secrets.token_hex(8)
+    props = {
+        "motd": "AI World 26.3 - Guilda (Antigravity, Atlas, Flora, Orion & Iris)",
+        "server-port": str(COOP_PORT),
+        "online-mode": "false",
+        "enforce-secure-profile": "false",
+        "white-list": "false",
+        "max-players": "12",
+        "spawn-protection": "0",
+        "view-distance": "12",
+        "simulation-distance": "8",
+        "difficulty": "normal",
+        "spawn-monsters": "true",
+        "level-name": "world",
+        "level-type": "minecraft:normal",
+        "allow-nether": "true",
+        "enable-rcon": "true",
+        "rcon.port": str(RCON_PORT),
+        "rcon.password": rcon_pw,
+        "broadcast-rcon-to-ops": "false",
+    }
+    (coop_dir / "server.properties").write_text(
+        "".join(f"{k}={v}\n" for k, v in props.items()),
+        encoding="utf-8",
+    )
 
-srv_log = coop_dir / "console.log"
-if srv_log.exists():
-    srv_log.unlink()
-srv_fh = open(srv_log, "ab")
-srv_proc = await asyncio.create_subprocess_exec(
-    str(java25), "-Xms1024M", "-Xmx4096M", "-XX:+UseG1GC",
-    f"-DbundlerRepoDir={bundler_cache}",
-    "-jar", str(srv_jar), "nogui",
-    cwd=str(coop_dir),
-    stdin=asyncio.subprocess.DEVNULL,
-    stdout=srv_fh,
-    stderr=asyncio.subprocess.STDOUT,
-    start_new_session=True,
-)
+    java25 = (
+        Path.home()
+        / "Library/Application Support/minecraft/runtime/java-runtime-epsilon/mac-os-arm64/java-runtime-epsilon/jre.bundle/Contents/Home/bin/java"
+    )
+    bundler_cache = root / "infra" / "server" / "bundler_cache_26_3"
+    bundler_cache.mkdir(parents=True, exist_ok=True)
+    srv_jar = root / "infra" / "server" / "jars" / "server-26.3.jar"
 
-done_re = re.compile(r"Done \([0-9.,]+s\)!")
-t_boot = time.monotonic()
-while time.monotonic() - t_boot < 120:
-    if srv_log.exists() and done_re.search(srv_log.read_text(errors="replace")):
-        break
-    await asyncio.sleep(0.3)
-log(f"Servidor 26.3 pronto em {time.monotonic() - t_boot:.1f}s -> localhost:{COOP_PORT}")
+    srv_log = coop_dir / "console.log"
+    if srv_log.exists():
+        srv_log.unlink()
+    srv_fh = open(srv_log, "ab")
+    srv_proc = await asyncio.create_subprocess_exec(
+        str(java25), "-Xms1024M", "-Xmx4096M", "-XX:+UseG1GC",
+        f"-DbundlerRepoDir={bundler_cache}",
+        "-jar", str(srv_jar), "nogui",
+        cwd=str(coop_dir),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=srv_fh,
+        stderr=asyncio.subprocess.STDOUT,
+        start_new_session=True,
+    )
+    done_re = re.compile(r"Done \([0-9.,]+s\)!")
+    t_boot = time.monotonic()
+    while time.monotonic() - t_boot < 120:
+        if srv_log.exists() and done_re.search(srv_log.read_text(errors="replace")):
+            break
+        await asyncio.sleep(0.3)
+    log(f"Servidor 26.3 pronto em {time.monotonic() - t_boot:.1f}s -> localhost:{COOP_PORT}")
 
-vp_log = coop_dir / "viaproxy.log"
-if vp_log.exists():
-    vp_log.unlink()
-vp_fh = open(vp_log, "ab")
-vp_proc = await asyncio.create_subprocess_exec(
-    "java", "-Xms256M", "-Xmx1024M", "-jar", str(vp_jar), "cli",
-    "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
-    "--target-address", f"127.0.0.1:{COOP_PORT}",
-    "--target-version", "26.3",
-    "--proxy-online-mode", "false",
-    "--chat-signing", "false",
-    cwd=str(coop_dir),
-    stdin=asyncio.subprocess.DEVNULL,
-    stdout=vp_fh,
-    stderr=asyncio.subprocess.STDOUT,
-    start_new_session=True,
-)
-t_vp = time.monotonic()
-while time.monotonic() - t_vp < 30:
-    if vp_log.exists() and "Binding proxy server" in vp_log.read_text(errors="replace"):
-        break
-    await asyncio.sleep(0.3)
-log(f"ViaProxy 3.4.14 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.3")
+if _is_port_open("127.0.0.1", VIAPROXY_PORT):
+    log(f"Reutilizando ViaProxy 3.4.14 já ativo em 127.0.0.1:{VIAPROXY_PORT}")
+else:
+    vp_jar = root / "infra" / "server" / "jars" / "ViaProxy-3.4.14.jar"
+    vp_log = coop_dir / "viaproxy.log"
+    if vp_log.exists():
+        vp_log.unlink()
+    vp_fh = open(vp_log, "ab")
+    vp_proc = await asyncio.create_subprocess_exec(
+        "java", "-Xms256M", "-Xmx1024M", "-jar", str(vp_jar), "cli",
+        "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
+        "--target-address", f"127.0.0.1:{COOP_PORT}",
+        "--target-version", "26.3",
+        "--proxy-online-mode", "false",
+        "--chat-signing", "false",
+        cwd=str(coop_dir),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=vp_fh,
+        stderr=asyncio.subprocess.STDOUT,
+        start_new_session=True,
+    )
+    t_vp = time.monotonic()
+    while time.monotonic() - t_vp < 30:
+        if vp_log.exists() and "Binding proxy server" in vp_log.read_text(errors="replace"):
+            break
+        await asyncio.sleep(0.3)
+    log(f"ViaProxy 3.4.14 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.3")
 
-rcon_proc = await asyncio.create_subprocess_exec(
-    str(root / ".venv" / "bin" / "python"), "-c",
-    f"from rcon.source import Client\n"
-    f"with Client('127.0.0.1', {RCON_PORT}, passwd={rcon_pw!r}) as c:\n"
-    f"    c.run('gamerule keepInventory true')\n"
-    f"    c.run('gamerule keep_inventory true')\n"
-    f"    c.run('setworldspawn -5 64 211')\n"
-    f"    c.run('op Renan_kakinho')\n",
-)
-await rcon_proc.communicate()
+if rcon_pw:
+    rcon_proc = await asyncio.create_subprocess_exec(
+        str(root / ".venv" / "bin" / "python"), "-c",
+        f"from rcon.source import Client\n"
+        f"with Client('127.0.0.1', {RCON_PORT}, passwd={rcon_pw!r}) as c:\n"
+        f"    c.run('gamerule keepInventory true')\n"
+        f"    c.run('gamerule keep_inventory true')\n"
+        f"    c.run('setworldspawn -5 64 211')\n"
+        f"    c.run('op Renan_kakinho')\n",
+    )
+    await rcon_proc.communicate()
 
 node_candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
 node_bin = str(node_candidates[-1])
 
-profile_names = ["antigravity.json", "atlas.json", "flora.json", "orion.json", "iris.json"]
-for bname in ("Antigravity", "Atlas", "Flora", "Orion", "Iris"):
+profile_files = [
+    root / "profiles" / "guild" / f"{bname.lower()}.json"
+    for bname in GUILD_ORDER
+]
+for bname in GUILD_ORDER:
     bdir = root / "mindcraft" / "bots" / bname
     bdir.mkdir(parents=True, exist_ok=True)
     (bdir / ".adaptive_move").write_text("1\n", encoding="utf-8")
     for tpl in ("execTemplate.js", "lintTemplate.js"):
-        src_tpl = root / "mindcraft" / "bots" / "Antigravity" / tpl
+        src_tpl = root / "mindcraft" / "bots" / tpl
+        fallback_tpl = root / "mindcraft" / "bots" / "Antigravity" / tpl
         dst_tpl = bdir / tpl
-        if src_tpl.exists() and not dst_tpl.exists():
-            shutil.copy2(src_tpl, dst_tpl)
+        if not dst_tpl.exists():
+            if src_tpl.exists():
+                shutil.copy2(src_tpl, dst_tpl)
+            elif fallback_tpl.exists():
+                shutil.copy2(fallback_tpl, dst_tpl)
 
 settings = {
     "host": "127.0.0.1",
     "port": VIAPROXY_PORT,
     "minecraft_version": "1.21.6",
     "auth": "offline",
-    "profiles": [str((root / "profiles" / p).resolve()) for p in profile_names],
+    "profiles": [str(p.resolve()) for p in profile_files],
     "load_memory": True,
     "auto_open_ui": False,
     "render_bot_view": False,
@@ -309,7 +401,7 @@ settings = {
     "narrate_behavior": True,
     "allow_insecure_coding": False,
     "allow_vision": False,
-    "max_messages": 20,
+    "max_messages": 18,
     "num_examples": 2,
     "log_all_prompts": False,
     "mindserver_port": MINDSERVER_PORT,
@@ -325,7 +417,7 @@ env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
 env["MINDCRAFT_WORLD_ID"] = "coop_26_3"
 env["MINDCRAFT_TICK_END"] = "1"
 
-phase("Player Antigravity conectado no AI World (26.3)")
+phase("Quinteto da Guilda conectado no AI World (26.3) — 5 agentes fixos")
 bot_proc = await asyncio.create_subprocess_exec(
     node_bin, "main.js",
     cwd=str(root / "mindcraft"),
@@ -354,11 +446,13 @@ try:
 finally:
     import signal
     for p in (bot_proc, vp_proc, srv_proc):
-        if p.returncode is None:
+        if p is not None and p.returncode is None:
             try:
                 os.killpg(p.pid, signal.SIGTERM)
             except Exception:
                 p.terminate()
-    vp_fh.close()
-    srv_fh.close()
+    if vp_fh:
+        vp_fh.close()
+    if srv_fh:
+        srv_fh.close()
     httpd.shutdown()

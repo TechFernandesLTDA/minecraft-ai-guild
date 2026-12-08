@@ -1,6 +1,6 @@
 """Workflow Antigravity: executa o MindCraft usando Gemini 4 Hydrogen (High)
-(`model="flash"` -> `gemini-4-hydrogen-tiered-high`) como cérebro do bot,
-expondo um endpoint local compatível com OpenAI (`/v1/chat/completions`).
+(`model="flash"` -> `gemini-4-hydrogen-tiered-high`) com POOL FIXO de workers
+persistentes (1 agente por slot paralelo, NUNCA 1 agente novo por turno!).
 
 Uso via `run_workflow`:
     run_workflow(
@@ -22,9 +22,23 @@ seeds_arg = str(args.get("seeds", "1")) if "args" in dir() and args else "1"
 parallel_arg = str(args.get("parallel", 2)) if "args" in dir() and args else "2"
 timeout_arg = args.get("timeout") if "args" in dir() and args else None
 
+POOL_SIZE = max(1, min(4, int(parallel_arg)))
+
 main_loop = asyncio.get_running_loop()
 turn_counter = 0
 counter_lock = threading.Lock()
+
+# Pool fixo de `POOL_SIZE` workers persistentes (evita criar centenas de agentes por run!)
+worker_queue = asyncio.Queue()
+for slot_idx in range(1, POOL_SIZE + 1):
+    w = agent(
+        "You are an autonomous Minecraft MindCraft agent brain. Always return ONLY the raw [ASSISTANT] completion text via `finish`.",
+        schema={"type": "string"},
+        type_name="mindcraft_hydrogen",
+        model="flash",
+        role=f"Hydrogen Benchmark Worker #{slot_idx}",
+    )
+    worker_queue.put_nowait((slot_idx, w))
 
 
 def _clean_reply(text: str, stop) -> str:
@@ -65,18 +79,17 @@ async def _infer(payload: dict, turn_id: int) -> dict:
     parts.append("\nGenerate ONLY the raw [ASSISTANT] completion text now and return it via `finish`:")
     prompt_text = "\n\n".join(parts)
 
-    t0 = time.monotonic()
-    raw = await agent(
-        prompt_text,
-        schema={"type": "string"},
-        type_name="mindcraft_hydrogen",
-        model="flash",
-        role=f"Hydrogen turn #{turn_id}",
-    )
-    dt = time.monotonic() - t0
+    slot_id, worker_brain = await worker_queue.get()
+    try:
+        t0 = time.monotonic()
+        raw = await worker_brain(prompt_text, {"type": "string"})
+        dt = time.monotonic() - t0
+    finally:
+        worker_queue.put_nowait((slot_id, worker_brain))
+
     reply = _clean_reply(raw, stop)
     short = reply.replace("\n", " ")[:90]
-    log(f"[turn #{turn_id}] {dt:.1f}s -> {short}")
+    log(f"[W{slot_id} turn #{turn_id}] {dt:.1f}s -> {short}")
 
     est_in = max(1, len(prompt_text) // 4)
     est_out = max(1, len(reply) // 4)
@@ -147,12 +160,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.wfile.write(err)
 
 
-phase("Bridge OpenAI -> Gemini 4 Hydrogen (High)")
+phase(f"Bridge OpenAI -> Gemini 4 Hydrogen ({POOL_SIZE} workers fixos)")
 httpd = ThreadingHTTPServer(("127.0.0.1", 0), BridgeHandler)
 port = httpd.server_address[1]
 srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
 srv_thread.start()
-log(f"Bridge Hydrogen High escutando em http://127.0.0.1:{port}/v1")
+log(f"Bridge Hydrogen High escutando em http://127.0.0.1:{port}/v1 com {POOL_SIZE} workers persistentes")
 
 phase(f"Executando MindCraft ({exp_name}: tasks={tasks_arg}, seeds={seeds_arg})")
 env = os.environ.copy()
@@ -195,7 +208,6 @@ rc = await proc.wait()
 httpd.shutdown()
 httpd.server_close()
 
-# Limpa a memória do bot Hydrogen ao final para nunca contaminar outros experimentos
 clean_proc = await asyncio.create_subprocess_exec(
     ".venv/bin/python", "-m", "orchestrator.memory", "reset", "--experiment", exp_name,
     stdout=asyncio.subprocess.PIPE,
@@ -203,4 +215,4 @@ clean_proc = await asyncio.create_subprocess_exec(
 )
 await clean_proc.communicate()
 
-log(f"Matrix finalizada com código {rc} e {turn_counter} chamadas ao Hydrogen High.")
+log(f"Matrix finalizada com código {rc} e {turn_counter} chamadas usando apenas {POOL_SIZE} workers fixos.")
