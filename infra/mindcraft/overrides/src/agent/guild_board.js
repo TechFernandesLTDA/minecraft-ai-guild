@@ -295,7 +295,23 @@ export class GuildBoard {
             lines.push(`- Team Synergy Opportunities: ${synergies.slice(0, 2).join(' ; ')}`);
         }
 
-        lines.push('- Co-op Protocol: Each of the 5 agents has an independent brain running simultaneously! Prefer the Open-Air Plaza stations (-5..-3, 64, 207) when outdoors to avoid crowding the house doors, interact with teammates by name via `!teamChat("...")`, and share surplus items via `!shareWithAlly` or Plaza/Home Chests.');
+        // Placar Vivo de Sobrevivência Evolucionária & Defesa Coletiva (Zero-Idle)
+        const allMembers = [
+            { name: this.name, gear_and_bag: myBag },
+            ...allies,
+        ];
+        const totalTeam = allMembers.length;
+        const armedCount = allMembers.filter(m => (m.gear_and_bag?.sword || 'none') !== 'none' || (m.gear_and_bag?.axe || 'none') !== 'none').length;
+        const shieldCount = allMembers.filter(m => Boolean(m.gear_and_bag?.has_shield)).length;
+        const ironPickCount = allMembers.filter(m => m.gear_and_bag?.pick === 'iron_pickaxe' || m.gear_and_bag?.pick === 'diamond_pickaxe').length;
+        const armorSum = allMembers.reduce((s, m) => s + (m.gear_and_bag?.armor_pieces || 0), 0);
+        const foodSum = allMembers.reduce((s, m) => s + (m.gear_and_bag?.cooked_food || 0), 0);
+        lines.push(
+            `- EVOLUTIONARY SURVIVAL & DEFENSE SCORE (${totalTeam} agents): Armed=${armedCount}/${totalTeam} | Shields=${shieldCount}/${totalTeam} | IronPicks=${ironPickCount}/${totalTeam} | ArmorPieces=${armorSum}/${totalTeam * 4} | BagCookedFood=${foodSum}`
+        );
+        lines.push(
+            '- ZERO-IDLE DIRECTIVE: NEVER stand still! Always push evolutionary survival & village defense forward: withdraw/equip shields, iron weapons & armor from Plaza/Home chests, build defense towers (`!buildWatchtower(-11, 64, 211)`), light & patrol the perimeter (`!patrolAndLightPerimeter`), forge iron armor/shields (`!forgeTeamGear`), expand irrigated crops (`!buildCommunityFarm`), and keep 5/5 beds & cooked food stocked!'
+        );
         return lines.join('\n');
     }
 }

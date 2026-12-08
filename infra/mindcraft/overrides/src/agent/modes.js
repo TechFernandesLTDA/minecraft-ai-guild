@@ -247,7 +247,8 @@ const modes_list = [
                     }
                 }
             }
-            const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 8);
+            const defenseRadius = getAdaptiveNav(agent.bot) ? 16 : 8;
+            const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), defenseRadius);
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
                 const nav = getAdaptiveNav(agent.bot);
                 if (nav) {

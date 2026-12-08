@@ -317,22 +317,28 @@ export async function smeltItem(bot, itemName, num=1) {
     bot.modes.pause('unstuck');
     await bot.lookAt(furnaceBlock.position);
 
+    const batchNum = isAdaptiveMoveEnabled() ? Math.min(num, 4) : num;
     console.log('smelting...');
-    const furnace = await bot.openFurnace(furnaceBlock);
+    const furnace = isAdaptiveMoveEnabled()
+        ? await openFurnaceSafe(bot, furnaceBlock, 4500)
+        : await bot.openFurnace(furnaceBlock);
+    if (!furnace) {
+        log(bot, `Could not open furnace at ${furnaceBlock.position} (blocked or out of reach).`);
+        return false;
+    }
     // check if the furnace is already smelting something
     let input_item = furnace.inputItem();
     if (input_item && input_item.type !== mc.getItemId(itemName) && input_item.count > 0) {
-        // TODO: check if furnace is currently burning fuel. furnace.fuel is always null, I think there is a bug.
-        // This only checks if the furnace has an input item, but it may not be smelting it and should be cleared.
         log(bot, `The furnace is currently smelting ${mc.getItemName(input_item.type)}.`);
+        try { await bot.closeWindow(furnace); } catch {}
         if (placedFurnace)
             await collectBlock(bot, 'furnace', 1);
         return false;
     }
-    // check if the bot has enough items to smelt
     let inv_counts = world.getInventoryCounts(bot);
-    if (!inv_counts[itemName] || inv_counts[itemName] < num) {
+    if (!inv_counts[itemName] || inv_counts[itemName] < batchNum) {
         log(bot, `You do not have enough ${itemName} to smelt.`);
+        try { await bot.closeWindow(furnace); } catch {}
         if (placedFurnace)
             await collectBlock(bot, 'furnace', 1);
         return false;
@@ -342,41 +348,40 @@ export async function smeltItem(bot, itemName, num=1) {
     if (!furnace.fuelItem()) {
         let fuel = mc.getSmeltingFuel(bot);
         if (isAdaptiveMoveEnabled() && bot.inventory) {
-            // Escolhe um combustível cujo estoque realmente cubra `put_fuel` (evita falhar com 1 oak_planks solto tendo 36 acacia_planks!)
             const candidates = bot.inventory.items().filter(it => mc.getFuelSmeltOutput(it.name) > 0);
-            const sufficient = candidates.find(it => it.count >= Math.ceil(num / mc.getFuelSmeltOutput(it.name)));
+            const sufficient = candidates.find(it => it.count >= Math.ceil(batchNum / mc.getFuelSmeltOutput(it.name)));
             if (sufficient) {
                 fuel = sufficient;
             }
         }
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
+            try { await bot.closeWindow(furnace); } catch {}
             if (placedFurnace)
                 await collectBlock(bot, 'furnace', 1);
             return false;
         }
         log(bot, `Using ${fuel.name} as fuel.`);
 
-        const put_fuel = Math.ceil(num / mc.getFuelSmeltOutput(fuel.name));
+        const put_fuel = Math.ceil(batchNum / mc.getFuelSmeltOutput(fuel.name));
 
         if (fuel.count < put_fuel) {
-            log(bot, `You don't have enough ${fuel.name} to smelt ${num} ${itemName}; you need ${put_fuel}.`);
+            log(bot, `You don't have enough ${fuel.name} to smelt ${batchNum} ${itemName}; you need ${put_fuel}.`);
+            try { await bot.closeWindow(furnace); } catch {}
             if (placedFurnace)
                 await collectBlock(bot, 'furnace', 1);
             return false;
         }
         await furnace.putFuel(fuel.type, null, put_fuel);
         log(bot, `Added ${put_fuel} ${mc.getItemName(fuel.type)} to furnace fuel.`);
-        console.log(`Added ${put_fuel} ${mc.getItemName(fuel.type)} to furnace fuel.`)
+        console.log(`Added ${put_fuel} ${mc.getItemName(fuel.type)} to furnace fuel.`);
     }
-    // put the items in the furnace
-    await furnace.putInput(mc.getItemId(itemName), null, num);
-    // wait for the items to smelt
+    await furnace.putInput(mc.getItemId(itemName), null, batchNum);
     let total = 0;
     let smelted_item = null;
     await new Promise(resolve => setTimeout(resolve, 200));
     let last_collected = Date.now();
-    while (total < num) {
+    while (total < batchNum) {
         await new Promise(resolve => setTimeout(resolve, 1000));
         if (furnace.outputItem()) {
             smelted_item = await furnace.takeOutput();
@@ -385,14 +390,17 @@ export async function smeltItem(bot, itemName, num=1) {
                 last_collected = Date.now();
             }
         }
+        if (isAdaptiveMoveEnabled()) {
+            const threatNear = world.getNearestEntityWhere(bot, e => mc.isHostile(e), 9);
+            if (threatNear) break; // Interrompe espera passiva na fornalha para defender a base!
+        }
         if (Date.now() - last_collected > 11000) {
-            break; // if nothing has been collected in 11 seconds, stop
+            break;
         }
         if (bot.interrupt_code) {
             break;
         }
     }
-    // take all remaining in input/fuel slots
     if (furnace.inputItem()) {
         await furnace.takeInput();
     }
@@ -409,7 +417,7 @@ export async function smeltItem(bot, itemName, num=1) {
         log(bot, `Failed to smelt ${itemName}.`);
         return false;
     }
-    if (total < num) {
+    if (total < batchNum && !isAdaptiveMoveEnabled()) {
         log(bot, `Only smelted ${total} ${mc.getItemName(smelted_item.type)}.`);
         return false;
     }
@@ -1242,17 +1250,107 @@ export async function discard(bot, itemName, num=-1) {
     return true;
 }
 
+function _hasWallBetween(bot, targetBlockPos) {
+    if (!bot?.entity?.position || !targetBlockPos) return false;
+    const eye = bot.entity.position.offset(0, 1.52, 0);
+    const tgt = targetBlockPos.offset(0.5, 0.5, 0.5);
+    if (eye.distanceTo(tgt) > 4.7) return true;
+    for (let i = 1; i <= 5; i++) {
+        const t = i / 6;
+        const sample = new Vec3(
+            eye.x + (tgt.x - eye.x) * t,
+            eye.y + (tgt.y - eye.y) * t,
+            eye.z + (tgt.z - eye.z) * t,
+        ).floored();
+        if (sample.x === targetBlockPos.x && sample.y === targetBlockPos.y && sample.z === targetBlockPos.z) continue;
+        const blk = bot.blockAt(sample);
+        if (blk && blk.boundingBox === 'block' && !blk.name?.includes('chest') && !blk.name?.includes('door')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+export async function openContainerSafe(bot, chestBlock, timeoutMs = 4200) {
+    if (!chestBlock?.position) return null;
+    // Se o baú estiver dentro da Mansão (-5..-2, 218..221) e o bot estiver do lado de fora da parede (ex.: x=-7), entra na sala primeiro!
+    const cp = chestBlock.position;
+    if (cp.x >= -6 && cp.x <= -1 && cp.z >= 217 && cp.z <= 222) {
+        const bp = bot.entity?.position;
+        if (bp && (bp.x < -5.8 || bp.x > -1.2 || bp.z < 217.2 || bp.z > 221.8)) {
+            await goToPosition(bot, -4, 64, 219, 1);
+        }
+    }
+    // No Minecraft, bloco sólido opaco imediatamente em cima do baú tranca a abertura!
+    const lidAbove = bot.blockAt(cp.offset(0, 1, 0));
+    if (lidAbove && lidAbove.boundingBox === 'block' && !lidAbove.name?.includes('chest') && !lidAbove.name?.includes('stairs') && !lidAbove.name?.includes('slab') && !lidAbove.name?.includes('glass')) {
+        return null;
+    }
+    if (_hasWallBetween(bot, cp)) {
+        await goToPosition(bot, cp.x, cp.y, cp.z, 1.5);
+        if (_hasWallBetween(bot, cp)) return null;
+    }
+    let timer = null;
+    try {
+        return await Promise.race([
+            bot.openContainer(chestBlock),
+            new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('OpenContainerTimeout')), timeoutMs);
+            }),
+        ]);
+    } catch {
+        bot._blockedChests = bot._blockedChests || new Map();
+        bot._blockedChests.set(`${cp.x},${cp.y},${cp.z}`, Date.now());
+        try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow); } catch {}
+        return null;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+export async function openFurnaceSafe(bot, furnaceBlock, timeoutMs = 4500) {
+    if (!furnaceBlock?.position) return null;
+    const fp = furnaceBlock.position;
+    if (fp.x >= -6 && fp.x <= -1 && fp.z >= 217 && fp.z <= 222) {
+        const bp = bot.entity?.position;
+        if (bp && (bp.x < -5.8 || bp.x > -1.2 || bp.z < 217.2 || bp.z > 221.8)) {
+            await goToPosition(bot, -4, 64, 219, 1);
+        }
+    }
+    let timer = null;
+    try {
+        return await Promise.race([
+            bot.openFurnace(furnaceBlock),
+            new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error('OpenFurnaceTimeout')), timeoutMs);
+            }),
+        ]);
+    } catch {
+        try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow); } catch {}
+        return null;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 function _findNearbyChests(bot, maxDistance = 24, maxCount = 6) {
     if (!isAdaptiveMoveEnabled()) {
         const single = world.getNearestBlock(bot, 'chest', 32);
         return single ? [single] : [];
     }
+    const now = Date.now();
+    const blocked = bot._blockedChests || new Map();
     const blocks = world.getNearestBlocksWhere(
         bot,
         b => Boolean(b && b.name === 'chest'),
         maxDistance,
         maxCount * 2
-    ).filter(b => Boolean(b?.position));
+    ).filter(b => {
+        if (!b?.position) return false;
+        const k = `${b.position.x},${b.position.y},${b.position.z}`;
+        if (now - (blocked.get(k) || 0) < 90000) return false;
+        return true;
+    });
     // Em baús duplos (2 blocos adjacentes do mesmo container 54 slots), abrir qualquer metade já acessa tudo,
     // mas mantemos a lista ordenada por distância (deduplicando vizinhos cardeais imediatos do mesmo baú duplo)
     const uniqueContainers = [];
@@ -1348,7 +1446,8 @@ export async function putInChest(bot, itemName, num=-1) {
     for (const chest of chests) {
         if (remaining <= 0) break;
         await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-        const chestContainer = await bot.openContainer(chest);
+        const chestContainer = await openContainerSafe(bot, chest, 4200);
+        if (!chestContainer) continue;
         try {
             const beforeBag = bot.inventory.items().filter(it => it.name === itemName).reduce((s, it) => s + it.count, 0);
             try {
@@ -1360,7 +1459,7 @@ export async function putInChest(bot, itemName, num=-1) {
             remaining -= moved;
             dec?.recordChestSnapshot(chestContainer.containerItems(), chest.position);
         } finally {
-            await chestContainer.close();
+            try { await chestContainer.close(); } catch {}
         }
     }
 
@@ -1433,7 +1532,8 @@ export async function takeFromChest(bot, itemName, num=-1) {
     for (const chest of chests) {
         if (num !== -1 && remaining <= 0) break;
         await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-        const chestContainer = await bot.openContainer(chest);
+        const chestContainer = await openContainerSafe(bot, chest, 4200);
+        if (!chestContainer) continue;
         try {
             const matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
             if (matchingItems.length > 0) {
@@ -1450,7 +1550,7 @@ export async function takeFromChest(bot, itemName, num=-1) {
             }
             dec?.recordChestSnapshot(chestContainer.containerItems(), chest.position);
         } finally {
-            await chestContainer.close();
+            try { await chestContainer.close(); } catch {}
         }
     }
 
@@ -1499,15 +1599,22 @@ export async function viewChest(bot) {
     }
     const dec = getDecisionEngine(bot);
     const aggregated = {};
+    let openedCount = 0;
     for (const chest of chests) {
         await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-        const chestContainer = await bot.openContainer(chest);
+        const chestContainer = await openContainerSafe(bot, chest, 4200);
+        if (!chestContainer) continue;
+        openedCount++;
         const items = chestContainer.containerItems();
         dec?.recordChestSnapshot(items, chest.position);
         for (const item of items) {
             aggregated[item.name] = (aggregated[item.name] || 0) + item.count;
         }
-        await chestContainer.close();
+        try { await chestContainer.close(); } catch {}
+    }
+    if (openedCount === 0) {
+        log(bot, `Could not open nearby chest(s) (obstructed or behind wall); try the open-air Plaza chest at (-3, 64, 207).`);
+        return false;
     }
     const entries = Object.entries(aggregated);
     if (entries.length === 0) {
@@ -1917,9 +2024,19 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         const botPos = bot.entity?.position;
         const destVec = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
         if (botPos) {
-            const botInside = nav.isProtectedHomeBlock(botPos);
-            const destInside = nav.isProtectedHomeBlock(destVec);
-            const zone = nav._worldMem()?.protected_zones?.[0];
+            // Encontra a zona da Mansão (-6..-1, 217..222) mesmo se outros agentes registraram Horta/Praça antes!
+            const zones = nav._worldMem()?.protected_zones || [];
+            let zone = zones.find(z => z.xMin === -6 && z.zMin === 217) || zones[0] || null;
+            if (!zone || zone.xMin !== -6) {
+                const doorProbe = bot.blockAt(new Vec3(-4, 64, 217)) || bot.blockAt(new Vec3(-3, 64, 217));
+                if (doorProbe?.name?.includes('door') || bot.blockAt(new Vec3(-6, 65, 217))?.boundingBox === 'block') {
+                    zone = { xMin: -6, xMax: -1, yMin: 63, yMax: 75, zMin: 217, zMax: 222 };
+                    nav.noteHomeBounds(-6, 64, 217, 6, 6, 11);
+                }
+            }
+            const botInside = zone && botPos.x >= zone.xMin - 0.3 && botPos.x <= zone.xMax + 0.8 && botPos.z >= zone.zMin + 0.2 && botPos.z <= zone.zMax + 0.8;
+            const destInside = zone && destVec.x >= zone.xMin && destVec.x <= zone.xMax && destVec.z >= zone.zMin && destVec.z <= zone.zMax;
+            void destInside;
             // Se estiver no 2º andar (y >= zone.yMin + 5) indo para o 1º andar ou exterior (y <= zone.yMin + 3), desce pela escotilha (-5, 68, 220) primeiro!
             if (zone && botInside && Math.floor(botPos.y) >= zone.yMin + 5 && Math.floor(y) <= zone.yMin + 3) {
                 const hatchX = zone.xMin + 1;
@@ -4691,9 +4808,13 @@ export async function forgeTeamGear(agent) {
     const forged = [];
     const priorityTargets = [
         { item: 'shield', cost: 1, desired: teamSize },
-        { item: 'iron_pickaxe', cost: 3, desired: teamSize },
         { item: 'iron_sword', cost: 2, desired: teamSize },
+        { item: 'iron_pickaxe', cost: 3, desired: teamSize },
         { item: 'bucket', cost: 3, desired: 2 },
+        { item: 'iron_chestplate', cost: 8, desired: teamSize },
+        { item: 'iron_helmet', cost: 5, desired: teamSize },
+        { item: 'iron_leggings', cost: 7, desired: teamSize },
+        { item: 'iron_boots', cost: 4, desired: teamSize },
     ];
 
     for (const tgt of priorityTargets) {
@@ -4704,15 +4825,13 @@ export async function forgeTeamGear(agent) {
         }
     }
 
-    // Equipa 1 escudo próprio na off-hand se tiver
     if (!bot.inventory.slots[45] && (world.getInventoryCounts(bot).shield || 0) > 0) {
         try { await equip(bot, 'shield'); } catch {}
     }
 
-    // Deposita ferramentas/escudos duplicados no baú comunitário para os aliados pegarem!
     const depositedForAllies = [];
     const curBag = world.getInventoryCounts(bot);
-    for (const gearKey of ['iron_pickaxe', 'iron_sword', 'shield', 'bucket']) {
+    for (const gearKey of ['iron_pickaxe', 'iron_sword', 'shield', 'bucket', 'iron_chestplate', 'iron_helmet', 'iron_leggings', 'iron_boots']) {
         const keepSelf = gearKey === 'shield' && bot.inventory.slots[45] ? 0 : 1;
         const extra = (curBag[gearKey] || 0) - keepSelf;
         if (extra > 0) {
@@ -5247,4 +5366,100 @@ export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
         `Guild Comfort & Quartermaster pass: installed_beds=${bedsNow}/${goalBeds} (newly placed=${bedsPlaced}), refined_for_guild=[${refined.join(', ') || 'none'}]!`
     );
     return bedsNow >= goalBeds || bedsPlaced > 0 || refined.length > 0;
+}
+
+export async function buildWatchtower(bot, tx = -11, ty = 64, tz = 211) {
+    /**
+     * Engenharia Militar & Defesa Evolucionária (`!buildWatchtower`):
+     * Constrói uma Torre de Vigia Fortificada de Pedra (`3x3`, `5` blocos de altura) com:
+     *   1. Base e 4 colunas estruturais de pedra (`cobblestone`/`andesite`/`diorite`);
+     *   2. Plataforma de observação elevada em `groundY + 4` com ameias protetoras nos 4 cantos;
+     *   3. Coluna de `ladder` para subida rápida dos sentinelas e 4 tochas-farol anti-spawn!
+     **/
+    const nav = getAdaptiveNav(bot);
+    const ignoreTop = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass', 'dandelion', 'poppy', 'torch']);
+    const findBaseY = (x, z) => {
+        for (let y = ty + 3; y >= ty - 4; y--) {
+            const b = bot.blockAt(new Vec3(x, y, z));
+            if (!b || ignoreTop.has(b.name) || b.name.includes('leaves')) continue;
+            if (b.boundingBox === 'block') return y;
+        }
+        return ty - 1;
+    };
+
+    await goToPosition(bot, tx + 1, ty, tz + 1, 2);
+    const baseY = findBaseY(tx + 1, tz + 1);
+    nav?.noteHomeBounds(tx, baseY + 1, tz, 3, 3, 6);
+
+    const pickStone = () => {
+        const cur = world.getInventoryCounts(bot);
+        return ['cobblestone', 'andesite', 'diorite', 'acacia_planks', 'oak_planks'].find(k => (cur[k] || 0) > 0) || null;
+    };
+
+    if ((world.getInventoryCounts(bot).ladder || 0) < 4) {
+        try { await craftRecipe(bot, 'ladder', 2); } catch {}
+    }
+
+    let placed = 0;
+    // 1. Piso 3x3 e 4 pilares de canto (dy = 1..3)
+    for (let dx = 0; dx < 3 && !bot.interrupt_code; dx++) {
+        for (let dz = 0; dz < 3; dz++) {
+            const fp = new Vec3(tx + dx, baseY, tz + dz);
+            if (bot.blockAt(fp)?.boundingBox !== 'block') {
+                const m = pickStone();
+                if (m && await placeBlock(bot, m, fp.x, fp.y, fp.z)) placed++;
+            }
+        }
+    }
+    for (let dy = 1; dy <= 3 && !bot.interrupt_code; dy++) {
+        for (const [cx, cz] of [[0, 0], [2, 0], [0, 2], [2, 2], [1, 2]]) {
+            const p = new Vec3(tx + cx, baseY + dy, tz + cz);
+            if (bot.blockAt(p)?.boundingBox !== 'block') {
+                const m = pickStone();
+                if (m && await placeBlock(bot, m, p.x, p.y, p.z)) placed++;
+            }
+        }
+    }
+
+    // 2. Plataforma do mirante defensivo em baseY + 4 (deixando escotilha de subida em tx+1, tz+1) + ameias em baseY + 5
+    for (let dx = 0; dx < 3 && !bot.interrupt_code; dx++) {
+        for (let dz = 0; dz < 3; dz++) {
+            if (dx === 1 && dz === 1) continue;
+            const deckPos = new Vec3(tx + dx, baseY + 4, tz + dz);
+            if (bot.blockAt(deckPos)?.boundingBox !== 'block') {
+                const m = pickStone();
+                if (m && await placeBlock(bot, m, deckPos.x, deckPos.y, deckPos.z)) placed++;
+            }
+        }
+    }
+    for (const [bx, bz] of [[0, 0], [2, 0], [0, 2], [2, 2]]) {
+        const merlon = new Vec3(tx + bx, baseY + 5, tz + bz);
+        if (bot.blockAt(merlon)?.boundingBox !== 'block') {
+            const m = pickStone();
+            if (m && await placeBlock(bot, m, merlon.x, merlon.y, merlon.z)) placed++;
+        }
+        const torchTop = merlon.offset(0, 1, 0);
+        if (bot.blockAt(merlon)?.boundingBox === 'block' && bot.blockAt(torchTop)?.name === 'air' && (world.getInventoryCounts(bot).torch || 0) > 0) {
+            try { await placeBlock(bot, 'torch', torchTop.x, torchTop.y, torchTop.z, 'bottom'); } catch {}
+        }
+    }
+
+    // 3. Escada interna encostada na coluna sul (tx+1, baseY+1..4, tz+1 apoiada em tz+2)
+    let ladders = 0;
+    for (let dy = 1; dy <= 4; dy++) {
+        const lp = new Vec3(tx + 1, baseY + dy, tz + 1);
+        if (bot.blockAt(lp)?.name === 'ladder') {
+            ladders++;
+            continue;
+        }
+        if ((world.getInventoryCounts(bot).ladder || 0) > 0) {
+            if (await placeBlock(bot, 'ladder', lp.x, lp.y, lp.z, 'south')) ladders++;
+        }
+    }
+
+    log(
+        bot,
+        `Fortified Stone Watchtower at (${tx}, ${baseY + 1}, ${tz}) COMPLETE: placed ${placed} structural/battlement blocks and ${ladders}/4 climbing ladders!`
+    );
+    return placed + ladders > 0;
 }

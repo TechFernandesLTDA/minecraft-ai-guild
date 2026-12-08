@@ -110,7 +110,7 @@ class AdaptiveNavTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
 
         self.assertEqual(res["p1"], 40)
         self.assertGreater(res["pNeighbor"], 0)
@@ -198,7 +198,7 @@ class AdaptiveNavTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
 
         self.assertEqual(res["elapsedGive"], 0)
         self.assertGreater(res["elapsedMoving"], 1.5)
@@ -273,7 +273,7 @@ class AdaptiveNavTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
         self.assertEqual(res["heldAfterDirt"], "cobblestone")
 
     def test_home_sanctuary_protects_house_bounds(self) -> None:
@@ -303,7 +303,7 @@ class AdaptiveNavTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
         self.assertTrue(res["floorProtected"])
         self.assertTrue(res["wallProtected"])
         self.assertTrue(res["roofProtected"])
@@ -384,7 +384,7 @@ class AdaptiveNavTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
 
         self.assertEqual(res["remDur"], 5)
         self.assertTrue(res["saveWornIron"])
@@ -501,13 +501,82 @@ class AdaptiveNavTests(unittest.TestCase):
                 env=env,
                 text=True,
             ).strip()
-            res = json.loads(out)
+            res = json.loads(out.splitlines()[-1])
 
         self.assertTrue(res["canOpenDoors"])
         self.assertTrue(res["bothLeavesOpened"])
         self.assertTrue(res["openGateUntouched"])
         self.assertTrue(res["noExtraClicksOnOpenDoors"])
         self.assertEqual(res["chosenFurnaceZ"], 207)
+
+    def test_open_container_safe_and_action_watchdog_never_hang(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import Vec3 from 'vec3';
+            import {{ openContainerSafe }} from '{(ROOT / "mindcraft/src/agent/library/skills.js").as_posix()}';
+            import {{ ActionManager }} from '{(ROOT / "mindcraft/src/agent/action_manager.js").as_posix()}';
+
+            process.chdir({json.dumps(tmp)});
+
+            const chestPos = new Vec3(-3, 64, 207);
+            const fakeBot = {{
+                username: 'Flora',
+                output: '',
+                interrupt_code: false,
+                entity: {{ position: new Vec3(-3, 64, 208.2) }},
+                blockAt: () => ({{ name: 'air', boundingBox: 'empty' }}),
+                openContainer: () => new Promise(() => {{}}), // simula pacote windowOpen perdido que pendurava para sempre!
+                emit() {{}},
+            }};
+
+            const t0 = Date.now();
+            const opened = await openContainerSafe(fakeBot, {{ position: chestPos }}, 180);
+            const elapsedContainerMs = Date.now() - t0;
+            const quarantined = fakeBot._blockedChests?.has('-3,64,207') === true;
+
+            let killed = false;
+            const fakeAgent = {{
+                bot: fakeBot,
+                isIdle: () => !am.executing,
+                self_prompter: {{ isActive: () => true }},
+                requestInterrupt() {{ fakeBot.interrupt_code = true; }},
+                clearBotLogs() {{ fakeBot.output = ''; fakeBot.interrupt_code = false; }},
+                cleanKill() {{ killed = true; }},
+                history: {{ add() {{}} }},
+            }};
+            const am = new ActionManager(fakeAgent);
+            am._adaptiveWatchdogMs = () => 160; // acelera watchdog para o teste unitario
+            const t1 = Date.now();
+            const wdRes = await am.runAction('action:viewChest', () => new Promise(() => {{}}), {{ timeout: -1 }});
+            const elapsedWdMs = Date.now() - t1;
+
+            console.log(JSON.stringify({{
+                opened,
+                elapsedContainerMs,
+                quarantined,
+                wdSuccess: wdRes.success,
+                wdTimedout: wdRes.timedout,
+                elapsedWdMs,
+                killed,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out.splitlines()[-1])
+
+        self.assertIsNone(res["opened"])
+        self.assertLess(res["elapsedContainerMs"], 900)
+        self.assertTrue(res["quarantined"])
+        self.assertFalse(res["wdSuccess"])
+        self.assertTrue(res["wdTimedout"])
+        self.assertLess(res["elapsedWdMs"], 900)
+        self.assertFalse(res["killed"])
 
 
 if __name__ == "__main__":

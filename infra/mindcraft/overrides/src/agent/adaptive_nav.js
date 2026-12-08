@@ -863,23 +863,73 @@ export class AdaptiveNavigator {
                     }
                 }
             }
-            // Auto-equipa armadura ou escudo presentes na mochila quando ocioso/seguro
+            // Auto-equipa e faz UPGRADE automático de armadura (netherite > diamond > iron > chainmail > leather),
+            // escudo na off-hand e melhor arma na mão durante momentos ociosos!
             if (this.agent?.isIdle?.() && bot.inventory) {
+                const armorRank = (name = '') => {
+                    if (name.startsWith('netherite_')) return 6;
+                    if (name.startsWith('diamond_')) return 5;
+                    if (name.startsWith('iron_')) return 4;
+                    if (name.startsWith('chainmail_')) return 3;
+                    if (name.startsWith('golden_')) return 2;
+                    if (name.startsWith('leather_')) return 1;
+                    return 0;
+                };
                 const armorSlots = [
                     { suffix: '_helmet', dest: 'head', slotIdx: 5 },
                     { suffix: '_chestplate', dest: 'torso', slotIdx: 6 },
                     { suffix: '_leggings', dest: 'legs', slotIdx: 7 },
                     { suffix: '_boots', dest: 'feet', slotIdx: 8 },
-                    { suffix: 'shield', dest: 'off-hand', slotIdx: 45 },
                 ];
+                let equippedSomething = false;
                 for (const { suffix, dest, slotIdx } of armorSlots) {
-                    if (!bot.inventory.slots[slotIdx]) {
-                        const piece = bot.inventory.items().find(it => it.name.endsWith(suffix) || it.name === suffix);
-                        if (piece) {
-                            bot.equip(piece, dest).catch(() => {});
-                            break;
-                        }
+                    const cur = bot.inventory.slots[slotIdx];
+                    const curRank = cur ? armorRank(cur.name) : 0;
+                    const better = bot.inventory.items()
+                        .filter(it => it.name.endsWith(suffix) && armorRank(it.name) > curRank)
+                        .sort((a, b) => armorRank(b.name) - armorRank(a.name))[0];
+                    if (better) {
+                        bot.equip(better, dest).catch(() => {});
+                        equippedSomething = true;
+                        break;
                     }
+                }
+                if (!equippedSomething && !bot.inventory.slots[45]) {
+                    const shield = bot.inventory.items().find(it => it.name === 'shield');
+                    if (shield) {
+                        bot.equip(shield, 'off-hand').catch(() => {});
+                        equippedSomething = true;
+                    }
+                }
+                if (!equippedSomething) {
+                    const weaponRank = (n = '') => n.startsWith('diamond_') ? 5 : n.startsWith('iron_') ? 4 : n.startsWith('stone_') ? 3 : n.startsWith('wooden_') ? 1 : 0;
+                    const bestWeapon = bot.inventory.items()
+                        .filter(it => it.name.endsWith('_sword') || (it.name.endsWith('_axe') && !it.name.endsWith('_pickaxe')))
+                        .sort((a, b) => weaponRank(b.name) - weaponRank(a.name))[0];
+                    if (bestWeapon && bot.heldItem?.name !== bestWeapon.name) {
+                        bot.equip(bestWeapon, 'hand').catch(() => {});
+                    }
+                }
+
+                // Reflexo Corporal Zero-Idle (Active Sentinel Stride):
+                // Enquanto o cérebro (LLM) formula o próximo plano em background, não fica parado como estátua:
+                // recolhe drops próximos ou caminha em patrulha curta não-destrutiva de vigilância!
+                if (!bot.pathfinder?.isMoving?.() && !bot.isSleeping) {
+                    const drop = Object.values(bot.entities || {}).find(
+                        e => e?.name === 'item' && e.position && e.position.distanceTo(pos) <= 7.5 && (!bot._ignorePickupUntil || now > bot._ignorePickupUntil)
+                    );
+                    const targetPt = drop?.position
+                        ? drop.position
+                        : (() => {
+                            const ang = ((now / 3000) + (bot.username?.charCodeAt(0) || 0)) % (Math.PI * 2);
+                            const r = 3.5;
+                            return pos.offset(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+                        })();
+                    try {
+                        const mv = this.buildMovements(bot, 'parkour_sprint');
+                        bot.pathfinder.setMovements(mv);
+                        bot.pathfinder.setGoal(new pf.goals.GoalNear(targetPt.x, targetPt.y, targetPt.z, 1.2), false);
+                    } catch {}
                 }
             }
         }

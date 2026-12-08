@@ -7,7 +7,7 @@ const PAUSED = 2;
 function nameJitterMs(name = '') {
     let h = 0;
     for (let i = 0; i < name.length; i++) {
-        h = (h * 31 + name.charCodeAt(i)) % 1400;
+        h = (h * 31 + name.charCodeAt(i)) % 450;
     }
     return h;
 }
@@ -22,7 +22,8 @@ export class SelfPrompter {
         this.idle_time = 0;
         this.paused_since = 0;
         this.user_explicit_stop = false;
-        this.cooldown = 2000 + (isAdaptiveMoveEnabled() ? nameJitterMs(agent?.name || '') : 0);
+        // Em modo adaptativo: cooldown ultra-responsivo (350..800ms) para zero ociosidade entre ações!
+        this.cooldown = isAdaptiveMoveEnabled() ? (350 + nameJitterMs(agent?.name || '')) : 2000;
     }
 
     start(prompt) {

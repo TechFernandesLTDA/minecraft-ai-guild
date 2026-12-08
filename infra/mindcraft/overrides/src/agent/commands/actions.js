@@ -725,6 +725,18 @@ export const actionsList = [
             }, false, 12)
         },
         {
+            name: '!buildWatchtower',
+            description: 'Build a 3x3x5 Fortified Stone Defense Watchtower at (x, y, z) (recommended north defense flank: -11, 64, 211 or east flank: 9, 64, 211) with battlements, climbing ladder, and 4 beacon torches to defend the Guild against monster raids!',
+            params: {
+                'x': { type: 'int', description: 'West x coordinate of watchtower (e.g. -11).' },
+                'y': { type: 'int', description: 'Ground y level (e.g. 64).' },
+                'z': { type: 'int', description: 'North z coordinate of watchtower (e.g. 211).' },
+            },
+            perform: runAsAction(async (agent, x, y, z) => {
+                await skills.buildWatchtower(agent.bot, x, y, z);
+            }, false, 12)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {
