@@ -247,7 +247,9 @@ const modes_list = [
                     }
                 }
             }
-            const defenseRadius = getAdaptiveNav(agent.bot) ? 16 : 8;
+            const curAct = agent.actions?.currentActionLabel || '';
+            const inLogisticsTask = /organizeGuildDoubleChests|forgeTeamGear|craftGuildComfortAndBeds|smeltItem|craftRecipe/i.test(curAct);
+            const defenseRadius = getAdaptiveNav(agent.bot) ? (inLogisticsTask ? 9 : 14) : 8;
             const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), defenseRadius);
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
                 const nav = getAdaptiveNav(agent.bot);
@@ -285,7 +287,7 @@ const modes_list = [
                 }
                 say(agent, `Fighting ${enemy.name}!`);
                 execute(this, agent, async () => {
-                    await skills.defendSelf(agent.bot, 8);
+                    await skills.defendSelf(agent.bot, defenseRadius);
                 });
             }
         }
