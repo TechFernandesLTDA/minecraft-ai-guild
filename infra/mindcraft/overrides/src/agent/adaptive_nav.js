@@ -1619,7 +1619,11 @@ export class AdaptiveNavigator {
             'action:buildRooftopGazebo', 'action:buildSwimmingPool', 'action:buildYardFence',
             'action:beautifyHouse', 'action:placeBlockAt', 'action:placeHere',
             'action:craftRecipe', 'action:smeltItem', 'action:clearFurnace', 'action:putInChest',
-            'action:takeFromChest', 'action:stay', 'action:discard', 'action:mineStaircase', 'action:digDown',
+            'action:takeFromChest', 'action:viewChest', 'action:stay', 'action:discard',
+            'action:mineStaircase', 'action:digDown', 'action:organizeGuildDoubleChests',
+            'action:equipBestFromGuildChests', 'action:forgeTeamGear', 'action:buildCommunityFarm',
+            'action:buildGuildPlaza', 'action:buildWatchtower', 'action:craftGuildComfortAndBeds',
+            'action:cleanFloatingCanopiesAndTerrain', 'action:mineResourcesExpedition',
         ]);
         const curLabel = agent.actions?.currentActionLabel || '';
         const activelyMoving = Boolean(bot.pathfinder?.isMoving?.() || bot.controlState?.forward);

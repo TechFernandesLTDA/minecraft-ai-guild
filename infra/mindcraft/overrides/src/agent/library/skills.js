@@ -6268,9 +6268,20 @@ export async function organizeGuildDoubleChests(bot) {
         }
     }
 
-    // Ordena priorizando corrigir metades com facing errado e baús vazios/pequenos primeiro
+    // Ordena priorizando corrigir metades de Estações Canônicas com facing errado primeiro (forma Baú Duplo 54 slots na hora!)
+    const knownChests = dec?.state?.chests_by_pos || {};
+    misalignedOrStray.sort((a, b) => {
+        const aCanon = a.targetStation ? 1 : 0;
+        const bCanon = b.targetStation ? 1 : 0;
+        if (aCanon !== bCanon) return bCanon - aCanon;
+        const ka = `${a.pos.x},${a.pos.y},${a.pos.z}`;
+        const kb = `${b.pos.x},${b.pos.y},${b.pos.z}`;
+        const countA = Object.keys(knownChests[ka]?.items || {}).length;
+        const countB = Object.keys(knownChests[kb]?.items || {}).length;
+        return countA - countB;
+    });
     let realignedCount = 0;
-    for (const entry of misalignedOrStray.slice(0, 6)) {
+    for (const entry of misalignedOrStray.slice(0, 8)) {
         if (bot.interrupt_code) break;
         const cp = entry.pos;
         const blk = bot.blockAt(cp);
