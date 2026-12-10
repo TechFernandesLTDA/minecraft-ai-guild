@@ -2,10 +2,25 @@
 
 Jogue e colabore em tempo real no **Minecraft Java Edition (Windows & macOS)** com **1 até 5 agentes autônomos de IA**, configurando pelo **Portal Interativo** a responsabilidade de cada agente e utilizando modelos **100% Gratuitos** (como **NVIDIA Nemotron `:free`** no OpenRouter) ou modelos **Flash** ultrarrápidos (como **DeepSeek V4.1 Flash**, **Google Gemini Flash** e **Qwen Flash**).
 
-Este repositório reúne:
+Este repositório reúne (construído a partir e em homenagem ao **Trabalho de Conclusão de Curso de [Oswaldo Beltrani Neto — UTFPR, 2026](tcc/TCC2__Oswaldo_Beltrani_Neto_8.pdf)**):
 1. **Portal Interativo Multiplataforma (Windows & macOS)** — interface Web local + assistente de terminal (`--cli`) que configura sua chave de API, baixa automaticamente o `server.jar` oficial da Mojang, o runtime Java portátil (se necessário) e o motor MindCraft, sobe o servidor, mostra exatamente **como conectar** e abre um **chat bidirecional ao vivo** com seus agentes;
 2. **Motor Cooperativo da Guilda** — navegação adaptativa 3D com memória espacial, GOAP/IAUS, guarda anti-pilares/anti-copas flutuantes, organização de Baús Duplos de 54 slots e diretriz noturna de sono em camas individuais;
 3. **Harness Experimental Reprodutível (TCC2)** — suíte científica de avaliação de LLMs em 30 seeds congeladas com dupla verificação via RCON e geração de relatórios estatísticos.
+
+---
+
+## 🎓 Créditos, Autores & Documento Integral do TCC (Obra Base)
+
+Este projeto nasceu como reprodução científica, auditoria e extensão direta do Trabalho de Conclusão de Curso de **Oswaldo Beltrani Neto**, a quem atribuímos integralmente os créditos pelo desenho experimental original das tarefas cognitivas e pela pesquisa pioneira na UTFPR, expandido por **Renan Fernandes** na **Tech Fernandes** para servidores headless, auditoria dupla via RCON, Guilda Cooperativa de 5 Agentes e Portal Multiplataforma Open-Source:
+
+- 📄 **Documento completo do TCC para leitura e download (PDF no repositório):** [**`tcc/TCC2__Oswaldo_Beltrani_Neto_8.pdf`**](tcc/TCC2__Oswaldo_Beltrani_Neto_8.pdf)
+- 👨‍🎓 **Autor do TCC Base:** **Oswaldo Beltrani Neto** — [LinkedIn: `linkedin.com/in/oswaldo-beltrani-neto-1238a3233`](https://www.linkedin.com/in/oswaldo-beltrani-neto-1238a3233/)
+- 👨‍💻 **Engenharia Headless, Guilda Cooperativa & Portal Open-Source:** **Renan Fernandes (Tech Fernandes)** — [LinkedIn: `linkedin.com/in/renanlfernandes`](https://www.linkedin.com/in/renanlfernandes/) · [Artigo completo no Blog Tech Fernandes](https://techfernandes.com.br/blog/2026-12-10-agentes-ia-minecraft-do-tcc-ao-portal-open-source.html)
+- **Título da Monografia:** *Investigação das Capacidades Cognitivas de Large Language Models em Mundos Virtuais Dinâmicos* (*Investigation of the Cognitive Capabilities of Large Language Models in Dynamic Virtual Worlds*)
+- **Orientador:** Prof. Dr. Jorge Aikes Junior
+- **Banca Avaliadora:** Prof. Dr. Ricardo Sobjak e Prof. Me. Jandrei Sartori Spancerski
+- **Instituição:** Universidade Tecnológica Federal do Paraná (**UTFPR** — Campus Medianeira, Bacharelado em Ciência da Computação, 2026)
+- **Licença da obra original:** Creative Commons Atribuição-NãoComercial-CompartilhaIgual 4.0 Internacional (**CC BY-NC-SA 4.0**)
 
 ---
 
@@ -120,6 +135,7 @@ make report       # CSV/XLSX + figuras + tabelas LaTeX
 | `infra/mindcraft/overrides/` | Motor cooperativo, navegação adaptativa 3D, GOAP/IAUS e skills especialistas |
 | `orchestrator/runner.py` & `matrix.py` | Execução determinística das runs científicas → `metrics.json` + `results.csv` |
 | `profiles/` & `tasks/` | Perfis congelados do benchmark (`profiles/*.json`), Guilda (`profiles/guild/`) e tarefas |
+| `tcc/TCC2__Oswaldo_Beltrani_Neto_8.pdf` | Monografia original integral de **Oswaldo Beltrani Neto** (UTFPR Medianeira, 2026) |
 | `blog/` | Diário técnico e análises do projeto (`blog/diario.md`) |
 
 ---
