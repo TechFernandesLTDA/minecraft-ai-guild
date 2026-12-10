@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 610" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Arquitetura do Portal Multiplataforma e da Guilda Cooperativa de 5 Agentes no Minecraft 26.3</title>
+  <desc id="arch-desc">Fluxo em 4 camadas: Portal Interativo Windows e macOS, Provedores OpenRouter Free Nemotron e Flash, Motor Cognitivo e Motor MindCraft Carbon-55 com 5 agentes, e Servidor Minecraft Headless com ViaProxy e verificação dupla RCON.</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A1628"/>
+      <stop offset="100%" stop-color="#112543"/>
+    </linearGradient>
+    <linearGradient id="mintAccent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#16CFAE"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <style>
+      .f-title { font: 700 20px 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; fill: #FFFFFF; }
+      .f-sub { font: 500 12.5px 'Inter', 'Segoe UI', system-ui, sans-serif; fill: #94BAF0; }
+      .f-layer { font: 700 11px 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.1em; fill: #34E9C9; }
+      .f-box-h { font: 700 14px 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; fill: #F7F9FC; }
+      .f-box-p { font: 400 11.5px 'Inter', 'Segoe UI', system-ui, sans-serif; fill: #C6D0DE; }
+      .f-pill { font: 600 10.5px ui-monospace, SFMono-Regular, Consolas, monospace; fill: #0A1628; }
+      .f-agent { font: 700 12.5px 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; fill: #FFFFFF; }
+      .f-role { font: 400 10.5px 'Inter', 'Segoe UI', system-ui, sans-serif; fill: #DBE8FA; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="610" rx="20" fill="url(#bgGrad)"/>
+  <rect x="16" y="16" width="1088" height="578" rx="14" fill="none" stroke="#183662" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="52" class="f-title">Arquitetura Completa — Do Benchmark Headless (TCC) ao Portal Multiplataforma de 1 a 5 Agentes</text>
+  <text x="40" y="74" class="f-sub">Tech Fernandes · Windows &amp; macOS · Modelos Free (NVIDIA Nemotron) e Flash (DeepSeek V4.1 Flash, Gemini) · 31 testes automatizados</text>
+  <rect x="40" y="88" width="1040" height="2" fill="url(#mintAccent)" opacity="0.55"/>
+
+  <!-- LAYER 1: PORTAL & TOOLCHAIN -->
+  <rect x="40" y="108" width="495" height="145" rx="12" fill="#13294B" stroke="#285086" stroke-width="1.5"/>
+  <text x="58" y="130" class="f-layer">1. PORTAL INTERATIVO &amp; TOOLCHAIN (WINDOWS / MACOS)</text>
+  <text x="58" y="153" class="f-box-h">start.bat · start.ps1 · ./start.sh → Web UI + CLI Wizard</text>
+  <text x="58" y="174" class="f-box-p">• Auto-setup em Python puro (Java Temurin 21/25 portátil + Node 20 + Jars)</text>
+  <text x="58" y="193" class="f-box-p">• Escalação dinâmica de 1 a 5 agentes com papéis e missões editáveis</text>
+  <text x="58" y="212" class="f-box-p">• Guia ao vivo de conexão (localhost:25555 + LAN IP) e chat bidirecional</text>
+  <rect x="58" y="224" width="142" height="19" rx="9.5" fill="#34E9C9"/>
+  <text x="70" y="237" class="f-pill">.secrets/ local only</text>
+  <rect x="210" y="224" width="148" height="19" rx="9.5" fill="#94BAF0"/>
+  <text x="223" y="237" class="f-pill">Hot-Reload a quente</text>
+
+  <!-- LAYER 2: LLM ROUTER -->
+  <rect x="585" y="108" width="495" height="145" rx="12" fill="#13294B" stroke="#16CFAE" stroke-width="1.5"/>
+  <text x="603" y="130" class="f-layer">2. ROTEADOR MULTI-PROVEDOR (OPENROUTER / GEMINI / OPENAI)</text>
+  <text x="603" y="153" class="f-box-h">Modelos 100% Grátis (:free) &amp; Modelos Flash Ultra-Velozes</text>
+  <text x="603" y="174" class="f-box-p">• Grátis: NVIDIA Nemotron 3.5 Lightning / Ultra 550B (:free) · Gemma 4 31B</text>
+  <text x="603" y="193" class="f-box-p">• Flash: DeepSeek V4.1 Flash (US$ 0,0084/acerto) · Gemini Flash · Qwen Flash</text>
+  <text x="603" y="212" class="f-box-p">• Backoff exponencial c/ jitter em HTTP 429 + Fallback + limpeza &lt;think&gt;</text>
+  <rect x="603" y="224" width="150" height="19" rx="9.5" fill="#16CFAE"/>
+  <text x="615" y="237" class="f-pill">US$ 0,00 Free Ready</text>
+  <rect x="763" y="224" width="175" height="19" rx="9.5" fill="#629BE9"/>
+  <text x="775" y="237" class="f-pill">Ollama Local Compatível</text>
+
+  <!-- Connectors Top -> Middle -->
+  <path d="M287 253 L287 282 M832 253 L832 282" stroke="#34E9C9" stroke-width="2" stroke-dasharray="4 3"/>
+
+  <!-- LAYER 3: COGNITIVE & MOTOR ENGINE (5 AGENTS) -->
+  <rect x="40" y="282" width="1040" height="172" rx="12" fill="#0F213D" stroke="#38BDF8" stroke-width="1.5"/>
+  <text x="58" y="304" class="f-layer">3. NÚCLEO COGNITIVO &amp; MOTOR COOPERATIVO (MINDCRAFT + 55 OTIMIZAÇÕES + SYSTEM-1 JEV)</text>
+  <text x="58" y="325" class="f-box-p">AdaptiveNavigator 3D (UCB1 Bandit + Baritone Creeper/Ravine A*) · DecisionEngine (Utility AI IAUS + GOAP + CraftDAG + Voyager State-Delta + DEPS) · GuildBoard P2P</text>
+
+  <!-- 5 Agent Cards -->
+  <g transform="translate(58, 340)">
+    <rect width="188" height="96" rx="10" fill="#16325C" stroke="#38BDF8"/>
+    <text x="14" y="24" class="f-agent">1. Antigravity</text>
+    <text x="14" y="43" class="f-role">Arquiteto &amp; Paisagista</text>
+    <text x="14" y="61" class="f-role">Casa espaçosa, zero pilares</text>
+    <text x="14" y="77" class="f-role">1x1 e zero copas flutuantes</text>
+  </g>
+  <g transform="translate(259, 340)">
+    <rect width="188" height="96" rx="10" fill="#16325C" stroke="#38BDF8"/>
+    <text x="14" y="24" class="f-agent">2. Atlas</text>
+    <text x="14" y="43" class="f-role">Minerador &amp; Ferreiro</text>
+    <text x="14" y="61" class="f-role">Escadaria segura anti-lava,</text>
+    <text x="14" y="77" class="f-role">ferro, escudos e armaduras</text>
+  </g>
+  <g transform="translate(460, 340)">
+    <rect width="188" height="96" rx="10" fill="#16325C" stroke="#16CFAE"/>
+    <text x="14" y="24" class="f-agent">3. Flora</text>
+    <text x="14" y="43" class="f-role">Agrônoma &amp; Chef</text>
+    <text x="14" y="61" class="f-role">Horta irrigada, bone_meal,</text>
+    <text x="14" y="77" class="f-role">pães e carnes nos baús</text>
+  </g>
+  <g transform="translate(661, 340)">
+    <rect width="188" height="96" rx="10" fill="#16325C" stroke="#38BDF8"/>
+    <text x="14" y="24" class="f-agent">4. Orion</text>
+    <text x="14" y="43" class="f-role">Guarda-Florestal</text>
+    <text x="14" y="61" class="f-role">Ronda anti-monstros, tochas</text>
+    <text x="14" y="77" class="f-role">e prospecção de argila/areia</text>
+  </g>
+  <g transform="translate(862, 340)">
+    <rect width="198" height="96" rx="10" fill="#16325C" stroke="#16CFAE"/>
+    <text x="14" y="24" class="f-agent">5. Iris</text>
+    <text x="14" y="43" class="f-role">Quartermaster &amp; Camas</text>
+    <text x="14" y="61" class="f-role">5 Baús Duplos (54 slots) +</text>
+    <text x="14" y="77" class="f-role">6 camas individuais p/ noite</text>
+  </g>
+
+  <!-- Connector Middle -> Bottom -->
+  <path d="M560 454 L560 480" stroke="#16CFAE" stroke-width="2.5" stroke-dasharray="4 3"/>
+
+  <!-- LAYER 4: MINECRAFT SERVER & RCON -->
+  <rect x="40" y="480" width="1040" height="94" rx="12" fill="#13294B" stroke="#16CFAE" stroke-width="1.5"/>
+  <text x="58" y="502" class="f-layer">4. SERVIDOR MINECRAFT DEDICADO HEADLESS (26.3 / 1.21.6) + VIAPROXY + AUDITORIA RCON</text>
+  <text x="58" y="525" class="f-box-h">Mundo Co-op Persistente ou 30 Seeds Congeladas (.tar.gz SHA-256) · Jogador Humano (OP) em localhost:25555</text>
+  <text x="58" y="547" class="f-box-p">• ViaProxy 3.4.14 traduz protocolo Mineflayer ↔ Minecraft 26.3 sem lag · RCON valida inventário real (dupla leitura) e salva com save-all flush</text>
+</svg>

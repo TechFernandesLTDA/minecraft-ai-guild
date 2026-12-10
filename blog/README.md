@@ -43,6 +43,7 @@ blog/
 | 06 | O que um ano mudou: 4,81% → 50%? | pauta | fechar a grade + discussão |
 | 07 | Obedeci ao meu próprio prompt — e o resultado não melhorou | **rascunho pronto** | fechado (30 runs, 17 pares) |
 | 08 | O coach que lia exemplos e os 12 afogamentos fantasmas | **rascunho pronto** | fechado (`coach` 30 runs + auditoria n=59) |
+| 09 | Agentes de IA no Minecraft: do TCC (4,81%) à Guilda Cooperativa e ao Portal Open-Source (1 a 5 Agentes) | **publicado em techfernandes-site** | parcial (`principal` n=59) + fechados (`otimizado`, `coach`, `coop_26_3`, `portal`) |
 
 ## Como manter
 
