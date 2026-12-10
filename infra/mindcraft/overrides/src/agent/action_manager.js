@@ -1,5 +1,8 @@
 import assert from 'assert';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
+
+const actionEpochStorage = new AsyncLocalStorage();
 
 export class ActionManager {
     constructor(agent) {
@@ -12,6 +15,8 @@ export class ActionManager {
         this.resume_name = '';
         this.last_action_time = 0;
         this.recent_action_counter = 0;
+        this._actionEpoch = 0;
+        this._currentEpoch = 0;
     }
 
     async resumeAction(actionFn, timeout) {
@@ -28,6 +33,9 @@ export class ActionManager {
 
     async stop() {
         if (!this.executing) return;
+        if (isAdaptiveMoveEnabled()) {
+            this._currentEpoch = ++this._actionEpoch;
+        }
         if (isAdaptiveMoveEnabled() && this.agent?.bot?.currentWindow) {
             try { this.agent.bot.closeWindow(this.agent.bot.currentWindow); } catch {}
         }
@@ -77,8 +85,9 @@ export class ActionManager {
 
     _adaptiveWatchdogMs(actionLabel) {
         if (!isAdaptiveMoveEnabled() || actionLabel === 'action:stay') return 0;
-        if (/build|patrol|forge|hunt|gather|mine|cleanFloating|organizeGuild/i.test(actionLabel)) return 115000;
-        if (/Chest|viewChest|equip|consume|craft|useOn/i.test(actionLabel)) return 28000;
+        if (/build|patrol|forge|hunt|gather|mine|cleanFloating|organizeGuild|craftGuildComfort|night_sleep|goToBed/i.test(actionLabel)) return 120000;
+        if (/Chest|viewChest|equipBest/i.test(actionLabel)) return 75000;
+        if (/equip|consume|craft|useOn/i.test(actionLabel)) return 35000;
         return 65000;
     }
 
@@ -114,6 +123,15 @@ export class ActionManager {
 
             this.agent.clearBotLogs();
 
+            const myEpoch = ++this._actionEpoch;
+            this._currentEpoch = myEpoch;
+            if (isAdaptiveMoveEnabled() && this.agent?.bot) {
+                this.agent.bot._isStaleAction = () => {
+                    const ep = actionEpochStorage.getStore();
+                    return ep !== undefined && ep !== this._currentEpoch;
+                };
+            }
+
             this.executing = true;
             this.timedout = false;
             this.currentActionLabel = actionLabel;
@@ -123,13 +141,18 @@ export class ActionManager {
                 TIMEOUT = this._startTimeout(timeout);
             }
 
+            const runScoped = () => isAdaptiveMoveEnabled()
+                ? actionEpochStorage.run(myEpoch, () => actionFn())
+                : actionFn();
+
             const wdMs = this._adaptiveWatchdogMs(actionLabel);
             if (wdMs > 0) {
                 await Promise.race([
-                    actionFn(),
+                    runScoped(),
                     new Promise((_, reject) => {
                         watchdogTimer = setTimeout(() => {
                             this.timedout = true;
+                            this._currentEpoch = ++this._actionEpoch;
                             try { this.agent.requestInterrupt(); } catch {}
                             try {
                                 if (this.agent.bot?.currentWindow) {
@@ -141,7 +164,7 @@ export class ActionManager {
                     }),
                 ]);
             } else {
-                await actionFn();
+                await runScoped();
             }
 
             this.executing = false;

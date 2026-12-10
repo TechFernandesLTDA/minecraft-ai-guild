@@ -1,11 +1,14 @@
 import OpenAIApi from 'openai';
 import { appendFileSync } from 'fs';
-import { getKey, hasKey } from '../utils/keys.js';
+import { getKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
 
-// Override do harness (ver infra/mindcraft/README.md).
-// Diferença em relação ao upstream: registra tokens de cada chamada em
-// process.env.USAGE_LOG (JSONL), para que o orquestrador calcule custo por run.
+// Override do harness & Portal Multiplataforma (OpenRouter, Gemini, NVIDIA NIM,
+// DeepSeek, OpenAI e endpoints locais compatíveis como Ollama/LM Studio).
+// Registra tokens em process.env.USAGE_LOG (JSONL), aplica backoff exponencial
+// com jitter em HTTP 429/502/503 (essencial para 1–5 agentes compartilhando
+// modelos `:free` como NVIDIA Nemotron), suporta modelo de fallback opcional e
+// limpa blocos `<think>...</think>` de modelos de raciocínio.
 
 function logUsage(entry) {
     const target = process.env.USAGE_LOG;
@@ -18,75 +21,180 @@ function logUsage(entry) {
     }
 }
 
+function stripReasoningBlocks(text) {
+    if (typeof text !== 'string') return '';
+    let cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    // Caso o modelo tenha cortado antes de fechar </think>, preserva apenas o trecho após </think> se existir
+    if (cleaned.startsWith('<think>')) {
+        cleaned = cleaned.replace(/^<think>/i, '').trim();
+    }
+    return cleaned || text.trim();
+}
+
+function isRetryableStatus(err) {
+    const status = Number(err?.status ?? err?.statusCode ?? 0);
+    if ([408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529].includes(status)) {
+        return true;
+    }
+    const msg = String(err?.message || err || '').toLowerCase();
+    return (
+        msg.includes('429') ||
+        msg.includes('rate limit') ||
+        msg.includes('too many requests') ||
+        msg.includes('econnreset') ||
+        msg.includes('etimedout') ||
+        msg.includes('socket hang up') ||
+        msg.includes('overloaded') ||
+        msg.includes('temporarily unavailable')
+    );
+}
+
+function isStopUnsupportedError(err) {
+    const status = Number(err?.status ?? err?.statusCode ?? 0);
+    const msg = String(err?.message || err || '').toLowerCase();
+    return status === 400 && (msg.includes('stop') || msg.includes('stop_sequences'));
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export class OpenRouter {
     static prefix = 'openrouter';
     constructor(model_name, url) {
         this.model_name = model_name;
 
-        let config = {};
-        config.baseURL = url || process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
+        const baseURL = url || process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
+        const config = { baseURL };
 
-        const apiKey = getKey('OPENROUTER_API_KEY') || (process.env.OPENROUTER_BASE_URL ? 'agy-local-bridge' : '');
+        let apiKey = '';
+        try {
+            apiKey = getKey('OPENROUTER_API_KEY') || '';
+        } catch {
+            apiKey = process.env.OPENROUTER_API_KEY || '';
+        }
+        if (!apiKey && (process.env.OPENROUTER_BASE_URL || url)) {
+            apiKey = 'local-or-custom-endpoint';
+        }
         if (!apiKey) {
             console.error('Error: OPENROUTER_API_KEY not found. Make sure it is set properly.');
         }
 
-        // Pass the API key to OpenAI compatible Api
         config.apiKey = apiKey;
+        if (String(baseURL).includes('openrouter.ai')) {
+            config.defaultHeaders = {
+                'HTTP-Referer': 'https://github.com/TechFernandesLTDA',
+                'X-Title': 'TechFernandes Minecraft AI Guild Portal',
+            };
+        }
 
+        this.baseURL = baseURL;
         this.openai = new OpenAIApi(config);
     }
 
-    async sendRequest(turns, systemMessage, stop_seq='*') {
+    async _callModelWithRetry(pack, maxAttempts = 4) {
+        let currentPack = { ...pack };
+        let lastErr = null;
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return await this.openai.chat.completions.create(currentPack);
+            } catch (err) {
+                lastErr = err;
+                if (currentPack.stop && isStopUnsupportedError(err)) {
+                    const { stop: _unused, ...withoutStop } = currentPack;
+                    currentPack = withoutStop;
+                    continue;
+                }
+                if (attempt < maxAttempts && isRetryableStatus(err)) {
+                    const baseDelay = 1600 * Math.pow(2, attempt - 1);
+                    const jitter = Math.floor(Math.random() * 750);
+                    const waitMs = Math.min(12000, baseDelay + jitter);
+                    console.warn(
+                        `[OpenRouter/API] Retry ${attempt}/${maxAttempts - 1} for ${currentPack.model} after ${err?.status || err?.code || 'transient error'} (waiting ${waitMs}ms)...`
+                    );
+                    await sleep(waitMs);
+                    continue;
+                }
+                throw err;
+            }
+        }
+        throw lastErr;
+    }
+
+    async sendRequest(turns, systemMessage, stop_seq = '*') {
         let messages = [{ role: 'system', content: systemMessage }, ...turns];
         messages = strictFormat(messages);
 
         // Sem `max_tokens`, o OpenRouter reserva toda a janela de saída do modelo
         // (até 131.072 tokens = US$ 0,03–0,06 por chamada) e recusa com HTTP 402
-        // mesmo quando há saldo suficiente para uma resposta real (~140 tokens
-        // na mediana; máx observado em 10.062 chamadas = 9.205).
-        const maxTokens = Number(process.env.OPENROUTER_MAX_TOKENS || 16384);
+        // mesmo quando há saldo suficiente para uma resposta real (~140 tokens).
+        const adaptiveMode = process.env.MINDCRAFT_ADAPTIVE_MOVE === '1';
+        const defaultMax = adaptiveMode ? 2048 : 16384;
+        const maxTokens = Number(process.env.OPENROUTER_MAX_TOKENS || defaultMax);
+        const primaryModel = this.model_name || process.env.OPENROUTER_DEFAULT_MODEL || 'nvidia/nemotron-3.5-lightning:free';
+        const fallbackModel = (process.env.OPENROUTER_FALLBACK_MODEL || '').trim();
+
         const pack = {
-            model: this.model_name,
+            model: primaryModel,
             messages,
             max_tokens: maxTokens,
-            stop: stop_seq
         };
+        if (stop_seq) {
+            pack.stop = stop_seq;
+        }
 
         let res = null;
+        const started = Date.now();
+        let activeModel = primaryModel;
         try {
-            console.log('Awaiting openrouter api response...');
-            const started = Date.now();
-            let completion = await this.openai.chat.completions.create(pack);
+            console.log(`Awaiting openrouter api response (${activeModel})...`);
+            let completion;
+            try {
+                completion = await this._callModelWithRetry(pack, adaptiveMode ? 4 : 2);
+            } catch (primaryErr) {
+                if (
+                    adaptiveMode &&
+                    fallbackModel &&
+                    fallbackModel !== primaryModel &&
+                    (isRetryableStatus(primaryErr) || [400, 404].includes(Number(primaryErr?.status || 0)))
+                ) {
+                    console.warn(`[OpenRouter/API] Primary model ${primaryModel} unavailable (${primaryErr?.status || primaryErr?.message}); trying fallback ${fallbackModel}...`);
+                    activeModel = fallbackModel;
+                    completion = await this._callModelWithRetry({ ...pack, model: fallbackModel }, 2);
+                } else {
+                    throw primaryErr;
+                }
+            }
+
             if (!completion?.choices?.[0]) {
                 console.error('No completion or choices returned:', completion);
-                logUsage({ ts: started, model: this.model_name, error: 'no_choices' });
+                logUsage({ ts: started, model: activeModel, error: 'no_choices' });
                 return 'No response received.';
             }
-            if (completion.choices[0].finish_reason === 'length') {
+            const choice = completion.choices[0];
+            const rawContent = choice.message?.content ?? '';
+            if (choice.finish_reason === 'length' && (!adaptiveMode || !String(rawContent).trim())) {
                 throw new Error('Context length exceeded');
             }
             const usage = completion.usage || {};
             logUsage({
                 ts: started,
                 elapsed_ms: Date.now() - started,
-                model: this.model_name,
+                model: activeModel,
                 prompt_tokens: usage.prompt_tokens ?? null,
                 completion_tokens: usage.completion_tokens ?? null,
                 total_tokens: usage.total_tokens ?? null,
-                finish_reason: completion.choices[0].finish_reason ?? null
+                finish_reason: choice.finish_reason ?? null,
             });
             console.log('Received.');
-            res = completion.choices[0].message.content;
+            res = adaptiveMode ? stripReasoningBlocks(rawContent) : rawContent;
         } catch (err) {
-            console.error('Error while awaiting response:', err);
+            console.error('Error while awaiting response:', err?.status || '', err?.message || err);
             logUsage({
                 ts: Date.now(),
-                model: this.model_name,
+                model: activeModel,
                 status: err?.status ?? err?.code ?? null,
-                error: String(err && err.message ? err.message : err).slice(0, 300)
+                error: String(err && err.message ? err.message : err).slice(0, 300),
             });
-            // If the error indicates a context-length problem, we can slice the turns array, etc.
             res = 'My brain disconnected, try again.';
         }
         return res;
@@ -95,22 +203,22 @@ export class OpenRouter {
     async sendVisionRequest(messages, systemMessage, imageBuffer) {
         const imageMessages = [...messages];
         imageMessages.push({
-            role: "user",
+            role: 'user',
             content: [
-                { type: "text", text: systemMessage },
+                { type: 'text', text: systemMessage },
                 {
-                    type: "image_url",
+                    type: 'image_url',
                     image_url: {
-                        url: `data:image/jpeg;base64,${imageBuffer.toString('base64')}`
-                    }
-                }
-            ]
+                        url: `data:image/jpeg;base64,${imageBuffer.toString('base64')}`,
+                    },
+                },
+            ],
         });
 
         return this.sendRequest(imageMessages, systemMessage);
     }
 
-    async embed(text) {
+    async embed(_text) {
         throw new Error('Embeddings are not supported by Openrouter.');
     }
 }

@@ -11,11 +11,8 @@ Nada aqui depende de interface gráfica: o servidor roda com `nogui`.
 """
 from __future__ import annotations
 
-import os
-import re
 import secrets
 import shutil
-import signal
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -25,6 +22,15 @@ from typing import Any
 from rcon.source import Client as RconClient
 
 from .config import load_config, resolve
+from .toolchain import (
+    extract_tar_archive,
+    find_or_install_java,
+    popen_session_kwargs,
+    required_java_major,
+    terminate_process_tree,
+)
+
+import re
 
 DONE_RE = re.compile(r'Done \([0-9.,]+s\)!')
 
@@ -119,8 +125,10 @@ class MinecraftServer:
         # e acelerando o boot.
         bundler_cache = resolve("infra/server/bundler_cache")
         bundler_cache.mkdir(parents=True, exist_ok=True)
+        mc_ver = str(self.cfg["minecraft"].get("version", "1.21.4"))
+        java_bin = find_or_install_java(min_major=required_java_major(mc_ver))
         cmd = [
-            "java",
+            str(java_bin),
             f"-Xms{min(ram, 1024)}M",
             f"-Xmx{ram}M",
             "-XX:+UseG1GC",
@@ -138,7 +146,7 @@ class MinecraftServer:
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
-            start_new_session=True,
+            **popen_session_kwargs(),
         )
 
     def wait_ready(self, timeout: float = 180.0) -> float:
@@ -187,12 +195,7 @@ class MinecraftServer:
         try:
             self.proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(self.proc.pid, signal.SIGTERM)
-            try:
-                self.proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(self.proc.pid, signal.SIGKILL)
-                self.proc.wait(timeout=10)
+            terminate_process_tree(self.proc, timeout=10.0)
         finally:
             self.proc = None
             if getattr(self, "_log_handle", None):
@@ -207,10 +210,7 @@ class MinecraftServer:
         assert self.paths is not None
         if self.paths.world_dir.exists():
             shutil.rmtree(self.paths.world_dir)
-        subprocess.run(  # noqa: S603
-            ["tar", "-xf", str(archive), "-C", str(self.workdir)],
-            check=True,
-        )
+        extract_tar_archive(archive, self.workdir)
 
     def __enter__(self) -> "MinecraftServer":
         self.prepare()

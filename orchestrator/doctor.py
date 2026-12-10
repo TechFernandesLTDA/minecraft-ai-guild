@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from .config import ROOT, api_key, load_config, resolve
+from .toolchain import find_java_binary, find_node_binary
 
 # Antes do cache compartilhado `-DbundlerRepoDir`, 360 runs exigiam ~22 GB só de
 # jars duplicados + geração dos 30 mundos (~50 GB de folga na F0). Com mundos já
@@ -20,7 +21,7 @@ from .config import ROOT, api_key, load_config, resolve
 # 20 GB são folga dura de operação; abaixo de 50 GB fica registrado como aviso.
 MIN_FREE_GB = 20
 WARN_FREE_GB = 50
-REQUIRED_PY = (3, 11)
+REQUIRED_PY = (3, 10)
 REQUIRED_PY_MAX = (4, 0)
 
 
@@ -63,12 +64,20 @@ def _check_deps(rep: Report) -> None:
 
 
 def _check_node(rep: Report) -> None:
-    base = Path.home() / ".nvm" / "versions" / "node"
-    v20 = sorted(p.name for p in base.glob("v20*")) if base.exists() else []
-    if v20:
-        rep.ok("node 20 (nvm)", v20[-1])
+    node = find_node_binary()
+    if node is not None:
+        ver = subprocess.run(
+            [str(node), "-v"], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        rep.ok("node.js", f"{ver} ({node})")
     else:
-        rep.fail("node 20 (nvm)", f"não encontrado em {base}")
+        rep.fail("node.js", "Node >= 18 não encontrado (instale Node 20 LTS em https://nodejs.org/)")
+
+    java_info = find_java_binary(min_major=21)
+    if java_info is not None:
+        rep.ok("java", f"Java {java_info[1]} ({java_info[0]})")
+    else:
+        rep.warn("java", "Java >= 21 ausente (o Portal baixa Temurin portátil automaticamente)")
 
 
 def _makefile_pin() -> str | None:

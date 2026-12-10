@@ -1,90 +1,130 @@
-# Harness experimental — LLMs como agentes no Minecraft
+# Minecraft AI Guild — Portal Interativo (1 a 5 Agentes) & Harness Experimental
 
-Reprodução e extensão do protocolo experimental do TCC2
-(`tcc/TCC2__Oswaldo_Beltrani_Neto_8.pdf`): três tarefas de crafting, 30 seeds
-controladas e um painel de LLMs atuando como núcleo cognitivo de agentes
-autônomos.
+Jogue e colabore em tempo real no **Minecraft Java Edition (Windows & macOS)** com **1 até 5 agentes autônomos de IA**, configurando pelo **Portal Interativo** a responsabilidade de cada agente e utilizando modelos **100% Gratuitos** (como **NVIDIA Nemotron `:free`** no OpenRouter) ou modelos **Flash** ultrarrápidos (como **DeepSeek V4.1 Flash**, **Google Gemini Flash** e **Qwen Flash**).
 
-O plano completo, decisões e status vivem em [`PLANO-IMPLEMENTACAO.md`](PLANO-IMPLEMENTACAO.md).
+Este repositório reúne:
+1. **Portal Interativo Multiplataforma (Windows & macOS)** — interface Web local + assistente de terminal (`--cli`) que configura sua chave de API, baixa automaticamente o `server.jar` oficial da Mojang, o runtime Java portátil (se necessário) e o motor MindCraft, sobe o servidor, mostra exatamente **como conectar** e abre um **chat bidirecional ao vivo** com seus agentes;
+2. **Motor Cooperativo da Guilda** — navegação adaptativa 3D com memória espacial, GOAP/IAUS, guarda anti-pilares/anti-copas flutuantes, organização de Baús Duplos de 54 slots e diretriz noturna de sono em camas individuais;
+3. **Harness Experimental Reprodutível (TCC2)** — suíte científica de avaliação de LLMs em 30 seeds congeladas com dupla verificação via RCON e geração de relatórios estatísticos.
 
-## Como funciona
+---
 
+## 🚀 Início Rápido (Clone & Rode no Windows ou macOS)
+
+### Pré-requisitos mínimos
+- **Git** ([git-scm.com](https://git-scm.com/))
+- **Python 3.10+** ([python.org](https://www.python.org/downloads/) — no Windows, marque **"Add Python to PATH"**)
+- **Node.js 20 LTS** ([nodejs.org](https://nodejs.org/) — ou `winget install OpenJS.NodeJS.LTS` no Windows / `brew install node@20` no macOS)
+- *(Java não precisa ser instalado manualmente! Caso você não tenha Java 21/25, o próprio Portal baixa o JRE portátil Eclipse Adoptium Temurin automaticamente em `infra/runtime/java/`.)*
+
+### 1. Clonar o repositório
+
+```bash
+git clone https://github.com/TechFernandesLTDA/minecraft-ai-guild.git
+cd minecraft-ai-guild
 ```
-servidor Minecraft 1.21.6 (headless, RCON)      ← mundo congelado por seed
-        ↕ localhost
-MindCraft (Node 20) + Mineflayer                ← motor do bot
-        ↕ OpenRouter
-LLM (GPT-6 Luna · Claude Haiku 5.5 · DeepSeek V4.1 Flash · Qwen4 35B-A3B)
-        ↑
-orquestrador Python (timeout, parsing, validação de inventário, CSV)
+
+### 2. Abrir o Portal Interativo
+
+#### No Windows (duplo-clique, CMD ou PowerShell)
+```bat
+start.bat
+```
+*(Ou no PowerShell: `.\start.ps1`)*
+
+#### No macOS ou Linux
+```bash
+./start.sh
+```
+*(Ou `make portal`)*
+
+#### Prefere tudo direto no Terminal / SSH (sem navegador)?
+```bash
+# macOS / Linux:
+./start.sh --cli
+
+# Windows:
+start.bat --cli
 ```
 
-- **Sem interface gráfica**: servidor dedicado e RCON substituem a automação
-  de GUI usada no TCC original.
-- **Determinismo**: cada seed vira um `.tar.gz` congelado com SHA-256; toda run
-  começa do mesmo estado.
-- **Sucesso medido duas vezes**: marcador no log **e** inventário via
-  `clear <bot> <item> 0` (conta sem remover).
+---
 
-## Quickstart
+## 🧠 Provedores e Modelos Recomendados (Grátis & Flash)
+
+No **Passo 1** do Portal você escolhe o provedor, cola sua API Key (salva **apenas na sua máquina** em `.secrets/portal_config.json`, ignorada pelo Git) e clica em **"⚡ Testar Chave & Modelo Agora"**:
+
+| Provedor | Onde criar a chave | Modelos Recomendados no Portal |
+|---|---|---|
+| **OpenRouter (Recomendado)** | [openrouter.ai/keys](https://openrouter.ai/keys) | **100% GRÁTIS (`US$ 0,00`):**<br>• `nvidia/nemotron-3.5-lightning:free` *(1M ctx, super rápido)*<br>• `nvidia/nemotron-3-ultra-550b-a55b:free` *(MoE 550B grátis)*<br>• `nvidia/nemotron-3.5-super-vl:free`<br>• `google/gemma-4-31b-it:free` *(ótimo fallback anti-fila)*<br><br>**FLASH (Ultra-rápidos & baixíssimo custo):**<br>• `deepseek/deepseek-v4.1-flash` *(campeão custo-benefício para 5 agentes)*<br>• `google/gemini-3.5-flash-lite` e `google/gemini-3.5-flash`<br>• `qwen/qwen3.6-flash` e `minimax/minimax-m3.1-flash` |
+| **Google Gemini (AI Studio)** | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | • `gemini-2.5-flash` *(elegível à camada gratuita do AI Studio)*<br>• `gemini-2.5-flash-lite` *(alta cota RPM para múltiplos bots)* |
+| **NVIDIA NIM Direto** | [build.nvidia.com](https://build.nvidia.com/explore/discover) | • `nvidia/llama-3.3-nemotron-super-49b-v1`<br>• `nvidia/llama-3.1-nemotron-nano-8b-v1` |
+| **DeepSeek / OpenAI / Local** | DeepSeek, OpenAI ou [Ollama](https://ollama.com) | • `deepseek-chat`, `gpt-4.1-mini`, `qwen2.5:14b` *(100% offline)* |
+
+> **Resiliência automática para modelos gratuitos (`:free`):** o adaptador em `infra/mindcraft/overrides/src/models/openrouter.js` aplica backoff exponencial automático com jitter em respostas HTTP `429` e alterna transparentemente para o **Modelo de Fallback** caso configurado no Portal.
+
+---
+
+## 🤖 Configurando de 1 até 5 Agentes e Suas Responsabilidades
+
+No **Passo 2** do Portal você escolhe **quantos agentes deseja (`1`, `2`, `3`, `4` ou `5`)** e define o nome, o papel e a missão livre de cada um:
+
+- **🧭 Pioneiro Completo** *(ideal para 1 agente solo)* — coleta madeira, minera ferro, cria ferramentas, caça/planta comida, constrói abrigo e dorme à noite;
+- **🏡 Arquiteto, Construtor & Paisagista** *(padrão: `Antigravity`)* — constrói e organiza a casa espaçosa, colhe árvores inteiras sem deixar folhas voando e limpa pilares `1x1` do terreno;
+- **⛏️ Mestre Minerador & Ferreiro** *(padrão: `Atlas`)* — abre minas em escadaria segura atrás de carvão/ferro/diamante e forja picaretas, espadas, escudos e armaduras para toda a equipe;
+- **🌾 Agrônoma, Jardineira & Chef** *(padrão: `Flora`)* — cultiva hortas irrigadas, faz pães, assa carnes e abastece o baú de alimentos;
+- **🛡️ Guarda-Florestal, Sentinela & Explorador** *(padrão: `Orion`)* — patrulha e ilumina o perímetro contra monstros e coleta areia, argila e recursos externos;
+- **📦 Quartermaster de Baús, Camas & Artesã** *(padrão: `Iris`)* — garante camas individuais para todos dormirem à noite e organiza os Baús Duplos por categoria;
+- **🤝 Escolta & Parceiro Direto do Jogador** — acompanha você nas expedições, protege contra mobs e entrega itens pedidos;
+- **✨ Responsabilidade 100% Personalizada** — você escreve livremente o que aquele agente fará!
+
+---
+
+## 🎮 Como Conectar no Minecraft e Conversar com os Agentes
+
+Assim que você clicar em **"🚀 Subir Servidor + Conectar Agentes"**, a aba **Ao Vivo** exibirá os dados exatos da sua sessão:
+
+1. Abra o **Minecraft Java Edition** na versão escolhida no Portal (`26.3` por padrão, ou `1.21.4`) usando o **mesmo Nick** informado no Portal (ele recebe `OP` automaticamente);
+2. Vá em **Multiplayer (Multijogador) → Direct Connection (Conexão Direta)**;
+3. No mesmo computador, conecte em: **`localhost:25555`** *(ou no IP da sua rede Wi-Fi/LAN mostrado no Portal para jogar de outro PC da casa)*;
+4. Converse e dê ordens em Português **tanto dentro do jogo (tecla `T`) quanto pelo Chat Interativo do Portal**:
+   - Falando com um agente específico: `Atlas, minere 12 ferros e faça uma picareta pra mim!`
+   - Falando com todo o time: `Galera, construam camas para todo mundo e vamos dormir!`
+5. Para encerrar sem perder nada, clique em **"⏹ Salvar & Encerrar"** no Portal (executa `save-all flush` + `stop` via RCON).
+
+---
+
+## 🔬 Modo Científico — Harness Experimental (Reprodução & Extensão TCC2)
+
+Além do Portal Interativo, o repositório preserva integralmente o protocolo experimental congelado (`infra/config/experiment.yaml`) para avaliação comparativa de LLMs em 3 tarefas de crafting × 30 seeds controladas:
 
 ```bash
 make setup        # venv 3.11, MindCraft pinado + Node 20, painel, seeds
-make server       # server.jar 1.21.6 (SHA-1 verificado)
+make server       # server.jar da versão do experimento (SHA-1 verificado)
 make doctor       # checa toolchain, chave, disco, jar e painel
-make smoke        # 1 bot + 1 tarefa, ~2,5 min
+make test         # executa toda a suíte de testes automatizados
 
 make pilot        # 12 runs (4 modelos × 3 tarefas × seed 1), 600 s
 make run-all      # grade principal (360 runs, 2 em paralelo)
 make report       # CSV/XLSX + figuras + tabelas LaTeX
 ```
 
-A chave fica em `OPENROUTER_API_KEY` (`.env`, shell ou
-`~/.config/brazuka/openrouter.env`). Nenhum segredo é copiado para o repo.
-
-## Estrutura
+### Estrutura do Repositório
 
 | Caminho | Papel |
 |---|---|
-| `orchestrator/config.py` | config congelada + overlay (`TCC2_CONFIG`) |
-| `orchestrator/server.py` | ciclo de vida do servidor, RCON, gamerules |
-| `orchestrator/runner.py` | uma run completa → `metrics.json` + `results.csv` |
-| `orchestrator/matrix.py` | grade retomável e paralela |
-| `orchestrator/metrics.py` | as 11 métricas do Quadro 5 (regex) |
-| `orchestrator/reparse.py` | reprocessa logs antigos sem gastar API |
-| `orchestrator/consolidate.py` | tabelas, figuras e LaTeX |
-| `orchestrator/memory.py` | isolamento/backup da memória dos bots |
-| `infra/worlds/` | seeds congeladas + gerador de mundos |
-| `profiles/`, `tasks/` | perfis por modelo e tarefas JSON |
-| `runs/<exp>/...` | saída bruta (ignorada pelo git) |
-| `analysis/out/<exp>/` | consolidação (ignorada pelo git) |
-| `blog/` | acervo editorial da TechFernandes (diário, rascunhos, figuras) |
-| `FECHAMENTO-PARCIAL.md` | leitura de resultados intermediários |
-| `MELHORIAS.md` | lista viva de melhorias do protocolo/harness |
+| `start.bat` / `start.ps1` / `start.sh` | Inicializadores rápidos do Portal no Windows, PowerShell e macOS/Linux |
+| `orchestrator/portal.py` & `portal_ui.html` | Portal Interativo Web + Assistente CLI e chat ao vivo |
+| `orchestrator/guild_session.py` | Gerador dinâmico de 1 a 5 agentes, ciclo de vida do servidor e RCON |
+| `orchestrator/model_catalog.py` | Catálogo/validador OpenRouter, Gemini, NVIDIA Nemotron Free e Flash |
+| `orchestrator/toolchain.py` | Descoberta/download multiplataforma de Java, Node, MindCraft, Jars e processos |
+| `infra/mindcraft/overrides/` | Motor cooperativo, navegação adaptativa 3D, GOAP/IAUS e skills especialistas |
+| `orchestrator/runner.py` & `matrix.py` | Execução determinística das runs científicas → `metrics.json` + `results.csv` |
+| `profiles/` & `tasks/` | Perfis congelados do benchmark (`profiles/*.json`), Guilda (`profiles/guild/`) e tarefas |
+| `blog/` | Diário técnico e análises do projeto (`blog/diario.md`) |
 
-## Tarefas
+---
 
-| id | item | perfil cognitivo |
-|---|---|---|
-| `iron_pickaxe` | `iron_pickaxe` | planejamento sequencial longo |
-| `book` | `book` | exploração (cana + couro) |
-| `flower_pot` | `flower_pot` | exploração + fornalha |
+## 🔒 Segurança e Privacidade
 
-## Comandos úteis
-
-```bash
-python -m orchestrator.matrix --experiment principal --dry-run
-python -m orchestrator.runner --model haiku --task book --seed-index 7
-python -m orchestrator.reparse --experiment principal     # após mudar o parser
-python -m orchestrator.consolidate --experiment principal
-python -m orchestrator.memory status
-```
-
-## Limites conhecidos
-
-- `git` guarda só código/config/patches: `runs/`, mundos e `node_modules` ficam
-  fora (reproduzíveis pelos scripts).
-- Custo de API é **medido** por run (`usage.jsonl` → `tokens_in`, `tokens_out`,
-  `cost_usd` no CSV); teto em `infra/config/experiment.yaml`.
-- O protocolo oficial usa `memory_mode: accumulate`; a memória é zerada
-  **entre** experimentos, nunca dentro da grade.
+- **Nenhuma chave de API é versionada**: `.env`, `.secrets/`, mundos salvos (`runs/`), binários (`infra/runtime/`, `infra/server/jars/`) e `node_modules` são ignorados pelo `.gitignore`.
+- O servidor escuta apenas na sua máquina/rede local (`localhost` / LAN).

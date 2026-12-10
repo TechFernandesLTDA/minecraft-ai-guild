@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TechFernandes — Portal da Guilda AI no Minecraft (1 a 5 Agentes)</title>
+<style>
+  :root {
+    --bg: #0b1017;
+    --panel: #131b26;
+    --panel-2: #192434;
+    --border: #26354b;
+    --text: #e7eef8;
+    --muted: #97a8c2;
+    --emerald: #22c55e;
+    --emerald-dark: #15803d;
+    --cyan: #38bdf8;
+    --amber: #f59e0b;
+    --danger: #ef4444;
+    --purple: #a855f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: radial-gradient(circle at top right, #132822 0%, var(--bg) 42%);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1260px; margin: 0 auto; padding: 20px; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 16px; padding: 18px 22px; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 14px; margin-bottom: 18px;
+  }
+  .brand h1 { margin: 0; font-size: 1.38rem; display: flex; align-items: center; gap: 10px; }
+  .brand p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 0.88rem;
+    background: var(--panel-2); border: 1px solid var(--border);
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; }
+  .dot.running { background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
+  .dot.starting, .dot.stopping { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+  .dot.error { background: var(--danger); }
+
+  .env-bar {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px;
+  }
+  .chip {
+    font-size: 0.8rem; padding: 5px 11px; border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+  }
+  .chip.ok { border-color: rgba(34,197,94,0.45); color: #bbf7d0; }
+  .chip.warn { border-color: rgba(245,158,11,0.5); color: #fde68a; }
+
+  .tabs {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px;
+  }
+  .tab-btn {
+    background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+    padding: 10px 16px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 0.92rem;
+    transition: all 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); border-color: #3b5275; }
+  .tab-btn.active {
+    background: rgba(34,197,94,0.14); color: #86efac; border-color: var(--emerald);
+  }
+
+  .section { display: none; }
+  .section.active { display: block; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; margin-bottom: 18px;
+  }
+  .card h2 { margin: 0 0 6px; font-size: 1.15rem; }
+  .card .sub { color: var(--muted); font-size: 0.88rem; margin: 0 0 16px; }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+
+  label { display: block; font-size: 0.84rem; font-weight: 600; color: #cbd5e1; margin-bottom: 5px; }
+  input[type="text"], input[type="password"], input[type="number"], select, textarea {
+    width: 100%; background: #0d141d; color: var(--text);
+    border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px;
+    font-size: 0.92rem; font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 68px; }
+  input:focus, select:focus, textarea:focus {
+    outline: none; border-color: var(--cyan);
+  }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 10px 16px; border-radius: 10px; border: 1px solid transparent;
+    font-weight: 600; font-size: 0.92rem; cursor: pointer; transition: all 0.15s;
+  }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--emerald); color: #052e16; }
+  .btn-primary:hover:not(:disabled) { background: #4ade80; }
+  .btn-secondary { background: var(--panel-2); color: var(--text); border-color: var(--border); }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--cyan); }
+  .btn-danger { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.5); }
+  .btn-danger:hover:not(:disabled) { background: rgba(239,68,68,0.28); }
+
+  .model-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  .filter-pill {
+    padding: 6px 12px; border-radius: 999px; font-size: 0.82rem; font-weight: 600;
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); cursor: pointer;
+  }
+  .filter-pill.active { background: rgba(56,189,248,0.16); color: #7dd3fc; border-color: var(--cyan); }
+
+  .models-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 12px; max-height: 390px; overflow-y: auto; padding-right: 4px;
+  }
+  .model-card {
+    background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 11px; padding: 13px; cursor: pointer; transition: all 0.15s;
+  }
+  .model-card:hover { border-color: #476792; }
+  .model-card.selected {
+    border-color: var(--emerald); background: rgba(34,197,94,0.1);
+    box-shadow: 0 0 0 1px var(--emerald);
+  }
+  .badge {
+    display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 2px 8px;
+    border-radius: 999px; letter-spacing: 0.02em;
+  }
+  .badge.free { background: rgba(34,197,94,0.2); color: #86efac; }
+  .badge.flash { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+  .badge.std { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+
+  .count-selector { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .count-btn {
+    width: 52px; height: 48px; border-radius: 11px; font-size: 1.15rem; font-weight: 700;
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border); cursor: pointer;
+  }
+  .count-btn.active {
+    background: var(--emerald); color: #052e16; border-color: var(--emerald);
+  }
+
+  .agents-config-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px;
+  }
+  .agent-box {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 15px;
+  }
+  .agent-box-head {
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+  }
+
+  .connect-banner {
+    background: linear-gradient(135deg, rgba(34,197,94,0.14), rgba(56,189,248,0.10));
+    border: 1px solid rgba(34,197,94,0.45); border-radius: 14px; padding: 18px; margin-bottom: 18px;
+  }
+  .addr-row { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+  .addr-pill {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: #091018; border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.96rem;
+  }
+
+  .live-agents-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-bottom: 18px;
+  }
+  .live-agent {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+  }
+  .live-agent.online { border-color: rgba(34,197,94,0.5); }
+
+  .chat-log, .console-log {
+    background: #080d13; border: 1px solid var(--border); border-radius: 11px;
+    padding: 12px; height: 290px; overflow-y: auto; font-size: 0.88rem;
+  }
+  .console-log {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.8rem; color: #cbd5e1;
+  }
+  .chat-msg { margin-bottom: 9px; padding: 8px 11px; border-radius: 9px; background: var(--panel-2); }
+  .chat-msg.agent { border-left: 3px solid var(--emerald); }
+  .chat-msg.user { border-left: 3px solid var(--cyan); background: #142235; }
+  .quick-prompts { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0; }
+  .quick-chip {
+    font-size: 0.78rem; padding: 5px 10px; border-radius: 999px;
+    background: var(--panel-2); border: 1px solid var(--border); color: #cbd5e1; cursor: pointer;
+  }
+  .quick-chip:hover { border-color: var(--emerald); color: #86efac; }
+  .alert {
+    padding: 10px 14px; border-radius: 9px; font-size: 0.88rem; margin-top: 10px;
+  }
+  .alert.ok { background: rgba(34,197,94,0.14); border: 1px solid rgba(34,197,94,0.45); color: #bbf7d0; }
+  .alert.err { background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45); color: #fecaca; }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>⛏️ TechFernandes · Portal Interativo Minecraft AI Guild</h1>
+      <p>Windows &amp; macOS · 1 a 5 Agentes Autônomos Configuráveis · Modelos Free (NVIDIA Nemotron) &amp; Flash (DeepSeek 4.1 Flash, Gemini)</p>
+    </div>
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <div class="status-pill">
+        <span id="stateDot" class="dot"></span>
+        <span id="stateLabel">Carregando…</span>
+      </div>
+      <button id="topStartBtn" class="btn btn-primary" onclick="startServer()">▶ Subir Servidor + Agentes</button>
+      <button id="topStopBtn" class="btn btn-danger" style="display:none;" onclick="stopServer()">⏹ Salvar &amp; Encerrar</button>
+    </div>
+  </header>
+
+  <div id="envBar" class="env-bar"></div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="tab-ai" onclick="switchTab('tab-ai')">1. Chave API &amp; Modelo (Free / Flash)</button>
+    <button class="tab-btn" data-tab="tab-agents" onclick="switchTab('tab-agents')">2. Agentes (1 a 5) &amp; Responsabilidades</button>
+    <button class="tab-btn" data-tab="tab-world" onclick="switchTab('tab-world')">3. Mundo &amp; Servidor</button>
+    <button class="tab-btn" data-tab="tab-live" onclick="switchTab('tab-live')">4. Como Conectar &amp; Chat Interativo ao Vivo</button>
+  </div>
+
+  <!-- ABA 1: API KEY & MODELO -->
+  <section id="tab-ai" class="section active">
+    <div class="card">
+      <h2>1. Escolha o Provedor e cole sua API Key</h2>
+      <p class="sub">Sua chave fica salva apenas localmente em <code>.secrets/portal_config.json</code> (ignorada pelo Git — nunca vai para nuvem ou repositório).</p>
+      <div class="grid-2">
+        <div>
+          <label for="providerSelect">Provedor Compatível (OpenRouter / Gemini / OpenAI)</label>
+          <select id="providerSelect" onchange="onProviderChange()"></select>
+          <p id="providerDesc" style="font-size:0.82rem; color:var(--muted); margin:6px 0 0;"></p>
+        </div>
+        <div>
+          <label for="apiKeyInput">API Key <span id="keyLinkWrap"></span></label>
+          <div style="display:flex; gap:8px;">
+            <input type="password" id="apiKeyInput" placeholder="sk-or-v1-..." />
+            <button class="btn btn-secondary" type="button" onclick="toggleKeyVis()">👁️</button>
+          </div>
+          <small id="savedKeyHint" style="color:#86efac; display:block; margin-top:4px;"></small>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div>
+          <label for="baseUrlInput">Endpoint Base URL (OpenAI-compatible <code>/v1</code>)</label>
+          <input type="text" id="baseUrlInput" />
+        </div>
+        <div style="display:flex; align-items:flex-end; gap:10px;">
+          <button class="btn btn-secondary" id="testKeyBtn" onclick="testKeyAndModel()">⚡ Testar Chave &amp; Modelo Agora</button>
+          <button class="btn btn-secondary" onclick="loadLiveModels()">🔄 Buscar Catálogo ao Vivo</button>
+        </div>
+      </div>
+      <div id="keyTestResult"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Escolha o Modelo dos Agentes (Recomendados: Free NVIDIA Nemotron ou Flash)</h2>
+      <p class="sub">Para 1 a 5 agentes simultâneos, recomendamos começar nos modelos <strong>100% Gratuitos da NVIDIA Nemotron</strong> ou nos modelos <strong>Flash</strong> como <strong>DeepSeek V4.1 Flash</strong> e <strong>Gemini Flash</strong>.</p>
+
+      <div class="model-filters">
+        <button class="filter-pill active" data-filter="recommended" onclick="setModelFilter('recommended')">⭐ Recomendados</button>
+        <button class="filter-pill" data-filter="free" onclick="setModelFilter('free')">🟢 100% GRÁTIS (Nemotron &amp; :free)</button>
+        <button class="filter-pill" data-filter="flash" onclick="setModelFilter('flash')">⚡ FLASH (DeepSeek 4.1 Flash &amp; outros)</button>
+        <button class="filter-pill" data-filter="all" onclick="setModelFilter('all')">🌐 Todos (<span id="totalModelsCount">0</span>)</button>
+        <input type="text" id="modelSearch" placeholder="Filtrar por nome (ex: nemotron, deepseek, gemini, qwen)..." style="max-width:300px; margin-left:auto;" oninput="renderModelsGrid()" />
+      </div>
+
+      <div id="modelsGrid" class="models-grid"></div>
+
+      <div class="grid-2" style="margin-top:16px;">
+        <div>
+          <label for="defaultModelInput">Modelo Principal Selecionado (aceita qualquer ID do provedor)</label>
+          <input type="text" id="defaultModelInput" placeholder="nvidia/nemotron-3.5-lightning:free" />
+        </div>
+        <div>
+          <label for="fallbackModelInput">Modelo de Fallback Automático (opcional — evita fila 429 em modelos grátis)</label>
+          <input type="text" id="fallbackModelInput" placeholder="google/gemma-4-31b-it:free" />
+        </div>
+      </div>
+
+      <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px;">
+        <button class="btn btn-primary" onclick="saveConfigAndNext('tab-agents')">Continuar para Agentes (1 a 5) →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 2: 1 A 5 AGENTES -->
+  <section id="tab-agents" class="section">
+    <div class="card">
+      <h2>Configure de 1 até 5 Agentes e a Responsabilidade de Cada Um</h2>
+      <p class="sub">Escolha quantos agentes entrarão no servidor e personalize o nome, especialidade e instruções do que cada um será responsável.</p>
+
+      <div class="count-selector">
+        <span style="font-weight:600; margin-right:6px;">Quantidade de Agentes:</span>
+        <button class="count-btn" data-count="1" onclick="setAgentCount(1)">1</button>
+        <button class="count-btn" data-count="2" onclick="setAgentCount(2)">2</button>
+        <button class="count-btn" data-count="3" onclick="setAgentCount(3)">3</button>
+        <button class="count-btn" data-count="4" onclick="setAgentCount(4)">4</button>
+        <button class="count-btn" data-count="5" onclick="setAgentCount(5)">5</button>
+        <button class="btn btn-secondary" style="margin-left:auto;" onclick="resetRecommendedSquad()">✨ Preencher Papéis Recomendados</button>
+      </div>
+
+      <div id="agentsConfigGrid" class="agents-config-grid"></div>
+
+      <div style="margin-top:18px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <button class="btn btn-secondary" onclick="switchTab('tab-ai')">← Voltar ao Modelo</button>
+        <div style="display:flex; gap:10px;">
+          <button id="hotReloadBtn" class="btn btn-secondary" style="display:none;" onclick="hotReloadAgents()">🔄 Aplicar nos Agentes ao Vivo</button>
+          <button class="btn btn-primary" onclick="saveConfigAndNext('tab-world')">Continuar para Servidor &amp; Mundo →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 3: MUNDO & SERVIDOR -->
+  <section id="tab-world" class="section">
+    <div class="card">
+      <h2>Configuração do Servidor Minecraft &amp; Seu Jogador</h2>
+      <p class="sub">O Portal baixa automaticamente o <code>server.jar</code> oficial da Mojang, o Java portátil (caso não tenha) e configura tudo pronto para conectar.</p>
+
+      <div class="grid-3">
+        <div>
+          <label for="playerNameInput">Seu Nick no Minecraft (recebe OP automático)</label>
+          <input type="text" id="playerNameInput" placeholder="Jogador" maxlength="16" />
+        </div>
+        <div>
+          <label for="mcVersionSelect">Versão do Minecraft Java</label>
+          <select id="mcVersionSelect">
+            <option value="26.3">26.3 (Última Versão + ViaProxy automático)</option>
+            <option value="1.21.4">1.21.4 (Conexão direta sem ViaProxy)</option>
+          </select>
+        </div>
+        <div>
+          <label for="serverPortInput">Porta do Servidor</label>
+          <input type="number" id="serverPortInput" value="25555" min="1025" max="65000" />
+        </div>
+        <div>
+          <label for="ramMbInput">Memória RAM do Servidor (MB)</label>
+          <select id="ramMbInput">
+            <option value="2048">2048 MB (2 GB — PCs leves)</option>
+            <option value="4096" selected>4096 MB (4 GB — Recomendado)</option>
+            <option value="6144">6144 MB (6 GB — 5 agentes + exploração)</option>
+            <option value="8192">8192 MB (8 GB)</option>
+          </select>
+        </div>
+        <div>
+          <label for="difficultySelect">Dificuldade</label>
+          <select id="difficultySelect">
+            <option value="easy">Easy (Fácil)</option>
+            <option value="normal" selected>Normal (Recomendado)</option>
+            <option value="hard">Hard (Difícil)</option>
+            <option value="peaceful">Peaceful (Pacífico — sem monstros)</option>
+          </select>
+        </div>
+        <div>
+          <label for="worldModeSelect">Modo do Mundo</label>
+          <select id="worldModeSelect">
+            <option value="persistent_portal">Continuar Mundo Salvo do Portal</option>
+            <option value="new_world">Criar um Mundo Novo Limpo (arquiva anterior)</option>
+            <option value="sitio_coop">Sítio Grande Co-op (se presente localmente)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-3" style="margin-top:14px; align-items:center;">
+        <div>
+          <label for="worldSeedInput">Seed do Mundo (opcional — apenas ao criar mundo novo)</label>
+          <input type="text" id="worldSeedInput" placeholder="Em branco = aleatória" />
+        </div>
+        <div style="padding-top:18px;">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="nightSleepCheck" checked />
+            Todos os agentes dormem automaticamente ao anoitecer
+          </label>
+        </div>
+        <div style="padding-top:18px;">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="keepInvCheck" checked />
+            Manter inventário ao morrer (<code>keepInventory</code>)
+          </label>
+        </div>
+      </div>
+
+      <div style="margin-top:20px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <button class="btn btn-secondary" onclick="saveOnly()">💾 Salvar Configuração</button>
+        <button class="btn btn-primary" style="font-size:1rem; padding:12px 22px;" onclick="startServer()">🚀 Subir Servidor + Conectar Agentes Agora</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 4: PAINEL AO VIVO & COMO CONECTAR -->
+  <section id="tab-live" class="section">
+    <div class="connect-banner">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h2 style="margin:0;">🎮 Como Conectar no Seu Servidor Minecraft</h2>
+          <p style="margin:4px 0 0; color:#cbd5e1; font-size:0.9rem;">
+            Versão: <strong id="connVersion">26.3</strong> · Seu Nick (OP): <strong id="connNick">Jogador</strong> · Modo Offline habilitado (aceita conta oficial ou alternativa)
+          </p>
+        </div>
+      </div>
+      <div class="addr-row">
+        <div class="addr-pill">
+          <span>Mesmo PC/Mac: <strong id="connLocal" style="color:#86efac;">localhost:25555</strong></span>
+          <button class="btn btn-secondary" style="padding:4px 10px; font-size:0.78rem;" onclick="copyText('connLocal')">Copiar</button>
+        </div>
+        <div class="addr-pill">
+          <span>Outro PC na Rede Wi-Fi/LAN: <strong id="connLan" style="color:#7dd3fc;">127.0.0.1:25555</strong></span>
+          <button class="btn btn-secondary" style="padding:4px 10px; font-size:0.78rem;" onclick="copyText('connLan')">Copiar</button>
+        </div>
+      </div>
+      <ol id="connSteps" style="margin:8px 0 0; padding-left:20px; font-size:0.86rem; color:#dbeafe;"></ol>
+    </div>
+
+    <h3 style="margin:0 0 10px; font-size:1.02rem;">🤖 Esquadrão de Agentes em Tempo Real</h3>
+    <div id="liveAgentsGrid" class="live-agents-grid"></div>
+
+    <div class="grid-2">
+      <div class="card" style="margin-bottom:0;">
+        <h2>💬 Chat Interativo com os Agentes</h2>
+        <p class="sub">Converse ou dê missões por aqui ou dentro do Minecraft (tecla <code>T</code>) — os agentes respondem e executam na hora!</p>
+        <div id="chatLog" class="chat-log"></div>
+
+        <div class="quick-prompts">
+          <span class="quick-chip" onclick="fillChat('Status! O que cada um está fazendo agora?')">📋 Pedir status</span>
+          <span class="quick-chip" onclick="fillChat('Coletem madeira e construam uma casa espaçosa com camas para todos!')">🏡 Construir casa &amp; camas</span>
+          <span class="quick-chip" onclick="fillChat('Minerem ferro e carvão e façam picaretas e espadas para a equipe!')">⛏️ Minerar ferro</span>
+          <span class="quick-chip" onclick="fillChat('Preparem uma horta irrigada e comida assada nos baús!')">🌾 Horta &amp; comida</span>
+          <span class="quick-chip" onclick="fillChat('Se anoitecer, vão todos dormir nas camas!')">🛏️ Dormir à noite</span>
+        </div>
+
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <select id="chatTargetSelect" style="max-width:175px;">
+            <option value="all">Todos os Agentes</option>
+            <option value="leader">Líder do Time</option>
+          </select>
+          <input type="text" id="chatInput" placeholder="Escreva para os agentes (ex: Atlas, minere 10 ferros)..." onkeydown="if(event.key==='Enter')sendChatMessage()" />
+          <button class="btn btn-primary" onclick="sendChatMessage()">Enviar</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:0;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h2 style="margin:0;">📡 Console ao Vivo (Servidor &amp; IA)</h2>
+          <small id="usageBadge" style="color:var(--muted);"></small>
+        </div>
+        <p id="phaseBanner" class="sub" style="margin-top:6px; color:#7dd3fc;">Aguardando início…</p>
+        <div id="consoleLog" class="console-log"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+let PROVIDERS = {};
+let ROLE_PRESETS = {};
+let ALL_MODELS = [];
+let RECOMMENDED_MODELS = [];
+let CURRENT_FILTER = 'recommended';
+let CONFIG = null;
+let LAST_CHAT_COUNT = 0;
+let LAST_LOG_COUNT = 0;
+
+async function api(path, method = 'GET', body = null) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body !== null) opts.body = JSON.stringify(body);
+  const res = await fetch(path, opts);
+  return await res.json();
+}
+
+function switchTab(tabId) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(tabId).classList.add('active');
+  const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
+  if (btn) btn.classList.add('active');
+}
+
+function renderEnvBar(env) {
+  const bar = document.getElementById('envBar');
+  const items = [
+    { ok: true, text: `💻 ${env.os} (${env.platform})` },
+    { ok: true, text: `🐍 Python ${env.python}` },
+    { ok: env.node_ready, text: env.node_ready ? `🟢 Node ${env.node_version}` : '🟠 Node.js >= 18 ausente (instale nodejs.org)' },
+    { ok: env.java_ready, text: env.java_ready ? `☕ Java ${env.java_major} pronto` : `☕ Java ${env.required_java_major} (será baixado portátil automaticamente)` },
+    { ok: env.mindcraft_ready, text: env.mindcraft_ready ? '🤖 MindCraft pronto' : '📦 MindCraft (será instalado no 1º boot)' },
+    { ok: env.server_jar_ready, text: env.server_jar_ready ? '🧱 server.jar pronto' : '⬇️ server.jar (será baixado da Mojang no 1º boot)' },
+  ];
+  bar.innerHTML = items.map(i => `<span class="chip ${i.ok ? 'ok' : 'warn'}">${i.text}</span>`).join('');
+}
+
+function populateProviders() {
+  const sel = document.getElementById('providerSelect');
+  sel.innerHTML = Object.values(PROVIDERS).map(p =>
+    `<option value="${p.id}">${p.name}</option>`
+  ).join('');
+}
+
+function onProviderChange() {
+  const pid = document.getElementById('providerSelect').value;
+  const p = PROVIDERS[pid] || PROVIDERS.openrouter;
+  document.getElementById('providerDesc').textContent = p.description || '';
+  document.getElementById('apiKeyInput').placeholder = p.key_placeholder || 'API Key';
+  document.getElementById('keyLinkWrap').innerHTML = p.key_url
+    ? `— <a href="${p.key_url}" target="_blank" rel="noopener">Obter chave em ${p.short_name} ↗</a>`
+    : '';
+  if (p.base_url) document.getElementById('baseUrlInput').value = p.base_url;
+  if (p.default_model) document.getElementById('defaultModelInput').value = p.default_model;
+  document.getElementById('fallbackModelInput').value = p.default_fallback || '';
+  loadLiveModels(false);
+}
+
+function toggleKeyVis() {
+  const inp = document.getElementById('apiKeyInput');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+async function loadLiveModels(live = true) {
+  const pid = document.getElementById('providerSelect').value;
+  const baseUrl = document.getElementById('baseUrlInput').value.trim();
+  const key = document.getElementById('apiKeyInput').value.trim();
+  const res = await api('/api/models', 'POST', { provider: pid, base_url: baseUrl, api_key: key, live });
+  RECOMMENDED_MODELS = res.recommended || [];
+  ALL_MODELS = res.models || RECOMMENDED_MODELS;
+  document.getElementById('totalModelsCount').textContent = ALL_MODELS.length;
+  renderModelsGrid();
+}
+
+function setModelFilter(f) {
+  CURRENT_FILTER = f;
+  document.querySelectorAll('.filter-pill').forEach(b => b.classList.toggle('active', b.dataset.filter === f));
+  renderModelsGrid();
+}
+
+function selectModelCard(modelId) {
+  document.getElementById('defaultModelInput').value = modelId;
+  renderModelsGrid();
+}
+
+function renderModelsGrid() {
+  const q = document.getElementById('modelSearch').value.trim().toLowerCase();
+  const selected = document.getElementById('defaultModelInput').value.trim();
+  let list = CURRENT_FILTER === 'recommended' ? RECOMMENDED_MODELS : ALL_MODELS;
+  if (CURRENT_FILTER === 'free') list = ALL_MODELS.filter(m => m.tier === 'free');
+  if (CURRENT_FILTER === 'flash') list = ALL_MODELS.filter(m => m.tier === 'flash');
+  if (q) {
+    list = ALL_MODELS.filter(m =>
+      m.id.toLowerCase().includes(q) || (m.label || '').toLowerCase().includes(q) || (m.notes || '').toLowerCase().includes(q)
+    );
+  }
+  const shown = list.slice(0, 90);
+  const grid = document.getElementById('modelsGrid');
+  if (!shown.length) {
+    grid.innerHTML = `<div style="color:var(--muted); padding:12px;">Nenhum modelo encontrado no filtro — você pode digitar qualquer ID manualmente abaixo.</div>`;
+    return;
+  }
+  grid.innerHTML = shown.map(m => {
+    const isSel = m.id === selected;
+    const bClass = m.tier === 'free' ? 'free' : (m.tier === 'flash' ? 'flash' : 'std');
+    const bText = m.badge || (m.tier === 'free' ? 'GRÁTIS' : (m.tier === 'flash' ? 'FLASH' : 'MODELO'));
+    return `
+      <div class="model-card ${isSel ? 'selected' : ''}" onclick="selectModelCard('${m.id.replace(/'/g, "\\'")}')">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">
+          <span class="badge ${bClass}">${bText}</span>
+          <small style="color:var(--muted);">${[m.context ? m.context + ' ctx' : '', m.price || ''].filter(Boolean).join(' · ')}</small>
+        </div>
+        <div style="font-weight:700; font-size:0.93rem;">${escapeHtml(m.label || m.id)}</div>
+        <div style="font-family:monospace; font-size:0.77rem; color:#93c5fd; word-break:break-all; margin:2px 0 5px;">${escapeHtml(m.id)}</div>
+        ${m.notes ? `<div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(m.notes)}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+async function testKeyAndModel() {
+  const btn = document.getElementById('testKeyBtn');
+  const box = document.getElementById('keyTestResult');
+  btn.disabled = true;
+  box.innerHTML = `<div class="alert">Testando conexão e resposta do modelo…</div>`;
+  try {
+    const res = await api('/api/validate-key', 'POST', {
+      provider: document.getElementById('providerSelect').value,
+      base_url: document.getElementById('baseUrlInput').value.trim(),
+      api_key: document.getElementById('apiKeyInput').value.trim(),
+      model: document.getElementById('defaultModelInput').value.trim(),
+    });
+    if (res.ok) {
+      const cred = (res.credits_usd !== null && res.credits_usd !== undefined)
+        ? ` · Saldo OpenRouter: US$ ${res.credits_usd}`
+        : '';
+      box.innerHTML = `<div class="alert ok">✅ <strong>Conectado em ${res.latency_ms} ms!</strong> Modelo <code>${escapeHtml(res.model)}</code> respondeu: <em>"${escapeHtml(res.reply)}"</em>${cred}</div>`;
+    } else {
+      box.innerHTML = `<div class="alert err">❌ ${escapeHtml(res.error || 'Falha na validação')}</div>`;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function setAgentCount(n) {
+  CONFIG.agent_count = n;
+  while (CONFIG.agents.length < n) {
+    const idx = CONFIG.agents.length;
+    const fallbackNames = ['Antigravity', 'Atlas', 'Flora', 'Orion', 'Iris'];
+    const fallbackRoles = ['arquiteto_construtor', 'minerador_ferreiro', 'agronoma_nutricionista', 'sentinela_explorador', 'quartermaster_artesa'];
+    const rid = n === 1 ? 'pioneiro_geral' : fallbackRoles[idx];
+    CONFIG.agents.push({
+      name: fallbackNames[idx],
+      role_id: rid,
+      custom_responsibility: (ROLE_PRESETS[rid] || {}).default_responsibility || '',
+      model: '',
+    });
+  }
+  renderAgentsConfigurator();
+}
+
+async function resetRecommendedSquad() {
+  const res = await api(`/api/default-squad?count=${CONFIG.agent_count}`);
+  if (res.agents) {
+    CONFIG.agents = res.agents;
+    renderAgentsConfigurator();
+  }
+}
+
+function onAgentRoleChange(idx, roleId) {
+  syncAgentInputsToState();
+  CONFIG.agents[idx].role_id = roleId;
+  const preset = ROLE_PRESETS[roleId];
+  if (preset && roleId !== 'personalizado') {
+    CONFIG.agents[idx].custom_responsibility = preset.default_responsibility;
+  }
+  renderAgentsConfigurator();
+}
+
+function syncAgentInputsToState() {
+  if (!CONFIG || !CONFIG.agents) return;
+  for (let i = 0; i < CONFIG.agent_count; i++) {
+    const nEl = document.getElementById(`ag_name_${i}`);
+    const rEl = document.getElementById(`ag_role_${i}`);
+    const dEl = document.getElementById(`ag_resp_${i}`);
+    const mEl = document.getElementById(`ag_model_${i}`);
+    if (nEl && CONFIG.agents[i]) {
+      CONFIG.agents[i].name = nEl.value.trim();
+      CONFIG.agents[i].role_id = rEl.value;
+      CONFIG.agents[i].custom_responsibility = dEl.value.trim();
+      CONFIG.agents[i].model = mEl.value.trim();
+    }
+  }
+}
+
+function renderAgentsConfigurator() {
+  document.querySelectorAll('.count-btn').forEach(b =>
+    b.classList.toggle('active', Number(b.dataset.count) === Number(CONFIG.agent_count))
+  );
+  const roleOpts = Object.values(ROLE_PRESETS);
+  const grid = document.getElementById('agentsConfigGrid');
+  const slice = CONFIG.agents.slice(0, CONFIG.agent_count);
+  grid.innerHTML = slice.map((ag, idx) => {
+    const preset = ROLE_PRESETS[ag.role_id] || ROLE_PRESETS.personalizado || {};
+    return `
+      <div class="agent-box">
+        <div class="agent-box-head">
+          <strong>${preset.icon || '🤖'} Agente ${idx + 1} de ${CONFIG.agent_count}</strong>
+          <span class="badge flash">${escapeHtml(preset.title || ag.role_id)}</span>
+        </div>
+        <div class="grid-2" style="gap:10px; margin-bottom:10px;">
+          <div>
+            <label>Nome do Agente</label>
+            <input type="text" id="ag_name_${idx}" value="${escapeHtml(ag.name)}" maxlength="16" />
+          </div>
+          <div>
+            <label>Especialidade / Função</label>
+            <select id="ag_role_${idx}" onchange="onAgentRoleChange(${idx}, this.value)">
+              ${roleOpts.map(r => `<option value="${r.id}" ${r.id === ag.role_id ? 'selected' : ''}>${r.icon} ${escapeHtml(r.title)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div style="margin-bottom:10px;">
+          <label>O que este agente será responsável por fazer?</label>
+          <textarea id="ag_resp_${idx}">${escapeHtml(ag.custom_responsibility || '')}</textarea>
+        </div>
+        <div>
+          <label>Modelo específico deste agente (opcional — vazio usa o modelo principal)</label>
+          <input type="text" id="ag_model_${idx}" value="${escapeHtml(ag.model || '')}" placeholder="Herda: ${escapeHtml(document.getElementById('defaultModelInput').value || CONFIG.default_model)}" />
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function collectFullConfig() {
+  syncAgentInputsToState();
+  return {
+    provider: document.getElementById('providerSelect').value,
+    base_url: document.getElementById('baseUrlInput').value.trim(),
+    api_key: document.getElementById('apiKeyInput').value.trim(),
+    keep_existing_key: true,
+    default_model: document.getElementById('defaultModelInput').value.trim(),
+    fallback_model: document.getElementById('fallbackModelInput').value.trim(),
+    player_name: document.getElementById('playerNameInput').value.trim() || 'Jogador',
+    mc_version: document.getElementById('mcVersionSelect').value,
+    server_port: Number(document.getElementById('serverPortInput').value || 25555),
+    ram_mb: Number(document.getElementById('ramMbInput').value || 4096),
+    difficulty: document.getElementById('difficultySelect').value,
+    world_mode: document.getElementById('worldModeSelect').value,
+    world_seed: document.getElementById('worldSeedInput').value.trim(),
+    night_sleep: document.getElementById('nightSleepCheck').checked,
+    keep_inventory: document.getElementById('keepInvCheck').checked,
+    agent_count: CONFIG.agent_count,
+    agents: CONFIG.agents.slice(0, CONFIG.agent_count),
+  };
+}
+
+async function saveOnly() {
+  const res = await api('/api/config', 'POST', collectFullConfig());
+  if (res.config) applyConfigToInputs(res.config);
+}
+
+async function saveConfigAndNext(nextTab) {
+  await saveOnly();
+  switchTab(nextTab);
+}
+
+async function startServer() {
+  const payload = collectFullConfig();
+  switchTab('tab-live');
+  const res = await api('/api/start', 'POST', payload);
+  if (!res.ok && res.error) {
+    alert(res.error);
+  }
+  pollStatus();
+}
+
+async function hotReloadAgents() {
+  const payload = collectFullConfig();
+  const res = await api('/api/reload-agents', 'POST', payload);
+  if (res.ok) {
+    switchTab('tab-live');
+    pollStatus();
+  } else if (res.error) {
+    alert(res.error);
+  }
+}
+
+async function stopServer() {
+  if (!confirm('Salvar todo o progresso do mundo (save-all flush) e encerrar o servidor e os agentes?')) return;
+  await api('/api/stop', 'POST', { save_world: true });
+  pollStatus();
+}
+
+function fillChat(txt) {
+  const inp = document.getElementById('chatInput');
+  inp.value = txt;
+  inp.focus();
+}
+
+function focusAgentChat(agentName) {
+  document.getElementById('chatTargetSelect').value = agentName;
+  document.getElementById('chatInput').focus();
+}
+
+async function sendChatMessage() {
+  const inp = document.getElementById('chatInput');
+  const text = inp.value.trim();
+  if (!text) return;
+  const target = document.getElementById('chatTargetSelect').value;
+  inp.value = '';
+  await api('/api/chat', 'POST', {
+    target,
+    message: text,
+    sender: document.getElementById('playerNameInput').value.trim() || 'Jogador',
+  });
+  pollStatus();
+}
+
+function copyText(elId) {
+  const txt = document.getElementById(elId).textContent;
+  navigator.clipboard.writeText(txt);
+}
+
+function applyConfigToInputs(cfg) {
+  CONFIG = cfg;
+  document.getElementById('providerSelect').value = cfg.provider || 'openrouter';
+  const p = PROVIDERS[cfg.provider] || PROVIDERS.openrouter;
+  document.getElementById('providerDesc').textContent = p.description || '';
+  document.getElementById('keyLinkWrap').innerHTML = p.key_url
+    ? `— <a href="${p.key_url}" target="_blank" rel="noopener">Obter chave em ${p.short_name} ↗</a>`
+    : '';
+  document.getElementById('baseUrlInput').value = cfg.base_url || p.base_url || '';
+  document.getElementById('savedKeyHint').textContent = cfg.has_api_key
+    ? `🔒 Chave salva localmente (${cfg.masked_api_key}). Deixe em branco para mantê-la ou cole uma nova.`
+    : 'Nenhuma chave salva ainda.';
+  document.getElementById('defaultModelInput').value = cfg.default_model || '';
+  document.getElementById('fallbackModelInput').value = cfg.fallback_model || '';
+  document.getElementById('playerNameInput').value = cfg.player_name || 'Jogador';
+  document.getElementById('mcVersionSelect').value = cfg.mc_version || '26.3';
+  document.getElementById('serverPortInput').value = cfg.server_port || 25555;
+  document.getElementById('ramMbInput').value = String(cfg.ram_mb || 4096);
+  document.getElementById('difficultySelect').value = cfg.difficulty || 'normal';
+  document.getElementById('worldModeSelect').value = cfg.world_mode || 'persistent_portal';
+  document.getElementById('worldSeedInput').value = cfg.world_seed || '';
+  document.getElementById('nightSleepCheck').checked = cfg.night_sleep !== false;
+  document.getElementById('keepInvCheck').checked = cfg.keep_inventory !== false;
+  renderAgentsConfigurator();
+}
+
+async function pollStatus() {
+  try {
+    const st = await api('/api/status');
+    const dot = document.getElementById('stateDot');
+    dot.className = 'dot ' + st.state;
+    const labels = {
+      stopped: 'Servidor Parado',
+      starting: 'Iniciando Servidor & Agentes…',
+      running: `ONLINE (${st.agents.length} agente(s))`,
+      stopping: 'Salvando & Encerrando…',
+      error: 'Erro na Inicialização',
+    };
+    document.getElementById('stateLabel').textContent = labels[st.state] || st.state;
+    document.getElementById('topStartBtn').style.display = (st.state === 'stopped' || st.state === 'error') ? '' : 'none';
+    document.getElementById('topStopBtn').style.display = (st.state === 'running' || st.state === 'starting') ? '' : 'none';
+    document.getElementById('hotReloadBtn').style.display = st.state === 'running' ? '' : 'none';
+    document.getElementById('phaseBanner').textContent = st.phase || '';
+
+    if (st.connection) {
+      document.getElementById('connVersion').textContent = st.connection.minecraft_version;
+      document.getElementById('connNick').textContent = st.connection.player_name;
+      document.getElementById('connLocal').textContent = st.connection.local_address;
+      document.getElementById('connLan').textContent = st.connection.lan_address;
+      document.getElementById('connSteps').innerHTML = (st.connection.steps_pt || [])
+        .map(s => `<li style="margin-bottom:4px;">${escapeHtml(s.replace(/^\d+\.\s*/, ''))}</li>`).join('');
+    }
+
+    // Cards dos agentes ao vivo + seletor de chat
+    const targetSel = document.getElementById('chatTargetSelect');
+    const prevTarget = targetSel.value;
+    targetSel.innerHTML = `<option value="all">Todos os Agentes</option><option value="leader">Líder do Time</option>` +
+      (st.agents || []).map(a => `<option value="${escapeHtml(a.name)}">@${escapeHtml(a.name)} (${escapeHtml(a.role_title)})</option>`).join('');
+    if ([...targetSel.options].some(o => o.value === prevTarget)) targetSel.value = prevTarget;
+
+    document.getElementById('liveAgentsGrid').innerHTML = (st.agents || []).map(a => {
+      const posTxt = a.pos ? `(${a.pos.x}, ${a.pos.y}, ${a.pos.z})` : '—';
+      const hpTxt = a.health != null ? `❤️ ${Math.round(a.health)}/20` : '❤️ —';
+      const foodTxt = a.food != null ? `🍖 ${Math.round(a.food)}/20` : '🍖 —';
+      return `
+        <div class="live-agent ${a.online ? 'online' : ''}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>${a.icon} ${escapeHtml(a.name)}</strong>
+            <span class="badge ${a.online ? 'free' : 'std'}">${a.online ? 'ONLINE' : 'AGUARDANDO'}</span>
+          </div>
+          <div style="font-size:0.8rem; color:#93c5fd; margin:3px 0;">${escapeHtml(a.role_title)}</div>
+          <div style="font-size:0.8rem; color:var(--muted); margin-bottom:6px;">${hpTxt} · ${foodTxt} · 📍 ${posTxt}</div>
+          <div style="font-size:0.78rem; background:#0b1119; padding:6px 8px; border-radius:7px; margin-bottom:8px;">
+            <strong>Ação:</strong> ${escapeHtml(a.action || '—')}
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <small style="color:var(--muted); font-family:monospace;">${escapeHtml((a.model || '').split('/').pop())}</small>
+            <button class="btn btn-secondary" style="padding:4px 9px; font-size:0.76rem;" onclick="focusAgentChat('${a.name.replace(/'/g, "\\'")}')">💬 Falar</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    if (st.usage) {
+      document.getElementById('usageBadge').textContent =
+        `Chamadas IA: ${st.usage.calls} · Tokens: ${st.usage.tokens_in + st.usage.tokens_out}`;
+    }
+
+    const chats = st.chat || [];
+    if (chats.length !== LAST_CHAT_COUNT) {
+      LAST_CHAT_COUNT = chats.length;
+      const cBox = document.getElementById('chatLog');
+      cBox.innerHTML = chats.length
+        ? chats.map(c => {
+            const isAgent = c.role === 'agent';
+            const who = c.target ? `${c.from} → ${c.target}` : c.from;
+            return `<div class="chat-msg ${isAgent ? 'agent' : 'user'}"><strong>${escapeHtml(who)}:</strong> ${escapeHtml(c.message)}</div>`;
+          }).join('')
+        : `<div style="color:var(--muted);">Nenhuma mensagem ainda. Suba o servidor e envie uma mensagem abaixo para conversar e comandar os agentes!</div>`;
+      cBox.scrollTop = cBox.scrollHeight;
+    }
+
+    const logs = st.logs || [];
+    if (logs.length !== LAST_LOG_COUNT) {
+      LAST_LOG_COUNT = logs.length;
+      const lBox = document.getElementById('consoleLog');
+      lBox.innerHTML = logs.map(l => `<div>${escapeHtml(l)}</div>`).join('');
+      lBox.scrollTop = lBox.scrollHeight;
+    }
+  } catch {}
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+async function initPortal() {
+  const boot = await api('/api/bootstrap');
+  PROVIDERS = boot.providers || {};
+  ROLE_PRESETS = boot.roles || {};
+  populateProviders();
+  renderEnvBar(boot.environment || {});
+  applyConfigToInputs(boot.config);
+  await loadLiveModels(true);
+  await pollStatus();
+  setInterval(pollStatus, 2000);
+}
+
+initPortal();
+</script>
+</body>
+</html>

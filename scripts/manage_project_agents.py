@@ -115,6 +115,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Audita e limpa agentes efêmeros (turn #N) deste projeto no Antigravity.")
     ap.add_argument("--project-id", default=os.environ.get("ANTIGRAVITY_PROJECT_ID", "015ae4f3-a2f1-4c11-99ae-75da28fe0011"))
     ap.add_argument("--mode", choices=["audit", "archive", "delete"], default="audit")
+    ap.add_argument("--dedupe-guild", action="store_true", help="Remove também duplicatas ociosas de Guilda [1/5..5/5] de workflows cancelados, preservando os 5 ativos/mais recentes.")
     args = ap.parse_args()
 
     addr, csrf = _discover_ls_credentials()
@@ -136,6 +137,30 @@ def main() -> int:
                 all_children[cid] = ch
 
     ephemeral = [c for c in all_children.values() if is_ephemeral_turn_agent(c, protected_ids)]
+    if args.dedupe_guild:
+        by_slot: dict[str, list[dict[str, Any]]] = {}
+        for c in all_children.values():
+            cid = c.get("id") or ""
+            if not cid or cid in protected_ids:
+                continue
+            title = str((c.get("annotations") or {}).get("title") or "")
+            m_slot = re.search(r"Guilda \[[1-5]/5\]", title)
+            if m_slot:
+                by_slot.setdefault(m_slot.group(0), []).append(c)
+        for slot_list in by_slot.values():
+            # Ordena mantendo conversas RUNNING primeiro e depois a mais recente por updatedAt/createdAt
+            slot_list.sort(
+                key=lambda x: (
+                    1 if (x.get("state") or {}).get("runState") != "RUN_STATE_IDLE" else 0,
+                    str((x.get("metadata") or {}).get("updatedAt") or (x.get("metadata") or {}).get("createdAt") or ""),
+                ),
+                reverse=True,
+            )
+            for stale in slot_list[1:]:
+                st = stale.get("state") or {}
+                ann = stale.get("annotations") or {}
+                if st.get("runState") == "RUN_STATE_IDLE" and not ann.get("pinned") and not ann.get("starred"):
+                    ephemeral.append(stale)
     kept_children = len(all_children) - len(ephemeral)
 
     print(f"Projeto: {args.project_id}")

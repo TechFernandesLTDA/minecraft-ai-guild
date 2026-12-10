@@ -13,7 +13,6 @@ import argparse
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -21,6 +20,7 @@ from pathlib import Path
 
 from .config import ROOT, api_key, load_config, models_by_key, resolve
 from .server import MinecraftServer
+from .toolchain import popen_session_kwargs, require_node_binary, terminate_process_tree
 
 CONNECT_RE = ("joined the game", "My name is", "spawned")
 LLM_RE = ("Awaiting openrouter", "Received.", "Generated response")
@@ -106,7 +106,7 @@ def run(model_key: str, task_id: str, seed: int, seconds: int, keep: bool) -> in
         stdin=subprocess.DEVNULL,
         stdout=log_handle,
         stderr=subprocess.STDOUT,
-        start_new_session=True,
+        **popen_session_kwargs(),
     )
 
     print(f"[3/4] observando por até {seconds}s…")
@@ -127,11 +127,7 @@ def run(model_key: str, task_id: str, seed: int, seconds: int, keep: bool) -> in
                 break
     finally:
         if proc.poll() is None:
-            os.killpg(proc.pid, signal.SIGTERM)
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+            terminate_process_tree(proc, timeout=10.0)
         log_handle.close()
         server.stop()
 
@@ -166,14 +162,8 @@ def run(model_key: str, task_id: str, seed: int, seconds: int, keep: bool) -> in
 
 
 def _node_binary() -> Path:
-    """Usa o node 20 do nvm, que é o recomendado pelo MindCraft."""
-    candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
-    if candidates:
-        return candidates[-1]
-    which = shutil.which("node")
-    if not which:
-        raise SystemExit("node não encontrado (instale via nvm: `nvm install 20`)")
-    return Path(which)
+    """Localiza o binário Node 20+ em Windows, macOS ou Linux."""
+    return require_node_binary()
 
 
 def main(argv: list[str] | None = None) -> int:

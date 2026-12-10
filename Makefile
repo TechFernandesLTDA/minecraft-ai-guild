@@ -8,9 +8,11 @@ MINDCRAFT_SHA := e1c1fc3
 MINDCRAFT_LOCK := infra/mindcraft/package-lock.json
 NVM := export NVM_DIR="$$HOME/.nvm" && . "$$NVM_DIR/nvm.sh" && nvm use $(NODE_VERSION) >/dev/null
 
-.PHONY: help setup venv mindcraft server models-check seeds pilot run-all report doctor test clean-check agents-audit agents-archive agents-clean
+.PHONY: help portal portal-cli setup venv mindcraft server models-check seeds pilot run-all report doctor test clean-check agents-audit agents-archive agents-clean coop-reload
 
 help:
+	@echo "make portal         abre o Portal Interativo Web (Windows/macOS, 1 a 5 agentes, OpenRouter/Gemini/OpenAI)"
+	@echo "make portal-cli     abre o Portal Interativo via terminal (CLI Wizard + chat ao vivo)"
 	@echo "make setup          venv + MindCraft (commit pinado, Node 20) + validação do painel + seeds"
 	@echo "make models-check   confere os 4 slugs do painel no catálogo do OpenRouter"
 	@echo "make server         baixa e verifica o server.jar da versão pinada"
@@ -22,6 +24,7 @@ help:
 	@echo "make agents-audit   audita agentes efêmeros (turn #N) vs os 5 agentes fixos da Guilda"
 	@echo "make agents-archive arquiva agentes efêmeros antigos no Antigravity IDE (reversível)"
 	@echo "make agents-clean   remove permanentemente agentes efêmeros antigos (turn #N)"
+	@echo "make coop-reload    recarrega código JS/perfis do MindCraft sem reiniciar o workflow nem abrir novos agentes"
 
 setup: venv mindcraft models-check seeds
 
@@ -111,4 +114,13 @@ agents-archive:
 	@$(PY) scripts/manage_project_agents.py --mode archive
 
 agents-clean:
-	@$(PY) scripts/manage_project_agents.py --mode delete
+	@$(PY) scripts/manage_project_agents.py --mode delete --dedupe-guild
+
+portal:
+	@./start.sh
+
+portal-cli:
+	@./start.sh --cli
+
+coop-reload:
+	@mkdir -p runs/coop_26_3 && touch runs/coop_26_3/reload_bots.flag && echo "Hot-reload sinalizado em runs/coop_26_3/reload_bots.flag (zero novos agentes!)"

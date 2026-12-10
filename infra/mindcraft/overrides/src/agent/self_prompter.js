@@ -56,13 +56,14 @@ export class SelfPrompter {
         if (state == undefined)
             state = STOPPED;
         this.state = state;
-        this.prompt = prompt;
-        if (state !== STOPPED && !prompt) {
-            if (isAdaptiveMoveEnabled() && this.agent?.prompter?.profile?.autonomous_goal) {
-                this.prompt = this.agent.prompter.profile.autonomous_goal;
-            } else {
-                throw new Error('No prompt loaded when self-prompting is active');
-            }
+        // Em modo cooperativo adaptativo, sempre sincroniza a meta autônoma mais recente do perfil do agente!
+        if (isAdaptiveMoveEnabled() && this.agent?.prompter?.profile?.autonomous_goal) {
+            this.prompt = this.agent.prompter.profile.autonomous_goal;
+        } else {
+            this.prompt = prompt;
+        }
+        if (state !== STOPPED && !this.prompt) {
+            throw new Error('No prompt loaded when self-prompting is active');
         }
         if (state === ACTIVE) {
             await this.start(this.prompt);

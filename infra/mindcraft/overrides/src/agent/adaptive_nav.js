@@ -316,9 +316,12 @@ export async function staircaseDown(bot, depth = 6) {
         if (bot.entity.position.y <= cur.y - 0.5) {
             descended++;
         } else {
-            // Fallback curto via pathfinder para alinhar no degrau
+            // Fallback curto via pathfinder para alinhar no degrau (sem jamais permitir torres 1x1!)
             try {
-                bot.pathfinder.setMovements(new pf.Movements(bot));
+                const mv = new pf.Movements(bot);
+                mv.allow1by1towers = false;
+                mv.scafoldingBlocks = [];
+                bot.pathfinder.setMovements(mv);
                 await bot.pathfinder.goto(new pf.goals.GoalBlock(stepPos.x, stepPos.y, stepPos.z));
                 descended++;
             } catch {
@@ -463,6 +466,9 @@ export class AdaptiveNavigator {
         const x = Math.floor(pos.x);
         const y = Math.floor(pos.y);
         const z = Math.floor(pos.z);
+        if (this.worldId === 'coop_26_3' && x >= -21 && x <= 22 && y >= 62 && y <= 82 && z >= 192 && z <= 236) {
+            return true;
+        }
         const zones = this._worldMem().protected_zones;
         for (const zn of zones) {
             if (x >= zn.xMin && x <= zn.xMax && y >= zn.yMin && y <= zn.yMax && z >= zn.zMin && z <= zn.zMax) {
@@ -911,25 +917,32 @@ export class AdaptiveNavigator {
                     }
                 }
 
-                // Reflexo Corporal Zero-Idle (Active Sentinel Stride):
-                // Enquanto o cérebro (LLM) formula o próximo plano em background, não fica parado como estátua:
-                // recolhe drops próximos ou caminha em patrulha curta não-destrutiva de vigilância!
-                if (!bot.pathfinder?.isMoving?.() && !bot.isSleeping) {
+                // Reflexo de Coleta Segura (Zero-GoalChanged & Zero-Ravine):
+                // NUNCA sobrescreve `bot.pathfinder.goal` ativo/pensando nem caminha em círculos cegos perto de abismos!
+                if (
+                    this.agent?.isIdle?.() &&
+                    !this.agent?.actions?.executing &&
+                    !bot.pathfinder?.goal &&
+                    !bot.pathfinder?.isMoving?.() &&
+                    !bot.pathfinder?.isThinking?.() &&
+                    !bot.isSleeping
+                ) {
                     const drop = Object.values(bot.entities || {}).find(
-                        e => e?.name === 'item' && e.position && e.position.distanceTo(pos) <= 7.5 && (!bot._ignorePickupUntil || now > bot._ignorePickupUntil)
+                        e => (
+                            e?.name === 'item' &&
+                            e.position &&
+                            e.position.distanceTo(pos) <= 6.0 &&
+                            Math.abs(e.position.y - pos.y) <= 2.2 &&
+                            (!bot._ignorePickupUntil || now > bot._ignorePickupUntil)
+                        )
                     );
-                    const targetPt = drop?.position
-                        ? drop.position
-                        : (() => {
-                            const ang = ((now / 3000) + (bot.username?.charCodeAt(0) || 0)) % (Math.PI * 2);
-                            const r = 3.5;
-                            return pos.offset(Math.cos(ang) * r, 0, Math.sin(ang) * r);
-                        })();
-                    try {
-                        const mv = this.buildMovements(bot, 'parkour_sprint');
-                        bot.pathfinder.setMovements(mv);
-                        bot.pathfinder.setGoal(new pf.goals.GoalNear(targetPt.x, targetPt.y, targetPt.z, 1.2), false);
-                    } catch {}
+                    if (drop?.position && this._findWalkableSurfaceY(bot, drop.position.x, drop.position.z, pos.y) !== null) {
+                        try {
+                            const mv = this.buildMovements(bot, 'parkour_sprint');
+                            bot.pathfinder.setMovements(mv);
+                            bot.pathfinder.setGoal(new pf.goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 1.2), false);
+                        } catch {}
+                    }
                 }
             }
         }
@@ -1167,6 +1180,9 @@ export class AdaptiveNavigator {
     }
 
     async executeGoalSmart(bot, goal, targetVec = null) {
+        if (bot._isStaleAction?.()) {
+            throw new Error('StaleActionEpoch');
+        }
         const startPos = bot.entity.position.clone();
         const ctx = this.classifyContext(bot, targetVec);
         const candidates = this.rankStrategies(ctx);
@@ -1221,7 +1237,7 @@ export class AdaptiveNavigator {
     _findWalkableSurfaceY(bot, x, z, refY) {
         const ix = Math.floor(x);
         const iz = Math.floor(z);
-        for (let dy = 8; dy >= -10; dy--) {
+        for (let dy = 6; dy >= -5; dy--) {
             const y = Math.floor(refY) + dy;
             const floor = bot.blockAt(new Vec3(ix, y - 1, iz));
             const body = bot.blockAt(new Vec3(ix, y, iz));
@@ -1234,7 +1250,9 @@ export class AdaptiveNavigator {
                 return y;
             }
         }
-        return Math.floor(refY);
+        // Coluna sem piso dentro de [-5..+6] blocos: abismo/ravina aberta! Registra hazard severo e rejeita waypoint.
+        this.recordHazard(new Vec3(ix, Math.floor(refY), iz), 'abyss_drop', 95);
+        return null;
     }
 
     async stepDownFromElevatedLedge(bot, targetVec = null) {
@@ -1324,7 +1342,7 @@ export class AdaptiveNavigator {
         let hops = 0;
         const maxHops = Math.max(6, Math.ceil(bot.entity.position.distanceTo(target) / 12) + 4);
 
-        while (hops < maxHops && !bot.interrupt_code) {
+        while (hops < maxHops && !bot.interrupt_code && !bot._isStaleAction?.()) {
             const pos = bot.entity.position;
             const dist = pos.distanceTo(target);
             if (dist <= minDistance + 1) return true;
@@ -1338,8 +1356,10 @@ export class AdaptiveNavigator {
                     await this.executeGoalSmart(bot, new pf.goals.GoalNear(x, y, z, minDistance), target);
                     if (bot.entity.position.distanceTo(target) <= minDistance + 1.5) return true;
                 } catch (err) {
+                    if (String(err?.message || err).includes('StaleActionEpoch')) return false;
                     console.warn(`[AdaptiveNav] Falha no trecho final (${Math.round(dist2D)}m): ${err?.message || err}`);
                 }
+                if (bot._isStaleAction?.()) return false;
                 if (bot.entity.position.distanceTo(target) <= minDistance + 1.5) return true;
                 // Se estiver preso num telhado/copa elevada (queda de 4-6 blocos), desce pela borda mais segura!
                 if (bot.entity.position.y - target.y >= 3.2) {
@@ -1355,17 +1375,19 @@ export class AdaptiveNavigator {
                 const sz = pos.z + Math.sin(sideAng) * 10;
                 const sy = this._findWalkableSurfaceY(bot, sx, sz, pos.y);
                 hops++;
-                try {
-                    await this.executeGoalSmart(bot, new pf.goals.GoalNear(sx, sy, sz, 2), new Vec3(sx, sy, sz));
-                    await this.executeGoalSmart(bot, new pf.goals.GoalNear(x, y, z, minDistance), target);
-                } catch {}
+                if (sy !== null) {
+                    try {
+                        await this.executeGoalSmart(bot, new pf.goals.GoalNear(sx, sy, sz, 2), new Vec3(sx, sy, sz));
+                        await this.executeGoalSmart(bot, new pf.goals.GoalNear(x, y, z, minDistance), target);
+                    } catch {}
+                }
                 return bot.entity.position.distanceTo(target) <= minDistance + 1.5;
             }
 
-            // Escolhe waypoint a ~18 blocos desviando de células com hazards
+            // Escolhe waypoint a ~18 blocos desviando de abismos e células com hazards
             const baseAngle = Math.atan2(dz, dx);
             const stepLen = Math.min(18, dist2D);
-            const anglesDeg = [0, 25, -25, 55, -55, 85, -85];
+            const anglesDeg = [0, 25, -25, 55, -55, 85, -85, 115, -115];
             let bestWp = null;
             let bestScore = Infinity;
 
@@ -1374,8 +1396,14 @@ export class AdaptiveNavigator {
                 const wx = pos.x + Math.cos(ang) * stepLen;
                 const wz = pos.z + Math.sin(ang) * stepLen;
                 const wy = this._findWalkableSurfaceY(bot, wx, wz, pos.y);
+                if (wy === null) continue;
+                // Verifica também o ponto médio do segmento contra fendas estreitas no meio do passo!
+                const mx = (pos.x + wx) / 2;
+                const mz = (pos.z + wz) / 2;
+                const my = this._findWalkableSurfaceY(bot, mx, mz, pos.y);
+                if (my === null) continue;
                 const wp = new Vec3(wx, wy, wz);
-                const mid = new Vec3((pos.x + wx) / 2, (pos.y + wy) / 2, (pos.z + wz) / 2);
+                const mid = new Vec3(mx, my, mz);
                 const hazardCost = this.getStepPenalty(wp) + 0.7 * this.getStepPenalty(mid);
                 const score = wp.distanceTo(target) + 1.5 * hazardCost + Math.abs(deg) * 0.08;
                 if (score < bestScore) {

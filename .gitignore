@@ -12,8 +12,9 @@ __pycache__/
 # framework clonado por `make mindcraft` (commit pinado em Makefile)
 /mindcraft/
 
-# dados de execução (grandes e reproduzíveis)
+# dados de execução e runtimes portáteis (grandes e reproduzíveis)
 runs/
+infra/runtime/
 infra/worlds/seeds/
 infra/server/jars/
 infra/server/bundler_cache/

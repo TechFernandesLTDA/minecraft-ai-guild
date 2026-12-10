@@ -18,7 +18,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import threading
@@ -33,6 +32,7 @@ from .metrics import Metrics, parse_log
 from .progress import evaluate as evaluate_progress
 from .coach import Coach
 from .server import MinecraftServer
+from .toolchain import popen_session_kwargs, require_node_binary, terminate_process_tree
 
 CSV_FIELDS = [
     "experiment", "model", "task", "seed_index", "seed", "success", "progress",
@@ -139,13 +139,7 @@ def _free_port(start: int, attempts: int = 30) -> int:
 
 
 def _node_binary() -> Path:
-    candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
-    if candidates:
-        return candidates[-1]
-    which = shutil.which("node")
-    if not which:
-        raise RuntimeError("node não encontrado (instale via nvm: `nvm install 20`)")
-    return Path(which)
+    return require_node_binary()
 
 
 def run_one(
@@ -255,7 +249,7 @@ def run_one(
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            start_new_session=True,
+            **popen_session_kwargs(),
         )
         t0 = time.monotonic()
         pump_thread = threading.Thread(
@@ -299,14 +293,7 @@ def run_one(
     finally:
         result.execution_time = time.monotonic() - t0
         if proc is not None and proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-                proc.wait(timeout=10)
-            except Exception:  # noqa: BLE001
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except Exception:  # noqa: BLE001
-                    pass
+            terminate_process_tree(proc, timeout=10.0)
         if coach is not None:
             coach.stop()
             result.extra["coach_interventions"] = coach.interventions

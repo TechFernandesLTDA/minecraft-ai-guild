@@ -15,6 +15,15 @@ import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from orchestrator.toolchain import (
+    ensure_minecraft_server_jar,
+    ensure_viaproxy_jar,
+    find_or_install_java,
+    popen_session_kwargs,
+    require_node_binary,
+    required_java_major,
+)
+
 from pathlib import Path
 
 COOP_PORT = int(args.get("port", 25555)) if "args" in dir() and args else 25555
@@ -22,42 +31,51 @@ VIAPROXY_PORT = COOP_PORT - 1
 RCON_PORT = COOP_PORT + 1
 MINDSERVER_PORT = 8055
 SESSION_MINUTES = int(args.get("minutes", 180)) if "args" in dir() and args else 180
-MAX_TURNS_BEFORE_COMPACT_RESET = 180
 
 GUILD_ORDER = ("Antigravity", "Atlas", "Flora", "Orion", "Iris")
 
 GUILD_ROLES_CARD = {
-    "Antigravity": "Guilda [1/5] Antigravity — Terreno & Fortificações",
+    "Antigravity": "Guilda [1/5] Antigravity — Sítio Grande & Paisagismo",
     "Atlas": "Guilda [2/5] Atlas — Mineração & Forja",
-    "Flora": "Guilda [3/5] Flora — Agricultura & Comida",
-    "Orion": "Guilda [4/5] Orion — Patrulha & Prospecção",
-    "Iris": "Guilda [5/5] Iris — Baús Duplos & Armazém",
+    "Flora": "Guilda [3/5] Flora — Horta, Jardins & Comida",
+    "Orion": "Guilda [4/5] Orion — Guarda-Florestal & Ronda",
+    "Iris": "Guilda [5/5] Iris — 6 Camas & Baús Duplos",
 }
 
 GUILD_PERSONA_HINTS = {
     "Antigravity": (
-        "You are `Antigravity` (Engenheiro de Terreno, Silvicultura Limpa & Fortificações da Guilda), working alongside "
-        "`Atlas` (Mineração/Forja), `Flora` (Comida/Horta), `Orion` (Patrulha/Prospecção) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "You are `Antigravity` (Arquiteto do Sítio Grande & Paisagista Florestal), living in the spacious Casa Grande alongside "
+        "`Atlas`, `Flora`, `Orion`, `Iris` and human partner `Renan_kakinho`. "
+        "MANDATORY RULES: (1) If night falls (TimeOfDay >= 12545), immediately sleep in YOUR personal Blue Bed (-12, 64, 224) via `!goToBed()`; "
+        "(2) NEVER place blocks/pillars to climb or attack Phantoms; (3) Keep the Sítio Grande (spacious house, north hill, flowerbeds, trees) organized & pristine. "
         "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
     ),
     "Atlas": (
-        "You are `Atlas` (Chefe de Expedição Mineral & Mestre Armeiro da Guilda), working alongside "
-        "`Antigravity` (Terreno/Obras), `Flora` (Comida/Horta), `Orion` (Patrulha/Prospecção) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "You are `Atlas` (Chefe de Expedição Mineral & Mestre Armeiro do Sítio Grande), living in the spacious Casa Grande alongside "
+        "`Antigravity`, `Flora`, `Orion`, `Iris` and human partner `Renan_kakinho`. "
+        "MANDATORY RULES: (1) If night falls (TimeOfDay >= 12545), immediately sleep in YOUR personal Orange Bed (-12, 64, 228) via `!goToBed()`; "
+        "(2) NEVER place blocks/pillars to climb or attack Phantoms, and mine ONLY outside the estate fence via west portal (-25, 64, 212). "
         "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
     ),
     "Flora": (
-        "You are `Flora` (Agrônoma-Chefe, Caçadora & Nutricionista da Guilda), working alongside "
-        "`Antigravity` (Terreno/Obras), `Atlas` (Mineração/Forja), `Orion` (Patrulha/Prospecção) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "You are `Flora` (Agrônoma-Chefe, Jardineira & Nutricionista do Sítio Grande), living in the spacious Casa Grande alongside "
+        "`Antigravity`, `Atlas`, `Orion`, `Iris` and human partner `Renan_kakinho`. "
+        "MANDATORY RULES: (1) If night falls (TimeOfDay >= 12545), immediately sleep in YOUR personal Lime Bed (2, 64, 224) via `!goToBed()`; "
+        "(2) NEVER place blocks/pillars to climb or attack Phantoms; cultivate the fenced Sítio Farm at (14, 64, 218) and keep flowerbeds & orchard lovely. "
         "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
     ),
     "Orion": (
-        "You are `Orion` (Batedor de Recursos, Guarda-Florestal & Comandante de Defesa da Guilda), working alongside "
-        "`Antigravity` (Terreno/Obras), `Atlas` (Mineração/Forja), `Flora` (Comida/Horta) and `Iris` (Baús Duplos/Armazém), plus human partner `Renan_kakinho`. "
+        "You are `Orion` (Guarda-Florestal, Batedor & Sentinela Diurno do Sítio Grande), living in the spacious Casa Grande alongside "
+        "`Antigravity`, `Atlas`, `Flora`, `Iris` and human partner `Renan_kakinho`. "
+        "MANDATORY RULES: (1) If night falls (TimeOfDay >= 12545), immediately sleep in YOUR personal Yellow Bed (2, 64, 228) via `!goToBed()`; "
+        "(2) NEVER place blocks/pillars to climb or attack Phantoms; patrol outside the estate fence (radius 23) and clear stray pillars/floating canopies. "
         "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
     ),
     "Iris": (
-        "You are `Iris` (Quartermaster de Baús Duplos de 54 slots & Artesã-Mestre da Guilda), working alongside "
-        "`Antigravity` (Terreno/Obras), `Atlas` (Mineração/Forja), `Flora` (Comida/Horta) and `Orion` (Patrulha/Prospecção), plus human partner `Renan_kakinho`. "
+        "You are `Iris` (Quartermaster de Baús Duplos de 54 slots & Guardiã das 6 Camas Individuais da Casa Grande), living alongside "
+        "`Antigravity`, `Atlas`, `Flora`, `Orion` and human partner `Renan_kakinho`. "
+        "MANDATORY RULES: (1) If night falls (TimeOfDay >= 12545), immediately sleep in YOUR personal Magenta Bed (-5, 64, 228) via `!goToBed()`; "
+        "(2) NEVER place blocks/pillars to climb or attack Phantoms; maintain 6/6 individual beds (`!craftGuildComfortAndBeds(6)`) and 5/5 aligned Double Chests. "
         "Always speak natural Brazilian Portuguese (1-2 short sentences) BEFORE your `!commandName(...)` and return ONLY your assistant reply via `finish`."
     ),
 }
@@ -79,10 +97,8 @@ def _is_port_open(host: str, port: int) -> bool:
 
 
 def _get_or_init_brain(agent_name: str):
-    if agent_name not in PERSISTENT_BRAINS or BRAIN_TURN_COUNTS.get(agent_name, 0) >= MAX_TURNS_BEFORE_COMPACT_RESET:
-        if agent_name in PERSISTENT_BRAINS:
-            old = PERSISTENT_BRAINS.pop(agent_name)
-            del old
+    # Estritamente 1 instância persistente de `agent(...)` por membro durante TODA a sessão — NUNCA rotaciona nem abre um 6º agente!
+    if agent_name not in PERSISTENT_BRAINS:
         PERSISTENT_BRAINS[agent_name] = agent(
             GUILD_PERSONA_HINTS[agent_name],
             schema={"type": "string"},
@@ -146,10 +162,10 @@ def _compact_system_for_followup_turn(sys_text: str) -> str:
         if i0 > 0 and i1 > i0:
             reminder = (
                 "[COMMAND DOCS ALREADY IN YOUR CONVERSATION CONTEXT — KEY SPECIALIST COMMANDS: "
-                "!cleanFloatingCanopiesAndTerrain(36), !organizeGuildDoubleChests(), !equipBestFromGuildChests(), "
-                "!mineResourcesExpedition(10), !forgeTeamGear(), !buildCommunityFarm(9, 64, 217), "
-                "!buildWatchtower(-11, 64, 211), !patrolAndLightPerimeter(-2, 64, 214, 18), "
-                "!craftGuildComfortAndBeds(5), !teamChat('...'), !claimGuildTask('...'), !shareWithAlly('Name','item',qty), "
+                "!goToBed() (MANDATORY AT NIGHT IN YOUR PERSONAL BED!), !cleanFloatingCanopiesAndTerrain(40), "
+                "!organizeGuildDoubleChests(), !equipBestFromGuildChests(), !mineResourcesExpedition(10), !forgeTeamGear(), "
+                "!buildCommunityFarm(14, 64, 218), !patrolAndLightPerimeter(-2, 64, 216, 23), "
+                "!craftGuildComfortAndBeds(6), !teamChat('...'), !claimGuildTask('...'), !shareWithAlly('Name','item',qty), "
                 "!putInChest('item',qty), !takeFromChest('item',qty), !craftRecipe('item',qty), !smeltItem('item',qty), "
                 "!collectBlocks('block',qty), !goToCoordinates(x,y,z,closeness), !goToSurface(), !runPlan('cmd1 | cmd2')]\n"
             )
@@ -161,6 +177,21 @@ async def _infer(payload: dict, turn_id: int) -> dict:
     messages = payload.get("messages") or []
     stop = payload.get("stop")
     agent_name = _detect_agent_name(messages)
+
+    # Fast-path zero-latency para ping inicial "Respond with hello world and your name" do MindCraft
+    last_content = str((messages[-1].get("content") if messages else "") or "")
+    if "Respond with hello world and your name" in last_content:
+        fast_reply = f"Olá mundo! Eu sou {agent_name}, pronto para evoluir o Sítio Grande da Guilda!"
+        log(f"[{agent_name} boot-ping / global#{turn_id}] 0.0s -> {fast_reply}")
+        return {
+            "id": f"chatcmpl-coop-{turn_id}",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": "gemini-4-hydrogen-tiered-high",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": fast_reply}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 32, "completion_tokens": 18, "total_tokens": 50},
+        }
+
     lock = BRAIN_LOCKS[agent_name]
 
     async with lock:
@@ -296,13 +327,10 @@ else:
         encoding="utf-8",
     )
 
-    java25 = (
-        Path.home()
-        / "Library/Application Support/minecraft/runtime/java-runtime-epsilon/mac-os-arm64/java-runtime-epsilon/jre.bundle/Contents/Home/bin/java"
-    )
+    java25 = find_or_install_java(min_major=required_java_major("26.3"))
     bundler_cache = root / "infra" / "server" / "bundler_cache_26_3"
     bundler_cache.mkdir(parents=True, exist_ok=True)
-    srv_jar = root / "infra" / "server" / "jars" / "server-26.3.jar"
+    srv_jar = ensure_minecraft_server_jar("26.3")
 
     srv_log = coop_dir / "console.log"
     if srv_log.exists():
@@ -316,7 +344,7 @@ else:
         stdin=asyncio.subprocess.DEVNULL,
         stdout=srv_fh,
         stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True,
+        **popen_session_kwargs(),
     )
     done_re = re.compile(r"Done \([0-9.,]+s\)!")
     t_boot = time.monotonic()
@@ -329,13 +357,14 @@ else:
 if _is_port_open("127.0.0.1", VIAPROXY_PORT):
     log(f"Reutilizando ViaProxy 3.4.14 já ativo em 127.0.0.1:{VIAPROXY_PORT}")
 else:
-    vp_jar = root / "infra" / "server" / "jars" / "ViaProxy-3.4.14.jar"
+    vp_jar = ensure_viaproxy_jar()
+    java_vp = find_or_install_java(min_major=21)
     vp_log = coop_dir / "viaproxy.log"
     if vp_log.exists():
         vp_log.unlink()
     vp_fh = open(vp_log, "ab")
     vp_proc = await asyncio.create_subprocess_exec(
-        "java", "-Xms256M", "-Xmx1024M", "-jar", str(vp_jar), "cli",
+        str(java_vp), "-Xms256M", "-Xmx1024M", "-jar", str(vp_jar), "cli",
         "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
         "--target-address", f"127.0.0.1:{COOP_PORT}",
         "--target-version", "26.3",
@@ -345,7 +374,7 @@ else:
         stdin=asyncio.subprocess.DEVNULL,
         stdout=vp_fh,
         stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True,
+        **popen_session_kwargs(),
     )
     t_vp = time.monotonic()
     while time.monotonic() - t_vp < 30:
@@ -355,8 +384,9 @@ else:
     log(f"ViaProxy 3.4.14 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.3")
 
 if rcon_pw:
+    import sys as _sys
     rcon_proc = await asyncio.create_subprocess_exec(
-        str(root / ".venv" / "bin" / "python"), "-c",
+        _sys.executable, "-c",
         f"from rcon.source import Client\n"
         f"with Client('127.0.0.1', {RCON_PORT}, passwd={rcon_pw!r}) as c:\n"
         f"    c.run('gamerule keepInventory true')\n"
@@ -366,8 +396,7 @@ if rcon_pw:
     )
     await rcon_proc.communicate()
 
-node_candidates = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
-node_bin = str(node_candidates[-1])
+node_bin = str(require_node_binary())
 
 profile_files = [
     root / "profiles" / "guild" / f"{bname.lower()}.json"
@@ -417,39 +446,73 @@ env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
 env["MINDCRAFT_WORLD_ID"] = "coop_26_3"
 env["MINDCRAFT_TICK_END"] = "1"
 
-phase("Quinteto da Guilda conectado no AI World (26.3) — 5 agentes fixos")
-bot_proc = await asyncio.create_subprocess_exec(
-    node_bin, "main.js",
-    cwd=str(root / "mindcraft"),
-    env=env,
-    stdout=asyncio.subprocess.PIPE,
-    stderr=asyncio.subprocess.STDOUT,
-    start_new_session=True,
-)
+phase("Quinteto da Guilda conectado no AI World (26.3) — 5 agentes fixos (com hot-reload de main.js)")
+import signal
 
+reload_flag = root / "runs" / "coop_26_3" / "reload_bots.flag"
+reload_flag.unlink(missing_ok=True)
+bot_proc = None
 deadline = time.monotonic() + SESSION_MINUTES * 60
-assert bot_proc.stdout is not None
+
 try:
     while time.monotonic() < deadline:
-        try:
-            line = await asyncio.wait_for(bot_proc.stdout.readline(), timeout=5.0)
-        except asyncio.TimeoutError:
-            if bot_proc.returncode is not None:
+        bot_proc = await asyncio.create_subprocess_exec(
+            node_bin, "main.js",
+            cwd=str(root / "mindcraft"),
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            **popen_session_kwargs(),
+        )
+        assert bot_proc.stdout is not None
+        reload_requested = False
+        while time.monotonic() < deadline:
+            if reload_flag.exists():
+                reload_flag.unlink(missing_ok=True)
+                reload_requested = True
+                log("Hot-reload solicitado (`make coop-reload`): reiniciando apenas `main.js` reutilizando os MESMOS 5 agentes!")
+                if hasattr(os, "killpg"):
+                    try:
+                        os.killpg(bot_proc.pid, signal.SIGTERM)
+                    except Exception:
+                        bot_proc.terminate()
+                else:
+                    bot_proc.terminate()
+                try:
+                    await asyncio.wait_for(bot_proc.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    if hasattr(os, "killpg"):
+                        try:
+                            os.killpg(bot_proc.pid, signal.SIGKILL)
+                        except Exception:
+                            bot_proc.kill()
+                    else:
+                        bot_proc.kill()
+                await asyncio.sleep(1.0)
                 break
-            continue
-        if not line:
+            try:
+                line = await asyncio.wait_for(bot_proc.stdout.readline(), timeout=2.5)
+            except asyncio.TimeoutError:
+                if bot_proc.returncode is not None:
+                    break
+                continue
+            if not line:
+                break
+            txt = line.decode("utf-8", errors="replace").rstrip()
+            print(txt, flush=True)
+            if any(k in txt for k in ("logged in!", "spawned", "received message from", "Agent executed:")):
+                log(txt)
+        if not reload_requested:
             break
-        txt = line.decode("utf-8", errors="replace").rstrip()
-        print(txt, flush=True)
-        if any(k in txt for k in ("logged in!", "spawned", "received message from", "Agent executed:")):
-            log(txt)
 finally:
-    import signal
     for p in (bot_proc, vp_proc, srv_proc):
         if p is not None and p.returncode is None:
-            try:
-                os.killpg(p.pid, signal.SIGTERM)
-            except Exception:
+            if hasattr(os, "killpg"):
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                except Exception:
+                    p.terminate()
+            else:
                 p.terminate()
     if vp_fh:
         vp_fh.close()

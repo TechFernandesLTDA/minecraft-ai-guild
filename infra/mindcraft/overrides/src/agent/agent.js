@@ -1,4 +1,6 @@
 import { History } from './history.js';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import path from 'path';
 import { Coder } from './coder.js';
 import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { Prompter } from '../models/prompter.js';
@@ -224,19 +226,29 @@ export class Agent {
                     return;
                 }
                 // Fala aberta de jogador HUMANO num servidor com múltiplos agentes:
-                // responde se citar o nome deste bot, se falar com todos, ou se nenhum bot for citado e este for o coordenador Antigravity!
+                // responde se citar o nome deste bot, se falar com todos, ou se nenhum bot for citado e este for o líder ativo do esquadrão!
                 const lower = message.toLowerCase();
                 const myMention = lower.includes(this.name.toLowerCase());
-                const teamMention = /\b(todos|galera|equipe|time|pessoal|voces|vocês)\b/i.test(lower);
-                const anyBotMentioned = convoManager.getInGameAgents().some(b => lower.includes(b.toLowerCase()));
-                if (myMention || teamMention || (!anyBotMentioned && this.name === 'Antigravity')) {
+                const teamMention = /\b(todos|galera|equipe|time|pessoal|voces|vocês|guilda)\b/i.test(lower);
+                const inGameAgents = convoManager.getInGameAgents();
+                const anyBotMentioned = inGameAgents.some(b => lower.includes(b.toLowerCase()));
+                const leaderName = inGameAgents.includes('Antigravity')
+                    ? 'Antigravity'
+                    : (inGameAgents.slice().sort()[0] || this.name);
+                if (this.name === leaderName) {
+                    this._appendPortalOutbox({ from: username, role: 'player', message });
+                }
+                if (myMention || teamMention || (!anyBotMentioned && this.name === leaderName)) {
                     respondFunc(username, message);
                 }
                 return;
             }
             // only respond to open chat messages when there are no other agents
+            this._appendPortalOutbox({ from: username, role: 'player', message });
             respondFunc(username, message);
         });
+
+        this._startPortalInboxPoller();
 
         // Set up auto-eat
         this.bot.autoEat.options = {
@@ -261,17 +273,16 @@ export class Agent {
                 convoManager.receiveFromBot(this.last_sender, msg_package);
             }
         }
-        else if (init_message) {
+        else if (init_message && !(this.adaptive_nav && save_data?.self_prompt && /hello world/i.test(init_message))) {
             await this.handleMessage('system', init_message, this.adaptive_nav ? settings.max_commands : 2);
         }
         else {
             this.openChat("Hello world! I am "+this.name);
         }
 
-        // Ativa o Cérebro Autônomo Independente deste agente imediatamente após o boot!
+        // Ativa o Cérebro Autônomo Independente deste agente imediatamente após o boot sempre com a diretriz atualizada do perfil!
         if (this.adaptive_nav && this.prompter?.profile?.autonomous_goal && !this.self_prompter.isActive()) {
-            const bootGoal = save_data?.self_prompt || this.prompter.profile.autonomous_goal;
-            this.self_prompter.start(bootGoal);
+            this.self_prompter.start(this.prompter.profile.autonomous_goal);
         }
     }
 
@@ -512,7 +523,44 @@ export class Agent {
             }
             if (settings.chat_ingame) {this.bot.chat(message);}
             sendOutputToServer(this.name, message);
+            this._appendPortalOutbox({ from: this.name, role: 'agent', message });
         }
+    }
+
+    _appendPortalOutbox(entry) {
+        const portalDir = process.env.MINDCRAFT_PORTAL_DIR;
+        if (!portalDir) return;
+        try {
+            const outPath = path.join(portalDir, 'portal_outbox.jsonl');
+            appendFileSync(outPath, JSON.stringify({ ts: Date.now(), ...entry }) + '\n', 'utf8');
+        } catch {
+            // telemetria do Portal nunca deve interromper o agente
+        }
+    }
+
+    _startPortalInboxPoller() {
+        const portalDir = process.env.MINDCRAFT_PORTAL_DIR;
+        if (!portalDir || this._portalPoller) return;
+        const inboxFile = path.join(portalDir, `inbox_${this.name}.jsonl`);
+        this._portalPoller = setInterval(() => {
+            try {
+                if (!existsSync(inboxFile)) return;
+                const raw = readFileSync(inboxFile, 'utf8').trim();
+                if (!raw) return;
+                writeFileSync(inboxFile, '', 'utf8');
+                for (const line of raw.split('\n')) {
+                    if (!line.trim()) continue;
+                    const item = JSON.parse(line);
+                    const sender = (item.from || process.env.MINDCRAFT_HUMAN_PLAYER || 'Jogador').trim();
+                    const text = String(item.message || '').trim();
+                    if (text && this.respondFunc) {
+                        this.respondFunc(sender, text);
+                    }
+                }
+            } catch {
+                // ignora arquivo em escrita parcial
+            }
+        }, 900);
     }
 
     startEvents() {

@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT))
 
 from orchestrator.config import load_config  # noqa: E402
 from orchestrator.server import MinecraftServer  # noqa: E402
+from orchestrator.toolchain import create_tar_gz  # noqa: E402
 
 WORLDS = ROOT / "infra" / "worlds"
 SEEDS_FILE = WORLDS / "seeds.json"
@@ -75,10 +76,7 @@ def build_one(seed: int, cfg: dict) -> dict:
     ARCHIVES.mkdir(parents=True, exist_ok=True)
     archive = ARCHIVES / f"{seed}.tar.gz"
     tmp = archive.with_suffix(".tar.gz.part")
-    subprocess.run(  # noqa: S603
-        ["tar", "-czf", str(tmp), "-C", str(workdir), "world"],
-        check=True,
-    )
+    create_tar_gz(world, tmp, arcname="world")
     tmp.replace(archive)
 
     size_mb = archive.stat().st_size / 1_048_576

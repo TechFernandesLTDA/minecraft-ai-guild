@@ -17,16 +17,16 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import path from 'path';
 import Vec3 from 'vec3';
 import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
-import { scanFloatingCanopiesNear } from './library/skills.js';
+import { countInstalledPersonalBeds, getPersonalBedSpec, isSleepableNight, scanFloatingCanopiesNear } from './library/skills.js';
 
 const ACTIVE_TTL_SEC = 90;
 
 const ROLE_BY_NAME = {
-    Antigravity: 'Engenheiro de Terreno, Paisagista & Mestre de Fortificações (limpeza de folhas voando, nivelamento do terreno, Torres de Vigia e madeira sustentável)',
-    Atlas: 'Chefe de Expedição Mineral & Mestre Armeiro (mineração profunda de ferro/carvão/diamante e forja contínua de armaduras, espadas, escudos e picaretas)',
-    Flora: 'Agrônoma-Chefe, Caçadora & Nutricionista (horta irrigada 24/24, produção farta de carnes assadas e pães para os 5 agentes)',
-    Orion: 'Batedor de Recursos, Guarda-Florestal & Comandante de Defesa (ronda iluminada, prospecção mineral/superficial e apoio na limpeza de copas)',
-    Iris: 'Quartermaster de Baús Duplos & Intendente (formação de Baús Duplos de 54 slots alinhados, organização temática por categoria, 5 camas e vidros)',
+    Antigravity: 'Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e madeira limpa fora da cerca)',
+    Atlas: 'Chefe de Expedição Mineral & Mestre Armeiro (mineração pelo pórtico oeste -25,64,212 e forja contínua de armaduras, espadas, escudos e picaretas)',
+    Flora: 'Agrônoma-Chefe, Jardineira & Nutricionista (horta cercada irrigada 24/24 em 14,64,218, canteiros floridos e pães/carnes assadas para todos)',
+    Orion: 'Batedor de Recursos, Guarda-Florestal & Sentinela do Sítio (ronda externa r=23, prospecção mineral/superficial e limpeza de pilares/copas externas)',
+    Iris: 'Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais (5 Baús Duplos de 54 slots alinhados, 6 camas exclusivas na Casa Grande e vidros/decoração)',
 };
 
 const COOKED_FOOD_KEYS = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'golden_carrot'];
@@ -167,6 +167,8 @@ export class GuildBoard {
         const bot = this.agent?.bot;
         const pos = bot?.entity?.position;
         const dec = this.agent?.decision_engine;
+        const rawClaim = this.claimedTask || dec?.state?.active_mission?.slice(0, 120) || '';
+        const cleanClaim = /colocar todos os baus e itens pra fora/i.test(rawClaim) ? '' : rawClaim;
         const snapshot = {
             name: this.name,
             role: this.getRoleDescription(),
@@ -175,7 +177,7 @@ export class GuildBoard {
             hp: Math.round(bot?.health ?? 20),
             food: Math.round(bot?.food ?? 20),
             current_action: this.agent?.isIdle?.() ? 'Idle' : (this.agent?.actions?.currentActionLabel || 'active'),
-            claimed_task: this.claimedTask || dec?.state?.active_mission?.slice(0, 120) || '',
+            claimed_task: cleanClaim,
             last_radio: this.lastRadioSent,
             gear_and_bag: this._summarizeInventory(bot),
             chests_by_pos: dec?.state?.chests_by_pos || {},
@@ -334,28 +336,40 @@ export class GuildBoard {
                 const chestTotals = this.agent?.decision_engine?.state?.home_chest_contents || {};
                 const chestCooked = COOKED_FOOD_KEYS.reduce((s, k) => s + (chestTotals[k] || 0), 0);
                 const chestIron = (chestTotals.iron_ingot || 0) + (chestTotals.raw_iron || 0);
+                const personalBeds = countInstalledPersonalBeds(bot);
+                const myBedSpec = getPersonalBedSpec(this.name);
+                const tod = bot.time?.timeOfDay ?? 0;
+                const nightNow = isSleepableNight(bot) || (tod >= 12450 && tod <= 23450);
+                const duskSoon = !nightNow && tod >= 11600 && tod < 12450;
 
-                worldAuditLine = `- VILLAGE PHYSICAL KNOWLEDGE AUDIT: FloatingLogs=${canopy.orphanLogs.length} | FloatingLeaves=${canopy.floatingLeaves.length} | DoubleChests(54-slot)=${doubleChestsCount} | MisalignedSingleChests=${singleChests} | ChestCookedFood=${chestCooked} | ChestIron=${chestIron}`;
+                worldAuditLine = `- ESTATE & HOUSE AUDIT: TimeOfDay=${tod} (${nightNow ? 'NIGHT - SLEEP TIME!' : (duskSoon ? 'DUSK - RETURN TO ESTATE!' : 'DAYTIME')}) | PersonalBeds=${personalBeds}/6 | YourPersonalBed=${myBedSpec.label} | FloatingLogs=${canopy.orphanLogs.length} | FloatingLeaves=${canopy.floatingLeaves.length} | DoubleChests(54-slot)=${doubleChestsCount} | MisalignedSingleChests=${singleChests} | ChestCookedFood=${chestCooked} | ChestIron=${chestIron}`;
 
-                if (this.name === 'Antigravity') {
+                if (nightNow) {
+                    specialistOrder = `- MANDATORY NIGHT DIRECTIVE (ANOITECEU NO SÍTIO!): Everyone MUST sleep at night so Phantoms never spawn! Stop outdoor tasks IMMEDIATELY and sleep in YOUR OWN PERSONAL BED (${myBedSpec.label}) inside the spacious Casa Grande by calling !goToBed() right now!`;
+                } else if (duskSoon) {
+                    specialistOrder = `- DUSK RALLY DIRECTIVE (ENTARDECER t=${tod}): Sunset has arrived! Wrap up outdoor/underground work right now, return inside the Sítio Grande, deposit/equip at the Workshop Pergola (-4, 64, 208) via !equipBestFromGuildChests(), and get ready next to the Casa Grande (-5, 64, 215) to sleep in ${myBedSpec.label} at nightfall!`;
+                } else if (this.name === 'Antigravity') {
                     specialistOrder = (canopy.orphanLogs.length > 0 || canopy.floatingLeaves.length > 0)
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Terrain & Fortifications): ${canopy.orphanLogs.length} orphan logs and ${canopy.floatingLeaves.length} floating leaves are hovering near the village! Run !cleanFloatingCanopiesAndTerrain(36) RIGHT NOW to clear all floating leaves/logs and level the terrain, then build !buildWatchtower(-11, 64, 211) and equip upgrades via !equipBestFromGuildChests()!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Terrain & Fortifications): Terrain canopies clean! Equip upgrades with !equipBestFromGuildChests(), build watchtowers (!buildWatchtower(-11, 64, 211) / !buildWatchtower(9, 64, 211)), harvest whole trees cleanly and supply Wood/Stone Double Chests!`;
-                } else if (this.name === 'Iris') {
-                    specialistOrder = (singleChests > 0 || doubleChestsCount < 4)
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): ${singleChests} chest(s) are still single/misaligned (only ${doubleChestsCount} true Double Chests)! Run !organizeGuildDoubleChests() RIGHT NOW to merge them into aligned 54-slot Double Chests, purge junk, and sort all items by category [Ores | Gear | Food | Wood], then complete 5 beds with !craftGuildComfortAndBeds(5)!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): Keep all Double Chests sorted with !organizeGuildDoubleChests(), finish 5/5 beds (!craftGuildComfortAndBeds(5)), smelt glass, and craft torches/shields for the team!`;
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Country Estate Architect & Forester): ${canopy.orphanLogs.length} orphan logs and ${canopy.floatingLeaves.length} floating leaves detected outside the Sítio! Run !cleanFloatingCanopiesAndTerrain(40) RIGHT NOW to remove floating leaves/logs and any stray 1x1 pillars (keep the Sítio hills, planters and trees pristine!), then equip upgrades via !equipBestFromGuildChests()!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Country Estate Architect & Forester): Sítio Grande, spacious Casa Grande, hill & flowerbeds are clean! Equip upgrades with !equipBestFromGuildChests(), harvest whole trees cleanly OUTSIDE the estate fence (beyond x<-22 or x>23) leaving zero floating leaves or pillars, and supply the Wood/Stone Double Chests!`;
+                } else if (this.name === 'Iris' || this.agent.prompter?.profile?.role_id === 'quartermaster_artesa') {
+                    const humanPartner = (process.env.MINDCRAFT_HUMAN_PLAYER || 'Renan_kakinho').trim() || 'Renan_kakinho';
+                    specialistOrder = (personalBeds < 6)
+                        ? `- YOUR SPECIALIST PRIORITY NOW (${this.name} - Quartermaster & Bed Guardian): Only ${personalBeds}/6 personal beds are installed in the spacious Casa Grande! Run !craftGuildComfortAndBeds(6) RIGHT NOW so every resident (${humanPartner} + all agents) has their own bed, then organize all 5 Double Chests with !organizeGuildDoubleChests()!`
+                        : (singleChests > 0 || doubleChestsCount < 5)
+                            ? `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): ${singleChests} chest(s) are still single/misaligned (Double Chests=${doubleChestsCount}/5)! Run !organizeGuildDoubleChests() RIGHT NOW to keep all 5 canonical 54-slot Double Chests aligned & sorted [Ores | Gear | Food | Wood]!`
+                            : `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): 6/6 personal beds ready and 5/5 Double Chests aligned! Keep warehouses sorted with !organizeGuildDoubleChests(), refine glass/paper/bone_meal with !craftGuildComfortAndBeds(6), and equip upgrades via !equipBestFromGuildChests()!`;
                 } else if (this.name === 'Atlas') {
                     const myIronTotal = (myBag.iron_ingot || 0) + (myBag.raw_iron || 0) + chestIron;
                     specialistOrder = myIronTotal >= 3
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): ${myIronTotal} iron available! Run !forgeTeamGear RIGHT NOW to smelt & craft iron pickaxes (${ironPickCount}/${totalTeam}), iron swords, shields (${shieldCount}/${totalTeam}) and full iron armor (${armorSum}/${totalTeam * 4}) into the Gear Double Chest, then go back underground with !mineResourcesExpedition(10)!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): Guild needs iron & diamonds for full armor (${armorSum}/${totalTeam * 4}) and tools! Run !mineResourcesExpedition(10) to extract iron_ore, coal_ore & diamond_ore, then return to run !forgeTeamGear!`;
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): ${myIronTotal} iron available! Run !forgeTeamGear RIGHT NOW to smelt & craft iron pickaxes (${ironPickCount}/${totalTeam}), iron swords, shields (${shieldCount}/${totalTeam}) and full iron armor (${armorSum}/${totalTeam * 4}) into the Gear Double Chest, then mine via the west portal (-25, 64, 212) with !mineResourcesExpedition(10)!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): Guild needs iron & diamonds for full armor (${armorSum}/${totalTeam * 4}) and tools! Run !mineResourcesExpedition(10) (always outside the Sítio fence via west mine portal -25, 64, 212!), then return to run !forgeTeamGear!`;
                 } else if (this.name === 'Flora') {
-                    specialistOrder = `- YOUR SPECIALIST PRIORITY NOW (Flora - Chief Agronomist & Nutritionist): Keep cooked food abundant (chests=${chestCooked}, bags=${foodSum})! Equip upgrades via !equipBestFromGuildChests(), cultivate & irrigate 24/24 plots with !buildCommunityFarm(9, 64, 217), hunt & cook meat/bread with !huntFoodDaytime(6), and stock the Plaza West Food Double Chest (-6, 64, 209)!`;
+                    specialistOrder = `- YOUR SPECIALIST PRIORITY NOW (Flora - Chief Agronomist, Gardener & Nutritionist): Keep cooked food abundant (chests=${chestCooked}, bags=${foodSum})! Equip upgrades via !equipBestFromGuildChests(), cultivate & irrigate the fenced Sítio Farm with !buildCommunityFarm(14, 64, 218), hunt & cook meat/bread outside the Sítio with !huntFoodDaytime(6), and stock the Food Double Chest (-6, 64, 209)!`;
                 } else if (this.name === 'Orion') {
                     specialistOrder = canopy.orphanLogs.length > 2
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Orion - Scout, Forester & Defense Guard): Equip upgrades via !equipBestFromGuildChests(), help clear outer floating tree canopies with !cleanFloatingCanopiesAndTerrain(38), patrol & light the perimeter with !patrolAndLightPerimeter(-2, 64, 214, 18), and prospect surface coal_ore/iron_ore/clay!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Orion - Scout, Forester & Defense Guard): Equip best armor/sword/shield via !equipBestFromGuildChests(), run !patrolAndLightPerimeter(-2, 64, 214, 18), and go on resource scouting runs (!mineResourcesExpedition(8) or clay/sand/coal collection) to feed Atlas & Iris!`;
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Orion - Estate Ranger & Defense Scout): Equip upgrades via !equipBestFromGuildChests(), clear outer floating canopies & stray pillars with !cleanFloatingCanopiesAndTerrain(42), patrol outside the Sítio fence with !patrolAndLightPerimeter(-2, 64, 216, 23), and prospect coal_ore/iron_ore/clay!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Orion - Estate Ranger & Defense Scout): Equip best armor/sword/shield via !equipBestFromGuildChests(), patrol outside the Sítio fence with !patrolAndLightPerimeter(-2, 64, 216, 23), and go on resource scouting runs (!mineResourcesExpedition(8) or clay/sand/coal collection)!`;
                 }
             } catch {}
         }
@@ -366,7 +380,7 @@ export class GuildBoard {
         if (worldAuditLine) lines.push(worldAuditLine);
         if (specialistOrder) lines.push(specialistOrder);
         lines.push(
-            '- DIVISION OF LABOR & MINECRAFT MASTERY RULES: (1) Never duplicate a teammate\'s specialty — follow YOUR SPECIALIST PRIORITY above; (2) Never leave floating tree tops (always fell the whole tree or run !cleanFloatingCanopiesAndTerrain); (3) Always store items in the aligned 54-slot Double Chests by category (Plaza North=Ores/Stone, Plaza East=Gear/Armor, Plaza West=Food/Farm, Mansion=Wood/Build); (4) Periodically call !equipBestFromGuildChests() to wear newly forged iron/diamond armor, shields, swords & pickaxes!'
+            '- COUNTRY ESTATE & NIGHT SLEEP RULES: (1) IF IT IS NIGHT (TimeOfDay >= 12545), ALL AGENTS GO SLEEP IN THEIR OWN PERSONAL BED (!goToBed()) inside the spacious Casa Grande — NEVER stay outside spawning Phantoms and NEVER place blocks/pillars to climb or attack Phantoms; (2) Keep the entire Sítio Grande (-21..22, z=192..236: spacious house, scenic north hill, flowerbeds/canteiros, orchard trees & fenced farm) clean, organized, and undamaged; (3) Store items in the 5 aligned 54-slot Double Chests by category; (4) Call !equipBestFromGuildChests() periodically!'
         );
         return lines.join('\n');
     }

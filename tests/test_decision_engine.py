@@ -16,13 +16,13 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from orchestrator.toolchain import require_node_binary
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def _node_bin() -> str:
-    cands = sorted((Path.home() / ".nvm" / "versions" / "node").glob("v20*/bin/node"))
-    assert cands, "Node 20 via nvm não encontrado"
-    return str(cands[-1])
+    return str(require_node_binary())
 
 
 class DecisionEngineTests(unittest.TestCase):

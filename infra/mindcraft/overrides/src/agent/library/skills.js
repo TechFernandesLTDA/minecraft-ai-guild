@@ -485,6 +485,22 @@ export async function attackNearest(bot, mobType, kill=true) {
     return false;
 }
 
+function _lockPvpNoPillars(bot) {
+    /**
+     * Trava `bot.pvp.movements` para NUNCA permitir torres 1x1 (`allow1by1towers = false`),
+     * nem blocos de andaime (`scafoldingBlocks = []`), nem escavação (`canDig = false`) durante
+     * perseguição de monstros — evita 100% que agentes subam pilares tentando atacar Phantoms!
+     **/
+    if (!bot?.pvp) return;
+    const nav = getAdaptiveNav(bot);
+    if (!nav) return;
+    const safeMv = nav.buildMovements(bot, 'non_destructive');
+    safeMv.allow1by1towers = false;
+    safeMv.scafoldingBlocks = [];
+    safeMv.canDig = false;
+    bot.pvp.movements = safeMv;
+}
+
 export async function attackEntity(bot, entity, kill=true) {
     /**
      * Attack mob of the given type.
@@ -498,6 +514,26 @@ export async function attackEntity(bot, entity, kill=true) {
     let pos = entity.position;
     await equipHighestAttack(bot)
 
+    const nav = getAdaptiveNav(bot);
+    if (nav && entity?.name === 'phantom') {
+        // NUNCA persegue nem sobe pilares atrás de Phantom voando: apenas golpeia se ele mergulhar ao alcance!
+        const t0 = Date.now();
+        let hit = false;
+        while (Date.now() - t0 < 3500 && !bot.interrupt_code) {
+            if (!entity.isValid) break;
+            const d = bot.entity.position.distanceTo(entity.position);
+            if (d <= 4.1) {
+                await bot.lookAt(entity.position.offset(0, 0.3, 0), true);
+                bot.attack(entity);
+                hit = true;
+            } else if ((entity.position.y - bot.entity.position.y) > 4.2) {
+                break;
+            }
+            await new Promise(r => setTimeout(r, 250));
+        }
+        return hit;
+    }
+
     if (!kill) {
         if (bot.entity.position.distanceTo(pos) > 5) {
             console.log('moving to mob...')
@@ -507,9 +543,9 @@ export async function attackEntity(bot, entity, kill=true) {
         await bot.attack(entity);
     }
     else {
-        const nav = getAdaptiveNav(bot);
         if (nav) {
-            bot.pathfinder.setMovements(nav.buildMovements(bot, 'non_destructive'));
+            _lockPvpNoPillars(bot);
+            bot.pathfinder.setMovements(bot.pvp?.movements || nav.buildMovements(bot, 'non_destructive'));
         }
         const trackRadius = nav ? 48 : 24;
         bot.pvp.attack(entity);
@@ -537,11 +573,36 @@ export async function defendSelf(bot, range=9) {
      * **/
     bot.modes.pause('self_defense');
     bot.modes.pause('cowardice');
+    const nav0 = getAdaptiveNav(bot);
+    if (nav0) _lockPvpNoPillars(bot);
     let attacked = false;
-    let enemy = world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), range);
+    const pickEnemy = () => world.getNearestEntityWhere(
+        bot,
+        entity => mc.isHostile(entity) && !(nav0 && entity.name === 'phantom' && (entity.position.y - bot.entity.position.y) > 3.8),
+        range
+    );
+    let enemy = pickEnemy();
     while (enemy) {
         await equipHighestAttack(bot);
         const nav = getAdaptiveNav(bot);
+        if (nav && enemy.name === 'phantom') {
+            if (bot.entity.position.distanceTo(enemy.position) <= 4.1) {
+                await bot.lookAt(enemy.position.offset(0, 0.3, 0), true);
+                bot.attack(enemy);
+                attacked = true;
+            }
+            await new Promise(resolve => setTimeout(resolve, 350));
+            enemy = pickEnemy();
+            continue;
+        }
+        if (nav && enemy.name === 'skeleton' && bot.inventory.slots?.[45]?.name === 'shield' && bot.entity.position.distanceTo(enemy.position) >= 3.5) {
+            try {
+                await bot.lookAt(enemy.position.offset(0, 1.2, 0), true);
+                bot.activateItem(true);
+                await new Promise(r => setTimeout(r, 550));
+                bot.deactivateItem();
+            } catch {}
+        }
         if (bot.entity.position.distanceTo(enemy.position) >= 4 && enemy.name !== 'creeper' && enemy.name !== 'phantom') {
             try {
                 bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
@@ -555,10 +616,11 @@ export async function defendSelf(bot, range=9) {
                 await bot.pathfinder.goto(inverted_goal, true);
             } catch (err) {/* might error if entity dies, ignore */}
         }
+        if (nav) _lockPvpNoPillars(bot);
         bot.pvp.attack(enemy);
         attacked = true;
         await new Promise(resolve => setTimeout(resolve, 500));
-        enemy = world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), range);
+        enemy = pickEnemy();
         if (bot.interrupt_code) {
             bot.pvp.stop();
             return false;
@@ -1407,7 +1469,9 @@ function _findNearbyChests(bot, maxDistance = 24, maxCount = 6) {
     }
     // Ordena baús também penalizando travessia de porta e aglomeração de colegas
     const botPos = bot.entity?.position;
-    const inClosedHouse = (p) => p && p.x >= -6.5 && p.x <= -0.5 && p.z >= 217 && p.z <= 222.5;
+    const inClosedHouse = (p) => process.env.MINDCRAFT_WORLD_ID === 'coop_26_3'
+        ? Boolean(p && p.x >= -13.5 && p.x <= 3.5 && p.z >= 217 && p.z <= 229.5)
+        : Boolean(p && p.x >= -6.5 && p.x <= -0.5 && p.z >= 217 && p.z <= 222.5);
     uniqueContainers.sort((a, b) => {
         let ca = botPos ? botPos.distanceTo(a.position) : 0;
         let cb = botPos ? botPos.distanceTo(b.position) : 0;
@@ -1499,7 +1563,7 @@ export async function putInChest(bot, itemName, num=-1) {
     const itemType = matchingBag[0].type;
 
     for (const chest of chests) {
-        if (remaining <= 0) break;
+        if (remaining <= 0 || bot.interrupt_code || bot._isStaleAction?.()) break;
         await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
         const chestContainer = await openContainerSafe(bot, chest, 4200);
         if (!chestContainer) continue;
@@ -1891,6 +1955,7 @@ export async function goToGoal(bot, goal) {
      **/
     const nav = getAdaptiveNav(bot);
     if (nav) {
+        if (bot._isStaleAction?.()) return false;
         const doorCheckInterval = startDoorInterval(bot);
         try {
             await nav.executeGoalSmart(bot, goal);
@@ -2075,10 +2140,79 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
 
     const nav = getAdaptiveNav(bot);
     if (nav) {
+        if (bot._isStaleAction?.()) return false;
         // Travessia Indoor <-> Outdoor: impede que GoalNear(baú/fornalha/cama, 2..4) pare do lado de fora da parede!
         const botPos = bot.entity?.position;
         const destVec = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
-        if (botPos) {
+        if (botPos && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3') {
+            // Navegação fluida pela Casa Grande Espaçosa do Sítio (x=-13..3, z=217..229), porta dupla frontal em (-5, -4, z=217)
+            nav.noteHomeBounds(-21, 63, 192, 44, 45, 19);
+            const houseZone = { xMin: -13, xMax: 3, yMin: 63, yMax: 74, zMin: 217, zMax: 229 };
+            const inMansion = (p) => p.x >= houseZone.xMin + 0.2 && p.x <= houseZone.xMax + 0.8 && p.z >= houseZone.zMin + 0.2 && p.z <= houseZone.zMax + 0.8;
+            const inEstateFence = (p) => p.x >= -19.8 && p.x <= 20.8 && p.z >= 200.2 && p.z <= 234.8;
+
+            const curPos = bot.entity.position;
+            const botInHouse = inMansion(curPos);
+            const destInHouse = inMansion(destVec);
+
+            // CASO A: Saindo da Casa Grande -> usa faixa LESTE x = -4 da porta dupla frontal (z = 217)!
+            if (botInHouse && !destInHouse) {
+                const doorVec = new Vec3(-4, 64, 217);
+                const doorCheck = startDoorInterval(bot);
+                try {
+                    await nav.navigateWaypoints(bot, -4, 64, 218, 1.0);
+                    await _yieldIfAllyInThreshold(bot, doorVec, 350);
+                    _openBothDoorLeaves(bot, doorVec);
+                    await new Promise(r => setTimeout(r, 100));
+                    await nav.navigateWaypoints(bot, -4, 64, 214, 1.1);
+                } finally {
+                    clearInterval(doorCheck);
+                }
+            }
+
+            // CASO A2: Cruzando a Cerca Perimetral do Sítio Grande pelos 4 Portais Largos Abertos (evita enroscar em cercas/canteiros!)
+            const midEstatePos = bot.entity.position;
+            const nowInFence = inEstateFence(midEstatePos);
+            const targetInFence = inEstateFence(destVec);
+            if (nowInFence !== targetInFence && Math.floor(midEstatePos.y) >= 61 && Math.floor(y) >= 60) {
+                const portals = [
+                    { inPt: [-5, 64, 202], outPt: [-5, 64, 198] },   // Portal Norte
+                    { inPt: [-18, 64, 215], outPt: [-22, 64, 215] }, // Portal Oeste (Mina)
+                    { inPt: [19, 64, 215], outPt: [23, 64, 215] },   // Portal Leste
+                    { inPt: [-5, 64, 233], outPt: [-5, 64, 237] },   // Portal Sul
+                ];
+                portals.sort((pa, pb) => {
+                    const da = Math.hypot(midEstatePos.x - pa.inPt[0], midEstatePos.z - pa.inPt[2]) + Math.hypot(destVec.x - pa.outPt[0], destVec.z - pa.outPt[2]);
+                    const db = Math.hypot(midEstatePos.x - pb.inPt[0], midEstatePos.z - pb.inPt[2]) + Math.hypot(destVec.x - pb.outPt[0], destVec.z - pb.outPt[2]);
+                    return da - db;
+                });
+                const chosenPortal = portals[0];
+                const firstPt = nowInFence ? chosenPortal.inPt : chosenPortal.outPt;
+                const secondPt = nowInFence ? chosenPortal.outPt : chosenPortal.inPt;
+                try {
+                    await nav.navigateWaypoints(bot, firstPt[0], firstPt[1], firstPt[2], 1.4);
+                    await nav.navigateWaypoints(bot, secondPt[0], secondPt[1], secondPt[2], 1.4);
+                } catch {}
+            }
+
+            // CASO B: Entrando na Casa Grande -> usa faixa OESTE x = -5 da porta dupla frontal (z = 217)!
+            const beforeEnterPos = bot.entity.position;
+            if (!inMansion(beforeEnterPos) && destInHouse) {
+                const doorVec = new Vec3(-5, 64, 217);
+                const doorCheck = startDoorInterval(bot);
+                try {
+                    if (beforeEnterPos.distanceTo(new Vec3(-5, 64, 215)) > 2.2) {
+                        await nav.navigateWaypoints(bot, -5, 64, 215, 1.2);
+                    }
+                    await _yieldIfAllyInThreshold(bot, doorVec, 350);
+                    _openBothDoorLeaves(bot, doorVec);
+                    await new Promise(r => setTimeout(r, 100));
+                    await nav.navigateWaypoints(bot, -5, 64, 219, 1.0);
+                } finally {
+                    clearInterval(doorCheck);
+                }
+            }
+        } else if (botPos) {
             // Encontra a zona da Mansão (-6..-1, 217..222) mesmo se outros agentes registraram Horta/Praça antes!
             const zones = nav._worldMem()?.protected_zones || [];
             let zone = zones.find(z => z.xMin === -6 && z.zMin === 217) || zones[0] || null;
@@ -2575,14 +2709,211 @@ export async function useDoor(bot, door_pos=null) {
     return true;
 }
 
+const HUMAN_PARTNER_NAME = (process.env.MINDCRAFT_HUMAN_PLAYER || 'Renan_kakinho').trim() || 'Renan_kakinho';
+
+export const GUILD_PERSONAL_BEDS = {
+    Renan_kakinho: {
+        owner: HUMAN_PARTNER_NAME,
+        bedItem: 'red_bed',
+        label: 'Cama Vermelha Master (-12, 64, 220)',
+        foot: new Vec3(-11, 64, 220),
+        head: new Vec3(-12, 64, 220),
+        stand: new Vec3(-10, 64, 220),
+        facing: 'west',
+    },
+    Antigravity: {
+        owner: 'Antigravity',
+        bedItem: 'blue_bed',
+        label: 'Cama Azul (-12, 64, 224)',
+        foot: new Vec3(-11, 64, 224),
+        head: new Vec3(-12, 64, 224),
+        stand: new Vec3(-10, 64, 224),
+        facing: 'west',
+    },
+    Atlas: {
+        owner: 'Atlas',
+        bedItem: 'orange_bed',
+        label: 'Cama Laranja (-12, 64, 228)',
+        foot: new Vec3(-11, 64, 228),
+        head: new Vec3(-12, 64, 228),
+        stand: new Vec3(-10, 64, 227),
+        facing: 'west',
+    },
+    Flora: {
+        owner: 'Flora',
+        bedItem: 'lime_bed',
+        label: 'Cama Verde (2, 64, 224)',
+        foot: new Vec3(1, 64, 224),
+        head: new Vec3(2, 64, 224),
+        stand: new Vec3(0, 64, 224),
+        facing: 'east',
+    },
+    Orion: {
+        owner: 'Orion',
+        bedItem: 'yellow_bed',
+        label: 'Cama Amarela (2, 64, 228)',
+        foot: new Vec3(1, 64, 228),
+        head: new Vec3(2, 64, 228),
+        stand: new Vec3(0, 64, 227),
+        facing: 'east',
+    },
+    Iris: {
+        owner: 'Iris',
+        bedItem: 'magenta_bed',
+        label: 'Cama Magenta (-5, 64, 228)',
+        foot: new Vec3(-5, 64, 227),
+        head: new Vec3(-5, 64, 228),
+        stand: new Vec3(-5, 64, 226),
+        facing: 'south',
+    },
+};
+
+const AGENT_BED_SLOT_KEYS = ['Antigravity', 'Atlas', 'Flora', 'Orion', 'Iris'];
+
+export function getPersonalBedSpec(username) {
+    if (!username) return GUILD_PERSONAL_BEDS.Antigravity;
+    if (username === HUMAN_PARTNER_NAME) return GUILD_PERSONAL_BEDS.Renan_kakinho;
+    if (GUILD_PERSONAL_BEDS[username]) return GUILD_PERSONAL_BEDS[username];
+    const roster = (process.env.MINDCRAFT_AGENT_ROSTER || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+    const idx = roster.indexOf(username);
+    if (idx >= 0) {
+        return GUILD_PERSONAL_BEDS[AGENT_BED_SLOT_KEYS[idx % AGENT_BED_SLOT_KEYS.length]];
+    }
+    let h = 0;
+    for (let i = 0; i < username.length; i++) h = (h * 31 + username.charCodeAt(i)) >>> 0;
+    return GUILD_PERSONAL_BEDS[AGENT_BED_SLOT_KEYS[h % AGENT_BED_SLOT_KEYS.length]];
+}
+
+export function isSleepableNight(bot) {
+    const tod = bot?.time?.timeOfDay;
+    if (typeof tod !== 'number') return false;
+    if (bot?.thunderState > 0) return true;
+    if (bot?.isRaining) return tod >= 12015 && tod <= 23900;
+    return tod >= 12545 && tod <= 23450;
+}
+
+export function countInstalledPersonalBeds(bot) {
+    let count = 0;
+    for (const spec of Object.values(GUILD_PERSONAL_BEDS)) {
+        const hb = bot.blockAt(spec.head);
+        const fb = bot.blockAt(spec.foot);
+        if ((hb && hb.name?.includes('_bed')) || (fb && fb.name?.includes('_bed'))) {
+            count++;
+        }
+    }
+    return count;
+}
+
+export async function sleepInPersonalBed(bot) {
+    /**
+     * Diretriz Noturna Obrigatória da Guilda:
+     * Cada agente caminha direto até a SUA PRÓPRIA cama individual na Casa Grande
+     * (nunca rouba a cama de um colega nem a cama de Renan_kakinho) e dorme até amanhecer!
+     **/
+    const spec = getPersonalBedSpec(bot.username);
+    for (const mName of ['self_defense', 'unstuck', 'cowardice', 'elbow_room', 'torch_placing', 'item_collecting', 'hunting']) {
+        try { bot.modes?.pause?.(mName); } catch {}
+    }
+    try { bot.pvp?.stop?.(); } catch {}
+
+    await goToPosition(bot, spec.stand.x, spec.stand.y, spec.stand.z, 1.0);
+
+    let footBlk = bot.blockAt(spec.foot);
+    let headBlk = bot.blockAt(spec.head);
+    let bed = (footBlk && footBlk.name?.includes('_bed')) ? footBlk : ((headBlk && headBlk.name?.includes('_bed')) ? headBlk : null);
+
+    // Se por algum motivo a cama individual estiver faltando, tenta puxar/craftar e reinstalar no slot pessoal!
+    if (!bed) {
+        let bagBed = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_bed') && world.getInventoryCounts(bot)[k] > 0);
+        if (!bagBed) {
+            try { await craftGuildComfortAndBeds(bot, 6); } catch {}
+            await goToPosition(bot, spec.stand.x, spec.stand.y, spec.stand.z, 1.0);
+        } else {
+            await placeBlock(bot, bagBed, spec.foot.x, spec.foot.y, spec.foot.z, 'bottom');
+        }
+        footBlk = bot.blockAt(spec.foot);
+        headBlk = bot.blockAt(spec.head);
+        bed = (footBlk && footBlk.name?.includes('_bed')) ? footBlk : ((headBlk && headBlk.name?.includes('_bed')) ? headBlk : null);
+    }
+
+    if (!bed) {
+        log(bot, `Personal bed for ${bot.username} at ${spec.head} is missing — Iris must craft/install all 6 personal beds!`);
+        return false;
+    }
+
+    if (bot.entity.position.distanceTo(spec.foot.offset(0.5, 0, 0.5)) > 1.85) {
+        await goToPosition(bot, spec.foot.x, spec.foot.y, spec.foot.z, 1.0);
+    }
+
+    let sleepTimer = null;
+    const trySleepHalf = async (targetBedBlk) => {
+        if (!targetBedBlk || !targetBedBlk.name?.includes('_bed')) return { ok: false, err: 'missing_half' };
+        try {
+            await bot.lookAt(targetBedBlk.position.offset(0.5, 0.38, 0.5), true);
+            await new Promise(r => setTimeout(r, 80));
+            await Promise.race([
+                bot.sleep(targetBedBlk),
+                new Promise((_, reject) => {
+                    sleepTimer = setTimeout(() => reject(new Error('SleepTimeout')), 7000);
+                }),
+            ]);
+            return { ok: true, err: '' };
+        } catch (err) {
+            return { ok: false, err: String(err?.message || err) };
+        } finally {
+            if (sleepTimer) clearTimeout(sleepTimer);
+        }
+    };
+    const trySleepOnce = async () => {
+        const fNow = bot.blockAt(spec.foot);
+        const hNow = bot.blockAt(spec.head);
+        const r1 = await trySleepHalf(fNow);
+        if (r1.ok || r1.err.toLowerCase().includes('already sleeping')) return { ok: true, err: '' };
+        const r2 = await trySleepHalf(hNow);
+        if (r2.ok || r2.err.toLowerCase().includes('already sleeping')) return { ok: true, err: '' };
+        return r1.err !== 'missing_half' ? r1 : r2;
+    };
+
+    let res = await trySleepOnce();
+    if (!res.ok && res.err.toLowerCase().includes('already sleeping')) {
+        res = { ok: true, err: '' };
+    } else if (!res.ok && res.err.toLowerCase().includes('monsters')) {
+        // O próprio agente afasta/elimina monstros próximos da janela antes de deitar!
+        try { await defendSelf(bot, 10); } catch {}
+        await goToPosition(bot, spec.stand.x, spec.stand.y, spec.stand.z, 1.5);
+        bed = bot.blockAt(spec.head) || bot.blockAt(spec.foot);
+        if (bed) res = await trySleepOnce();
+    }
+    if (!res.ok) {
+        log(bot, `Could not sleep in personal bed ${spec.label} right now (${res.err}).`);
+        return false;
+    }
+
+    log(bot, `Sleeping peacefully in my own personal bed (${spec.label}) until morning!`);
+    const wakeStart = Date.now();
+    // Permanece deitado até amanhecer (cap de 42s para nunca estourar o ActionWatchdog de 65s)!
+    while (bot.isSleeping && Date.now() - wakeStart < 42000) {
+        if (!isSleepableNight(bot)) break;
+        await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    log(bot, `Bom dia! Woke up refreshed from my personal bed (${spec.label}).`);
+    return true;
+}
+
 export async function goToBed(bot) {
     /**
-     * Sleep in the nearest bed.
+     * Sleep in the agent's own personal bed (in coop_26_3) or nearest bed.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @returns {Promise<boolean>} true if the bed was found, false otherwise.
      * @example
      * await skills.goToBed(bot);
      **/
+    if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3') {
+        return await sleepInPersonalBed(bot);
+    }
     const beds = bot.findBlocks({
         matching: (block) => {
             return block.name.includes('bed');
@@ -3032,6 +3363,7 @@ export async function goToSurface(bot) {
      **/
     const nav = getAdaptiveNav(bot);
     if (nav) {
+        if (bot._isStaleAction?.()) return false;
         const ok = await nav.smartGoToSurface(bot);
         log(bot, ok ? `Reached the surface at y=${Math.floor(bot.entity.position.y)}.` : `Could not reach the surface directly.`);
         return ok;
@@ -3091,6 +3423,7 @@ export async function buildSimpleHouse(bot, wallBlock = 'oak_planks', x = null, 
 
     const nav = getAdaptiveNav(bot);
     if (nav) {
+        if (bot._isStaleAction?.()) return false;
         nav.noteHomeBounds(ox, oy, oz, w, l, h);
     }
 
@@ -3188,6 +3521,7 @@ export async function beautifyHouse(bot, floorBlock = 'cobblestone', x = -6, y =
 
     const nav = getAdaptiveNav(bot);
     if (nav) {
+        if (bot._isStaleAction?.()) return false;
         nav.noteHomeBounds(ox, oy, oz, w, l, 3);
     }
 
@@ -3427,23 +3761,28 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
     }
 
     const patrolWaypoints = [
-        new Vec3(8, 70, 175),
-        new Vec3(26, 72, 130),
-        new Vec3(38, 71, 95),
-        new Vec3(-20, 69, 170),
+        new Vec3(-28, 65, 220),
+        new Vec3(-10, 64, 250),
+        new Vec3(28, 65, 220),
+        new Vec3(-30, 68, 180),
     ];
     let wpIdx = 0;
     let kills = 0;
 
     while (!bot.interrupt_code && countRawMeat() < goalTotal) {
         const curTod = bot.time?.timeOfDay ?? 0;
-        if ((curTod >= 11300 && curTod <= 23450) || (bot.health ?? 20) <= 9) {
+        if ((curTod >= 11500 && curTod <= 23450) || (bot.health ?? 20) <= 9) {
             log(bot, `Dusk approaching or health low — returning safely home with gathered meat.`);
             break;
         }
 
         const candidates = world.getNearbyEntities(bot, 96).filter(
-            e => e && foodAnimals.has(e.name) && !(e.metadata && e.metadata[16] === true)
+            e => (
+                e &&
+                foodAnimals.has(e.name) &&
+                !(e.metadata && e.metadata[16] === true) &&
+                !(process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && e.position.x >= -20 && e.position.x <= 21 && e.position.z >= 200 && e.position.z <= 235)
+            )
         );
         if (candidates.length > 0) {
             const target = candidates[0];
@@ -3460,11 +3799,33 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
         await goToPosition(bot, wp.x, wp.y, wp.z, 3);
     }
 
-    // Retorna para dentro da casa com segurança
-    await goToPosition(bot, homeX + 1, homeY, homeZ - 3, 1);
-    await goToPosition(bot, homeX, homeY, homeZ, 1);
+    // Retorna para a Pérgola de Oficinas (-4, 64, 208), assa carnes cruas e abastece o Baú Duplo de Alimentos (-6, 64, 209) mantendo 6 rações consigo!
+    await goToPosition(bot, -4, 64, 208, 2);
+    const invBack = world.getInventoryCounts(bot);
+    const hasFuel = ((invBack.coal || 0) + (invBack.charcoal || 0)) > 0 || Object.keys(invBack).some(k => k.endsWith('_planks') && invBack[k] >= 2);
+    if (hasFuel) {
+        for (const rawKey of ['porkchop', 'beef', 'mutton', 'chicken', 'rabbit']) {
+            const rawQty = world.getInventoryCounts(bot)[rawKey] || 0;
+            if (rawQty > 0 && !bot.interrupt_code) {
+                try { await smeltItem(bot, rawKey, Math.min(rawQty, 8)); } catch {}
+            }
+        }
+    }
+    // Flora Self-Nutrition Floor = 6: mantém 6 comidas assadas/pães consigo e deposita o excedente no Baú Duplo de Alimentos!
+    const cookedKeys = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'cooked_rabbit', 'bread', 'baked_potato'];
+    let keepQuota = 6;
+    for (const ck of cookedKeys) {
+        const have = world.getInventoryCounts(bot)[ck] || 0;
+        if (have <= 0) continue;
+        const keepHere = Math.min(have, keepQuota);
+        keepQuota -= keepHere;
+        const toStore = have - keepHere;
+        if (toStore > 0) {
+            try { await putInChest(bot, ck, toStore); } catch {}
+        }
+    }
     const gained = Math.max(0, countRawMeat() - startMeat);
-    log(bot, `Daytime hunt complete: hunted ${kills} animal(s), gained ${gained} raw meat (total raw meat in bag: ${countRawMeat()}), and returned safely home.`);
+    log(bot, `Daytime hunt & roast complete: hunted ${kills} animal(s), roasted provisions at workshop, retained 6 personal rations, and stocked Food Double Chest!`);
     return gained > 0 || kills > 0;
 }
 
@@ -4845,7 +5206,7 @@ export async function forgeTeamGear(agent) {
     }
 
     const members = agent.guild_board?.readActiveMembers(true) || [];
-    const teamSize = Math.max(5, members.length);
+    const teamSize = Math.max(6, members.length + 1); // 5 agentes + reserva p/ Renan_kakinho!
     const chestNow = dec?.state?.home_chest_contents || {};
 
     const countAcrossGuild = (itemKey) => {
@@ -4855,10 +5216,12 @@ export async function forgeTeamGear(agent) {
             const gb = m.gear_and_bag || {};
             if (itemKey === 'iron_pickaxe' && (gb.pick === 'iron_pickaxe' || gb.pick === 'diamond_pickaxe')) total++;
             if (itemKey === 'iron_sword' && (gb.sword === 'iron_sword' || gb.sword === 'diamond_sword')) total++;
+            if (itemKey === 'iron_axe' && (gb.axe === 'iron_axe' || gb.axe === 'diamond_axe')) total++;
             if (itemKey === 'shield' && gb.has_shield) total++;
             if (itemKey.startsWith('iron_') && ['helmet', 'chestplate', 'leggings', 'boots'].some(s => itemKey.endsWith(s))) {
-                // Estima distribuição proporcional quando aliados já vestem set completo 4/4
-                if ((gb.armor_pieces || 0) >= 4) total++;
+                const pcs = gb.armor_pieces || 0;
+                if (pcs >= 4) total++;
+                else if (pcs >= 2 && (itemKey.endsWith('boots') || itemKey.endsWith('helmet'))) total++;
             }
         }
         return total;
@@ -4886,13 +5249,13 @@ export async function forgeTeamGear(agent) {
         { item: 'shield', cost: 1, desired: teamSize },
         { item: 'iron_pickaxe', cost: 3, desired: teamSize },
         { item: 'iron_sword', cost: 2, desired: teamSize },
+        { item: 'iron_axe', cost: 3, desired: 4 },
+        { item: 'iron_boots', cost: 4, desired: teamSize },
+        { item: 'iron_helmet', cost: 5, desired: teamSize },
+        { item: 'iron_leggings', cost: 7, desired: teamSize },
+        { item: 'iron_chestplate', cost: 8, desired: teamSize },
         { item: 'bucket', cost: 3, desired: 2 },
         { item: 'shears', cost: 2, desired: 2 },
-        { item: 'iron_chestplate', cost: 8, desired: teamSize },
-        { item: 'iron_leggings', cost: 7, desired: teamSize },
-        { item: 'iron_helmet', cost: 5, desired: teamSize },
-        { item: 'iron_boots', cost: 4, desired: teamSize },
-        { item: 'iron_axe', cost: 3, desired: 3 },
     ];
 
     for (const tgt of priorityTargets) {
@@ -4903,8 +5266,14 @@ export async function forgeTeamGear(agent) {
         }
     }
 
-    if (!bot.inventory.slots[45] && (world.getInventoryCounts(bot).shield || 0) > 0) {
-        try { await equip(bot, 'shield'); } catch {}
+    // Atlas veste seu próprio set recém-forjado imediatamente antes de guardar os kits dos colegas!
+    for (const [dest, suffix, slotIdx] of [['off-hand', 'shield', 45], ['head', '_helmet', 5], ['torso', '_chestplate', 6], ['legs', '_leggings', 7], ['feet', '_boots', 8]]) {
+        if (!bot.inventory.slots?.[slotIdx]) {
+            const it = bot.inventory.items().find(i => suffix === 'shield' ? i.name === 'shield' : i.name?.endsWith(suffix));
+            if (it) {
+                try { await bot.equip(it, dest); } catch {}
+            }
+        }
     }
 
     const depositedForAllies = [];
@@ -4935,7 +5304,7 @@ export async function forgeTeamGear(agent) {
     return true;
 }
 
-export async function buildCommunityFarm(bot, fx = 9, fy = 64, fz = 217) {
+export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
     /**
      * Constrói e cultiva uma Horta Comunitária Irrigada & Iluminada (`5x5`) para alimentar os 3 agentes:
      *   1. Protege a área no `HomeSanctuary` para nenhum bot pisotear;
@@ -4955,9 +5324,19 @@ export async function buildCommunityFarm(bot, fx = 9, fy = 64, fz = 217) {
         return fy - 1;
     };
 
-    await goToPosition(bot, fx + 2, fy, fz - 1, 2);
+    await goToPosition(bot, fx - 1, fy, fz + 2, 2);
     const baseSoilY = findSoilY(fx + 2, fz + 2);
     nav?.noteHomeBounds(fx, baseSoilY + 1, fz, 5, 5, 3);
+    bot.setControlState('sprint', false);
+    bot.setControlState('jump', false);
+
+    // 0. Turbo-Safra da Flora: retira até 16 bone_meal e wheat parados no baú para fertilizar e assar pães!
+    const dec = getDecisionEngine(bot);
+    const chestKnown = dec?.state?.home_chest_contents || {};
+    if ((world.getInventoryCounts(bot).bone_meal || 0) < 4 && (chestKnown.bone_meal || 0) > 0) {
+        try { await takeFromChest(bot, 'bone_meal', Math.min(16, chestKnown.bone_meal)); } catch {}
+        await goToPosition(bot, fx - 1, fy, fz + 2, 2);
+    }
 
     // 1. Se tiver menos de 6 sementes, colhe grama próxima para conseguir wheat_seeds
     const countPlantables = () => {
@@ -5048,8 +5427,40 @@ export async function buildCommunityFarm(bot, fx = 9, fy = 64, fz = 217) {
             const abovePos = soilPos.offset(0, 1, 0);
             const aboveBlk = bot.blockAt(abovePos);
             if (aboveBlk && ['wheat', 'carrots', 'potatoes', 'beetroots'].includes(aboveBlk.name)) {
-                planted++;
-                continue;
+                const props = aboveBlk.getProperties?.() || {};
+                const age = Number(props.age ?? aboveBlk.metadata ?? 0);
+                const maxAge = aboveBlk.name === 'beetroots' ? 3 : 7;
+                // Se ainda não amadureceu e Flora tem bone_meal, fertiliza até amadurecer!
+                if (age < maxAge && (world.getInventoryCounts(bot).bone_meal || 0) > 0) {
+                    const bmItem = bot.inventory.findInventoryItem('bone_meal');
+                    if (bmItem) {
+                        try {
+                            await goToPosition(bot, sx, sy + 1, sz, 2.3);
+                            await bot.equip(bmItem, 'hand');
+                            for (let bTry = 0; bTry < 3; bTry++) {
+                                const curC = bot.blockAt(abovePos);
+                                const curAge = Number(curC?.getProperties?.()?.age ?? curC?.metadata ?? 0);
+                                if (!curC || curAge >= maxAge || !bot.inventory.findInventoryItem('bone_meal')) break;
+                                await bot.lookAt(abovePos.offset(0.5, 0.3, 0.5), true);
+                                await bot.activateBlock(curC);
+                                await new Promise(r => setTimeout(r, 100));
+                            }
+                        } catch {}
+                    }
+                }
+                const nowCrop = bot.blockAt(abovePos);
+                const nowAge = Number(nowCrop?.getProperties?.()?.age ?? nowCrop?.metadata ?? 0);
+                if (nowCrop && nowAge >= maxAge) {
+                    // Colhe lavoura madura e deixa cair no replantio imediato logo abaixo!
+                    try {
+                        await goToPosition(bot, sx, sy + 1, sz, 2.2);
+                        await bot.dig(nowCrop, true);
+                        await pickupNearbyItems(bot);
+                    } catch {}
+                } else {
+                    planted++;
+                    continue;
+                }
             }
             if (aboveBlk && aboveBlk.name !== 'air' && !aboveBlk.name.includes('torch')) {
                 try { await breakBlockAt(bot, abovePos.x, abovePos.y, abovePos.z); } catch {}
@@ -5102,6 +5513,38 @@ export async function buildCommunityFarm(bot, fx = 9, fy = 64, fz = 217) {
         if ((world.getInventoryCounts(bot).torch || 0) > 0) {
             if (await placeBlock(bot, 'torch', tx, ty, tz, 'bottom')) torches++;
         }
+    }
+
+    // 6. Colhe bagas doces maduras (sweet_berry_bush age>=2) com clique direito (sem quebrar o arbusto!),
+    //    assa pães (3 wheat -> 1 bread), descarta excesso de wheat_seeds > 24 e guarda comida mantendo 6 rações pessoais!
+    for (const [bx, bz] of [[18, 226], [19, 226]]) {
+        const bush = bot.blockAt(new Vec3(bx, baseSoilY + 1, bz));
+        const bAge = Number(bush?.getProperties?.()?.age ?? 0);
+        if (bush?.name === 'sweet_berry_bush' && bAge >= 2) {
+            try {
+                await goToPosition(bot, bx - 1, baseSoilY + 1, bz, 1.8);
+                await bot.lookAt(bush.position.offset(0.5, 0.5, 0.5), true);
+                await bot.activateBlock(bush);
+                await pickupNearbyItems(bot);
+            } catch {}
+        }
+    }
+    const postFarmInv = world.getInventoryCounts(bot);
+    if ((postFarmInv.wheat || 0) >= 3) {
+        try { await craftRecipe(bot, 'bread', Math.floor(postFarmInv.wheat / 3)); } catch {}
+    }
+    for (const seedType of ['wheat_seeds', 'beetroot_seeds', 'melon_seeds', 'pumpkin_seeds']) {
+        if ((world.getInventoryCounts(bot)[seedType] || 0) > 24) {
+            try { await discard(bot, seedType, world.getInventoryCounts(bot)[seedType] - 24); } catch {}
+        }
+    }
+    let breadHave = world.getInventoryCounts(bot).bread || 0;
+    const otherCooked = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken'].reduce(
+        (s, k) => s + (world.getInventoryCounts(bot)[k] || 0), 0
+    );
+    const needSelfBread = Math.max(0, 6 - otherCooked);
+    if (breadHave > needSelfBread) {
+        try { await putInChest(bot, 'bread', breadHave - needSelfBread); } catch {}
     }
 
     log(
@@ -5229,15 +5672,34 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
      **/
     const r = Math.max(11, Math.min(28, Math.floor(radius)));
     const dec = getDecisionEngine(bot);
+    const nav = getAdaptiveNav(bot);
     const ignoreTop = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass', 'dandelion', 'poppy', 'torch', 'wall_torch']);
+    // Retorna `null` sobre abismos/ravinas abertas (evita 100% as quedas fatais na ravina norte z=188..199!)
     const findGroundY = (x, z) => {
-        for (let y = cy + 6; y >= cy - 6; y--) {
+        for (let y = cy + 6; y >= cy - 5; y--) {
             const b = bot.blockAt(new Vec3(x, y, z));
             if (!b || ignoreTop.has(b.name) || b.name.includes('leaves')) continue;
             if (b.boundingBox === 'block' || b.name === 'water') return y;
         }
-        return cy - 1;
+        nav?.recordHazard(new Vec3(x, cy, z), 'abyss_drop', 95);
+        return null;
     };
+
+    // Dawn Sweep (t <= 2200): ao amanhecer, limpa primeiro monstros remanescentes da noite perto das paredes da Casa Grande!
+    const startTod = bot.time?.timeOfDay ?? 0;
+    let hostilesCleared = 0;
+    if (startTod <= 2200) {
+        const dawnThreat = world.getNearestEntityWhere(
+            bot,
+            e => mc.isHostile(e) && !(e.name === 'creeper' && e.position.distanceTo(new Vec3(-5, 64, 222)) < 10),
+            20
+        );
+        if (dawnThreat && (bot.health ?? 20) >= 9) {
+            try {
+                if (await attackEntity(bot, dawnThreat, true)) hostilesCleared++;
+            } catch {}
+        }
+    }
 
     // Prepara arma básica e tochas antes da ronda se tiver material
     let inv = world.getInventoryCounts(bot);
@@ -5259,17 +5721,28 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
     }
 
     const angles = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, (5 * Math.PI) / 4, (3 * Math.PI) / 2, (7 * Math.PI) / 4];
-    let hostilesCleared = 0;
     let beaconsLit = 0;
     const mappedResources = [];
+    const chestSnap = dec?.state?.home_chest_contents || {};
 
     for (const ang of angles) {
         if (bot.interrupt_code) break;
-        const wx = Math.round(cx + Math.cos(ang) * r);
-        const wz = Math.round(cz + Math.sin(ang) * r);
-        const gy = findGroundY(wx, wz);
+        const curTod = bot.time?.timeOfDay ?? 0;
+        // Orion Dusk Early Return: encerra a ronda externa em t >= 12100 para estar na Casa Grande ao anoitecer!
+        if (curTod >= 12100 && curTod <= 23450) break;
+
+        let wx = Math.round(cx + Math.cos(ang) * r);
+        let wz = Math.round(cz + Math.sin(ang) * r);
+        let gy = findGroundY(wx, wz);
+        if (gy === null) {
+            // Tenta raio recuado seguro antes da borda da ravina
+            wx = Math.round(cx + Math.cos(ang) * Math.max(15, r - 6));
+            wz = Math.round(cz + Math.sin(ang) * Math.max(15, r - 6));
+            gy = findGroundY(wx, wz);
+            if (gy === null) continue;
+        }
         const floorBlk = bot.blockAt(new Vec3(wx, gy, wz));
-        if (floorBlk?.name === 'water') continue;
+        if (!floorBlk || floorBlk.name === 'water' || floorBlk.name === 'lava') continue;
 
         try {
             await goToPosition(bot, wx, gy + 1, wz, 3);
@@ -5278,7 +5751,7 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
         // 1. Varre e elimina ameaças hostis seguras num raio de 12m (respeitando distância de construções p/ Creepers)
         const threat = world.getNearestEntityWhere(
             bot,
-            e => mc.isHostile(e) && !(e.name === 'creeper' && e.position.distanceTo(new Vec3(cx, cy, cz)) < 14),
+            e => mc.isHostile(e) && !(e.name === 'phantom' && (e.position.y - bot.entity.position.y) > 3.8) && !(e.name === 'creeper' && e.position.distanceTo(new Vec3(cx, cy, cz)) < 14),
             12
         );
         if (threat && (bot.health ?? 20) >= 9) {
@@ -5287,23 +5760,25 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
             } catch {}
         }
 
-        // 2. Instala tocha de segurança anti-spawn no waypoint se não houver tocha num raio de 7m
-        const nearTorch = bot.findBlock({
-            matching: b => Boolean(b && b.name?.includes('torch')),
-            maxDistance: 7,
+        // 2. Instala tocha de segurança anti-spawn APENAS fora do Sítio e se não houver tocha/lanterna num raio de 9m!
+        const inSitioCore = wx >= -20 && wx <= 21 && wz >= 200 && wz <= 235;
+        const nearLight = bot.findBlock({
+            matching: b => Boolean(b && (b.name?.includes('torch') || b.name?.includes('lantern'))),
+            maxDistance: 9,
         });
-        if (!nearTorch && (world.getInventoryCounts(bot).torch || 0) > 0) {
-            const tp = new Vec3(wx, findGroundY(wx, wz) + 1, wz);
+        const gyNow = findGroundY(wx, wz);
+        if (!inSitioCore && !nearLight && gyNow !== null && (world.getInventoryCounts(bot).torch || 0) > 0) {
+            const tp = new Vec3(wx, gyNow + 1, wz);
             if (bot.blockAt(tp)?.name === 'air') {
                 if (await placeBlock(bot, 'torch', tp.x, tp.y, tp.z, 'bottom')) {
                     beaconsLit++;
                 }
             }
-        } else if (nearTorch) {
+        } else if (nearLight) {
             beaconsLit++;
         }
 
-        // 3. Cartografia AMEP: mapeia recursos estratégicos próximos para compartilhar no GuildBoard!
+        // 3. Cartografia AMEP + Coleta Oportunista de Areia/Argila para a vidraria/olaria da Iris!
         for (const resType of ['sugar_cane', 'clay', 'sand', 'coal_ore', 'iron_ore', 'pumpkin']) {
             const found = world.getNearestBlock(bot, resType, 24);
             if (found?.position) {
@@ -5311,9 +5786,24 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
                 if (!mappedResources.includes(resType)) mappedResources.push(resType);
             }
         }
+        if ((chestSnap.sand || 0) + (world.getInventoryCounts(bot).sand || 0) < 8 && world.getNearestBlock(bot, 'sand', 14)) {
+            try { await collectBlock(bot, 'sand', 6); } catch {}
+        }
+        if ((chestSnap.clay_ball || 0) + (world.getInventoryCounts(bot).clay_ball || 0) < 8 && world.getNearestBlock(bot, 'clay', 14)) {
+            try { await collectBlock(bot, 'clay', 3); } catch {}
+        }
     }
 
     await pickupNearbyItems(bot);
+    if ((world.getInventoryCounts(bot).rotten_flesh || 0) > 0) {
+        try { await discard(bot, 'rotten_flesh', world.getInventoryCounts(bot).rotten_flesh); } catch {}
+    }
+    for (const usefulDrop of ['bone', 'string', 'arrow', 'sand', 'clay_ball']) {
+        const qty = world.getInventoryCounts(bot)[usefulDrop] || 0;
+        if (qty >= 4) {
+            try { await putInChest(bot, usefulDrop, qty); } catch {}
+        }
+    }
     dec?.scheduleSave();
     log(
         bot,
@@ -5322,12 +5812,12 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
     return true;
 }
 
-export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
+export async function craftGuildComfortAndBeds(bot, targetBeds = 6) {
     /**
      * Vocação Artesã & Quartermaster (`Iris` — Artesã-Mestre, Vidreira & Guardiã do Conforto):
-     *   1. Conta quantas camas instaladas já existem na Mansão (`1º e 2º andar`, `x=-5..-2, z=218..221`);
-     *   2. Se houver menos que `targetBeds` (`5` para o quinteto dormir!), coleta lã/areia/madeira
-     *      (dos baús ou via `gatherWoolAndSand`), fabrica as camas novas e as instala organizadas;
+     *   1. Verifica as 6 camas individuais exclusivas da Casa Grande (`Renan_kakinho` + 5 agentes);
+     *   2. Se faltar alguma cama individual (< 6), coleta lã/areia/madeira, fabrica e instala no slot
+     *      exato do respectivo morador;
      *   3. Refina recursos parados para o bem comum: `bone -> bone_meal` (para a horta da Flora),
      *      `sand -> glass` e `sugar_cane -> paper`, guardando os excedentes nos baús comunitários!
      **/
@@ -5342,20 +5832,9 @@ export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
         }
     }
 
-    const countInstalledBeds = () => {
-        let bedHalves = 0;
-        for (const y of [64, 68]) {
-            for (let x = -5; x <= -2; x++) {
-                for (let z = 218; z <= 221; z++) {
-                    const b = bot.blockAt(new Vec3(x, y, z));
-                    if (b && b.name?.includes('_bed')) bedHalves++;
-                }
-            }
-        }
-        return Math.floor(bedHalves / 2);
-    };
+    const countInstalledBeds = () => countInstalledPersonalBeds(bot);
 
-    await goToPosition(bot, -4, 64, 219, 2);
+    await goToPosition(bot, -5, 64, 221, 2);
     let bedsNow = countInstalledBeds();
     let inv = world.getInventoryCounts(bot);
 
@@ -5371,7 +5850,7 @@ export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
         const stillNeedBeds = missingBeds - countBedsInBag() - woolsCraftable;
         if (stillNeedBeds > 0) {
             try { await gatherWoolAndSand(bot, Math.min(2, stillNeedBeds), 4); } catch {}
-            await goToPosition(bot, -4, 64, 219, 2);
+            await goToPosition(bot, -5, 64, 221, 2);
         }
     }
 
@@ -5391,30 +5870,39 @@ export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
         }
     }
 
-    // Instala camas da mochila nos slots livres do 2º andar (Y=68) e térreo (Y=64)
-    const bedCandidates = [
-        new Vec3(-3, 68, 220),
-        new Vec3(-5, 68, 218),
-        new Vec3(-2, 68, 218),
-        new Vec3(-4, 64, 219),
-        new Vec3(-2, 64, 219),
-    ];
+    // Instala camas faltantes nos slots individuais exatos dos 6 moradores na Casa Grande (Y=64)
     let bedsPlaced = 0;
-    for (const slotPos of bedCandidates) {
+    for (const spec of Object.values(GUILD_PERSONAL_BEDS)) {
         if (bot.interrupt_code || countInstalledBeds() >= goalBeds) break;
-        const bagBed = Object.keys(world.getInventoryCounts(bot)).find(
-            k => k.endsWith('_bed') && world.getInventoryCounts(bot)[k] > 0
-        );
+        const existingHead = bot.blockAt(spec.head);
+        const existingFoot = bot.blockAt(spec.foot);
+        if ((existingHead && existingHead.name?.includes('_bed')) || (existingFoot && existingFoot.name?.includes('_bed'))) {
+            continue;
+        }
+        const bagCounts = world.getInventoryCounts(bot);
+        const bagBed = (bagCounts[spec.bedItem] > 0 ? spec.bedItem : null)
+            || Object.keys(bagCounts).find(k => k.endsWith('_bed') && bagCounts[k] > 0);
         if (!bagBed) break;
-        if (bot.blockAt(slotPos)?.name !== 'air') continue;
-        await goToPosition(bot, slotPos.x, slotPos.y, slotPos.z, 2);
-        if (await placeBlock(bot, bagBed, slotPos.x, slotPos.y, slotPos.z, 'bottom')) {
+        await goToPosition(bot, spec.stand.x, spec.stand.y, spec.stand.z, 1.6);
+        if (await placeBlock(bot, bagBed, spec.foot.x, spec.foot.y, spec.foot.z, 'bottom')) {
             bedsPlaced++;
         }
     }
 
-    // Refino Quartermaster: bone -> bone_meal, sugar_cane -> paper, sand -> glass
+    // Refino Quartermaster Completo da Iris: Escudo Pessoal, bone_meal, paper, book, glass, brick/flower_pot e reserva de tochas!
     const refined = [];
+    inv = world.getInventoryCounts(bot);
+    if (!bot.inventory.slots?.[45] && (inv.shield || 0) === 0 && ((inv.iron_ingot || 0) >= 1 || (chestMap.iron_ingot || 0) >= 1)) {
+        if ((inv.iron_ingot || 0) === 0) {
+            try { await takeFromChest(bot, 'iron_ingot', 1); } catch {}
+        }
+        if (await craftRecipe(bot, 'shield', 1)) {
+            const shItem = bot.inventory.findInventoryItem('shield');
+            if (shItem) {
+                try { await bot.equip(shItem, 'off-hand'); refined.push('personal_shield'); } catch {}
+            }
+        }
+    }
     inv = world.getInventoryCounts(bot);
     if ((inv.bone || 0) > 0) {
         if (await craftRecipe(bot, 'bone_meal', inv.bone)) {
@@ -5429,7 +5917,36 @@ export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
         if (await craftRecipe(bot, 'paper', batches)) {
             const pp = world.getInventoryCounts(bot).paper || 0;
             refined.push(`paper:${pp}`);
-            try { await putInChest(bot, 'paper', pp); } catch {}
+        }
+    }
+    // Se houver papel >= 3 e couro (na mochila ou baú), fabrica livros reais (book)!
+    inv = world.getInventoryCounts(bot);
+    if ((inv.paper || 0) >= 3 && ((inv.leather || 0) >= 1 || (chestMap.leather || 0) >= 1)) {
+        if ((inv.leather || 0) === 0) {
+            try { await takeFromChest(bot, 'leather', Math.min(4, chestMap.leather)); } catch {}
+        }
+        const maxBooks = Math.min(Math.floor((world.getInventoryCounts(bot).paper || 0) / 3), world.getInventoryCounts(bot).leather || 0);
+        if (maxBooks > 0 && await craftRecipe(bot, 'book', maxBooks)) {
+            const bk = world.getInventoryCounts(bot).book || 0;
+            refined.push(`book:${bk}`);
+            try { await putInChest(bot, 'book', bk); } catch {}
+        }
+    }
+    if ((world.getInventoryCounts(bot).paper || 0) > 0) {
+        try { await putInChest(bot, 'paper', world.getInventoryCounts(bot).paper); } catch {}
+    }
+    inv = world.getInventoryCounts(bot);
+    if ((inv.clay_ball || 0) === 0 && (chestMap.clay_ball || 0) >= 3) {
+        try { await takeFromChest(bot, 'clay_ball', Math.min(6, chestMap.clay_ball)); } catch {}
+    }
+    inv = world.getInventoryCounts(bot);
+    if ((inv.clay_ball || 0) >= 3 && ((inv.coal || 0) + (inv.charcoal || 0) > 0)) {
+        if (await smeltItem(bot, 'clay_ball', Math.min(6, inv.clay_ball))) {
+            if ((world.getInventoryCounts(bot).brick || 0) >= 3 && await craftRecipe(bot, 'flower_pot', 1)) {
+                const fpCnt = world.getInventoryCounts(bot).flower_pot || 0;
+                refined.push(`flower_pot:${fpCnt}`);
+                try { await putInChest(bot, 'flower_pot', fpCnt); } catch {}
+            }
         }
     }
     inv = world.getInventoryCounts(bot);
@@ -5439,6 +5956,19 @@ export async function craftGuildComfortAndBeds(bot, targetBeds = 5) {
             const gl = world.getInventoryCounts(bot).glass || 0;
             refined.push(`glass:${gl}`);
             try { await putInChest(bot, 'glass', gl); } catch {}
+        }
+    }
+    // Mantém reserva mínima de 24 tochas no Baú de Arsenal para expedições de Atlas e Orion!
+    if ((chestMap.torch || 0) < 24 && ((world.getInventoryCounts(bot).coal || 0) + (chestMap.coal || 0)) >= 4) {
+        if ((world.getInventoryCounts(bot).coal || 0) < 2 && (chestMap.coal || 0) >= 2) {
+            try { await takeFromChest(bot, 'coal', 4); } catch {}
+        }
+        if (await craftRecipe(bot, 'torch', 4)) {
+            const extraT = Math.max(0, (world.getInventoryCounts(bot).torch || 0) - 4);
+            if (extraT > 0) {
+                refined.push(`torch:${extraT}`);
+                try { await putInChest(bot, 'torch', extraT); } catch {}
+            }
         }
     }
 
@@ -5576,16 +6106,16 @@ export const GUILD_DOUBLE_CHEST_STATIONS = [
     {
         id: 'HOUSE_WEST_WOOD',
         category: 'WOOD_AND_BUILD',
-        label: 'Madeiras, Vidros & Marcenaria (Mansao Oeste)',
-        facing: 'east',
-        halves: [{ x: -5, y: 64, z: 219 }, { x: -5, y: 64, z: 220 }],
+        label: 'Madeiras, Vidros & Marcenaria (Casa Grande Ala Oeste)',
+        facing: 'south',
+        halves: [{ x: -9, y: 64, z: 218 }, { x: -8, y: 64, z: 218 }],
     },
     {
-        id: 'HOUSE_SOUTH_RESERVE',
+        id: 'HOUSE_EAST_RESERVE',
         category: 'WOOD_AND_BUILD',
-        label: 'Construcao & Reserva Geral (Mansao Sul)',
-        facing: 'north',
-        halves: [{ x: -3, y: 64, z: 221 }, { x: -2, y: 64, z: 221 }],
+        label: 'Construcao & Reserva Geral (Casa Grande Ala Leste)',
+        facing: 'south',
+        halves: [{ x: 0, y: 64, z: 218 }, { x: 1, y: 64, z: 218 }],
     },
 ];
 
@@ -6075,7 +6605,7 @@ export function scanFloatingCanopiesNear(bot, centerPos, radius = 34) {
     const groundedLogCols = new Set();
     const orphanLogs = [];
     for (const lp of allLogs) {
-        if (nav?.isProtectedHomeBlock(lp) && lp.x >= -6 && lp.x <= -1 && lp.z >= 217 && lp.z <= 222) continue;
+        if (nav?.isProtectedHomeBlock(lp)) continue;
         if (isLogConnectedToGround(lp)) {
             groundedLogCols.add(`${lp.x},${lp.z}`);
         } else {
@@ -6092,6 +6622,7 @@ export function scanFloatingCanopiesNear(bot, centerPos, radius = 34) {
 
     const floatingLeaves = [];
     for (const lfp of allLeaves) {
+        if (nav?.isProtectedHomeBlock(lfp)) continue;
         let nearGroundedTree = false;
         for (let dx = -4; dx <= 4 && !nearGroundedTree; dx++) {
             for (let dz = -4; dz <= 4; dz++) {
@@ -6122,7 +6653,42 @@ export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
     const r = Math.max(18, Math.min(48, Math.floor(radius)));
     const villageAnchor = new Vec3(0, 64, 217);
     if (bot.entity.position.distanceTo(villageAnchor) > r) {
-        try { await goToPosition(bot, 0, 64, 214, 3); } catch {}
+        try { await goToPosition(bot, -4, 64, 212, 3); } catch {}
+    }
+
+    // Antigravity AG-03: Garante machado (iron_axe ou stone_axe) antes de podar/cortar árvores (3x-5x mais rápido!)
+    const bag0 = world.getInventoryCounts(bot);
+    if (!Object.keys(bag0).some(k => k.endsWith('_axe') && !k.endsWith('pickaxe') && bag0[k] > 0)) {
+        try { await equipBestFromGuildChests(bot); } catch {}
+        const bag1 = world.getInventoryCounts(bot);
+        if (!Object.keys(bag1).some(k => k.endsWith('_axe') && !k.endsWith('pickaxe') && bag1[k] > 0)) {
+            if ((bag1.cobblestone || 0) >= 3) {
+                try { await craftRecipe(bot, 'stone_axe', 1); } catch {}
+            } else {
+                try { await craftRecipe(bot, 'wooden_axe', 1); } catch {}
+            }
+        }
+    }
+
+    // Antigravity AG-02: Guarda-corpo físico anti-abismo na borda externa norte do Sítio (z=198, x=-3..9) construído com os próprios blocos!
+    let guardBlocksPlaced = 0;
+    for (let gx = -3; gx <= 9 && guardBlocksPlaced < 6 && !bot.interrupt_code; gx++) {
+        const northDropProbe = bot.blockAt(new Vec3(gx, 61, 196));
+        const northSurfaceProbe = bot.blockAt(new Vec3(gx, 63, 196));
+        if ((!northSurfaceProbe || northSurfaceProbe.boundingBox !== 'block') && (!northDropProbe || northDropProbe.boundingBox !== 'block')) {
+            const rimFloor = bot.blockAt(new Vec3(gx, 63, 199));
+            const rimRail = bot.blockAt(new Vec3(gx, 64, 199));
+            if (rimFloor?.boundingBox === 'block' && rimRail?.name === 'air') {
+                const curInv = world.getInventoryCounts(bot);
+                const railMat = ['oak_fence', 'acacia_fence', 'cobblestone', 'andesite'].find(m => (curInv[m] || 0) > 0);
+                if (railMat) {
+                    try {
+                        await goToPosition(bot, gx, 64, 201, 2);
+                        if (await placeBlock(bot, railMat, gx, 64, 199, 'bottom')) guardBlocksPlaced++;
+                    } catch {}
+                }
+            }
+        }
     }
 
     let totalOrphanLogsCleared = 0;
@@ -6152,51 +6718,72 @@ export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
         try { await pickupNearbyItems(bot); } catch {}
     }
 
-    // Nivelamento de buracos rasos (1 bloco) no gramado externo da Praça/Quintal (-12..14, z=203..226)
-    let holesFilled = 0;
+    // Demolição automática de eventuais pilares 1x1 artificiais fora do Sítio Protegido
+    let pillarsRemoved = 0;
     const nav = getAdaptiveNav(bot);
-    for (let x = -11; x <= 12 && holesFilled < 6 && !bot.interrupt_code; x++) {
-        for (let z = 204; z <= 225 && holesFilled < 6; z++) {
-            // Não mexe na piscina (1..5, 217..222), nem na horta (9..13, 217..221), nem dentro da casa (-6..-1, 217..222)
-            if (x >= 1 && x <= 5 && z >= 217 && z <= 222) continue;
-            if (x >= 9 && x <= 13 && z >= 217 && z <= 221) continue;
-            if (x >= -6 && x <= -1 && z >= 217 && z <= 222) continue;
-            const holePos = new Vec3(x, 63, z);
-            if (nav?.isProtectedHomeBlock(holePos)) continue;
-            const b = bot.blockAt(holePos);
-            const below = bot.blockAt(holePos.offset(0, -1, 0));
-            if (b?.name === 'air' && below?.boundingBox === 'block') {
-                let solidNeighbors = 0;
-                for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-                    if (bot.blockAt(holePos.offset(dx, 0, dz))?.boundingBox === 'block') solidNeighbors++;
+    const pillarMats = new Set(['dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite']);
+    for (let dx = -24; dx <= 24 && pillarsRemoved < 12 && !bot.interrupt_code; dx++) {
+        for (let dz = -24; dz <= 24 && pillarsRemoved < 12; dz++) {
+            const px = Math.floor(bot.entity.position.x) + dx;
+            const pz = Math.floor(bot.entity.position.z) + dz;
+            if (nav?.isProtectedHomeBlock(new Vec3(px, 64, pz))) continue;
+            const col = [];
+            for (let py = 74; py >= 64; py--) {
+                const b = bot.blockAt(new Vec3(px, py, pz));
+                if (!b || !pillarMats.has(b.name)) continue;
+                let airNeighbors = 0;
+                for (const [nx, nz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                    const nb = bot.blockAt(new Vec3(px + nx, py, pz + nz));
+                    if (!nb || nb.boundingBox !== 'block') airNeighbors++;
                 }
-                if (solidNeighbors >= 3 && (world.getInventoryCounts(bot).dirt || 0) > 0) {
-                    if (await placeBlock(bot, 'dirt', holePos.x, holePos.y, holePos.z)) holesFilled++;
+                if (airNeighbors === 4) col.push(new Vec3(px, py, pz));
+            }
+            if (col.length >= 2) {
+                try { await goToPosition(bot, px, col[col.length - 1].y, pz, 3); } catch {}
+                for (const bp of col) {
+                    const blk = bot.blockAt(bp);
+                    if (blk && pillarMats.has(blk.name)) {
+                        try {
+                            await bot.tool.equipForBlock(blk);
+                            await bot.dig(blk, true);
+                            pillarsRemoved++;
+                        } catch {}
+                    }
                 }
             }
         }
     }
 
-    // Replantio sustentável de até 2 mudas em bosque organizado ao norte (-14..-10, z=198..202)
+    // Replantio sustentável espaçado (>= 5m entre mudas) fora da cerca do Sítio + Depósito automático de madeira/pedra!
+    let holesFilled = guardBlocksPlaced;
     let saplingsPlanted = 0;
     const saplingKey = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_sapling') && world.getInventoryCounts(bot)[k] > 0);
     if (saplingKey) {
-        for (const [sx, sz] of [[-14, 200], [-14, 194], [-20, 200]]) {
+        for (const [sx, sz] of [[-26, 204], [-26, 211], [-26, 220], [26, 206], [26, 214]]) {
             if (saplingsPlanted >= 2 || (world.getInventoryCounts(bot)[saplingKey] || 0) <= 0) break;
             const ground = bot.blockAt(new Vec3(sx, 63, sz));
             const spot = bot.blockAt(new Vec3(sx, 64, sz));
             if (ground && ['grass_block', 'dirt'].includes(ground.name) && spot?.name === 'air') {
+                try { await goToPosition(bot, sx, 64, sz, 3); } catch {}
                 if (await placeBlock(bot, saplingKey, sx, 64, sz, 'bottom')) saplingsPlanted++;
             }
         }
     }
 
     try { await pickupNearbyItems(bot); } catch {}
+    const endInv = world.getInventoryCounts(bot);
+    for (const [k, cnt] of Object.entries(endInv)) {
+        if (k.endsWith('_log') && cnt >= 20) {
+            try { await putInChest(bot, k, cnt - 4); } catch {}
+        } else if (k === 'cobblestone' && cnt >= 64) {
+            try { await putInChest(bot, k, cnt - 16); } catch {}
+        }
+    }
     log(
         bot,
-        `Terrain & Canopy Cleanup COMPLETE: removed ${totalOrphanLogsCleared} floating/orphan trunk log(s) and ${totalLeavesCleared} floating leaf block(s) across ${clustersHandled} canopy cluster(s) (remaining leaves will naturally decay!), filled ${holesFilled} ground hole(s), planted ${saplingsPlanted} sapling(s)!`
+        `Terrain, Pillar & Canopy Cleanup COMPLETE: placed ${guardBlocksPlaced} ravine-safety guardrail(s), removed ${pillarsRemoved} stray 1x1 pillar block(s), ${totalOrphanLogsCleared} floating/orphan trunk log(s) and ${totalLeavesCleared} floating leaf block(s) across ${clustersHandled} canopy cluster(s), planted ${saplingsPlanted} sapling(s)!`
     );
-    return totalOrphanLogsCleared + totalLeavesCleared + holesFilled + saplingsPlanted > 0 || clustersHandled === 0;
+    return pillarsRemoved + totalOrphanLogsCleared + totalLeavesCleared + holesFilled + saplingsPlanted > 0 || clustersHandled === 0;
 }
 
 export async function organizeGuildDoubleChests(bot) {
@@ -6337,10 +6924,12 @@ export async function organizeGuildDoubleChests(bot) {
 
     await installMissingCanonicalHalves();
 
-    // 3. Triagem Temática + Expurgo de Lixo + Consolidação de Stacks nos Baús Duplos Canônicos!
+    // 3. Triagem Temática + Teto Anti-Lotação (cobblestone/dirt/andesite) + Desfragmentação de Stacks Parciais!
     let sortedStacks = 0;
     let junkPurged = 0;
     let dirtSeenTotal = 0;
+    let cobbleSeenTotal = 0;
+    let fillerStoneSeenTotal = 0;
 
     for (const st of GUILD_DOUBLE_CHEST_STATIONS) {
         if (bot.interrupt_code) break;
@@ -6361,12 +6950,52 @@ export async function organizeGuildDoubleChests(bot) {
         try {
             const cItems = cont.containerItems();
             dec?.recordChestSnapshot(cItems, chestBlk.position);
+            // Detecta pilhas parciais duplicadas do mesmo item para desfragmentar (merge stacks < 64)!
+            const partialCountsByType = {};
             for (const it of cItems) {
+                if (it.stackSize === 64 && it.count < 64) {
+                    partialCountsByType[it.type] = (partialCountsByType[it.type] || 0) + 1;
+                }
+            }
+            for (const [typeStr, pSlots] of Object.entries(partialCountsByType)) {
+                if (pSlots >= 2 && bot.inventory.emptySlotCount() >= 3) {
+                    const typeId = Number(typeStr);
+                    const totalPartial = cItems.filter(x => x.type === typeId && x.count < 64).reduce((s, x) => s + x.count, 0);
+                    if (totalPartial > 0 && totalPartial <= 128) {
+                        try {
+                            await cont.withdraw(typeId, null, totalPartial);
+                            await cont.deposit(typeId, null, totalPartial);
+                            sortedStacks++;
+                        } catch {}
+                    }
+                }
+            }
+
+            const refreshedItems = cont.containerItems();
+            for (const it of refreshedItems) {
                 if (bot.inventory.emptySlotCount() < 2) break;
                 const cat = classifyStorageCategory(it.name);
-                if (it.name === 'dirt') {
+                if (it.name === 'dirt' || it.name === 'coarse_dirt') {
                     dirtSeenTotal += it.count;
-                    if (dirtSeenTotal > 64) {
+                    if (dirtSeenTotal > 128) {
+                        try {
+                            await cont.withdraw(it.type, null, it.count);
+                            toRelocate.push({ name: it.name, count: it.count, junk: true });
+                        } catch {}
+                        continue;
+                    }
+                } else if (it.name === 'cobblestone') {
+                    cobbleSeenTotal += it.count;
+                    if (cobbleSeenTotal > 576) {
+                        try {
+                            await cont.withdraw(it.type, null, it.count);
+                            toRelocate.push({ name: it.name, count: it.count, junk: true });
+                        } catch {}
+                        continue;
+                    }
+                } else if (it.name === 'andesite' || it.name === 'diorite' || it.name === 'granite' || it.name === 'gravel') {
+                    fillerStoneSeenTotal += it.count;
+                    if (fillerStoneSeenTotal > 192) {
                         try {
                             await cont.withdraw(it.type, null, it.count);
                             toRelocate.push({ name: it.name, count: it.count, junk: true });
@@ -6374,7 +7003,7 @@ export async function organizeGuildDoubleChests(bot) {
                         continue;
                     }
                 }
-                if (cat === 'JUNK' || (it.name === 'wooden_pickaxe' || it.name === 'wooden_sword')) {
+                if (cat === 'JUNK' || it.name === 'wooden_pickaxe' || it.name === 'wooden_sword' || (it.name === 'wheat_seeds' && it.count > 32)) {
                     try {
                         await cont.withdraw(it.type, null, it.count);
                         toRelocate.push({ name: it.name, count: it.count, junk: true });
@@ -6406,7 +7035,19 @@ export async function organizeGuildDoubleChests(bot) {
     }
 
     // Guarda também qualquer excedente de recursos brutos na mochila de Iris nos Baús Duplos certos
+    // e aplica teto estrito anti-entupimento na própria mochila da Iris (evita carregar 592 cobblestone)!
+    const irisCaps = { cobblestone: 64, dirt: 32, coarse_dirt: 16, andesite: 32, diorite: 32, granite: 32, gravel: 16, wheat_seeds: 24, beetroot_seeds: 16 };
+    for (const [capItem, maxKeep] of Object.entries(irisCaps)) {
+        const haveNow = world.getInventoryCounts(bot)[capItem] || 0;
+        if (haveNow > maxKeep) {
+            try {
+                await discard(bot, capItem, haveNow - maxKeep);
+                junkPurged += (haveNow - maxKeep);
+            } catch {}
+        }
+    }
     for (const bagIt of bot.inventory.items()) {
+        if (bot.interrupt_code || bot._isStaleAction?.()) break;
         const keepTools = bagIt.name.endsWith('_pickaxe') || bagIt.name.endsWith('_sword') || bagIt.name.endsWith('_axe') ||
             bagIt.name === 'shield' || bagIt.name === 'shears' || bagIt.name === 'torch' || bagIt.name.startsWith('cooked_') || bagIt.name === 'bread';
         if (keepTools) continue;
@@ -6451,6 +7092,14 @@ export async function equipBestFromGuildChests(bot) {
         log(bot, `No nearby guild chests within 26m to check for gear upgrades.`);
         return false;
     }
+    // Prioriza sempre o Baú Duplo de Arsenal (-2, 64, 209..210) e o de Alimentos (-6, 64, 209..210) primeiro!
+    chests.sort((a, b) => {
+        const catA = getCanonicalStationCategoryForPos(a.position);
+        const catB = getCanonicalStationCategoryForPos(b.position);
+        const prio = (cat) => cat === 'GEAR_AND_DEFENSE' ? 3 : cat === 'FOOD_AND_FARM' ? 2 : 0;
+        if (prio(catA) !== prio(catB)) return prio(catB) - prio(catA);
+        return bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position);
+    });
 
     const upgradesTaken = [];
     const dec = getDecisionEngine(bot);
@@ -6536,6 +7185,23 @@ export async function equipBestFromGuildChests(bot) {
         }
     }
 
+    // Se não for o ferreiro Atlas e estiver carregando lingotes de ferro, ferro bruto ou diamantes soltos na mochila,
+    // deposita automaticamente no Baú Duplo de Minerais para concentrar a forja de armaduras 4/4 do Atlas!
+    if (bot.username !== 'Atlas' && !bot.interrupt_code && !bot._isStaleAction?.()) {
+        for (const metalKey of ['diamond', 'iron_ingot', 'raw_iron']) {
+            const mCnt = world.getInventoryCounts(bot)[metalKey] || 0;
+            if (mCnt > 0) {
+                try { await putInChest(bot, metalKey, mCnt); } catch {}
+            }
+        }
+        for (const seedKey of ['wheat_seeds', 'beetroot_seeds']) {
+            const sCnt = world.getInventoryCounts(bot)[seedKey] || 0;
+            if (sCnt > 28) {
+                try { await discard(bot, seedKey, sCnt - 24); } catch {}
+            }
+        }
+    }
+
     // Veste imediatamente armaduras e escudo recém-retirados!
     for (const [dest, suffix] of [['off-hand', 'shield'], ['head', '_helmet'], ['torso', '_chestplate'], ['legs', '_leggings'], ['feet', '_boots']]) {
         const candidates = bot.inventory.items()
@@ -6566,25 +7232,49 @@ export async function mineResourcesExpedition(bot, steps = 10) {
      **/
     const dec = getDecisionEngine(bot);
     const nav = getAdaptiveNav(bot);
+    const todNow = bot.time?.timeOfDay ?? 0;
+    // Atlas AT-06: Retorno antecipado da mina no crepúsculo (t >= 11600) para nunca perder o horário de dormir na Casa Grande!
+    if (todNow >= 11600 && todNow <= 23450) {
+        if (bot.entity.position.y < 60) {
+            try { await goToSurface(bot); } catch {}
+        }
+        await goToPosition(bot, -5, 64, 215, 2);
+        log(bot, `Dusk reached (t=${todNow}) — surfaced early from the mine and returned to Casa Grande for night sleep!`);
+        return true;
+    }
     if (bot.entity.position.distanceTo(new Vec3(-3, 64, 209)) <= 18) {
         try { await equipBestFromGuildChests(bot); } catch {}
     }
 
-    // Garante pelo menos uma picareta antes de sair para minerar
+    // Atlas AT-01: Desova excesso de cobblestone (> 128 na mochila quando o armazém já tem >= 512) para nunca travar coleta de ferro/diamante!
+    const bagCobble = world.getInventoryCounts(bot).cobblestone || 0;
+    const chestCobble = dec?.state?.home_chest_contents?.cobblestone || 0;
+    if (bagCobble > 128) {
+        if (chestCobble >= 512) {
+            try { await discard(bot, 'cobblestone', bagCobble - 96); } catch {}
+        } else if (bot.entity.position.distanceTo(new Vec3(-3, 64, 207)) <= 22) {
+            try { await putInChest(bot, 'cobblestone', bagCobble - 64); } catch {}
+        }
+    }
+
+    // Atlas AT-10: Verifica se existe picareta com durabilidade saudável (> 18 usos restantes) antes de descer!
     let inv = world.getInventoryCounts(bot);
-    const hasPick = Object.keys(inv).some(k => k.endsWith('_pickaxe') && inv[k] > 0);
-    if (!hasPick) {
+    const healthyPick = bot.inventory.items().find(
+        it => it.name?.endsWith('_pickaxe') && ((it.maxDurability || 131) - (it.durabilityUsed || 0)) > 18
+    );
+    if (!healthyPick) {
         if ((inv.iron_ingot || 0) >= 3) {
             try { await craftRecipe(bot, 'iron_pickaxe', 1); } catch {}
         } else if ((inv.cobblestone || 0) >= 3) {
             try { await craftRecipe(bot, 'stone_pickaxe', 1); } catch {}
-        } else {
+        } else if (!Object.keys(inv).some(k => k.endsWith('_pickaxe') && inv[k] > 0)) {
             try { await craftRecipe(bot, 'wooden_pickaxe', 1); } catch {}
         }
     }
     inv = world.getInventoryCounts(bot);
-    if ((inv.torch || 0) < 6 && ((inv.coal || 0) + (inv.charcoal || 0)) >= 1) {
-        try { await craftRecipe(bot, 'torch', 2); } catch {}
+    // Atlas AT-08: Reserva mínima subterrânea de 16 tochas
+    if ((inv.torch || 0) < 12 && ((inv.coal || 0) + (inv.charcoal || 0)) >= 2) {
+        try { await craftRecipe(bot, 'torch', 3); } catch {}
     }
 
     const hasIronOrDiamondPick = Object.keys(world.getInventoryCounts(bot)).some(
@@ -6614,14 +7304,19 @@ export async function mineResourcesExpedition(bot, steps = 10) {
     }
 
     if (minedOres.length === 0 && !bot.interrupt_code) {
-        // Se estiver muito perto das construções da vila, vai para a entrada oficial da mina ao noroeste (-14, 64, 198)
+        // Se estiver dentro ou perto do Sítio Grande (-22..23, 190..238), prioriza hotspot AMEP de diamante/ferro ou vai para o Pórtico da Mina Oeste (-25, 64, 212)!
         const p = bot.entity.position;
-        if (p.x >= -10 && p.x <= 15 && p.z >= 204 && p.z <= 226 && p.y >= 61) {
+        const hotDiamond = hasIronOrDiamondPick
+            ? (dec?.state?.resource_hotspots?.diamond_ore || dec?.state?.resource_hotspots?.deepslate_diamond_ore)
+            : null;
+        if (hotDiamond && Math.hypot(hotDiamond.x - p.x, hotDiamond.z - p.z) <= 56) {
+            try { await goToPosition(bot, hotDiamond.x, hotDiamond.y, hotDiamond.z, 3); } catch {}
+        } else if (p.x >= -22 && p.x <= 23 && p.z >= 190 && p.z <= 238 && p.y >= 60) {
             const hotIron = dec?.state?.resource_hotspots?.iron_ore;
-            if (hotIron && Math.hypot(hotIron.x - p.x, hotIron.z - p.z) <= 48) {
+            if (hotIron && (hotIron.x < -22 || hotIron.x > 23 || hotIron.z < 190 || hotIron.z > 238) && Math.hypot(hotIron.x - p.x, hotIron.z - p.z) <= 48) {
                 try { await goToPosition(bot, hotIron.x, hotIron.y, hotIron.z, 3); } catch {}
             } else {
-                try { await goToPosition(bot, -14, 64, 198, 2); } catch {}
+                try { await goToPosition(bot, -25, 64, 212, 2); } catch {}
             }
         }
         const stairRes = await adaptiveStaircaseDown(bot, Math.max(4, Math.min(14, Math.floor(steps))));

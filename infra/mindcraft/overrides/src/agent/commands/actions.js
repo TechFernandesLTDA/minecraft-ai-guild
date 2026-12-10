@@ -336,7 +336,7 @@ export const actionsList = [
     },
     {
         name: '!goToBed',
-        description: 'Go to the nearest bed and sleep.',
+        description: 'Go directly to YOUR OWN personal assigned bed inside the spacious Casa Grande and sleep through the night until morning (mandatory for all agents when night falls!).',
         perform: runAsAction(async (agent) => {
             await skills.goToBed(agent.bot);
         })
@@ -679,7 +679,7 @@ export const actionsList = [
         },
         {
             name: '!buildCommunityFarm',
-            description: 'Build, irrigate, till, plant, and light a 5x5 Community Farm at (x, y, z) (recommended: 9, 64, 217 east of the yard fence) so the whole 3-agent Guild has renewable food!',
+            description: 'Build, irrigate, till, plant, and light the 5x5 Fenced Sítio Farm at (x, y, z) (recommended: 14, 64, 218 in the east garden) so the whole Guild has renewable food!',
             params: {
                 'x': { type: 'int', description: 'West x coordinate of farm (e.g. 9).' },
                 'y': { type: 'int', description: 'Ground walk y level (e.g. 64).' },
@@ -708,7 +708,7 @@ export const actionsList = [
                 'x': { type: 'int', description: 'Center x of village patrol (e.g. -2).' },
                 'y': { type: 'int', description: 'Ground y level (e.g. 64).' },
                 'z': { type: 'int', description: 'Center z of village patrol (e.g. 216).' },
-                'radius': { type: 'int', description: 'Patrol ring radius in blocks (e.g. 16).', domain: [11, 28] },
+                'radius': { type: 'int', description: 'Patrol ring radius in blocks (e.g. 23).', domain: [11, 35] },
             },
             perform: runAsAction(async (agent, x, y, z, radius) => {
                 await skills.patrolAndLightPerimeter(agent.bot, x, y, z, radius);
@@ -716,9 +716,9 @@ export const actionsList = [
         },
         {
             name: '!craftGuildComfortAndBeds',
-            description: 'Quartermaster & Artisan pass: ensure the mansion has enough installed beds for all Guild members (recommended target_beds: 5), gathering wool/sand if needed, and refine idle raw materials (bone -> bone_meal for the farm, sand -> glass, sugar_cane -> paper) into community chests!',
+            description: 'Quartermaster & Artisan pass: ensure the spacious Casa Grande has all 6 personal beds installed (1 for Renan_kakinho + 1 for each of the 5 Guild agents; target_beds: 6), gathering wool/wood if needed, and refine idle raw materials (bone -> bone_meal, sand -> glass, sugar_cane -> paper) into community chests!',
             params: {
-                'target_beds': { type: 'int', description: 'Total installed beds desired in the mansion (e.g. 5).', domain: [3, 6] },
+                'target_beds': { type: 'int', description: 'Total installed personal beds desired in the Casa Grande (recommended: 6).', domain: [3, 9] },
             },
             perform: runAsAction(async (agent, target_beds) => {
                 await skills.craftGuildComfortAndBeds(agent.bot, target_beds);
@@ -738,9 +738,9 @@ export const actionsList = [
         },
         {
             name: '!cleanFloatingCanopiesAndTerrain',
-            description: 'Terrain & Forestry Cleanup Specialist skill: scan around the village for ugly floating tree leaves and orphan high acacia/oak logs left in the sky, safely scaffold up, remove every floating log/leaf canopy, dismantle 100% of temporary scaffold on descent, fill 1-block dirt holes around the yard, and replant saplings neatly away from doors!',
+            description: 'Estate Landscape & Anti-Pillar Cleanup skill: scan outside the protected Sítio Grande for ugly 1x1 pillars, floating tree leaves, and orphan high logs left in the sky, demolish stray pillars and floating canopies cleanly without leaving any scaffold behind, and replant saplings outside the estate fence!',
             params: {
-                'radius': { type: 'int', description: 'Scan radius around the village/agent in blocks (recommended: 36).', domain: [18, 48] },
+                'radius': { type: 'int', description: 'Scan radius around the village/agent in blocks (recommended: 40).', domain: [18, 60] },
             },
             perform: runAsAction(async (agent, radius) => {
                 await skills.cleanFloatingCanopiesAndTerrain(agent.bot, radius);
@@ -766,7 +766,7 @@ export const actionsList = [
             name: '!mineResourcesExpedition',
             description: 'Resource Mining Expedition skill: equip best pickaxe/shield/torches, mine exposed diamond_ore, iron_ore, and coal_ore veins (mapping hotspots for the Guild), or descend safely in a lit staircase gallery outside village walls to discover new iron and diamond veins for continuous armor/weapon/pickaxe upgrades!',
             params: {
-                'steps': { type: 'int', description: 'Staircase descent steps when opening a new gallery (recommended: 10).', domain: [4, 14] },
+                'steps': { type: 'int', description: 'Staircase descent steps when opening a new gallery (recommended: 10).', domain: [4, 20] },
             },
             perform: runAsAction(async (agent, steps) => {
                 await skills.mineResourcesExpedition(agent.bot, steps);

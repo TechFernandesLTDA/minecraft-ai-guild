@@ -109,6 +109,16 @@ const modes_list = [
                         it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
                     );
                     const closeHostile = world.getNearestEntityWhere(bot, e => mc.isHostile(e), 5);
+                    if (!closeHostile) {
+                        const foods = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'apple'];
+                        const food = bot.inventory.items().find(it => foods.includes(it.name));
+                        if (food && bot.food < 20) {
+                            execute(this, agent, async () => {
+                                try { await skills.consume(bot, food.name); } catch {}
+                            });
+                        }
+                        return;
+                    }
                     if (hasWeapon && closeHostile) {
                         if (agent.actions?.currentActionLabel === 'mode:self_defense') return;
                         execute(this, agent, async () => {
@@ -137,6 +147,65 @@ const modes_list = [
             else if (agent.isIdle()) {
                 bot.clearControlStates(); // clear jump if not in danger or doing anything else
             }
+        }
+    },
+    {
+        name: 'night_sleep',
+        description: 'Mandatory Guild night curfew: when night falls, all agents go home and sleep in their own personal bed until morning.',
+        interrupts: [
+            'action:mineResourcesExpedition',
+            'action:patrolAndLightPerimeter',
+            'action:cleanFloatingCanopiesAndTerrain',
+            'action:buildCommunityFarm',
+            'action:huntFoodDaytime',
+            'action:collectBlocks',
+            'action:forgeTeamGear',
+            'action:organizeGuildDoubleChests',
+            'action:craftGuildComfortAndBeds',
+        ],
+        on: true,
+        active: false,
+        last_attempt: 0,
+        update: async function (agent) {
+            const bot = agent.bot;
+            if (!getAdaptiveNav(bot)) return;
+            const worldId = process.env.MINDCRAFT_WORLD_ID || '';
+            const isSitioEstate = worldId === 'coop_26_3';
+            if (!isSitioEstate && worldId !== 'portal_world') return;
+            if (bot.isSleeping || getDecisionEngine(bot)?._turnBusy) return;
+            const curAct = agent.actions?.currentActionLabel || '';
+            if (/night_sleep|goToBed|runPlan|goToCoordinates|consume|self_preservation/i.test(curAct)) return;
+            if (!skills.isSleepableNight(bot)) return;
+            if (Date.now() - this.last_attempt < 38000) return;
+
+            const closeGroundEnemy = world.getNearestEntityWhere(
+                bot,
+                e => mc.isHostile(e) && e.name !== 'phantom' && e.position.distanceTo(bot.entity.position) < 3.5,
+                4
+            );
+            if (closeGroundEnemy && curAct === 'mode:self_defense') return;
+
+            if (!isSitioEstate) {
+                const nearBeds = bot.findBlocks({
+                    matching: blk => Boolean(blk?.name?.includes('_bed')),
+                    maxDistance: 36,
+                    count: 1,
+                });
+                if (nearBeds.length === 0) return;
+                this.last_attempt = Date.now();
+                say(agent, 'Anoiteceu! Indo dormir na cama mais próxima até amanhecer.');
+                execute(this, agent, async () => {
+                    await skills.goToBed(bot);
+                });
+                return;
+            }
+
+            this.last_attempt = Date.now();
+            const myBed = skills.getPersonalBedSpec(bot.username);
+            say(agent, `Anoiteceu no sítio! Indo dormir na minha cama (${myBed.label}) na Casa Grande.`);
+            execute(this, agent, async () => {
+                await skills.sleepInPersonalBed(bot);
+            });
         }
     },
     {
@@ -230,6 +299,7 @@ const modes_list = [
                         agent.bot,
                         ent => (
                             mc.isHostile(ent) &&
+                            !(ent.name === 'phantom' && (ent.position.y - pl.entity.position.y) > 3.8) &&
                             ent.position.distanceTo(pl.entity.position) <= 9.5 &&
                             !(ent.name === 'creeper' && ent.position.distanceTo(pl.entity.position) <= 5.5)
                         ),
@@ -248,9 +318,14 @@ const modes_list = [
                 }
             }
             const curAct = agent.actions?.currentActionLabel || '';
+            if (agent.bot.isSleeping || curAct === 'mode:night_sleep' || curAct === 'action:goToBed') return;
             const inLogisticsTask = /organizeGuildDoubleChests|forgeTeamGear|craftGuildComfortAndBeds|smeltItem|craftRecipe/i.test(curAct);
             const defenseRadius = getAdaptiveNav(agent.bot) ? (inLogisticsTask ? 9 : 14) : 8;
-            const enemy = world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), defenseRadius);
+            const enemy = world.getNearestEntityWhere(
+                agent.bot,
+                entity => mc.isHostile(entity) && !(getAdaptiveNav(agent.bot) && entity.name === 'phantom' && (entity.position.y - agent.bot.entity.position.y) > 3.8),
+                defenseRadius
+            );
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
                 const nav = getAdaptiveNav(agent.bot);
                 if (nav) {
@@ -365,10 +440,13 @@ const modes_list = [
         update: function (agent) {
             const adaptive = Boolean(getAdaptiveNav(agent.bot));
             if (adaptive) {
-                // Nunca interrompe chamada ativa do LLM nem tenta colocar tocha em folhas/ar/água!
-                if (getDecisionEngine(agent.bot)?._turnBusy) return;
+                // Nunca interrompe chamada ativa do LLM, nunca espalha tochas pelo gramado/casa do Sítio Grande, nem coloca em folhas/ar/água!
+                if (getDecisionEngine(agent.bot)?._turnBusy || agent.bot.isSleeping) return;
                 if (Date.now() - this.last_place < 25000) return;
                 const p = agent.bot.entity?.position?.floored?.();
+                if (p && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && p.x >= -26 && p.x <= 26 && p.z >= 188 && p.z <= 242 && p.y >= 60) {
+                    return;
+                }
                 const ground = p ? agent.bot.blockAt(p.offset(0, -1, 0)) : null;
                 if (!ground || ground.boundingBox !== 'block' || ground.name.includes('leaves') || ground.name.includes('glass') || ground.name.includes('door') || ground.name === 'chest' || ground.name === 'furnace' || ground.name === 'crafting_table') {
                     return;
