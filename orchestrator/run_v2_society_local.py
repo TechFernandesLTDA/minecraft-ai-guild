@@ -1,7 +1,7 @@
 """Runner Local da Sociedade Autônoma v2.0 (Apple Silicon Ollama MLX — gemma4:12b).
 
-Sobe o servidor Minecraft 26.3 (mundo persistente Sítio Grande em `runs/coop_26_3/server`),
-ViaProxy 3.4.14 e os 5 agentes persistentes da Guilda (`Antigravity`, `Atlas`, `Flora`, `Orion`,
+Sobe o servidor Minecraft 26.4 (mundo persistente Sítio Grande em `runs/coop_26_3/server`),
+ViaProxy 3.5.0 e os 5 agentes persistentes da Guilda (`Antigravity`, `Atlas`, `Flora`, `Orion`,
 `Iris`) apontando 100% para o modelo local `ollama/gemma4:12b` em `127.0.0.1:11434`.
 
 Suporta hot-reload dos agentes JS sem derrubar o servidor Minecraft:
@@ -70,7 +70,7 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
     COOP_DIR.mkdir(parents=True, exist_ok=True)
     rcon_pw = _read_rcon_password(COOP_DIR)
     if _is_port_open("127.0.0.1", COOP_PORT):
-        _log(f"Reutilizando servidor Minecraft 26.3 já ativo em localhost:{COOP_PORT}")
+        _log(f"Reutilizando servidor Minecraft 26.4 já ativo em localhost:{COOP_PORT}")
         return None, rcon_pw
 
     (COOP_DIR / "eula.txt").write_text("eula=true\n", encoding="utf-8")
@@ -98,10 +98,10 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
         encoding="utf-8",
     )
 
-    java25 = find_or_install_java(min_major=required_java_major("26.3"))
-    bundler_cache = ROOT / "infra" / "server" / "bundler_cache_26_3"
+    java25 = find_or_install_java(min_major=required_java_major("26.4"))
+    bundler_cache = ROOT / "infra" / "server" / "bundler_cache_26_4"
     bundler_cache.mkdir(parents=True, exist_ok=True)
-    srv_jar = ensure_minecraft_server_jar("26.3")
+    srv_jar = ensure_minecraft_server_jar("26.4")
 
     srv_log = LIVE_DIR / "server.log"
     srv_fh = srv_log.open("wb")
@@ -125,7 +125,7 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
         if proc.poll() is not None:
             raise RuntimeError(f"Servidor Minecraft encerrou cedo (exit={proc.returncode})")
         time.sleep(0.4)
-    _log(f"Servidor Minecraft 26.3 pronto em {time.monotonic() - t0:.1f}s -> localhost:{COOP_PORT}")
+    _log(f"Servidor Minecraft 26.4 pronto em {time.monotonic() - t0:.1f}s -> localhost:{COOP_PORT}")
 
     try:
         with RconClient("127.0.0.1", RCON_PORT, passwd=rcon_pw, timeout=5) as c:
@@ -151,7 +151,8 @@ def _ensure_viaproxy() -> subprocess.Popen | None:
             str(java_vp), "-Xms256M", "-Xmx768M", "-jar", str(vp_jar), "cli",
             "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
             "--target-address", f"127.0.0.1:{COOP_PORT}",
-            "--target-version", "26.3",
+            # ViaProxy 3.5.0 usa optconfig/YAML no CLI: versoes numericas como 26.4 precisam de aspas literais para nao virar Double!
+            "--target-version", '"26.4"',
             "--proxy-online-mode", "false",
             "--chat-signing", "false",
         ],
@@ -166,7 +167,7 @@ def _ensure_viaproxy() -> subprocess.Popen | None:
         if vp_log.exists() and "Binding proxy server" in vp_log.read_text(errors="replace"):
             break
         time.sleep(0.3)
-    _log(f"ViaProxy 3.4.14 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.3")
+    _log(f"ViaProxy 3.5.0 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.4")
     return proc
 
 

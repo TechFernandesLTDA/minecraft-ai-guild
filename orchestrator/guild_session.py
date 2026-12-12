@@ -243,7 +243,7 @@ def default_portal_config() -> dict[str, Any]:
         "default_model": PROVIDERS["openrouter"]["default_model"],
         "fallback_model": PROVIDERS["openrouter"]["default_fallback"],
         "player_name": "Jogador",
-        "mc_version": "26.3",
+        "mc_version": "26.4",
         "server_port": 25555,
         "ram_mb": 4096,
         "difficulty": "normal",
@@ -285,7 +285,7 @@ def normalize_portal_config(raw: dict[str, Any], existing: dict[str, Any] | None
     ).strip()
 
     player_name = sanitize_agent_name(str(raw.get("player_name") or base.get("player_name") or "Jogador"), "Jogador")
-    mc_version = str(raw.get("mc_version") or base.get("mc_version") or "26.3").strip()
+    mc_version = str(raw.get("mc_version") or base.get("mc_version") or "26.4").strip()
     server_port = max(1025, min(65000, int(raw.get("server_port") or base.get("server_port") or 25555)))
     ram_mb = max(1536, min(16384, int(raw.get("ram_mb") or base.get("ram_mb") or 4096)))
     difficulty = str(raw.get("difficulty") or base.get("difficulty") or "normal").strip().lower()
@@ -730,7 +730,7 @@ class GuildSessionManager:
                         "--target-address",
                         f"127.0.0.1:{port}",
                         "--target-version",
-                        mc_ver,
+                        f'"{mc_ver}"',
                         "--proxy-online-mode",
                         "false",
                         "--chat-signing",

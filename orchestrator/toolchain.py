@@ -13,7 +13,7 @@ Responsabilidades:
   * Setup puro em Python do MindCraft (clone do commit pinado `e1c1fc3`, cópia de
     patches/overrides/lockfile e `npm ci`/`npm install`);
   * Download verificado do `server-<version>.jar` oficial da Mojang (SHA-1) e do
-    `ViaProxy-3.4.14.jar` para ponte Mineflayer <-> Minecraft 26.3;
+    `ViaProxy-3.5.0.jar` para ponte Mineflayer <-> Minecraft 26.4;
   * Criação e encerramento seguro de árvores de processos no Windows (`taskkill /T`)
     e no macOS/Linux (`start_new_session` + `os.killpg`).
 """
@@ -44,7 +44,7 @@ IS_MAC = sys.platform == "darwin"
 MINDCRAFT_REPO = "https://github.com/MindCraft-bots/MindCraft.git"
 MINDCRAFT_SHA = "e1c1fc3"
 MOJANG_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-VIAPROXY_VERSION = "3.4.14"
+VIAPROXY_VERSION = "3.5.0"
 VIAPROXY_JAR_NAME = f"ViaProxy-{VIAPROXY_VERSION}.jar"
 VIAPROXY_URL = (
     f"https://github.com/ViaVersion/ViaProxy/releases/download/"
@@ -519,7 +519,7 @@ def ensure_mindcraft(progress_cb: ProgressCallback | None = None) -> Path:
 
 # ------------------------------------------------ Jars: Mojang Server & ViaProxy
 def ensure_minecraft_server_jar(
-    mc_version: str = "26.3",
+    mc_version: str = "26.4",
     progress_cb: ProgressCallback | None = None,
 ) -> Path:
     """Garante `infra/server/jars/server-<mc_version>.jar` baixado da Mojang com SHA-1 conferido."""
@@ -611,7 +611,7 @@ def detect_lan_ip() -> str:
     return "127.0.0.1"
 
 
-def inspect_environment(mc_version: str = "26.3") -> dict[str, Any]:
+def inspect_environment(mc_version: str = "26.4") -> dict[str, Any]:
     """Retorna diagnóstico estruturado multiplataforma para o Portal Web e o CLI."""
     node = find_node_binary()
     node_major, node_ver = _parse_node_major(node) if node else (0, "")

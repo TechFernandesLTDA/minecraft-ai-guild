@@ -1,6 +1,6 @@
-"""Modo Co-op nativo na Última versão (26.3) com 5 Agentes Persistentes Fixos:
-  - Sobe (ou reutiliza sem downtime, se já ativo) `server-26.3.jar` na porta `25555`
-    carregando o `AI World` persistente e `ViaProxy-3.4.14.jar` em `127.0.0.1:25554`;
+"""Modo Co-op nativo na Última versão (26.4) com 5 Agentes Persistentes Fixos:
+  - Sobe (ou reutiliza sem downtime, se já ativo) `server-26.4.jar` na porta `25555`
+    carregando o `AI World` persistente e `ViaProxy-3.5.0.jar` em `127.0.0.1:25554`;
   - Mantém EXATAMENTE 5 instâncias persistentes de `agent(...)` (1 por membro da Guilda:
     `Antigravity`, `Atlas`, `Flora`, `Orion` e `Iris`), reutilizando a mesma conversa
     por personagem via `await brain(prompt, schema)` — ZERO agentes descartáveis criados por turno!
@@ -290,20 +290,20 @@ if _is_port_open("127.0.0.1", COOP_PORT):
     props_txt = (coop_dir / "server.properties").read_text(encoding="utf-8")
     m_pw = re.search(r"rcon\.password=(.+)", props_txt)
     rcon_pw = m_pw.group(1).strip() if m_pw else ""
-    log(f"Reutilizando servidor Minecraft 26.3 já online em localhost:{COOP_PORT} (zero downtime!)")
+    log(f"Reutilizando servidor Minecraft 26.4 já online em localhost:{COOP_PORT} (zero downtime!)")
 else:
-    phase("Subindo servidor Minecraft 26.3 (AI World) + ViaProxy 3.4.14")
+    phase("Subindo servidor Minecraft 26.4 (AI World) + ViaProxy 3.5.0")
     ai_world_src = Path.home() / "Library" / "Application Support" / "minecraft" / "saves" / "AI World"
     world_dest = coop_dir / "world"
     if not world_dest.exists() and ai_world_src.exists():
         shutil.copytree(ai_world_src, world_dest)
-        log("AI World copiado para runs/coop_26_3/server/world (26.3 nativo)")
+        log("AI World copiado para runs/coop_26_3/server/world (26.4 nativo)")
     (world_dest / "session.lock").unlink(missing_ok=True)
 
     (coop_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
     rcon_pw = secrets.token_hex(8)
     props = {
-        "motd": "AI World 26.3 - Guilda (Antigravity, Atlas, Flora, Orion & Iris)",
+        "motd": "AI World 26.4 - Guilda (Antigravity, Atlas, Flora, Orion & Iris)",
         "server-port": str(COOP_PORT),
         "online-mode": "false",
         "enforce-secure-profile": "false",
@@ -327,10 +327,10 @@ else:
         encoding="utf-8",
     )
 
-    java25 = find_or_install_java(min_major=required_java_major("26.3"))
-    bundler_cache = root / "infra" / "server" / "bundler_cache_26_3"
+    java25 = find_or_install_java(min_major=required_java_major("26.4"))
+    bundler_cache = root / "infra" / "server" / "bundler_cache_26_4"
     bundler_cache.mkdir(parents=True, exist_ok=True)
-    srv_jar = ensure_minecraft_server_jar("26.3")
+    srv_jar = ensure_minecraft_server_jar("26.4")
 
     srv_log = coop_dir / "console.log"
     if srv_log.exists():
@@ -352,10 +352,10 @@ else:
         if srv_log.exists() and done_re.search(srv_log.read_text(errors="replace")):
             break
         await asyncio.sleep(0.3)
-    log(f"Servidor 26.3 pronto em {time.monotonic() - t_boot:.1f}s -> localhost:{COOP_PORT}")
+    log(f"Servidor 26.4 pronto em {time.monotonic() - t_boot:.1f}s -> localhost:{COOP_PORT}")
 
 if _is_port_open("127.0.0.1", VIAPROXY_PORT):
-    log(f"Reutilizando ViaProxy 3.4.14 já ativo em 127.0.0.1:{VIAPROXY_PORT}")
+    log(f"Reutilizando ViaProxy 3.5.0 já ativo em 127.0.0.1:{VIAPROXY_PORT}")
 else:
     vp_jar = ensure_viaproxy_jar()
     java_vp = find_or_install_java(min_major=21)
@@ -367,7 +367,7 @@ else:
         str(java_vp), "-Xms256M", "-Xmx1024M", "-jar", str(vp_jar), "cli",
         "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
         "--target-address", f"127.0.0.1:{COOP_PORT}",
-        "--target-version", "26.3",
+        "--target-version", '"26.4"',
         "--proxy-online-mode", "false",
         "--chat-signing", "false",
         cwd=str(coop_dir),
@@ -381,7 +381,7 @@ else:
         if vp_log.exists() and "Binding proxy server" in vp_log.read_text(errors="replace"):
             break
         await asyncio.sleep(0.3)
-    log(f"ViaProxy 3.4.14 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.3")
+    log(f"ViaProxy 3.5.0 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.4")
 
 if rcon_pw:
     import sys as _sys
@@ -446,7 +446,7 @@ env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
 env["MINDCRAFT_WORLD_ID"] = "coop_26_3"
 env["MINDCRAFT_TICK_END"] = "1"
 
-phase("Quinteto da Guilda conectado no AI World (26.3) — 5 agentes fixos (com hot-reload de main.js)")
+phase("Quinteto da Guilda conectado no AI World (26.4) — 5 agentes fixos (com hot-reload de main.js)")
 import signal
 
 reload_flag = root / "runs" / "coop_26_3" / "reload_bots.flag"

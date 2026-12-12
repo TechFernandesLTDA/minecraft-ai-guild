@@ -37,12 +37,12 @@ class PortalAndCrossPlatformTests(unittest.TestCase):
     def test_cross_platform_toolchain_helpers_and_tar(self) -> None:
         kwargs = popen_session_kwargs()
         self.assertIsInstance(kwargs, dict)
-        self.assertEqual(required_java_major("26.3"), 25)
+        self.assertEqual(required_java_major("26.4"), 25)
         self.assertEqual(required_java_major("1.21.4"), 21)
-        self.assertTrue(needs_viaproxy("26.3"))
+        self.assertTrue(needs_viaproxy("26.4"))
         self.assertFalse(needs_viaproxy("1.21.4"))
 
-        env = inspect_environment("26.3")
+        env = inspect_environment("26.4")
         self.assertIn(env["os"], ("Windows", "macOS", "Linux"))
         self.assertTrue(env["node_ready"])
 

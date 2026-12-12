@@ -318,7 +318,7 @@ def run_interactive_cli(session: GuildSessionManager) -> int:
     # 4. Jogador & Servidor
     print("\n[ETAPA 4/4] Seu Jogador & Servidor Minecraft:")
     cfg["player_name"] = _ask("Seu Nick no Minecraft (receberá OP automático)", cfg["player_name"])
-    cfg["mc_version"] = _ask("Versão do Minecraft (26.3 ou 1.21.4)", cfg["mc_version"])
+    cfg["mc_version"] = _ask("Versão do Minecraft (26.4, 26.3 ou 1.21.4)", cfg["mc_version"])
     cfg["server_port"] = int(_ask("Porta do servidor", str(cfg["server_port"])))
 
     saved = save_portal_config(cfg)
