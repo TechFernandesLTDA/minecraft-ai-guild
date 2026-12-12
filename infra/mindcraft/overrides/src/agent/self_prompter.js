@@ -22,8 +22,8 @@ export class SelfPrompter {
         this.idle_time = 0;
         this.paused_since = 0;
         this.user_explicit_stop = false;
-        // V4.1b: Pacing eficiente (3.5s..3.95s) — mantém fluidez natural e evita rajadas caras no OpenRouter!
-        this.cooldown = isAdaptiveMoveEnabled() ? (3500 + nameJitterMs(agent?.name || '')) : 2000;
+        // Rodada 2: Pacing inteligente (4.2s..4.65s normal, 7.5s em turnos sem comando)
+        this.cooldown = isAdaptiveMoveEnabled() ? (4200 + nameJitterMs(agent?.name || '')) : 2000;
     }
 
     start(prompt) {
@@ -113,7 +113,7 @@ export class SelfPrompter {
                         this.state = STOPPED;
                         break;
                     }
-                    await new Promise(r => setTimeout(r, isAdaptiveMoveEnabled() ? 6000 : 1200));
+                    await new Promise(r => setTimeout(r, isAdaptiveMoveEnabled() ? 7500 : 1200));
                 }
                 else {
                     no_command_count = 0;

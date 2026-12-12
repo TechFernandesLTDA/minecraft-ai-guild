@@ -326,15 +326,6 @@ export class AgentMind {
     formatMindHUD() {
         const v = this.state.vitals;
         const domLabel = DESIRE_LABELS[this.state.dominant_desire] || this.state.dominant_desire;
-        const lastThought = this.state.recent_thoughts.length > 0
-            ? this.state.recent_thoughts[this.state.recent_thoughts.length - 1].text.slice(0, 75)
-            : '';
-        const lastMilestone = this.state.milestones.length > 0
-            ? this.state.milestones[this.state.milestones.length - 1].text.slice(0, 65)
-            : 'Início';
-        return (
-            `\n[MENTE, VIDA & VONTADES — v2.0] Humor=${this.state.mood} | E=${Math.round(v.energy * 100)}% | Vontade=${domLabel} | Marco="${lastMilestone}"` +
-            (lastThought ? ` | Último="${lastThought}"` : '') + '\n'
-        );
+        return `\n[MENTE, VIDA & VONTADES — v2.0] ${this.state.mood} E=${Math.round(v.energy * 100)}% Vontade=${domLabel}`;
     }
 }

@@ -2,6 +2,84 @@ import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'fs';
 import settings from './settings.js';
 import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
 
+function compactTurnText(raw) {
+    if (typeof raw !== 'string') return '';
+    let s = raw
+        .replace(/You have reached at\s*-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?\.?/gi, '')
+        .replace(/Code execution finished successfully\.?/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    if (s.length > 190) {
+        s = s.slice(0, 180).trim() + '…';
+    }
+    return s;
+}
+
+export function compactMemoryLocally(prevMemory, turns) {
+    // Rodada 2 (Zero-LLM Local Memory Compactor): 0 tokens, 0 ms, US$ 0.00!
+    // Extrai fatos estruturados (pedidos humanos, comandos executados, resultados-chave e coords)
+    // mantendo a memória abaixo de 380 caracteres sem gastar 20% das chamadas OpenRouter!
+    const facts = [];
+    const seen = new Set();
+    const pushFact = (txt) => {
+        const clean = String(txt || '').replace(/\s+/g, ' ').trim();
+        if (!clean || clean.length < 4) return;
+        const key = clean.toLowerCase().slice(0, 48);
+        if (seen.has(key)) return;
+        seen.add(key);
+        facts.push(clean);
+    };
+
+    // 1) Preserva fatos recentes relevantes da memória anterior (máx 2 itens curtos)
+    const prevParts = String(prevMemory || '')
+        .split(/\s*\|\s*|\n+/)
+        .map((p) => p.trim())
+        .filter((p) => p.length >= 6);
+    for (const p of prevParts.slice(-2)) {
+        pushFact(p.slice(0, 110));
+    }
+
+    // 2) Extrai sinais úteis do bloco de turnos descartado
+    for (const t of (Array.isArray(turns) ? turns : [])) {
+        const txt = String(t?.content || '').replace(/\s+/g, ' ').trim();
+        if (!txt) continue;
+        if (/Renan_kakinho/i.test(txt)) {
+            pushFact(`Parceiro: ${txt.slice(0, 120)}`);
+            continue;
+        }
+        const cmdMatch = txt.match(/!([a-zA-Z0-9_]+)\(([^)]{0,70})\)/);
+        if (t?.role === 'assistant' && cmdMatch) {
+            pushFact(`Cmd: !${cmdMatch[1]}(${cmdMatch[2]})`);
+            continue;
+        }
+        if (/^system:/i.test(txt) || /Action output:/i.test(txt)) {
+            const cleaned = txt
+                .replace(/^system:\s*/i, '')
+                .replace(/Action output:\s*/i, '')
+                .replace(/You have reached at[^.]*\.?/gi, '')
+                .trim();
+            if (cleaned && !/^Pr[oó]ximo passo/i.test(cleaned)) {
+                pushFact(`Res: ${cleaned.slice(0, 95)}`);
+            }
+            continue;
+        }
+        if (t?.role === 'user' && !/^Pr[oó]ximo passo/i.test(txt)) {
+            pushFact(txt.slice(0, 100));
+        }
+    }
+
+    let merged = facts.slice(-5).join(' | ');
+    const MAX_LOCAL_MEM = 380;
+    if (merged.length > MAX_LOCAL_MEM) {
+        merged = merged.slice(merged.length - MAX_LOCAL_MEM);
+        const sepIdx = merged.indexOf(' | ');
+        if (sepIdx > 0 && sepIdx < 120) {
+            merged = merged.slice(sepIdx + 3);
+        }
+    }
+    return merged || String(prevMemory || '').slice(0, MAX_LOCAL_MEM);
+}
+
 export class History {
     constructor(agent) {
         this.agent = agent;
@@ -13,9 +91,9 @@ export class History {
 
         this.turns = [];
         this.memory = '';
-        // V4.1b: Janela otimizada para KV-cache (14 msgs, sumariza a cada 10 -> 2x menos chamadas extras de memória e mais prefix cache hits!)
-        this.max_messages = isAdaptiveMoveEnabled() ? 14 : settings.max_messages;
-        this.summary_chunk_size = isAdaptiveMoveEnabled() ? 10 : 5;
+        // Rodada 2: Janela enxuta (8 msgs, compactação local a cada 4) -> corta ~50% de histórico não-cacheado!
+        this.max_messages = isAdaptiveMoveEnabled() ? 8 : settings.max_messages;
+        this.summary_chunk_size = isAdaptiveMoveEnabled() ? 4 : 5;
     }
 
     getHistory() {
@@ -35,34 +113,10 @@ export class History {
             return;
         }
 
-        // Melhoria #9 (Project Sid / PIANO Resilient Bipartite Memory):
-        // - Preserva memória anterior caso a chamada de sumarização falhe/retorne vazio;
-        // - Orçamento expandido (1400 chars) cortado na última fronteira limpa de sentença
-        //   para nunca serrar coordenadas (x, y, z) ao meio.
-        const prevMemory = this.memory || '';
-        try {
-            const candidate = await this.agent.prompter.promptMemSaving(turns);
-            if (typeof candidate === 'string' && candidate.trim().length >= 12) {
-                this.memory = candidate.trim();
-            } else if (prevMemory) {
-                this.memory = prevMemory;
-            }
-        } catch (err) {
-            console.warn('[History] Falha ao sumarizar memória, preservando memória anterior:', err?.message || err);
-            this.memory = prevMemory;
-        }
-
-        const MAX_ADAPTIVE_MEM = 720;
-        if (this.memory.length > MAX_ADAPTIVE_MEM) {
-            let cut = this.memory.slice(0, MAX_ADAPTIVE_MEM);
-            const lastBoundary = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '), cut.lastIndexOf('\n'));
-            if (lastBoundary > MAX_ADAPTIVE_MEM * 0.65) {
-                cut = cut.slice(0, lastBoundary + 1);
-            }
-            this.memory = cut;
-        }
-
-        console.log("Memory updated to: ", this.memory);
+        // Rodada 2 (Zero-LLM Local Rolling Memory): elimina 100% das chamadas extras `kind=memory`
+        // (que custavam $0.000121 cada com 0% KV-cache!) mantendo memória estruturada em 0 ms.
+        this.memory = compactMemoryLocally(this.memory, turns);
+        console.log("Memory compacted locally (0 tokens):", this.memory);
     }
 
     async appendFullHistory(to_store) {
@@ -90,9 +144,8 @@ export class History {
             role = 'user';
             content = `${name}: ${content}`;
         }
-        if (isAdaptiveMoveEnabled() && typeof content === 'string' && content.length > 360) {
-            // V4.1: Compacta saídas longas (ex.: dump de 30 itens de baú) antes de armazenar no histórico!
-            content = content.slice(0, 340).replace(/\s+/g, ' ').trim() + ' ...[compactado]';
+        if (isAdaptiveMoveEnabled() && typeof content === 'string') {
+            content = compactTurnText(content);
         }
         this.turns.push({ role, content });
 
@@ -133,6 +186,16 @@ export class History {
             const data = JSON.parse(readFileSync(this.memory_fp, 'utf8'));
             this.memory = data.memory || '';
             this.turns = data.turns || [];
+            if (isAdaptiveMoveEnabled()) {
+                if (this.turns.length > this.max_messages - 2) {
+                    const overflow = this.turns.splice(0, this.turns.length - (this.max_messages - 2));
+                    this.memory = compactMemoryLocally(this.memory, overflow);
+                }
+                this.turns = this.turns.map((t) => ({ ...t, content: compactTurnText(t?.content || '') }));
+                if (this.memory.length > 380) {
+                    this.memory = compactMemoryLocally(this.memory, []);
+                }
+            }
             console.log('Loaded memory:', this.memory);
             return data;
         } catch (error) {

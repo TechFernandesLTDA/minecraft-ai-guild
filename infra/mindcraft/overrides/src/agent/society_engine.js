@@ -386,20 +386,20 @@ export class SocietyEngine {
             const lib = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Biblioteca'));
             const mkt = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Mercado'));
             const lines = [];
-            lines.push(`• 🏛️ RAIO-X 3D REAL AO VIVO: Cidade=${raw.avg_city_score}/10 | Buracos Entorno Sítio=${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} | Acácia Ilegal=${d.acacia_box_in_sitio ?? 0} | Folhas Flutuantes=${d.floating_leaves_samples ?? 0}`);
+            lines.push(`RAIO-X: Cidade=${raw.avg_city_score}/10 Buracos=${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} Acacia=${d.acacia_box_in_sitio ?? 0} Folhas=${d.floating_leaves_samples ?? 0}`);
             if (myHouse) {
-                lines.push(`• 🏠 SUA CASA (${myHouse.name}): Nota=${myHouse.score}/10 | Pendências: ${(myHouse.issues || []).slice(0, 4).join('; ') || 'concluída!'} -> Use !prepareBuildMaterials("house") ANTES de !buildVillageHouse(...)`);
+                lines.push(`CASA(${myHouse.score}/10): ${(myHouse.issues || []).slice(0, 3).join('; ') || 'ok'}`);
             }
             if (this.name === 'Antigravity' && plaza) {
-                lines.push(`• 🌳 PRAÇA CENTRAL: Nota=${plaza.score}/10 (${(plaza.issues || []).slice(0, 4).join('; ')}) -> !prepareBuildMaterials("plaza") + !buildCivicSpace("plaza", 42, 64, 216)`);
+                lines.push(`PRAÇA(${plaza.score}/10): ${(plaza.issues || []).slice(0, 3).join('; ')}`);
             } else if (this.name === 'Atlas' && ravine) {
-                lines.push(`• 🌀 ESCADARIA CIRCULAR DA RAVINA NORTE (6, 64->8, 185): Nota=${ravine.score}/10 (${(ravine.issues || []).slice(0, 3).join('; ')}) -> !prepareBuildMaterials("ravine_stairs") + !buildRavineSpiralStaircase(6, 64, 185, 8)`);
+                lines.push(`RAVINA(${ravine.score}/10): ${(ravine.issues || []).slice(0, 2).join('; ')}`);
             } else if (this.name === 'Flora' && plaza) {
-                lines.push(`• 🌸 JARDIM & FONTE DA PRAÇA: Nota=${plaza.score}/10 (${(plaza.issues || []).slice(0, 4).join('; ')}) -> !prepareBuildMaterials("plaza") + !buildCivicSpace("plaza", 42, 64, 216)`);
+                lines.push(`PRAÇA(${plaza.score}/10): ${(plaza.issues || []).slice(0, 3).join('; ')}`);
             } else if (this.name === 'Orion') {
-                lines.push(`• 🛠️ CURA DO ENTORNO DO SÍTIO GRANDE: ${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} buracos + ${d.acacia_box_in_sitio ?? 0} acácia -> !prepareBuildMaterials("heal_terrain") + !healSitioPerimeter()`);
+                lines.push(`CURA: ${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} buracos, ${d.acacia_box_in_sitio ?? 0} acácia`);
             } else if (this.name === 'Iris' && lib) {
-                lines.push(`• 📚 BIBLIOTECA & MERCADO: Lib=${lib.score}/10 (${(lib.issues || []).slice(0, 3).join('; ')}) | Merc=${mkt?.score ?? '?'}/10 -> !prepareBuildMaterials("library") + !buildCivicSpace("library", 42, 64, 196)`);
+                lines.push(`LIB(${lib.score}/10): ${(lib.issues || []).slice(0, 2).join('; ')} | MERC(${mkt?.score ?? '?'}/10)`);
             }
             this._archCache = lines;
             return lines;
@@ -413,18 +413,18 @@ export class SocietyEngine {
         const l = s.ledger || {};
         const zone = pos ? getZoneAt(pos.x, pos.z) : { label: 'Sítio Grande', protected: false };
         const daySeed = Math.max(0, Number(s.day || 0));
-        const cmdt = TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length];
+        const cmdt = String(TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length] || '').slice(0, 72);
         const lines = [
-            `\n[SOCIEDADE AUTÔNOMA v4.1] ${s.era_name}(${s.era_progress_pct}%) | Zona=${zone.label} | Estoque: Comida=${l.total_cooked_food || 0}, Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)}, Carvão=${l.total_coal || 0}, Toras=${l.total_logs || 0}`,
-            `• Voz do Alto (livre-arbítrio): ${cmdt}`,
+            `\n[SOCIEDADE AUTÔNOMA v4.2] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0} Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0}`,
+            `• Voz (livre-arbítrio): ${cmdt}`,
         ];
         const archBrief = this._readLiveArchitectBrief();
         if (archBrief && archBrief.length > 0) {
             lines.push(...archBrief);
         }
         if (s.emergencies && s.emergencies.length > 0) {
-            lines.push(`• EMERGÊNCIA: ${s.emergencies.join(' | ')}`);
+            lines.push(`EMERGÊNCIA: ${s.emergencies.join(' | ')}`);
         }
-        return lines.join('\n') + '\n';
+        return lines.join('\n');
     }
 }

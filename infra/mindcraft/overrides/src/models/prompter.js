@@ -59,6 +59,9 @@ export class Prompter {
 
         let chat_model_profile = selectAPI(this.profile.model);
         this.chat_model = createModel(chat_model_profile);
+        if (this.profile.dual_flash_model && typeof this.chat_model?.setDualFlashModel === 'function') {
+            this.chat_model.setDualFlashModel(this.profile.dual_flash_model);
+        }
 
         if (this.profile.code_model) {
             let code_model_profile = selectAPI(this.profile.code_model);
@@ -145,7 +148,7 @@ export class Prompter {
                 const bot = this.agent.bot;
                 const p = bot.entity.position;
                 const tod = bot.time?.timeOfDay ?? 0;
-                const phase = tod < 6000 ? 'Manhã' : tod < 12000 ? 'Tarde' : 'Noite';
+                const phase = tod < 6000 ? 'Manhã(dia)' : tod < 12542 ? 'Tarde(dia-proibido dormir)' : 'Noite(dormir!)';
                 const wx = bot.thunderState > 0 ? 'Tempestade' : bot.rainState > 0 ? 'Chuva' : 'Limpo';
                 stats = `POS=(${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}) HP=${Math.round(bot.health)}/20 Food=${Math.round(bot.food)}/20 t=${tod}(${phase}) Clima=${wx}`;
                 try {

@@ -58,10 +58,79 @@ function isStopUnsupportedError(err) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export function classifyDualFlashRoute(turns, dynamicTail = '', turnCounter = 0, agentName = '') {
+    // Rodada 3 (Dual-Flash Adaptive Router): decide em 0ms entre Fast-Flash (Qwen 3.7 Flash, saída 2x mais barata)
+    // e DeepSeek V4.1 Flash (raciocínio espacial/social/recuperação de erro).
+    const recentText = (Array.isArray(turns) ? turns.slice(-2) : [])
+        .map((t) => String(t?.content || ''))
+        .join('\n');
+    const tail = String(dynamicTail || '');
+
+    // 1) Conversa direta com o parceiro humano -> DeepSeek (maior fluência e contexto social)
+    if (/Renan_kakinho/i.test(recentText)) {
+        return { useFast: false, reason: 'human_chat', route: 'deepseek_complex' };
+    }
+    // 2) Recuperação de falha/timeout/bloqueio -> DeepSeek (diagnóstico e desvio tático)
+    if (/(Action interrupted\/failed|WatchdogTimeout|Could not|BLOQUEADO|No path|Erro ao|falhou|stuck)/i.test(recentText)) {
+        return { useFast: false, reason: 'error_recovery', route: 'deepseek_complex' };
+    }
+    // 3) Combate local ou emergência PESSOAL (hostis próximos, HP próprio <= 10 ou emergência citando o agente) -> DeepSeek
+    const ownHpMatch = tail.match(/\bHP=(\d+)\/20/);
+    const ownLowHp = ownHpMatch ? Number(ownHpMatch[1]) <= 10 : false;
+    const ownEmerg = agentName
+        ? new RegExp(`EMERGÊNCIA:[^\\n]*${agentName}`, 'i').test(tail)
+        : /EMERGÊNCIA:/i.test(tail);
+    if (/Hostiles=(?!none\b)/i.test(tail) || ownLowHp || ownEmerg) {
+        return { useFast: false, reason: 'emergency', route: 'deepseek_complex' };
+    }
+    // 4) Checkpoint estratégico periódico (a cada 5 turnos) -> DeepSeek
+    if (turnCounter > 0 && turnCounter % 5 === 0) {
+        return { useFast: false, reason: 'periodic_checkpoint', route: 'deepseek_complex' };
+    }
+    // 5) Turno rotineiro (logística de baús, fundição, preparo de materiais, passo incremental de obra, dormir) -> Dual-Flash rápido (ex: Solar Mini 4.5)
+    return { useFast: true, reason: 'routine_fast', route: 'dual_flash_fast' };
+}
+
+function buildProviderRouting(modelId, relaxed = false) {
+    const id = String(modelId || '').toLowerCase();
+    if (id.includes('deepseek-v4.1-flash')) {
+        if (relaxed) {
+            return { sort: 'price', allow_fallbacks: true };
+        }
+        return {
+            order: ['Sail Research', 'Ambient', 'Cohere', 'Tenstorrent', 'DeepInfra', 'Relace'],
+            allow_fallbacks: true,
+            max_price: { prompt: 0.12, completion: 0.35 },
+        };
+    }
+    return {
+        sort: 'price',
+        allow_fallbacks: true,
+    };
+}
+
+function supportsDisableReasoning(modelId) {
+    const id = String(modelId || '').toLowerCase();
+    return (
+        id.includes('deepseek-v4.1-flash') ||
+        id.includes('solar-mini') ||
+        id.includes('qwen3.7-flash') ||
+        id.includes('qwen3.6-flash') ||
+        id.includes('qwen4')
+    );
+}
+
+function supportsStopSequence(modelId) {
+    const id = String(modelId || '').toLowerCase();
+    return !id.includes('solar-mini') && !id.includes('qwen3.7-flash') && !id.includes('nemotron-3.5-lightning');
+}
+
 export class OpenRouter {
     static prefix = 'openrouter';
     constructor(model_name, url) {
         this.model_name = model_name;
+        this.dualFlashModel = null;
+        this._turnCounter = 0;
 
         const baseURL = url || process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1';
         const config = { baseURL };
@@ -137,6 +206,7 @@ export class OpenRouter {
 
         const clonedTurns = Array.isArray(turns) ? turns.map((t) => ({ ...t })) : [];
         if (dynamicTail) {
+            dynamicTail = dynamicTail.replace(/\n{2,}/g, '\n').trim();
             if (clonedTurns.length > 0 && clonedTurns[clonedTurns.length - 1].role === 'user') {
                 clonedTurns[clonedTurns.length - 1].content = `${dynamicTail}\n\n${clonedTurns[clonedTurns.length - 1].content}`;
             } else {
@@ -149,54 +219,92 @@ export class OpenRouter {
             ? [{ role: 'system', content: staticSystem }, ...formattedTurns]
             : strictFormat([{ role: 'system', content: staticSystem }, ...clonedTurns]);
 
-        // V4.1 Economia extrema: limita `max_tokens` ao necessário (~320 turnos normais / ~260 memória)
-        // evitando reserva excessiva de crédito no OpenRouter e respostas prolixas.
-        const defaultMax = adaptiveMode ? (isMemoryPrompt ? 260 : 320) : 16384;
+        // Rodada 2 Economia extrema: média real de saída é ~38 tokens -> `max_tokens = 160` dá 4x de folga
+        // sem verbosidade e reduz reserva de crédito no OpenRouter.
+        const defaultMax = adaptiveMode ? (isMemoryPrompt ? 180 : 160) : 16384;
         const maxTokens = Number(process.env.OPENROUTER_MAX_TOKENS || defaultMax);
         const primaryModel = this.model_name || process.env.OPENROUTER_DEFAULT_MODEL || 'nvidia/nemotron-3.5-lightning:free';
         const fallbackModel = (process.env.OPENROUTER_FALLBACK_MODEL || '').trim();
+        const isOpenRouterHost = String(this.baseURL || '').includes('openrouter.ai');
 
-        const pack = {
-            model: primaryModel,
-            messages,
-            max_tokens: maxTokens,
+        // Rodada 3 (Dual-Flash Híbrido em especialista): ex. Iris combina Qwen 3.7 Flash (rotina) + DeepSeek V4.1 Flash (complexo/erro/humano)
+        let selectedModel = primaryModel;
+        let routeTag = primaryModel.toLowerCase().includes('deepseek') ? 'deepseek_shared' : 'primary';
+        let dualDecision = null;
+        if (adaptiveMode && !isMemoryPrompt && this.dualFlashModel && isOpenRouterHost) {
+            this._turnCounter += 1;
+            dualDecision = classifyDualFlashRoute(turns, dynamicTail, this._turnCounter, this.agentName || '');
+            if (dualDecision.useFast) {
+                selectedModel = this.dualFlashModel;
+                routeTag = dualDecision.route;
+            } else {
+                selectedModel = primaryModel;
+                routeTag = dualDecision.route;
+            }
+        }
+
+        const buildPack = (modelId, relaxed = false) => {
+            const p = {
+                model: modelId,
+                messages,
+                max_tokens: maxTokens,
+            };
+            if (isOpenRouterHost) {
+                p.usage = { include: true };
+                if (adaptiveMode) {
+                    p.provider = buildProviderRouting(modelId, relaxed);
+                }
+            }
+            if (adaptiveMode && supportsDisableReasoning(modelId)) {
+                p.reasoning = { enabled: false };
+            }
+            if (stop_seq && supportsStopSequence(modelId)) {
+                p.stop = stop_seq;
+            }
+            return p;
         };
-        if (String(this.baseURL || '').includes('openrouter.ai')) {
-            pack.usage = { include: true };
-        }
-        if (adaptiveMode && primaryModel.toLowerCase().includes('deepseek-v4.1-flash')) {
-            pack.reasoning = { enabled: false };
-        }
-        if (stop_seq) {
-            pack.stop = stop_seq;
-        }
+
+        const pack = buildPack(selectedModel, false);
 
         let res = null;
         const started = Date.now();
-        let activeModel = primaryModel;
+        let activeModel = selectedModel;
         try {
-            console.log(`Awaiting openrouter api response (${activeModel})...`);
+            console.log(`Awaiting openrouter api response (${activeModel} [${routeTag}])...`);
             let completion;
             try {
                 completion = await this._callModelWithRetry(pack, adaptiveMode ? 4 : 2);
             } catch (primaryErr) {
-                if (
-                    adaptiveMode &&
-                    fallbackModel &&
-                    fallbackModel !== primaryModel &&
-                    (isRetryableStatus(primaryErr) || [400, 404].includes(Number(primaryErr?.status || 0)))
-                ) {
-                    console.warn(`[OpenRouter/API] Primary model ${primaryModel} unavailable (${primaryErr?.status || primaryErr?.message}); trying fallback ${fallbackModel}...`);
+                // Se `max_price` não achar provedor momentaneamente, tenta sem teto antes do fallback de modelo
+                if (pack.provider?.max_price && [400, 404, 429, 502, 503].includes(Number(primaryErr?.status || 0))) {
+                    const relaxedPack = buildPack(selectedModel, true);
+                    try {
+                        completion = await this._callModelWithRetry(relaxedPack, 2);
+                    } catch (relaxedErr) {
+                        primaryErr = relaxedErr;
+                    }
+                }
+                // Se fast-flash (Qwen) falhar, escala imediatamente para o primaryModel (DeepSeek)
+                if (!completion && dualDecision?.useFast && selectedModel !== primaryModel) {
+                    console.warn(`[OpenRouter/DualFlash] Fast model ${selectedModel} failed (${primaryErr?.status || primaryErr?.message}); escalating to ${primaryModel}...`);
+                    activeModel = primaryModel;
+                    routeTag = 'deepseek_recovery';
+                    completion = await this._callModelWithRetry(buildPack(primaryModel, false), 2);
+                }
+                if (!completion && adaptiveMode && fallbackModel && fallbackModel !== activeModel &&
+                    (isRetryableStatus(primaryErr) || [400, 404].includes(Number(primaryErr?.status || 0)))) {
+                    console.warn(`[OpenRouter/API] Model ${activeModel} unavailable (${primaryErr?.status || primaryErr?.message}); trying fallback ${fallbackModel}...`);
                     activeModel = fallbackModel;
-                    completion = await this._callModelWithRetry({ ...pack, model: fallbackModel }, 2);
-                } else {
+                    routeTag = 'fallback';
+                    completion = await this._callModelWithRetry(buildPack(fallbackModel, true), 2);
+                } else if (!completion) {
                     throw primaryErr;
                 }
             }
 
             if (!completion?.choices?.[0]) {
                 console.error('No completion or choices returned:', completion);
-                logUsage({ ts: started, agent: this.agentName || null, model: activeModel, error: 'no_choices' });
+                logUsage({ ts: started, agent: this.agentName || null, model: activeModel, route: routeTag, error: 'no_choices' });
                 return 'No response received.';
             }
             const choice = completion.choices[0];
@@ -211,8 +319,10 @@ export class OpenRouter {
                 ts: started,
                 agent: this.agentName || null,
                 kind: isMemoryPrompt ? 'memory' : 'turn',
+                route: routeTag,
                 elapsed_ms: Date.now() - started,
                 model: activeModel,
+                provider: completion.provider ?? null,
                 prompt_tokens: usage.prompt_tokens ?? null,
                 cached_tokens: cachedTokens,
                 completion_tokens: usage.completion_tokens ?? null,
@@ -239,6 +349,7 @@ export class OpenRouter {
             logUsage({
                 ts: Date.now(),
                 agent: this.agentName || null,
+                route: routeTag,
                 model: activeModel,
                 status: err?.status ?? err?.code ?? null,
                 error: String(err && err.message ? err.message : err).slice(0, 300),
@@ -246,6 +357,11 @@ export class OpenRouter {
             res = 'My brain disconnected, try again.';
         }
         return res;
+    }
+
+    setDualFlashModel(modelName) {
+        const clean = String(modelName || '').replace(/^openrouter\//i, '').trim();
+        this.dualFlashModel = clean || null;
     }
 
     async sendVisionRequest(messages, systemMessage, imageBuffer) {

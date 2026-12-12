@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { sanitizeLocalModelResponse, computeDeterministicEmbedding } from '../mindcraft/src/models/ollama.js';
+import { classifyDualFlashRoute } from '../mindcraft/src/models/openrouter.js';
+import { compactMemoryLocally } from '../mindcraft/src/agent/history.js';
 import { AgentMind, classifyThought } from '../mindcraft/src/agent/agent_mind.js';
 import { SocietyEngine, TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES, getZoneAt, isProtectedZone } from '../mindcraft/src/agent/society_engine.js';
 
@@ -97,6 +99,48 @@ try {
     const socHud = soc.formatSocietyHUD({ x: -5, z: 222 }, 0.3);
     assert.ok(socHud.includes('[SOCIEDADE AUTÔNOMA'));
     assert.ok(socHud.includes('livre-arbítrio'));
+
+    // 5. Test V4.2 OpenRouter Optimization Rounds (Zero-LLM local memory + Dual-Flash routing)
+    const compacted = compactMemoryLocally('Fato antigo relevante', [
+        { role: 'user', content: 'Renan_kakinho: deixe a biblioteca iluminada com lanternas' },
+        { role: 'assistant', content: 'Vou instalar lanternas agora! !buildCivicSpace("library", 42, 64, 196)' },
+        { role: 'system', content: 'Action output: Placed lantern at (42, 66, 196).' },
+    ]);
+    assert.ok(compacted.includes('Renan_kakinho'), 'Zero-LLM compactor must keep human requests');
+    assert.ok(compacted.includes('!buildCivicSpace'), 'Zero-LLM compactor must keep recent commands');
+    assert.ok(compacted.length <= 380, 'Zero-LLM compactor must stay within 380 chars');
+
+    const rRoutine = classifyDualFlashRoute(
+        [{ role: 'system', content: 'Action output: Placed oak_planks at (58, 65, 228).' }],
+        'TACTICAL HUD: DAY | Hostiles=none',
+        2,
+    );
+    assert.equal(rRoutine.useFast, true);
+    assert.equal(rRoutine.route, 'dual_flash_fast');
+
+    const rHuman = classifyDualFlashRoute(
+        [{ role: 'user', content: 'Renan_kakinho: Iris, como está a biblioteca?' }],
+        'TACTICAL HUD: DAY | Hostiles=none',
+        2,
+    );
+    assert.equal(rHuman.useFast, false);
+    assert.equal(rHuman.reason, 'human_chat');
+
+    const rErr = classifyDualFlashRoute(
+        [{ role: 'system', content: 'Action output: Action interrupted/failed: WatchdogTimeout' }],
+        'TACTICAL HUD: DAY | Hostiles=none',
+        3,
+    );
+    assert.equal(rErr.useFast, false);
+    assert.equal(rErr.reason, 'error_recovery');
+
+    const rCheck = classifyDualFlashRoute(
+        [{ role: 'system', content: 'Action output: ok' }],
+        'TACTICAL HUD: DAY | Hostiles=none',
+        5,
+    );
+    assert.equal(rCheck.useFast, false);
+    assert.equal(rCheck.reason, 'periodic_checkpoint');
 
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {

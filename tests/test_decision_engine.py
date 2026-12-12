@@ -355,10 +355,11 @@ class DecisionEngineTests(unittest.TestCase):
             const fakeCraftPost = eng.recordPostAction('!craftRecipe', ['bucket', 1], 'Action output:\\nCrafted bucket.', 100, preSnap);
             const depsChestHint = eng.explainFailureAndPrescribe('!craftRecipe', ['acacia_planks', 8], 'Failed to craft acacia_planks');
 
-            // 6. History resiliente (1400 chars adaptativo, cortado sem amnésia caso summarizer falhe)
+            // 6. History Zero-LLM v4.2 (compactação local em 0 tokens/0ms preservando mensagens de parceiros, sem chamar LLM!)
+            let llmMemCalls = 0;
             const fakeAgent = {{
                 name: 'HistTest',
-                prompter: {{ promptMemSaving: async () => ('Frase um completa. '.repeat(120)) }},
+                prompter: {{ promptMemSaving: async () => {{ llmMemCalls++; return ('Frase um completa. '.repeat(120)); }} }},
                 npc: {{ data: {{}} }},
             }};
             const hist = new History(fakeAgent);
@@ -377,6 +378,8 @@ class DecisionEngineTests(unittest.TestCase):
                 fakeCraftFailed: fakeCraftPost.failed,
                 depsMentionsChest: depsChestHint.includes('AVAILABLE_IN_CHEST'),
                 memoryLen: hist.memory.length,
+                llmMemCalls,
+                memoryHasRenan: hist.memory.includes('Renan: msg'),
             }}));
             """
             out = subprocess.check_output(
@@ -397,8 +400,10 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertTrue(res["ababBlocked"])
         self.assertTrue(res["fakeCraftFailed"])
         self.assertTrue(res["depsMentionsChest"])
-        self.assertGreater(res["memoryLen"], 500)
-        self.assertLessEqual(res["memoryLen"], 1405)
+        self.assertEqual(res["llmMemCalls"], 0)
+        self.assertTrue(res["memoryHasRenan"])
+        self.assertGreater(res["memoryLen"], 15)
+        self.assertLessEqual(res["memoryLen"], 380)
 
     def test_cooperative_guild_board_syncs_allies_chests_hotspots_and_radio(self) -> None:
         for prof_name in ("antigravity.json", "atlas.json", "flora.json", "orion.json", "iris.json"):

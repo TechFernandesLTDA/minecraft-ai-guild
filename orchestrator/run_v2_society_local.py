@@ -219,7 +219,7 @@ def _spawn_mindcraft() -> subprocess.Popen:
         env["OPENROUTER_API_KEY"] = or_key
     env["OPENROUTER_BASE_URL"] = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
     env["OPENROUTER_DEFAULT_MODEL"] = "deepseek/deepseek-v4.1-flash-1017"
-    env["OPENROUTER_FALLBACK_MODEL"] = "deepseek/deepseek-v4.1-flash"
+    env["OPENROUTER_FALLBACK_MODEL"] = "upstage/solar-mini-4-5"
     env["USAGE_LOG"] = str(LIVE_DIR / "openrouter_usage.jsonl")
     env["OLLAMA_HOST"] = "http://127.0.0.1:11434"
     env["OLLAMA_MODEL"] = "gemma4:12b"
