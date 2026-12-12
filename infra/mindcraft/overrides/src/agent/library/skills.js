@@ -7518,20 +7518,52 @@ function _isMainHouseProtected(x, z) {
 async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'bottom') {
     if (!blockName) return false;
     if (_isMainHouseProtected(x, z) && y >= 64) return false;
-    const cur = bot.blockAt(new Vec3(x, y, z));
-    if (cur && cur.name !== 'air' && cur.name !== 'cave_air' && cur.name !== 'short_grass' && cur.name !== 'tall_grass') {
-        return false;
+    const target = new Vec3(x, y, z);
+    const cur = bot.blockAt(target);
+    if (cur && cur.name !== 'air' && cur.name !== 'cave_air') {
+        if (['short_grass', 'tall_grass', 'dandelion', 'poppy', 'fern', 'dead_bush', 'snow'].includes(cur.name)) {
+            try { await bot.dig(cur, true); } catch {}
+        } else {
+            return false;
+        }
     }
     try {
-        const target = new Vec3(x, y, z);
         const navY = standY !== null ? standY : y;
         if (bot.entity.position.distanceTo(target) > 4.4) {
             await goToPosition(bot, x, navY, z, 3);
         }
-        return await placeBlock(bot, blockName, x, y, z, placeOn, true);
+        const ok = await placeBlock(bot, blockName, x, y, z, placeOn, true);
+        if (ok) return true;
+        // V2.5: Multi-face fallback (se 'bottom' falhar por vão abaixo, tenta ancoragem lateral 'side')
+        if (placeOn === 'bottom') {
+            return await placeBlock(bot, blockName, x, y, z, 'side', true);
+        }
+        return false;
     } catch {
         return false;
     }
+}
+
+/**
+ * V2.5: Detecta a altura real predominante do solo sólido no lote (evita casas flutuando 1 bloco acima de Y=63!).
+ */
+function _detectLotGroundY(bot, ox, oz, fallbackY = 64) {
+    const samples = [];
+    for (let dx = 0; dx <= 6; dx += 2) {
+        for (let dz = 0; dz <= 6; dz += 2) {
+            for (let y = fallbackY + 2; y >= fallbackY - 4; y--) {
+                const b = bot.blockAt(new Vec3(ox + dx, y, oz + dz));
+                if (b && b.boundingBox === 'block' && !b.name.includes('leaves')) {
+                    samples.push(y + 1);
+                    break;
+                }
+            }
+        }
+    }
+    if (samples.length === 0) return fallbackY;
+    samples.sort((a, b) => a - b);
+    const med = samples[Math.floor(samples.length / 2)];
+    return Math.abs(med - fallbackY) <= 2 ? med : fallbackY;
 }
 
 /**
@@ -7606,8 +7638,8 @@ async function _ensurePlanksFromLogs(bot) {
  */
 export async function buildVillageHouse(bot, originX, originY, originZ, ownerName = '') {
     const ox = Math.floor(Number(originX));
-    const oy = Math.floor(Number(originY));
     const oz = Math.floor(Number(originZ));
+    const oy = _detectLotGroundY(bot, ox, oz, Math.floor(Number(originY)));
     if (_isMainHouseProtected(ox, oz)) {
         log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 54,64,212).`);
         return false;
