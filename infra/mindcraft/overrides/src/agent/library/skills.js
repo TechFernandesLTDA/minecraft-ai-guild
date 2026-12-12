@@ -7515,7 +7515,7 @@ function _isMainHouseProtected(x, z) {
     return x >= -24 && x <= 26 && z >= 196 && z <= 238;
 }
 
-async function _safePlaceAt(bot, blockName, x, y, z) {
+async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'bottom') {
     if (!blockName) return false;
     if (_isMainHouseProtected(x, z) && y >= 64) return false;
     const cur = bot.blockAt(new Vec3(x, y, z));
@@ -7523,13 +7523,38 @@ async function _safePlaceAt(bot, blockName, x, y, z) {
         return false;
     }
     try {
-        if (bot.entity.position.distanceTo(new Vec3(x, y, z)) > 4.2) {
-            await goToPosition(bot, x, y, z, 3);
+        const target = new Vec3(x, y, z);
+        const navY = standY !== null ? standY : y;
+        if (bot.entity.position.distanceTo(target) > 4.4) {
+            await goToPosition(bot, x, navY, z, 3);
         }
-        return await placeBlock(bot, blockName, x, y, z, 'bottom', true);
+        return await placeBlock(bot, blockName, x, y, z, placeOn, true);
     } catch {
         return false;
     }
+}
+
+/**
+ * V2.4: Auto-crafta mobília essencial de casa (crafting_table, chest, porta) no canteiro
+ * usando as tábuas que o agente já carrega — elimina casas sem porta/baú/bancada!
+ */
+async function _autoCraftHouseKit(bot) {
+    const items = bot.inventory?.items?.() || [];
+    const has = (pred) => items.some((it) => pred(it.name) && it.count > 0);
+    const plankItem = items.find((it) => it.name.endsWith('_planks') && it.count >= 8);
+    if (!plankItem) return;
+    const woodPrefix = plankItem.name.replace(/_planks$/, '');
+    try {
+        if (!has((n) => n === 'crafting_table')) {
+            await craftRecipe(bot, 'crafting_table', 1);
+        }
+        if (!has((n) => n === 'chest')) {
+            await craftRecipe(bot, 'chest', 1);
+        }
+        if (!has((n) => n.endsWith('_door'))) {
+            await craftRecipe(bot, `${woodPrefix}_door`, 1);
+        }
+    } catch {}
 }
 
 /**
@@ -7635,28 +7660,24 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         }
     }
 
-    // 2. Telhado inclinado em duas águas (oy+3 e oy+4 recuado — estilo Vila do Minecraft, NUNCA cubo reto!)
+    // 2. Telhado inclinado em duas águas (ancoragem lateral + posição no chão oy para não falhar pathfinder no ar!)
     if (placed < MAX_PER_TURN && plank) {
         for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
             for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
                 if (dx === 0 || dx === 6 || dz === 0 || dz === 6) {
-                    if (await _safePlaceAt(bot, plank, ox + dx, oy + 3, oz + dz)) placed++;
+                    if (await _safePlaceAt(bot, plank, ox + dx, oy + 3, oz + dz, oy, 'bottom')) placed++;
                 }
             }
         }
         for (let dx = 1; dx <= 5 && placed < MAX_PER_TURN; dx++) {
             for (let dz = 1; dz <= 5 && placed < MAX_PER_TURN; dz++) {
-                if (await _safePlaceAt(bot, plank, ox + dx, oy + 4, oz + dz)) placed++;
-            }
-        }
-        for (let dx = 2; dx <= 4 && placed < MAX_PER_TURN; dx++) {
-            for (let dz = 2; dz <= 4 && placed < MAX_PER_TURN; dz++) {
-                if (await _safePlaceAt(bot, stone || plank, ox + dx, oy + 5, oz + dz)) placed++;
+                if (await _safePlaceAt(bot, plank, ox + dx, oy + 4, oz + dz, oy, 'side')) placed++;
             }
         }
     }
 
-    // 3. Mobília interna essencial (crafting_table, chest, bed, torch, door)
+    // 3. Auto-craft & instalação de mobília interna essencial (crafting_table, chest, door, bed, torch)
+    await _autoCraftHouseKit(bot);
     const furniture = [
         { item: _pickInventoryBlock(bot, ['crafting_table']), pos: [ox + 1, oy, oz + 5] },
         { item: _pickInventoryBlock(bot, ['chest']), pos: [ox + 2, oy, oz + 5] },
