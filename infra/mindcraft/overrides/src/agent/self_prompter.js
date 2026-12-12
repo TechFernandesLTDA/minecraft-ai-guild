@@ -22,8 +22,8 @@ export class SelfPrompter {
         this.idle_time = 0;
         this.paused_since = 0;
         this.user_explicit_stop = false;
-        // Em modo adaptativo: cooldown ultra-responsivo (350..800ms) para zero ociosidade entre ações!
-        this.cooldown = isAdaptiveMoveEnabled() ? (350 + nameJitterMs(agent?.name || '')) : 2000;
+        // V4.1b: Pacing eficiente (3.5s..3.95s) — mantém fluidez natural e evita rajadas caras no OpenRouter!
+        this.cooldown = isAdaptiveMoveEnabled() ? (3500 + nameJitterMs(agent?.name || '')) : 2000;
     }
 
     start(prompt) {
@@ -90,9 +90,11 @@ export class SelfPrompter {
                 const inboxNote = isAdaptiveMoveEnabled() && this.agent?.drainGuildInbox
                     ? this.agent.drainGuildInbox()
                     : '';
-                const msg = inboxNote
-                    ? `${inboxNote}\nYou are thinking autonomously with your own brain and goal: '${this.prompt}'. Respond to your teammates if needed AND execute your next !commandName:`
-                    : `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`;
+                const msg = isAdaptiveMoveEnabled()
+                    ? (inboxNote ? `${inboxNote}\nPróximo passo (!comando):` : 'Próximo passo (!comando):')
+                    : (inboxNote
+                        ? `${inboxNote}\nYou are thinking autonomously with your own brain and goal: '${this.prompt}'. Respond to your teammates if needed AND execute your next !commandName:`
+                        : `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`);
 
                 let used_command = await this.agent.handleMessage('system', msg, -1);
                 if (!used_command) {
@@ -111,7 +113,7 @@ export class SelfPrompter {
                         this.state = STOPPED;
                         break;
                     }
-                    await new Promise(r => setTimeout(r, 1200));
+                    await new Promise(r => setTimeout(r, isAdaptiveMoveEnabled() ? 6000 : 1200));
                 }
                 else {
                     no_command_count = 0;

@@ -1325,9 +1325,9 @@ export class DecisionEngine {
             recommendations.push('DANGER: unarmed at night — stay indoors or craft stone_axe/stone_sword immediately');
         }
 
-        // Sugestões de estética e conforto da casa quando próximo da base
+        // Sugestões de estética legadas (desativadas em coop_26_3 onde o Raio-X 3D v4.0 guia as obras!)
         const chestMap = this.state.home_chest_contents || {};
-        if (bot.entity.position.distanceTo({ x: -3.5, y: 64, z: 219.5 }) < 28) {
+        if (process.env.MINDCRAFT_WORLD_ID !== 'coop_26_3' && bot.entity.position.distanceTo({ x: -3.5, y: 64, z: 219.5 }) < 28) {
             let visibleDirtTiles = 0;
             let hasBed = false;
             let porchTorches = 0;
@@ -1397,42 +1397,26 @@ export class DecisionEngine {
         }
 
         let lines = [
-            '\nTACTICAL DECISION ENGINE HUD:',
-            `- World & Threat: ${phase} | Nearby hostiles (<20m): ${hostiles.length > 0 ? hostiles.slice(0, 4).join(', ') : 'none'}`,
-            `- Gear Matrix: pick=${pick}, axe=${axe}, shovel=${shovel}, sword=${sword} | Armor=${armorEquipped}/4${hasShield ? '+shield' : ''} | FreeBagSlots=${freeSlots}/36`,
-            `- Utility AI (IAUS +0.12 hysteresis): active_axis=${utility.winner} (score=${utility.score})`,
+            `\nTACTICAL HUD: ${phase} | Hostiles=${hostiles.length > 0 ? hostiles.slice(0, 3).join(',') : 'none'} | Gear=${pick}/${axe}/${sword} Arm=${armorEquipped}/4${hasShield ? '+sh' : ''} Bag=${freeSlots}/36 | IAUS=${utility.winner}`,
         ];
         if (recentGoals) {
-            lines.push(`- Recent Partner Requests: ${recentGoals}`);
+            lines.push(`- Partner: ${recentGoals}`);
         }
+        // V4.1: Filtra apenas os 16 itens-chave nos Baús Duplos (em vez de despejar 120+ itens de sucata a cada turno!)
+        const KEY_CHEST_RE = /(?:_log|_planks|_stairs|_sapling|cobblestone|stone_bricks|^stone$|^dirt$|^sand$|^glass|iron_|raw_iron|^coal$|^charcoal$|^diamond$|lantern|^torch$|^bookshelf$|^book$|^paper$|^leather$|water_bucket|^bucket$|^bread$|cooked_|poppy|dandelion|lilac)/;
         const chestCount = Object.keys(this.state.chests_by_pos || {}).length;
         const chestEntries = Object.entries(this.state.home_chest_contents || {})
+            .filter(([k, v]) => v > 0 && KEY_CHEST_RE.test(k))
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 16)
             .map(([k, v]) => `${k}:${v}`)
             .join(', ');
         if (chestEntries) {
-            lines.push(`- Known Home Chest Contents${chestCount > 1 ? ` (${chestCount} chests)` : ''}: ${chestEntries}`);
-        }
-        const hotspotEntries = Object.entries(this.state.resource_hotspots || {})
-            .slice(-4)
-            .map(([k, h]) => `${k}@(${h.x},${h.y},${h.z})`)
-            .join(', ');
-        if (hotspotEntries) {
-            lines.push(`- AMEP Known Resource Hotspots: ${hotspotEntries}`);
+            lines.push(`- Chests(${chestCount}): ${chestEntries}`);
         }
         if (recommendations.length > 0) {
-            lines.push(`- Tactical Suggestions: ${recommendations.slice(0, 3).join(' ; ')}`);
+            lines.push(`- Tips: ${recommendations.slice(0, 2).join(' ; ')}`);
         }
-        if (this.lastJevVerdict) {
-            const v = this.lastJevVerdict;
-            const p = v.probabilities || {};
-            lines.push(
-                `- System-1 Jev (${v.provider}/${v.model}, ${v.latency_ms}ms): mode=${v.mode} | domain=${v.domain || 'n/a'} | P(action)=${(p.pAction ?? 0).toFixed(2)}, P(redirect)=${(p.pRedirect ?? 0).toFixed(2)}, danger=${(p.dangerScore ?? 0).toFixed(2)}`
-            );
-            if (v.directives?.length > 0) {
-                lines.push(`- System-1 Directives: ${v.directives.join(' | ')}`);
-            }
-        }
-        lines.push('- Engine Capabilities: `!craftRecipe` auto-crafts planks/sticks/table in 1 step; `!runPlan("cmd1 | cmd2 | cmd3")` chains up to 4 deterministic commands in a single turn.');
         const guildHud = this.agent?.guild_board?.formatGuildHUD(bot.entity.position) || '';
         if (guildHud) {
             lines.push(guildHud);

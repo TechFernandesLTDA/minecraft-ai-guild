@@ -257,131 +257,37 @@ export class GuildBoard {
 
     formatGuildHUD(botPos = null) {
         const allies = this.readActiveMembers(false);
-        const radios = this.readRecentRadio(4);
+        const radios = this.readRecentRadio(3);
         if (allies.length === 0 && radios.length === 0) return '';
 
-        const lines = ['\nCOOPERATIVE GUILD BOARD (COMMON GOOD & TEAM EVOLUTION):'];
-        lines.push(`- Your Guild Role (${this.name}): ${this.getRoleDescription()}${this.claimedTask ? ` | Your Claimed Task: "${this.claimedTask}"` : ''}`);
+        // V4.1: Guild Board ultra-compacto (-78% tokens, zero duplicação de regras estáticas!)
+        const lines = ['GUILD:'];
+        const allyParts = [];
         for (const a of allies) {
             const p = a.pos ? `(${a.pos.x},${a.pos.y},${a.pos.z})` : '(?)';
-            const dist = (botPos && a.pos)
-                ? `${Math.round(Math.hypot(botPos.x - a.pos.x, botPos.y - a.pos.y, botPos.z - a.pos.z))}m`
-                : '?m';
             const gb = a.gear_and_bag || {};
-            const needsStr = gb.needs?.length ? `needs=[${gb.needs.join(',')}]` : 'needs=none';
-            const surpStr = gb.surplus?.length ? `surplus=[${gb.surplus.join(',')}]` : '';
-            const taskStr = a.claimed_task ? `task="${a.claimed_task.slice(0, 70)}"` : `act=${a.current_action}`;
-            lines.push(
-                `- Ally ${a.name} @${p} (${dist}, HP=${a.hp}/20, Food=${a.food}/20, pick=${gb.pick || 'none'}${gb.has_shield ? '+shield' : ''}): ${taskStr} | ${needsStr}${surpStr ? ' ' + surpStr : ''}`
-            );
+            const act = a.claimed_task ? a.claimed_task.slice(0, 32) : (a.current_action || 'idle');
+            allyParts.push(`Ally ${a.name}@${p}[HP${a.hp},${gb.pick || 'no'},${act}]`);
+        }
+        if (allyParts.length > 0) {
+            lines.push(allyParts.join(' | '));
         }
         if (radios.length > 0) {
-            const radioSummary = radios
-                .map(r => `${r.from}: "${r.text}"`)
-                .join(' | ');
-            lines.push(`- Recent Guild Radio: ${radioSummary}`);
+            lines.push(`Radio: ${radios.map(r => `${r.from}:"${r.text.slice(0, 65)}"`).join(' | ')}`);
         }
 
-        // Matchmaking Cooperativo Automático entre os 5 Cérebros:
-        const myBag = this._summarizeInventory(this.agent?.bot);
-        const synergies = [];
-        for (const a of allies) {
-            const agb = a.gear_and_bag || {};
-            const aNeeds = agb.needs || [];
-            if (aNeeds.includes('cooked_food') && myBag.cooked_food >= 4) {
-                synergies.push(`${a.name} needs cooked food and you have ${myBag.cooked_food} -> talk via !teamChat and !shareWithAlly("${a.name}", "cooked_porkchop", 2)`);
-            }
-            if ((aNeeds.includes('iron_pickaxe') || aNeeds.includes('shield') || aNeeds.includes('weapon')) && (myBag.iron_ingot + myBag.raw_iron) >= 3) {
-                synergies.push(`${a.name} needs [${aNeeds.join(',')}] and you have iron -> forge via !forgeTeamGear and tell ${a.name} via !teamChat!`);
-            }
-        }
-        if (synergies.length > 0) {
-            lines.push(`- Team Synergy Opportunities: ${synergies.slice(0, 2).join(' ; ')}`);
-        }
-
-        // Placar Vivo de Sobrevivência Evolucionária & Defesa Coletiva (Zero-Idle)
-        const allMembers = [
-            { name: this.name, gear_and_bag: myBag },
-            ...allies,
-        ];
-        const totalTeam = allMembers.length;
-        const armedCount = allMembers.filter(m => (m.gear_and_bag?.sword || 'none') !== 'none' || (m.gear_and_bag?.axe || 'none') !== 'none').length;
-        const shieldCount = allMembers.filter(m => Boolean(m.gear_and_bag?.has_shield)).length;
-        const ironPickCount = allMembers.filter(m => m.gear_and_bag?.pick === 'iron_pickaxe' || m.gear_and_bag?.pick === 'diamond_pickaxe').length;
-        const armorSum = allMembers.reduce((s, m) => s + (m.gear_and_bag?.armor_pieces || 0), 0);
-        const foodSum = allMembers.reduce((s, m) => s + (m.gear_and_bag?.cooked_food || 0), 0);
-
-        // Diagnóstico Físico Real do Mundo (Folhas Voando, Baús Duplos vs Solteiros e Estoques)
         const bot = this.agent?.bot;
-        let worldAuditLine = '';
-        let specialistOrder = '';
-        if (bot?.entity?.position && typeof bot.findBlocks === 'function') {
-            try {
-                const villageCenter = new Vec3(0, 64, 217);
-                const canopy = scanFloatingCanopiesNear(bot, villageCenter, 34);
-                const chestPositions = bot.findBlocks({
-                    point: new Vec3(-4, 64, 214),
-                    matching: b => Boolean(b && b.name === 'chest'),
-                    maxDistance: 18,
-                    count: 24,
-                });
-                let doubleChestHalves = 0;
-                let singleChests = 0;
-                for (const cp of chestPositions) {
-                    const pr = bot.blockAt(cp)?.getProperties?.() || {};
-                    if (pr.type === 'left' || pr.type === 'right') doubleChestHalves++;
-                    else singleChests++;
-                }
-                const doubleChestsCount = Math.floor(doubleChestHalves / 2);
-                const chestTotals = this.agent?.decision_engine?.state?.home_chest_contents || {};
-                const chestCooked = COOKED_FOOD_KEYS.reduce((s, k) => s + (chestTotals[k] || 0), 0);
-                const chestIron = (chestTotals.iron_ingot || 0) + (chestTotals.raw_iron || 0);
-                const personalBeds = countInstalledPersonalBeds(bot);
-                const myBedSpec = getPersonalBedSpec(this.name);
-                const tod = bot.time?.timeOfDay ?? 0;
-                const nightNow = isSleepableNight(bot) || (tod >= 12450 && tod <= 23450);
-                const duskSoon = !nightNow && tod >= 11600 && tod < 12450;
-
-                worldAuditLine = `- ESTATE & HOUSE AUDIT: TimeOfDay=${tod} (${nightNow ? 'NIGHT - SLEEP TIME!' : (duskSoon ? 'DUSK - RETURN TO ESTATE!' : 'DAYTIME')}) | PersonalBeds=${personalBeds}/6 | YourPersonalBed=${myBedSpec.label} | FloatingLogs=${canopy.orphanLogs.length} | FloatingLeaves=${canopy.floatingLeaves.length} | DoubleChests(54-slot)=${doubleChestsCount} | MisalignedSingleChests=${singleChests} | ChestCookedFood=${chestCooked} | ChestIron=${chestIron}`;
-
-                if (nightNow) {
-                    specialistOrder = `- MANDATORY NIGHT DIRECTIVE (ANOITECEU NO SÍTIO!): Everyone MUST sleep at night so Phantoms never spawn! Stop outdoor tasks IMMEDIATELY and sleep in YOUR OWN PERSONAL BED (${myBedSpec.label}) inside the spacious Casa Grande by calling !goToBed() right now!`;
-                } else if (duskSoon) {
-                    specialistOrder = `- DUSK RALLY DIRECTIVE (ENTARDECER t=${tod}): Sunset has arrived! Wrap up outdoor/underground work right now, return inside the Sítio Grande, deposit/equip at the Workshop Pergola (-4, 64, 208) via !equipBestFromGuildChests(), and get ready next to the Casa Grande (-5, 64, 215) to sleep in ${myBedSpec.label} at nightfall!`;
-                } else if (this.name === 'Antigravity') {
-                    specialistOrder = (canopy.orphanLogs.length > 0 || canopy.floatingLeaves.length > 0)
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Country Estate Architect & Forester): ${canopy.orphanLogs.length} orphan logs and ${canopy.floatingLeaves.length} floating leaves detected outside the Sítio! Run !cleanFloatingCanopiesAndTerrain(40) RIGHT NOW to remove floating leaves/logs and any stray 1x1 pillars (keep the Sítio hills, planters and trees pristine!), then equip upgrades via !equipBestFromGuildChests()!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Antigravity - Country Estate Architect & Forester): Sítio Grande, spacious Casa Grande, hill & flowerbeds are clean! Equip upgrades with !equipBestFromGuildChests(), harvest whole trees cleanly OUTSIDE the estate fence (beyond x<-22 or x>23) leaving zero floating leaves or pillars, and supply the Wood/Stone Double Chests!`;
-                } else if (this.name === 'Iris' || this.agent.prompter?.profile?.role_id === 'quartermaster_artesa') {
-                    const humanPartner = (process.env.MINDCRAFT_HUMAN_PLAYER || 'Renan_kakinho').trim() || 'Renan_kakinho';
-                    specialistOrder = (personalBeds < 6)
-                        ? `- YOUR SPECIALIST PRIORITY NOW (${this.name} - Quartermaster & Bed Guardian): Only ${personalBeds}/6 personal beds are installed in the spacious Casa Grande! Run !craftGuildComfortAndBeds(6) RIGHT NOW so every resident (${humanPartner} + all agents) has their own bed, then organize all 5 Double Chests with !organizeGuildDoubleChests()!`
-                        : (singleChests > 0 || doubleChestsCount < 5)
-                            ? `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): ${singleChests} chest(s) are still single/misaligned (Double Chests=${doubleChestsCount}/5)! Run !organizeGuildDoubleChests() RIGHT NOW to keep all 5 canonical 54-slot Double Chests aligned & sorted [Ores | Gear | Food | Wood]!`
-                            : `- YOUR SPECIALIST PRIORITY NOW (Iris - Double-Chest Quartermaster): 6/6 personal beds ready and 5/5 Double Chests aligned! Keep warehouses sorted with !organizeGuildDoubleChests(), refine glass/paper/bone_meal with !craftGuildComfortAndBeds(6), and equip upgrades via !equipBestFromGuildChests()!`;
-                } else if (this.name === 'Atlas') {
-                    const myIronTotal = (myBag.iron_ingot || 0) + (myBag.raw_iron || 0) + chestIron;
-                    specialistOrder = myIronTotal >= 3
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): ${myIronTotal} iron available! Run !forgeTeamGear RIGHT NOW to smelt & craft iron pickaxes (${ironPickCount}/${totalTeam}), iron swords, shields (${shieldCount}/${totalTeam}) and full iron armor (${armorSum}/${totalTeam * 4}) into the Gear Double Chest, then expand the Organized 3x3 Mine (-32, 64, 206) with !buildOrganizedMine(-32, 64, 206)!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): Guild needs iron & diamonds for full armor (${armorSum}/${totalTeam * 4}) and tools! Expand the Organized 3x3 Mine (-32, 64, 206) with !buildOrganizedMine(-32, 64, 206) or !mineResourcesExpedition(10) (NEVER dig 1x2 rat tunnels!), then return to run !forgeTeamGear!`;
-                } else if (this.name === 'Flora') {
-                    specialistOrder = `- YOUR SPECIALIST PRIORITY NOW (Flora - Chief Agronomist, Gardener & Nutritionist): Keep cooked food abundant (chests=${chestCooked}, bags=${foodSum})! Equip upgrades via !equipBestFromGuildChests(), cultivate & irrigate the fenced Sítio Farm with !buildCommunityFarm(14, 64, 218), hunt & cook meat/bread outside the Sítio with !huntFoodDaytime(6), and stock the Food Double Chest (-6, 64, 209)!`;
-                } else if (this.name === 'Orion') {
-                    specialistOrder = canopy.orphanLogs.length > 2
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Orion - Estate Ranger & Defense Scout): Equip upgrades via !equipBestFromGuildChests(), clear outer floating canopies & stray pillars with !cleanFloatingCanopiesAndTerrain(42), patrol outside the Sítio fence with !patrolAndLightPerimeter(-2, 64, 216, 23), and prospect coal_ore/iron_ore/clay!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Orion - Estate Ranger & Defense Scout): Equip best armor/sword/shield via !equipBestFromGuildChests(), patrol outside the Sítio fence with !patrolAndLightPerimeter(-2, 64, 216, 23), and go on resource scouting runs (!mineResourcesExpedition(8) or clay/sand/coal collection)!`;
-                }
-            } catch {}
+        if (bot?.entity?.position) {
+            const tod = bot.time?.timeOfDay ?? 0;
+            const myBedSpec = getPersonalBedSpec(this.name);
+            const nightNow = isSleepableNight(bot) || (tod >= 12450 && tod <= 23450);
+            const duskSoon = !nightNow && tod >= 11600 && tod < 12450;
+            if (nightNow) {
+                lines.push(`NOITE(t=${tod})! Durma AGORA na sua cama (${myBedSpec.label}) com !goToBed()!`);
+            } else if (duskSoon) {
+                lines.push(`ENTARDECER(t=${tod}): volte ao Sítio para dormir em ${myBedSpec.label}!`);
+            }
         }
-
-        lines.push(
-            `- EVOLUTIONARY SURVIVAL & DEFENSE SCORE (${totalTeam} agents): Armed=${armedCount}/${totalTeam} | Shields=${shieldCount}/${totalTeam} | IronPicks=${ironPickCount}/${totalTeam} | ArmorPieces=${armorSum}/${totalTeam * 4} | BagCookedFood=${foodSum}`
-        );
-        if (worldAuditLine) lines.push(worldAuditLine);
-        if (specialistOrder) lines.push(specialistOrder);
-        lines.push(
-            '- COUNTRY ESTATE & NIGHT SLEEP RULES: (1) IF IT IS NIGHT (TimeOfDay >= 12545), ALL AGENTS GO SLEEP IN THEIR OWN PERSONAL BED (!goToBed()) inside the spacious Casa Grande — NEVER stay outside spawning Phantoms and NEVER place blocks/pillars to climb or attack Phantoms; (2) Keep the entire Sítio Grande (-21..22, z=192..236: spacious house, scenic north hill, flowerbeds/canteiros, orchard trees & fenced farm) clean, organized, and undamaged; (3) Store items in the 5 aligned 54-slot Double Chests by category; (4) Call !equipBestFromGuildChests() periodically!'
-        );
         return lines.join('\n');
     }
 }

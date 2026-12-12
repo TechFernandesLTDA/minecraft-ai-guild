@@ -251,15 +251,63 @@ export async function executeCommand(agent, message) {
     return result;
 }
 
+const COMPACT_GUILD_DOCS = [
+    ['!prepareBuildMaterials', '(project:str)', 'retira materiais nos baús e pré-crafta (house|plaza|ravine_stairs|library|market|heal_terrain)'],
+    ['!buildVillageHouse', '(x:int,y:int,z:int,owner:str)', 'casa A-frame orientada v4.0'],
+    ['!buildCivicSpace', '(kind:str,x:int,y:int,z:int)', 'plaza|market|library v4.0'],
+    ['!buildRavineSpiralStaircase', '(x:int,topY:int,z:int,botY:int)', 'escadaria circular na Ravina Norte (6,64,185,8)'],
+    ['!buildOrganizedMine', '(x:int,y:int,z:int)', 'mina larga 3x3 oficial (-32,64,206)'],
+    ['!buildPavedRoad', '(x1:int,z1:int,x2:int,z2:int,y:int)', 'rua pavimentada c/ luz'],
+    ['!healSitioPerimeter', '()', 'demole acácia ilegal, fecha buracos do Sítio e limpa folhas'],
+    ['!goToBed', '()', 'dorme na SUA cama individual à noite'],
+    ['!goToCoordinates', '(x:num,y:num,z:num,closeness:num)', 'ir às coords'],
+    ['!goToSurface', '()', 'subir à superfície'],
+    ['!moveAway', '(dist:num)', 'explorar setor virgem'],
+    ['!collectBlocks', '(type:str,num:int)', 'coletar blocos (nunca pedra/terra na vila)'],
+    ['!craftRecipe', '(name:str,num:int)', 'craftar receita'],
+    ['!smeltItem', '(item:str,num:int)', 'fundir na fornalha'],
+    ['!smartSmelt', '()', 'fundição em lote (minério/carne/areia)'],
+    ['!placeBlockAt', '(type:str,x:int,y:int,z:int)', 'colocar 1 bloco'],
+    ['!putInChest', '(item:str,num:int)', 'guardar no baú'],
+    ['!takeFromChest', '(item:str,num:int)', 'pegar no baú'],
+    ['!viewChest', '()', 'ver baús próximos'],
+    ['!organizeAndDeposit', '()', 'limpar mochila e depositar'],
+    ['!organizeGuildDoubleChests', '()', 'organizar 5 Baús Duplos'],
+    ['!equipBestFromGuildChests', '()', 'vestir upgrades dos baús'],
+    ['!forgeTeamGear', '()', 'forjar armaduras/ferramentas de ferro'],
+    ['!mineResourcesExpedition', '(steps:int)', 'minerar pela Mina 3x3'],
+    ['!buildCommunityFarm', '(x:int,y:int,z:int)', 'cuidar da Horta (14,64,218)'],
+    ['!huntFoodDaytime', '(meat:int)', 'caçar e assar comida de dia'],
+    ['!gatherWoolAndSand', '(beds:int,sand:int)', 'coletar areia/lã externa'],
+    ['!craftGuildComfortAndBeds', '(beds:int)', 'garantir 6 camas e vidro/livros'],
+    ['!patrolAndLightPerimeter', '(x:int,y:int,z:int,r:int)', 'ronda externa anti-mobs'],
+    ['!consume', '(item:str)', 'comer'],
+    ['!attack', '(mob:str)', 'atacar mob hostil'],
+    ['!shareWithAlly', '(ally:str,item:str,n:int)', 'entregar item a colega'],
+    ['!teamChat', '(msg:str)', 'rádio curto p/ equipe'],
+    ['!runPlan', '(steps_pipe:str)', 'encadear 2-4 comandos separados por |'],
+];
+
 export function getCommandDocs(agent) {
-    const typeTranslations = {
+    if (isAdaptiveMoveEnabled()) {
+        // V4.1: Lista enxuta de comandos úteis (~1.350 chars = -83% tokens, 100% estável p/ prefix cache!)
+        const lines = [
+            '\n*COMANDOS (1 !cmd(...) por turno, aspas duplas em strings, sem markdown):',
+        ];
+        for (const [name, sig, desc] of COMPACT_GUILD_DOCS) {
+            if (agent.blocked_actions.includes(name)) continue;
+            lines.push(`${name}${sig}: ${desc}`);
+        }
+        return lines.join('\n') + '\n*\n';
+    }
+    const fullTypes = {
         'float':             'number',
         'int':               'number',
         'BlockName':         'string',
         'ItemName':          'string',
         'BlockOrItemName':   'string',
         'boolean':           'bool'
-    }
+    };
     let docs = `\n*COMMAND DOCS\n You can use the following commands to perform actions and get information about the world. 
     Use the commands with the syntax: !commandName or !commandName("arg1", 1.2, ...) if the command takes arguments.\n
     Do not use codeblocks. Use double quotes for strings. Only use one command in each response, trailing commands and comments will be ignored.\n`;
@@ -267,14 +315,11 @@ export function getCommandDocs(agent) {
         if (agent.blocked_actions.includes(command.name)) {
             continue;
         }
-        if (isAdaptiveMoveEnabled() && command.name === '!newAction' && !settings.allow_insecure_coding) {
-            continue;
-        }
         docs += command.name + ': ' + command.description + '\n';
         if (command.params) {
             docs += 'Params:\n';
             for (let param in command.params) {
-                docs += `${param}: (${typeTranslations[command.params[param].type]??command.params[param].type}) ${command.params[param].description}\n`;
+                docs += `${param}: (${fullTypes[command.params[param].type]??command.params[param].type}) ${command.params[param].description}\n`;
             }
         }
     }

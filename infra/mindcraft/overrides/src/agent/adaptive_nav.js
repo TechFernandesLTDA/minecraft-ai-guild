@@ -1765,22 +1765,10 @@ export class AdaptiveNavigator {
     formatStatsSummary() {
         const wm = this._worldMem();
         const hazardCount = Object.keys(wm.hazards).length;
-        const topStrats = Object.entries(this.data.strategies)
-            .map(([k, v]) => `${k}:${(v.ema_bps || 0).toFixed(1)}m/s(${v.ok}/${v.runs})`)
-            .join(', ');
         const poiList = Object.entries(wm.pois)
-            .slice(-5)
+            .slice(-3)
             .map(([k, p]) => `${k}@(${p.x},${p.y},${p.z})`)
             .join(', ');
-        let toolHint = '';
-        if (this.bot?.inventory) {
-            const names = this.bot.inventory.items().map(i => i.name);
-            const hasPick = names.some(n => n.endsWith('_pickaxe'));
-            const hasShovel = names.some(n => n.endsWith('_shovel'));
-            if (hasPick && !hasShovel && names.includes('cobblestone')) {
-                toolHint = '\n- Tool tip: you do not have a shovel yet; craft `stone_shovel` before digging dirt/grass/gravel so it digs 4x faster!';
-            }
-        }
-        return `\nADAPTIVE NAVIGATION MEMORY:\n- Learned speeds: ${topStrats}\n- Avoided hazard cells: ${hazardCount}${poiList ? `\n- Known places: ${poiList}` : ''}${toolHint}`;
+        return `\nNAV: hazards=${hazardCount}${poiList ? ` | POIs=${poiList}` : ''}`;
     }
 }

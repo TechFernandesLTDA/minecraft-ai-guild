@@ -13,8 +13,9 @@ export class History {
 
         this.turns = [];
         this.memory = '';
-        this.max_messages = settings.max_messages;
-        this.summary_chunk_size = 5;
+        // V4.1b: Janela otimizada para KV-cache (14 msgs, sumariza a cada 10 -> 2x menos chamadas extras de memória e mais prefix cache hits!)
+        this.max_messages = isAdaptiveMoveEnabled() ? 14 : settings.max_messages;
+        this.summary_chunk_size = isAdaptiveMoveEnabled() ? 10 : 5;
     }
 
     getHistory() {
@@ -51,7 +52,7 @@ export class History {
             this.memory = prevMemory;
         }
 
-        const MAX_ADAPTIVE_MEM = 1400;
+        const MAX_ADAPTIVE_MEM = 720;
         if (this.memory.length > MAX_ADAPTIVE_MEM) {
             let cut = this.memory.slice(0, MAX_ADAPTIVE_MEM);
             const lastBoundary = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '), cut.lastIndexOf('\n'));
@@ -88,6 +89,10 @@ export class History {
         else if (name !== this.name) {
             role = 'user';
             content = `${name}: ${content}`;
+        }
+        if (isAdaptiveMoveEnabled() && typeof content === 'string' && content.length > 360) {
+            // V4.1: Compacta saídas longas (ex.: dump de 30 itens de baú) antes de armazenar no histórico!
+            content = content.slice(0, 340).replace(/\s+/g, ' ').trim() + ' ...[compactado]';
         }
         this.turns.push({ role, content });
 

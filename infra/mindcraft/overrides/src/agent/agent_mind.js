@@ -325,32 +325,16 @@ export class AgentMind {
      */
     formatMindHUD() {
         const v = this.state.vitals;
-        const d = this.state.desires;
         const domLabel = DESIRE_LABELS[this.state.dominant_desire] || this.state.dominant_desire;
-        const tone = MOOD_TONES[this.state.mood] || MOOD_TONES.focado;
-        const top3 = Object.entries(d)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 3)
-            .map(([k, val]) => `${k}=${Math.round(val * 100)}%`)
-            .join(', ');
-        const thoughts = this.state.recent_thoughts
-            .slice(-2)
-            .map((t) => `"${t.text.slice(0, 110)}"`)
-            .join(' | ');
+        const lastThought = this.state.recent_thoughts.length > 0
+            ? this.state.recent_thoughts[this.state.recent_thoughts.length - 1].text.slice(0, 75)
+            : '';
         const lastMilestone = this.state.milestones.length > 0
-            ? this.state.milestones[this.state.milestones.length - 1].text
-            : 'Iniciando nova jornada na sociedade';
-
-        const lines = [
-            '\n[MENTE, VIDA & VONTADES — v2.0]',
-            `• Vida: Humor=${this.state.mood} (${tone}) | Energia=${Math.round(v.energy * 100)}% | Estresse=${Math.round(v.stress * 100)}% | Inventário=${Math.round(v.inventory_fill * 100)}% | Dias=${this.state.days_lived} | NoitesDormidas=${this.state.nights_slept}`,
-            `• Vontade Dominante: ${domLabel} (${top3})`,
-            `• Última Conquista: ${lastMilestone}`,
-        ];
-        if (thoughts) {
-            lines.push(`• Últimos Pensamentos Internos: ${thoughts}`);
-        }
-        lines.push('• Formato ideal de resposta: comece opcionalmente com "Pensamento: <1 frase interna>" e depois sua fala curta + 1 comando real `!comando(...)`.');
-        return lines.join('\n') + '\n';
+            ? this.state.milestones[this.state.milestones.length - 1].text.slice(0, 65)
+            : 'Início';
+        return (
+            `\n[MENTE, VIDA & VONTADES — v2.0] Humor=${this.state.mood} | E=${Math.round(v.energy * 100)}% | Vontade=${domLabel} | Marco="${lastMilestone}"` +
+            (lastThought ? ` | Último="${lastThought}"` : '') + '\n'
+        );
     }
 }

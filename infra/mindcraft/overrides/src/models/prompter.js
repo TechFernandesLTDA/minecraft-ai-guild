@@ -9,6 +9,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
+import { isAdaptiveMoveEnabled } from '../agent/adaptive_nav.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -138,9 +139,29 @@ export class Prompter {
         prompt = prompt.replaceAll('$NAME', this.agent.name);
 
         if (prompt.includes('$STATS')) {
-            let stats = await getCommand('!stats').perform(this.agent) + '\n';
-            stats += await getCommand('!entities').perform(this.agent) + '\n';
-            stats += await getCommand('!nearbyBlocks').perform(this.agent);
+            let stats = '';
+            if (isAdaptiveMoveEnabled() && this.agent.bot?.entity?.position) {
+                // V4.1b: Estado compacto em 2 linhas (elimina ~1.200 tokens de `modes.getMiniDocs()`, entidades redundantes e listas verticais!)
+                const bot = this.agent.bot;
+                const p = bot.entity.position;
+                const tod = bot.time?.timeOfDay ?? 0;
+                const phase = tod < 6000 ? 'Manhã' : tod < 12000 ? 'Tarde' : 'Noite';
+                const wx = bot.thunderState > 0 ? 'Tempestade' : bot.rainState > 0 ? 'Chuva' : 'Limpo';
+                stats = `POS=(${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}) HP=${Math.round(bot.health)}/20 Food=${Math.round(bot.food)}/20 t=${tod}(${phase}) Clima=${wx}`;
+                try {
+                    const nbRaw = await getCommand('!nearbyBlocks').perform(this.agent);
+                    const bNames = String(nbRaw || '')
+                        .split('\n')
+                        .map(l => l.replace(/^\s*-\s*/, '').trim())
+                        .filter(l => l && !l.startsWith('NEARBY') && !l.startsWith('Block ') && !l.startsWith('First Solid') && !['grass_block', 'dirt', 'stone', 'air', 'short_grass', 'tall_grass', 'bedrock'].includes(l))
+                        .slice(0, 12);
+                    if (bNames.length > 0) stats += `\nNEAR: ${bNames.join(', ')}`;
+                } catch {}
+            } else {
+                stats = await getCommand('!stats').perform(this.agent) + '\n';
+                stats += await getCommand('!entities').perform(this.agent) + '\n';
+                stats += await getCommand('!nearbyBlocks').perform(this.agent);
+            }
             if (this.agent.adaptive_nav) {
                 stats += this.agent.adaptive_nav.formatStatsSummary();
             }
@@ -158,7 +179,20 @@ export class Prompter {
             prompt = prompt.replaceAll('$STATS', stats);
         }
         if (prompt.includes('$INVENTORY')) {
-            let inventory = await getCommand('!inventory').perform(this.agent);
+            let inventory = '';
+            if (isAdaptiveMoveEnabled() && this.agent.bot?.inventory) {
+                const counts = {};
+                for (const it of (this.agent.bot.inventory.items() || [])) {
+                    counts[it.name] = (counts[it.name] || 0) + it.count;
+                }
+                const invStr = Object.entries(counts)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([k, v]) => `${k}:${v}`)
+                    .join(', ');
+                inventory = `INV: ${invStr || 'vazio'}`;
+            } else {
+                inventory = await getCommand('!inventory').perform(this.agent);
+            }
             prompt = prompt.replaceAll('$INVENTORY', inventory);
         }
         if (prompt.includes('$ACTION')) {
@@ -176,8 +210,10 @@ export class Prompter {
                 await this.skill_libary.getRelevantSkillDocs(code_task_content, settings.relevant_docs_count)
             );
         }
-        if (prompt.includes('$EXAMPLES') && examples !== null)
-            prompt = prompt.replaceAll('$EXAMPLES', await examples.createExampleMessage(messages));
+        if (prompt.includes('$EXAMPLES') && examples !== null) {
+            // V4.1: Em modo adaptativo (modelos Flash/v4.0), pula exemplos genéricos em inglês (~500 tok/chamada)
+            prompt = prompt.replaceAll('$EXAMPLES', isAdaptiveMoveEnabled() ? '' : await examples.createExampleMessage(messages));
+        }
         if (prompt.includes('$MEMORY'))
             prompt = prompt.replaceAll('$MEMORY', this.agent.history.memory);
         if (prompt.includes('$TO_SUMMARIZE'))

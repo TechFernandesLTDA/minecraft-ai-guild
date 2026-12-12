@@ -122,14 +122,36 @@ export class OpenRouter {
     }
 
     async sendRequest(turns, systemMessage, stop_seq = '*') {
-        let messages = [{ role: 'system', content: systemMessage }, ...turns];
-        messages = strictFormat(messages);
-
-        // Sem `max_tokens`, o OpenRouter reserva toda a janela de saída do modelo
-        // (até 131.072 tokens = US$ 0,03–0,06 por chamada) e recusa com HTTP 402
-        // mesmo quando há saldo suficiente para uma resposta real (~140 tokens).
         const adaptiveMode = process.env.MINDCRAFT_ADAPTIVE_MOVE === '1';
-        const defaultMax = adaptiveMode ? 2048 : 16384;
+        const isMemoryPrompt = /Nova mem[oó]ria consolidada|Update your memory|summarize/i.test(String(systemMessage || ''));
+
+        // V4.1 Prefix-Cache Split: separa 100% do prefixo ESTÁTICO (role=system, idêntico em todos os turnos -> KV-cache ~90% OFF!)
+        // do estado DINÂMICO ($MEMORY/$STATS/$INVENTORY), injetado no último turno do usuário!
+        let staticSystem = String(systemMessage || '');
+        let dynamicTail = '';
+        if (adaptiveMode && !isMemoryPrompt && staticSystem.includes('\n<<<DYNAMIC_CONTEXT>>>\n')) {
+            const parts = staticSystem.split('\n<<<DYNAMIC_CONTEXT>>>\n');
+            staticSystem = parts[0].trim();
+            dynamicTail = parts.slice(1).join('\n').trim();
+        }
+
+        const clonedTurns = Array.isArray(turns) ? turns.map((t) => ({ ...t })) : [];
+        if (dynamicTail) {
+            if (clonedTurns.length > 0 && clonedTurns[clonedTurns.length - 1].role === 'user') {
+                clonedTurns[clonedTurns.length - 1].content = `${dynamicTail}\n\n${clonedTurns[clonedTurns.length - 1].content}`;
+            } else {
+                clonedTurns.push({ role: 'user', content: dynamicTail });
+            }
+        }
+
+        const formattedTurns = strictFormat(clonedTurns);
+        const messages = adaptiveMode && !isMemoryPrompt
+            ? [{ role: 'system', content: staticSystem }, ...formattedTurns]
+            : strictFormat([{ role: 'system', content: staticSystem }, ...clonedTurns]);
+
+        // V4.1 Economia extrema: limita `max_tokens` ao necessário (~320 turnos normais / ~260 memória)
+        // evitando reserva excessiva de crédito no OpenRouter e respostas prolixas.
+        const defaultMax = adaptiveMode ? (isMemoryPrompt ? 260 : 320) : 16384;
         const maxTokens = Number(process.env.OPENROUTER_MAX_TOKENS || defaultMax);
         const primaryModel = this.model_name || process.env.OPENROUTER_DEFAULT_MODEL || 'nvidia/nemotron-3.5-lightning:free';
         const fallbackModel = (process.env.OPENROUTER_FALLBACK_MODEL || '').trim();
@@ -139,6 +161,9 @@ export class OpenRouter {
             messages,
             max_tokens: maxTokens,
         };
+        if (String(this.baseURL || '').includes('openrouter.ai')) {
+            pack.usage = { include: true };
+        }
         if (adaptiveMode && primaryModel.toLowerCase().includes('deepseek-v4.1-flash')) {
             pack.reasoning = { enabled: false };
         }
@@ -171,7 +196,7 @@ export class OpenRouter {
 
             if (!completion?.choices?.[0]) {
                 console.error('No completion or choices returned:', completion);
-                logUsage({ ts: started, model: activeModel, error: 'no_choices' });
+                logUsage({ ts: started, agent: this.agentName || null, model: activeModel, error: 'no_choices' });
                 return 'No response received.';
             }
             const choice = completion.choices[0];
@@ -180,18 +205,23 @@ export class OpenRouter {
                 throw new Error('Context length exceeded');
             }
             const usage = completion.usage || {};
+            const cachedTokens = usage.prompt_tokens_details?.cached_tokens ?? usage.cached_tokens ?? 0;
+            const costUsd = usage.cost ?? usage.total_cost ?? null;
             logUsage({
                 ts: started,
+                agent: this.agentName || null,
+                kind: isMemoryPrompt ? 'memory' : 'turn',
                 elapsed_ms: Date.now() - started,
                 model: activeModel,
                 prompt_tokens: usage.prompt_tokens ?? null,
+                cached_tokens: cachedTokens,
                 completion_tokens: usage.completion_tokens ?? null,
                 total_tokens: usage.total_tokens ?? null,
+                cost_usd: costUsd,
                 finish_reason: choice.finish_reason ?? null,
             });
             console.log('Received.');
             if (adaptiveMode) {
-                const isMemoryPrompt = /Nova mem[oó]ria consolidada|Update your memory|summarize/i.test(String(systemMessage || ''));
                 if (isMemoryPrompt) {
                     res = stripReasoningBlocks(rawContent);
                 } else {
@@ -208,6 +238,7 @@ export class OpenRouter {
             console.error('Error while awaiting response:', err?.status || '', err?.message || err);
             logUsage({
                 ts: Date.now(),
+                agent: this.agentName || null,
                 model: activeModel,
                 status: err?.status ?? err?.code ?? null,
                 error: String(err && err.message ? err.message : err).slice(0, 300),

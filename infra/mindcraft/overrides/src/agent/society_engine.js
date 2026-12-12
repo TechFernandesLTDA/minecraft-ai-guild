@@ -412,25 +412,18 @@ export class SocietyEngine {
         const s = this.state;
         const l = s.ledger || {};
         const zone = pos ? getZoneAt(pos.x, pos.z) : { label: 'Sítio Grande', protected: false };
-        const rec = this.getRecommendedWorkOrder(inventoryFill);
-        const bnText = (s.bottlenecks && s.bottlenecks.length) ? s.bottlenecks.join(', ') : 'nenhum crítico';
         const daySeed = Math.max(0, Number(s.day || 0));
         const cmdt = TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length];
-        const prac = THIRTY_GOOD_PRACTICES[(daySeed * 3 + (this.name.length || 0)) % THIRTY_GOOD_PRACTICES.length];
         const lines = [
-            '\n[SOCIEDADE AUTÔNOMA & ARQUITETURA RAIO-X — v4.0]',
-            `• Civilização: ${s.era_name} (${s.era_progress_pct}%) | Ordens Concluídas=${s.completed_orders_count || 0} | Zona Atual: ${zone.label}`,
-            `• Balança Global (${l.active_agents || 1} agentes): Comida=${l.total_cooked_food || 0}, Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)}, Carvão=${l.total_coal || 0}, Madeira=${l.total_logs || 0}, Escudos=${l.shield_equipped_agents || 0}`,
-            `• Gargalos da Sociedade: ${bnText}`,
-            `• Ordem de Trabalho Recomendada p/ ${this.name}: ${rec.title} -> ${rec.cmd}`,
-            `• ✦ Inspiração da Voz do Alto (livre-arbítrio — siga se quiser): ${cmdt} | Boa Prática do Dia: ${prac}`,
+            `\n[SOCIEDADE AUTÔNOMA v4.1] ${s.era_name}(${s.era_progress_pct}%) | Zona=${zone.label} | Estoque: Comida=${l.total_cooked_food || 0}, Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)}, Carvão=${l.total_coal || 0}, Toras=${l.total_logs || 0}`,
+            `• Voz do Alto (livre-arbítrio): ${cmdt}`,
         ];
         const archBrief = this._readLiveArchitectBrief();
         if (archBrief && archBrief.length > 0) {
             lines.push(...archBrief);
         }
         if (s.emergencies && s.emergencies.length > 0) {
-            lines.push(`• 🚨 EMERGÊNCIA COLETIVA: ${s.emergencies.join(' | ')}`);
+            lines.push(`• EMERGÊNCIA: ${s.emergencies.join(' | ')}`);
         }
         return lines.join('\n') + '\n';
     }
