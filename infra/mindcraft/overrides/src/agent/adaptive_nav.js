@@ -1022,7 +1022,11 @@ export class AdaptiveNavigator {
             'glass', 'glass_pane', 'crafting_table', 'furnace', 'blast_furnace', 'smoker', 'chest', 'trapped_chest',
             'oak_door', 'acacia_door', 'spruce_door', 'birch_door', 'dark_oak_door', 'jungle_door',
             'oak_fence_gate', 'acacia_fence_gate', 'spruce_fence_gate', 'birch_fence_gate',
-            'oak_fence', 'acacia_fence', 'spruce_fence', 'birch_fence', 'farmland', 'wheat', 'carrots', 'potatoes',
+            'oak_fence', 'acacia_fence', 'spruce_fence', 'birch_fence', 'cobblestone_wall',
+            'farmland', 'wheat', 'carrots', 'potatoes', 'bookshelf', 'lantern', 'torch', 'wall_torch',
+            'oak_stairs', 'spruce_stairs', 'acacia_stairs', 'birch_stairs', 'cobblestone_stairs', 'stone_brick_stairs',
+            'oak_slab', 'spruce_slab', 'acacia_slab', 'birch_slab', 'stone_bricks',
+            'oak_sign', 'spruce_sign', 'acacia_sign', 'birch_sign',
         ]) {
             const bid = mc.getBlockId(protectedBlockName);
             if (bid) m.blocksCantBreak.add(bid);
@@ -1101,13 +1105,25 @@ export class AdaptiveNavigator {
             m.liquidCost = 12;
             const botY = Math.floor(bot.entity.position.y);
             const goingDeep = targetVec && targetVec.y < botY - 4;
+            const isUrbanSurface = (p) => (
+                process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+                p && p.y >= 56 &&
+                p.x >= -74 && p.x <= 78 && p.z >= 184 && p.z <= 254 &&
+                !(p.x >= -34 && p.x <= -30 && p.z >= 190 && p.z <= 207)
+            );
             m.exclusionAreasBreak.push((block) => {
                 if (!block) return 0;
                 if (block.position && this.isProtectedHomeBlock(block.position)) return 100;
                 const name = block.name || '';
+                // V3.0: Na superfície urbana da vila (Y>=56), o pathfinder JAMAIS cava buracos no chão, paredes ou ruas!
+                if (block.position && isUrbanSurface(block.position)) {
+                    const softFoliage = name.includes('leaves') || name.includes('vine') || name === 'snow' || name === 'short_grass' || name === 'tall_grass';
+                    if (!softFoliage) return 100;
+                }
                 if (
-                    name.includes('planks') || name.includes('door') ||
-                    name === 'crafting_table' || name === 'furnace' || name === 'chest'
+                    name.includes('planks') || name.includes('door') || name.includes('stairs') || name.includes('slab') ||
+                    name.includes('log') || name.includes('bed') || name.includes('sign') ||
+                    name === 'crafting_table' || name === 'furnace' || name === 'chest' || name === 'bookshelf' || name === 'lantern'
                 ) {
                     return 100;
                 }
@@ -1548,6 +1564,25 @@ export class AdaptiveNavigator {
         }
 
         if (maneuver === 'pillar_or_stair_out') {
+            const posNow = bot.entity.position.floored();
+            const inUrbanSurface = (
+                process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+                posNow.y >= 56 &&
+                posNow.x >= -74 && posNow.x <= 78 && posNow.z >= 184 && posNow.z <= 254
+            );
+            const stuckCtxNow = this._detectStuckContext(bot);
+            // V3.0: Na superfície urbana aberta (fora de buraco fechado com 3+ paredes), NUNCA empilha pilares 1x1 nem cava buracos no gramado!
+            if (inUrbanSurface && stuckCtxNow !== 'in_hole') {
+                bot.setControlState('back', true);
+                await sleep(300);
+                bot.setControlState('back', false);
+                await bot.look(bot.entity.yaw + Math.PI / 2, 0, true);
+                bot.setControlState('forward', true);
+                bot.setControlState('jump', true);
+                await sleep(650);
+                bot.clearControlStates();
+                return;
+            }
             const climbed = await pillarUp(bot, 3);
             if (climbed > 0) {
                 // Avança para a borda sólida adjacente no topo
@@ -1565,7 +1600,14 @@ export class AdaptiveNavigator {
                 }
                 return;
             }
-            // Se não tiver blocos para empilhar, cava degrau frontal para subir!
+            // Se não tiver blocos para empilhar e NÃO estiver na superfície urbana, cava degrau frontal para subir!
+            if (inUrbanSurface) {
+                bot.setControlState('jump', true);
+                bot.setControlState('forward', true);
+                await sleep(650);
+                bot.clearControlStates();
+                return;
+            }
             const pos = bot.entity.position.floored();
             for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
                 const low = bot.blockAt(pos.offset(dx, 1, dz));
@@ -1652,6 +1694,8 @@ export class AdaptiveNavigator {
             'action:equipBestFromGuildChests', 'action:forgeTeamGear', 'action:buildCommunityFarm',
             'action:buildGuildPlaza', 'action:buildWatchtower', 'action:craftGuildComfortAndBeds',
             'action:cleanFloatingCanopiesAndTerrain', 'action:mineResourcesExpedition',
+            'action:buildVillageHouse', 'action:buildPavedRoad', 'action:buildCivicSpace',
+            'action:cleanRoofAndHoles', 'action:healTerrainAndCanopies', 'action:buildOrganizedMine',
         ]);
         const curLabel = agent.actions?.currentActionLabel || '';
         const activelyMoving = Boolean(bot.pathfinder?.isMoving?.() || bot.controlState?.forward);

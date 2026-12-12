@@ -23,7 +23,7 @@ const ACTIVE_TTL_SEC = 90;
 
 const ROLE_BY_NAME = {
     Antigravity: 'Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e madeira limpa fora da cerca)',
-    Atlas: 'Chefe de Expedição Mineral & Mestre Armeiro (mineração pelo pórtico oeste -25,64,212 e forja contínua de armaduras, espadas, escudos e picaretas)',
+    Atlas: 'Chefe de Expedição Mineral & Mestre Armeiro (Mina Organizada 3x3 em -32,64,206 com !buildOrganizedMine e forja contínua de armaduras, espadas, escudos e picaretas)',
     Flora: 'Agrônoma-Chefe, Jardineira & Nutricionista (horta cercada irrigada 24/24 em 14,64,218, canteiros floridos e pães/carnes assadas para todos)',
     Orion: 'Batedor de Recursos, Guarda-Florestal & Sentinela do Sítio (ronda externa r=23, prospecção mineral/superficial e limpeza de pilares/copas externas)',
     Iris: 'Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais (5 Baús Duplos de 54 slots alinhados, 6 camas exclusivas na Casa Grande e vidros/decoração)',
@@ -362,8 +362,8 @@ export class GuildBoard {
                 } else if (this.name === 'Atlas') {
                     const myIronTotal = (myBag.iron_ingot || 0) + (myBag.raw_iron || 0) + chestIron;
                     specialistOrder = myIronTotal >= 3
-                        ? `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): ${myIronTotal} iron available! Run !forgeTeamGear RIGHT NOW to smelt & craft iron pickaxes (${ironPickCount}/${totalTeam}), iron swords, shields (${shieldCount}/${totalTeam}) and full iron armor (${armorSum}/${totalTeam * 4}) into the Gear Double Chest, then mine via the west portal (-25, 64, 212) with !mineResourcesExpedition(10)!`
-                        : `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): Guild needs iron & diamonds for full armor (${armorSum}/${totalTeam * 4}) and tools! Run !mineResourcesExpedition(10) (always outside the Sítio fence via west mine portal -25, 64, 212!), then return to run !forgeTeamGear!`;
+                        ? `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): ${myIronTotal} iron available! Run !forgeTeamGear RIGHT NOW to smelt & craft iron pickaxes (${ironPickCount}/${totalTeam}), iron swords, shields (${shieldCount}/${totalTeam}) and full iron armor (${armorSum}/${totalTeam * 4}) into the Gear Double Chest, then expand the Organized 3x3 Mine (-32, 64, 206) with !buildOrganizedMine(-32, 64, 206)!`
+                        : `- YOUR SPECIALIST PRIORITY NOW (Atlas - Mining & Master Blacksmith): Guild needs iron & diamonds for full armor (${armorSum}/${totalTeam * 4}) and tools! Expand the Organized 3x3 Mine (-32, 64, 206) with !buildOrganizedMine(-32, 64, 206) or !mineResourcesExpedition(10) (NEVER dig 1x2 rat tunnels!), then return to run !forgeTeamGear!`;
                 } else if (this.name === 'Flora') {
                     specialistOrder = `- YOUR SPECIALIST PRIORITY NOW (Flora - Chief Agronomist, Gardener & Nutritionist): Keep cooked food abundant (chests=${chestCooked}, bags=${foodSum})! Equip upgrades via !equipBestFromGuildChests(), cultivate & irrigate the fenced Sítio Farm with !buildCommunityFarm(14, 64, 218), hunt & cook meat/bread outside the Sítio with !huntFoodDaytime(6), and stock the Food Double Chest (-6, 64, 209)!`;
                 } else if (this.name === 'Orion') {

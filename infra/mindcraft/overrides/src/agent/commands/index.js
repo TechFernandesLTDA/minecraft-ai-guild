@@ -113,6 +113,7 @@ export function parseCommandMessage(message) {
         '!craftGuildComfortAndBeds': ['6'],
         '!huntFoodDaytime': ['4'],
         '!buildCommunityFarm': ['14', '64', '218'],
+        '!buildOrganizedMine': ['-32', '64', '206'],
     };
     if (args.length === 0 && DEFAULT_FALLBACK_ARGS[command.name]) {
         args = DEFAULT_FALLBACK_ARGS[command.name].slice();

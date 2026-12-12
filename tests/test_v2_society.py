@@ -7,8 +7,17 @@ import time
 import unittest
 from pathlib import Path
 
+from orchestrator.city_architect_audit import _extract_block_name, audit_structure
 from orchestrator.model_catalog import CURATED_MODELS, PROVIDERS
 from orchestrator.society_monitor import collect_snapshot, format_summary
+
+
+class _FakeWorld:
+    def __init__(self, blocks: dict[tuple[int, int, int], str]) -> None:
+        self._blocks = blocks
+
+    def get_block(self, x: int, y: int, z: int) -> str:
+        return self._blocks.get((x, y, z), "air")
 
 
 class TestV2SocietyAndLocalModel(unittest.TestCase):
@@ -23,7 +32,28 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         for name in ("antigravity", "atlas", "flora", "orion", "iris"):
             data = json.loads((guild_dir / f"{name}.json").read_text(encoding="utf-8"))
             self.assertEqual(data["model"], "openrouter/deepseek/deepseek-v4.1-flash-1017", f"{name} must use newest DeepSeek Flash")
-            self.assertIn("SOCIEDADE v2.0", data["autonomous_goal"])
+            self.assertTrue(
+                "ARQUITETURA v3.0" in data["autonomous_goal"] or "SOCIEDADE v2.0" in data["autonomous_goal"],
+                f"{name} autonomous_goal must declare active architecture/society version",
+            )
+
+    def test_mc_26_4_nbt_palette_extractor_and_strict_audit_v3(self) -> None:
+        # Minecraft 26.4 (DataVersion 5136) palette heterogeneity regression test
+        self.assertEqual(_extract_block_name({"Name": "minecraft:oak_planks"}), "oak_planks")
+        self.assertEqual(_extract_block_name({"id": "minecraft:chest", "properties": {"facing": "north"}}), "chest")
+        self.assertEqual(_extract_block_name({"": "minecraft:acacia_planks"}), "acacia_planks")
+        self.assertEqual(_extract_block_name("minecraft:lantern"), "lantern")
+
+        # Bare cobblestone plaza (no fountain, benches, flowers, trees) must score harshly (< 3.0/10)
+        bare_plaza_blocks = {}
+        for x in range(37, 48):
+            for z in range(211, 222):
+                bare_plaza_blocks[(x, 63, z)] = "cobblestone"
+        bare_plaza_blocks[(38, 64, 212)] = "torch"
+        plaza_audit = audit_structure(_FakeWorld(bare_plaza_blocks), "Praça Central", 37, 47, 211, 221, 64, 72, "plaza")
+        self.assertLess(plaza_audit["score"], 3.0)
+        self.assertTrue(any("bancos" in issue.lower() for issue in plaza_audit["issues"]))
+        self.assertTrue(any("flores" in issue.lower() for issue in plaza_audit["issues"]))
 
     def test_society_monitor_collects_and_detects_movement(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -30,6 +30,8 @@ const KNOWN_COMMANDS = new Set([
     'cleanFloatingCanopiesAndTerrain', 'equipBestFromGuildChests', 'mineResourcesExpedition',
     'forgeTeamGear', 'buildCommunityFarm', 'huntFoodDaytime', 'craftGuildComfortAndBeds',
     'organizeAndDeposit', 'smartSmelt', 'societyStatus', 'recordThought',
+    'buildVillageHouse', 'buildPavedRoad', 'buildCivicSpace', 'buildOrganizedMine',
+    'healTerrainAndCanopies', 'cleanRoofAndHoles',
 ]);
 
 /**
@@ -108,6 +110,7 @@ export function sanitizeLocalModelResponse(rawText) {
         craftGuildComfortAndBeds: '(6)',
         huntFoodDaytime: '(4)',
         buildCommunityFarm: '(14, 64, 218)',
+        buildOrganizedMine: '(-32, 64, 206)',
     };
     for (const [cmd, defArgs] of Object.entries(DEFAULT_ARGS)) {
         const reEmpty = new RegExp(`!${cmd}(?:\\(\\s*\\)|(?=\\s|$|[.,;'"|)]))`, 'g');

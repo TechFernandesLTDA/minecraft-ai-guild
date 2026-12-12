@@ -769,6 +769,36 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     };
 
     const isWoodLog = isAdaptiveMoveEnabled() && blockType.endsWith('_log');
+    const SURFACE_TERRAIN_MATS = new Set([
+        'cobblestone', 'stone', 'dirt', 'grass_block', 'coarse_dirt',
+        'sand', 'gravel', 'andesite', 'diorite', 'granite', 'podzol',
+    ]);
+    const isSurfaceTerrainQuery = (
+        process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+        (SURFACE_TERRAIN_MATS.has(blockType) || blocktypes.some(t => SURFACE_TERRAIN_MATS.has(t)))
+    );
+    const isUrbanSurfaceBlock = (pos) => (
+        process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+        pos && pos.y >= 56 &&
+        pos.x >= -74 && pos.x <= 78 && pos.z >= 184 && pos.z <= 254 &&
+        !(pos.x >= -34 && pos.x <= -30 && pos.z >= 190 && pos.z <= 207)
+    );
+    const isBuiltStructureLog = (pos) => {
+        if (!pos) return false;
+        for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]]) {
+            const nb = bot.blockAt(pos.offset(dx, dy, dz));
+            if (!nb?.name) continue;
+            if (
+                nb.name.endsWith('_planks') || nb.name.endsWith('_stairs') || nb.name.endsWith('_slab') ||
+                nb.name.endsWith('_door') || nb.name.endsWith('_bed') || nb.name.endsWith('_sign') ||
+                nb.name === 'cobblestone' || nb.name === 'stone_bricks' || nb.name === 'glass' ||
+                nb.name === 'glass_pane' || nb.name === 'lantern' || nb.name === 'chest' || nb.name === 'bookshelf'
+            ) {
+                return true;
+            }
+        }
+        return false;
+    };
     const isGroundedLog = (pos) => {
         if (!pos) return false;
         for (let dy = 1; dy <= 5; dy++) {
@@ -789,11 +819,21 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     for (let i=0; i<num; i++) {
         const maxCandidates = (motorFix && (blockType === 'clay' || isWoodLog)) ? 24 : 1;
         let skippedBuried = false;
+        let skippedUrbanTerrain = false;
         let blocks = world.getNearestBlocksWhere(bot, block => {
             if (!blocktypes.includes(block.name)) {
                 return false;
             }
             if (nav && block.position && nav.isProtectedHomeBlock(block.position)) {
+                return false;
+            }
+            // V3.0: PROÍBE cavar crateras de pedra/terra/grama/areia na superfície da vila (Y>=56)!
+            if (isSurfaceTerrainQuery && block.position && isUrbanSurfaceBlock(block.position)) {
+                skippedUrbanTerrain = true;
+                return false;
+            }
+            // V3.0: PROÍBE derrubar pilares de tora (*_log) que fazem parte de casas ou portais construídos!
+            if (isWoodLog && block.position && isBuiltStructureLog(block.position)) {
                 return false;
             }
             if (motorFix && block.position && failedCoords.has(`${block.position.x},${block.position.y},${block.position.z}`)) {
@@ -843,8 +883,10 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
 
         if (blocks.length === 0) {
             if (collected === 0) {
-                if (skippedBuried) {
-                    log(bot, `No exposed ${blockType} nearby without digging straight down. Use !mineStaircase(6) first to descend in a clean staircase!`);
+                if (skippedUrbanTerrain) {
+                    log(bot, `PROTEÇÃO URBANA v3.0: PROIBIDO cavar ${blockType} na superfície da vila (Y>=56, buracos arruínam o gramado)! Pegue nos Baús Duplos (!takeFromChest) ou minere pela Mina Organizada 3x3 Oeste (-32, 64, 206) usando !buildOrganizedMine(-32, 64, 206) / !mineResourcesExpedition(10)!`);
+                } else if (skippedBuried) {
+                    log(bot, `No exposed ${blockType} nearby without digging straight down. Use !buildOrganizedMine(-32, 64, 206) or !mineResourcesExpedition(10)!`);
                 } else {
                     log(bot, `No ${blockType} nearby to collect.`);
                 }
@@ -3423,10 +3465,17 @@ export async function mineStaircase(bot, depth = 6) {
 
 export async function buildSimpleHouse(bot, wallBlock = 'oak_planks', x = null, y = null, z = null, width = 5, length = 5, height = 3) {
     /**
-     * Constrói de forma idempotente uma casa simples oca (`width` x `length` x `height`)
-     * com vão de porta frontal, nivelamento básico de fundação em declives e teto plano.
-     * Se faltar material no inventário, para com segurança informando quantos blocos faltam.
+     * V3.0: No mundo cooperativo `coop_26_3`, redireciona automaticamente `!buildSimpleHouse`
+     * para `!buildVillageHouse` (arquitetura real de vila com pilares de tora, tábuas, telhado
+     * inclinado com escadas, janelas de vidro e mobília) — fim das caixas planas sem charme!
      **/
+    if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3') {
+        const ox = x != null ? Math.floor(x) : Math.floor(bot.entity.position.x) + 2;
+        const oy = y != null ? Math.floor(y) : 64;
+        const oz = z != null ? Math.floor(z) : Math.floor(bot.entity.position.z) + 2;
+        log(bot, `BuildSimpleHouse redirecionado automaticamente para arquitetura de vila v3.0 (!buildVillageHouse em ${ox},${oy},${oz})!`);
+        return await buildVillageHouse(bot, ox, oy, oz, bot.username);
+    }
     const w = Math.max(4, Math.min(9, Math.floor(width)));
     const l = Math.max(4, Math.min(9, Math.floor(length)));
     const h = Math.max(3, Math.min(5, Math.floor(height)));
@@ -7318,20 +7367,32 @@ export async function mineResourcesExpedition(bot, steps = 10) {
     }
 
     if (minedOres.length === 0 && !bot.interrupt_code) {
-        // Se estiver dentro ou perto do Sítio Grande (-22..23, 190..238), prioriza hotspot AMEP de diamante/ferro ou vai para o Pórtico da Mina Oeste (-25, 64, 212)!
         const p = bot.entity.position;
+        // V3.0: Na superfície do mundo coop_26_3 (Y >= 56), JAMAIS abre novos túneis de rato 1x2 no gramado!
+        // Direciona 100% da descida mineral para a Mina Organizada 3x3 Oficial em (-32, 64, 206)!
+        if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && p.y >= 56) {
+            const mineOk = await buildOrganizedMine(bot, -32, 64, 206);
+            for (const ore of targetOres) {
+                if (bot.interrupt_code) break;
+                const found = world.getNearestBlock(bot, ore, 22);
+                if (found?.position && found.position.y < 60) {
+                    dec?.noteResourceHotspot(ore, found.position, 1);
+                    if (await collectBlock(bot, ore, 5)) {
+                        minedOres.push(ore);
+                    }
+                }
+            }
+            log(
+                bot,
+                `Mining Expedition v3.0 via Mina Organizada 3x3 (-32, 64, 206) at Y=${Math.floor(bot.entity.position.y)}: extracted ores=[${minedOres.join(', ') || 'escadaria 3x3 ampliada'}]!`
+            );
+            return mineOk || minedOres.length > 0;
+        }
         const hotDiamond = hasIronOrDiamondPick
             ? (dec?.state?.resource_hotspots?.diamond_ore || dec?.state?.resource_hotspots?.deepslate_diamond_ore)
             : null;
         if (hotDiamond && Math.hypot(hotDiamond.x - p.x, hotDiamond.z - p.z) <= 56) {
             try { await goToPosition(bot, hotDiamond.x, hotDiamond.y, hotDiamond.z, 3); } catch {}
-        } else if (p.x >= -22 && p.x <= 23 && p.z >= 190 && p.z <= 238 && p.y >= 60) {
-            const hotIron = dec?.state?.resource_hotspots?.iron_ore;
-            if (hotIron && (hotIron.x < -22 || hotIron.x > 23 || hotIron.z < 190 || hotIron.z > 238) && Math.hypot(hotIron.x - p.x, hotIron.z - p.z) <= 48) {
-                try { await goToPosition(bot, hotIron.x, hotIron.y, hotIron.z, 3); } catch {}
-            } else {
-                try { await goToPosition(bot, -25, 64, 212, 2); } catch {}
-            }
         }
         const stairRes = await adaptiveStaircaseDown(bot, Math.max(4, Math.min(14, Math.floor(steps))));
         await autoLight(bot);
@@ -7549,6 +7610,56 @@ async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'b
     }
 }
 
+const UGLY_FILLER_BLOCKS = new Set([
+    'cobblestone', 'dirt', 'coarse_dirt', 'andesite', 'diorite', 'granite', 'stone', 'gravel',
+]);
+
+const DECORATIVE_FLOWERS = [
+    'poppy', 'dandelion', 'cornflower', 'oxeye_daisy', 'azure_bluet',
+    'lilac', 'rose_bush', 'peony', 'pink_tulip', 'red_tulip', 'orange_tulip',
+    'white_tulip', 'allium', 'blue_orchid', 'lily_of_the_valley', 'sunflower',
+    'sweet_berries',
+];
+
+const ORNAMENTAL_SAPLINGS = [
+    'cherry_sapling', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'acacia_sapling', '*_sapling',
+];
+
+/**
+ * V3.0: Colocação Arquitetônica Inteligente — além de construir no ar, sabe DEMOLIR
+ * blocos feios mal colocados (ex.: caixas cinzas de cobblestone em paredes/pilares/janelas/telhados)
+ * e substituí-los pelo bloco arquitetônico real (*_log, *_planks, *_stairs, glass_pane, lantern)!
+ */
+async function _architectPlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'bottom', opts = {}) {
+    if (!blockName) return false;
+    if (_isMainHouseProtected(x, z) && y >= 64) return false;
+    const { acceptPred = null, replaceUgly = false, replacePred = null } = opts;
+    const target = new Vec3(x, y, z);
+    const cur = bot.blockAt(target);
+    if (cur && cur.name !== 'air' && cur.name !== 'cave_air') {
+        if (cur.name === blockName || (acceptPred && acceptPred(cur.name))) {
+            return false;
+        }
+        const isWeed = ['short_grass', 'tall_grass', 'fern', 'dead_bush', 'snow'].includes(cur.name);
+        const shouldReplace = isWeed || (replaceUgly && UGLY_FILLER_BLOCKS.has(cur.name)) || (replacePred && replacePred(cur.name));
+        if (!shouldReplace) {
+            return false;
+        }
+        try {
+            const navY = standY !== null ? standY : y;
+            if (bot.entity.position.distanceTo(target) > 4.2) {
+                await goToPosition(bot, x, navY, z, 2.5);
+            }
+            await bot.tool.equipForBlock(cur);
+            await bot.dig(cur, true);
+            await new Promise(r => setTimeout(r, 90));
+        } catch {
+            return false;
+        }
+    }
+    return await _safePlaceAt(bot, blockName, x, y, z, standY, placeOn);
+}
+
 /**
  * V2.5: Detecta a altura real predominante do solo sólido no lote (evita casas flutuando 1 bloco acima de Y=63!).
  */
@@ -7574,44 +7685,86 @@ function _detectLotGroundY(bot, ox, oz, fallbackY = 64) {
 }
 
 /**
- * V2.4: Auto-crafta mobília essencial de casa (crafting_table, chest, porta) no canteiro
- * usando as tábuas que o agente já carrega — elimina casas sem porta/baú/bancada!
+ * V3.0: Auto-crafta kit arquitetônico completo de Vila do Minecraft:
+ *   - telhado inclinado (`*_stairs`, `*_slab`);
+ *   - painéis de vidro (`glass_pane` a partir de `glass`);
+ *   - iluminação nobre (`lantern` se tiver ferro + tocha, ou `torch`);
+ *   - mobília essencial (`crafting_table`, `chest`, `furnace`, `*_door`, `*_sign`).
  */
-async function _autoCraftHouseKit(bot) {
-    const items = bot.inventory?.items?.() || [];
-    const has = (pred) => items.some((it) => pred(it.name) && it.count > 0);
-    const plankItem = items.find((it) => it.name.endsWith('_planks') && it.count >= 8);
-    if (!plankItem) return;
-    const woodPrefix = plankItem.name.replace(/_planks$/, '');
+async function _autoCraftHouseKit(bot, opts = {}) {
+    const { wantStairs = true, wantFurnace = true, wantFence = false, wantStoneBricks = false, wantBookshelf = false } = opts;
+    const countItem = (pred) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (pred(it.name) ? it.count : 0), 0);
+    const has = (pred) => countItem(pred) > 0;
+    const pickPlank = () => (bot.inventory?.items?.() || []).find((it) => it.name.endsWith('_planks') && it.count >= 6);
+
     try {
-        if (!has((n) => n === 'crafting_table')) {
+        if (wantStoneBricks && countItem((n) => n === 'stone') >= 4 && countItem((n) => n === 'stone_bricks') < 16) {
+            await craftRecipe(bot, 'stone_bricks', 4);
+        }
+        if (countItem((n) => n === 'glass') >= 6 && countItem((n) => n === 'glass_pane') < 8) {
+            await craftRecipe(bot, 'glass_pane', 1);
+        }
+        if (wantFurnace && !has((n) => n === 'furnace') && countItem((n) => n === 'cobblestone') >= 8) {
+            await craftRecipe(bot, 'furnace', 1);
+        }
+        const plankItem = pickPlank();
+        if (!plankItem) return;
+        const woodPrefix = plankItem.name.replace(/_planks$/, '');
+
+        if (!has((n) => n === 'crafting_table') && countItem((n) => n.endsWith('_planks')) >= 4) {
             await craftRecipe(bot, 'crafting_table', 1);
         }
-        if (!has((n) => n === 'chest')) {
+        if (!has((n) => n === 'chest') && countItem((n) => n.endsWith('_planks')) >= 8) {
             await craftRecipe(bot, 'chest', 1);
         }
-        if (!has((n) => n.endsWith('_door'))) {
+        if (!has((n) => n.endsWith('_door')) && countItem((n) => n === plankItem.name) >= 6) {
             await craftRecipe(bot, `${woodPrefix}_door`, 1);
         }
+        if (wantStairs && countItem((n) => n.endsWith('_stairs')) < 12 && countItem((n) => n === plankItem.name) >= 18) {
+            await craftRecipe(bot, `${woodPrefix}_stairs`, 3); // 3x4 = 12 escadas!
+        }
+        if (wantStairs && countItem((n) => n.endsWith('_slab')) < 6 && countItem((n) => n === plankItem.name) >= 12) {
+            await craftRecipe(bot, `${woodPrefix}_slab`, 1); // 6 lajes p/ cumeeira!
+        }
+        if (wantFence && countItem((n) => n.endsWith('_fence')) < 8 && countItem((n) => n === plankItem.name) >= 8) {
+            if (countItem((n) => n === 'stick') < 4) await craftRecipe(bot, 'stick', 4);
+            await craftRecipe(bot, `${woodPrefix}_fence`, 3);
+        }
         if (!has((n) => n === 'torch' || n === 'lantern')) {
-            const hasCoal = items.some((it) => (it.name === 'coal' || it.name === 'charcoal') && it.count > 0);
+            const hasCoal = has((n) => n === 'coal' || n === 'charcoal');
             if (hasCoal) {
-                if (!has((n) => n === 'stick')) await craftRecipe(bot, 'stick', 4);
+                if (countItem((n) => n === 'stick') < 2) await craftRecipe(bot, 'stick', 4);
                 await craftRecipe(bot, 'torch', 4);
             }
         }
-        if (!has((n) => n.endsWith('_sign'))) {
-            if (!has((n) => n === 'stick')) await craftRecipe(bot, 'stick', 4);
+        if (countItem((n) => n === 'lantern') < 2 && countItem((n) => n === 'torch') >= 1 && (countItem((n) => n === 'iron_nugget') >= 8 || countItem((n) => n === 'iron_ingot') >= 2)) {
+            if (countItem((n) => n === 'iron_nugget') < 8 && countItem((n) => n === 'iron_ingot') >= 2) {
+                await craftRecipe(bot, 'iron_nugget', 1);
+            }
+            if (countItem((n) => n === 'iron_nugget') >= 8) {
+                await craftRecipe(bot, 'lantern', 1);
+            }
+        }
+        if (!has((n) => n.endsWith('_sign')) && countItem((n) => n === plankItem.name) >= 6) {
+            if (countItem((n) => n === 'stick') < 1) await craftRecipe(bot, 'stick', 4);
             await craftRecipe(bot, `${woodPrefix}_sign`, 1);
+        }
+        if (wantBookshelf && countItem((n) => n === 'bookshelf') < 6) {
+            if (countItem((n) => n === 'book') < 3 && countItem((n) => n === 'paper') >= 3 && countItem((n) => n === 'leather') >= 1) {
+                await craftRecipe(bot, 'book', Math.min(6, Math.floor(countItem((n) => n === 'paper') / 3)));
+            }
+            if (countItem((n) => n === 'book') >= 3 && countItem((n) => n.endsWith('_planks')) >= 6) {
+                await craftRecipe(bot, 'bookshelf', Math.min(3, Math.floor(countItem((n) => n === 'book') / 3)));
+            }
         }
     } catch {}
 }
 
 /**
- * V2.3: Pavimentação real em Survival — cava grass_block/dirt/sand no nível do solo (y=63)
- * e assenta o bloco de calçada/rua/praça no lugar!
+ * V2.3/V3.0: Pavimentação real em Survival — substitui grama/terra/areia (ou pedra simples quando decorando!)
+ * no nível do solo (y=63) pelo bloco de calçada/rua/praça desejado!
  */
-async function _replaceGroundAt(bot, blockName, x, y, z) {
+async function _replaceGroundAt(bot, blockName, x, y, z, allowReplaceCobble = false) {
     if (!blockName || _isMainHouseProtected(x, z)) return false;
     const pos = new Vec3(x, y, z);
     const cur = bot.blockAt(pos);
@@ -7621,7 +7774,9 @@ async function _replaceGroundAt(bot, blockName, x, y, z) {
             await goToPosition(bot, x, y + 1, z, 3);
         }
         if (cur.name !== 'air' && cur.name !== 'cave_air') {
-            if (!['grass_block', 'dirt', 'coarse_dirt', 'sand', 'podzol', 'short_grass', 'tall_grass'].includes(cur.name)) {
+            const replaceable = ['grass_block', 'dirt', 'coarse_dirt', 'sand', 'podzol', 'short_grass', 'tall_grass'];
+            if (allowReplaceCobble) replaceable.push('cobblestone', 'andesite', 'diorite', 'granite', 'stone');
+            if (!replaceable.includes(cur.name)) {
                 return false;
             }
             await bot.tool.equipForBlock(cur);
@@ -7637,43 +7792,55 @@ async function _replaceGroundAt(bot, blockName, x, y, z) {
 }
 
 /**
- * V2.3: Converte automaticamente troncos (*_log) em tábuas (*_planks) quando o agente
- * está no canteiro de obras sem tábuas suficientes.
+ * V3.0: Converte troncos (*_log) em tábuas (*_planks) preservando `reserveLogs` troncos
+ * para os 4 pilares de canto das casas (nunca mais zera todos os troncos deixando a casa sem pilares!).
  */
-async function _ensurePlanksFromLogs(bot) {
+async function _ensurePlanksFromLogs(bot, reserveLogs = 12) {
     const items = bot.inventory?.items?.() || [];
     const plankCount = items.reduce((s, it) => s + (it.name.endsWith('_planks') ? it.count : 0), 0);
-    if (plankCount >= 16) return;
+    if (plankCount >= 24) return;
     const logItem = items.find((it) => it.name.endsWith('_log') && it.count >= 2);
     if (!logItem) return;
+    const convertible = plankCount < 8
+        ? Math.max(1, Math.min(6, logItem.count - Math.min(4, Math.floor(logItem.count / 2))))
+        : Math.max(0, Math.min(8, logItem.count - reserveLogs));
+    if (convertible <= 0) return;
     const plankName = logItem.name.replace(/_log$/, '_planks');
     try {
-        await craftRecipe(bot, plankName, Math.min(8, logItem.count));
+        await craftRecipe(bot, plankName, convertible);
     } catch {}
 }
 
 /**
- * Constrói (ou avança por etapa) uma Casa Completa Estilo Vila do Minecraft (7x7, altura 5)
- * em terreno plano fora da Casa Grande: fundação de pedra, pilares de tora nos cantos,
- * paredes de tábuas, porta frontal, janelas, telhado e interior (cama, baú, crafting_table, tocha).
+ * V3.0: Constrói ou reforma por etapa uma Casa Real Estilo Vila do Minecraft (7x7, pé-direito 3 + telhado inclinado 2 águas):
+ *   - PROIBIDO caixa cinza de cobblestone: exige madeira real (*_log + *_planks) para pilares, paredes e telhado!
+ *   - Substitui automaticamente paredes/cantos/janelas feios de cobblestone já existentes por madeira/toras/vidro/escadas!
+ *   - 4 pilares de tora (*_log), base de pedra (dy=0), paredes quentes de tábuas (dy=1..2), janelas com glass_pane/glass,
+ *     telhado inclinado em duas águas com *_stairs + cumeeira *_slab, porta frontal, cama, baú, bancada, fornalha,
+ *     lanterna/tocha, placa (*_sign) e flores no jardim da frente!
  */
 export async function buildVillageHouse(bot, originX, originY, originZ, ownerName = '') {
     const ox = Math.floor(Number(originX));
     const oz = Math.floor(Number(originZ));
     const oy = _detectLotGroundY(bot, ox, oz, Math.floor(Number(originY)));
     if (_isMainHouseProtected(ox, oz)) {
-        log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 54,64,212).`);
+        log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 58,64,210).`);
         return false;
     }
 
-    await _ensurePlanksFromLogs(bot);
-    const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'acacia_planks', 'birch_planks', '*_planks']);
-    const stone = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'diorite', 'granite', 'stone']) || plank;
-    const pillar = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'acacia_log', 'birch_log', '*_log']) || stone;
-    const roofMat = plank || stone;
+    await _ensurePlanksFromLogs(bot, 12);
+    await _autoCraftHouseKit(bot, { wantStairs: true, wantFurnace: true });
+
+    const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'acacia_planks', '*_planks']);
+    const logPillar = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'birch_log', 'acacia_log', '*_log']);
+    const stone = _pickInventoryBlock(bot, ['stone_bricks', 'cobblestone', 'andesite', 'diorite', 'granite', 'stone']) || plank;
+    const stairRoof = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'acacia_stairs', '*_stairs']);
+    const slabRidge = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'acacia_slab', '*_slab']) || plank;
     const glass = _pickInventoryBlock(bot, ['glass_pane', 'glass']);
-    if (!plank && !stone) {
-        log(bot, 'BuildVillageHouse: sem blocos de construção (planks/cobblestone) na mochila. Colete madeira/pedra ou pegue nos Baús Duplos primeiro!');
+    const flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
+
+    if (!plank && !logPillar && !stairRoof && !glass) {
+        log(bot, `BuildVillageHouse v3.0 (${ownerName || bot.username}): PROIBIDO construir caixa cinza de cobblestone! Pegue madeira real nos Baús Duplos (!takeFromChest("oak_log", 16) / !takeFromChest("oak_planks", 32)) ou corte árvores fora da cerca (!collectBlocks("oak_log", 16)) antes de chamar !buildVillageHouse!`);
         return false;
     }
 
@@ -7685,73 +7852,176 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     }
 
     let placed = 0;
-    const MAX_PER_TURN = 14; // Lotes curtos (~12-18s) para avançar continuamente sem bater no ActionWatchdog
+    const MAX_PER_TURN = 14;
+    const isLog = (n) => Boolean(n && n.endsWith('_log'));
+    const isPlank = (n) => Boolean(n && n.endsWith('_planks'));
+    const isStair = (n) => Boolean(n && n.endsWith('_stairs'));
+    const isSlabOrPlank = (n) => Boolean(n && (n.endsWith('_slab') || n.endsWith('_planks')));
+    const isGlass = (n) => n === 'glass_pane' || n === 'glass';
+    const isDoorBlk = (n) => Boolean(n && n.endsWith('_door'));
 
-    // 0. Nivelamento de buracos no piso (oy-1) antes de subir paredes
+    // 0. Nivelamento de buracos no piso (oy-1)
     for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
         for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
             const g = bot.blockAt(new Vec3(ox + dx, oy - 1, oz + dz));
             if (g && (g.name === 'air' || g.name === 'cave_air')) {
-                if (await _safePlaceAt(bot, stone || plank, ox + dx, oy - 1, oz + dz)) placed++;
+                if (await _safePlaceAt(bot, stone || plank, ox + dx, oy - 1, oz + dz, oy)) placed++;
             }
         }
     }
 
-    // 1. Fundação / piso 7x7 (ox..ox+6, oz..oz+6), paredes e janelas de vidro (y = oy..oy+2)
+    // 1. 4 Pilares de Tora (*_log) nos cantos (dy=0..2) — substitui cantos feios de cobblestone!
+    if (logPillar) {
+        for (const [cx, cz] of [[0, 0], [6, 0], [0, 6], [6, 6]]) {
+            for (let dy = 0; dy <= 2 && placed < MAX_PER_TURN; dy++) {
+                if (await _architectPlaceAt(bot, logPillar, ox + cx, oy + dy, oz + cz, oy, 'bottom', { acceptPred: isLog, replaceUgly: true })) {
+                    placed++;
+                }
+            }
+        }
+    }
+
+    // 2. Fundação de pedra (dy=0), paredes quentes de TÁBUAS (dy=1..2, substitui cobblestone!) e janelas de vidro!
     for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
         for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
             const isEdge = (dx === 0 || dx === 6 || dz === 0 || dz === 6);
             const isCorner = (dx === 0 || dx === 6) && (dz === 0 || dz === 6);
+            if (!isEdge || isCorner) continue;
+
             const isDoor = (dz === 0 && dx === 3);
-            const isWindow = (isEdge && !isCorner && !isDoor && (dx === 3 || dz === 3));
+            const isWindow = (
+                (dz === 0 && (dx === 1 || dx === 5)) ||
+                (dz === 6 && dx === 3) ||
+                ((dx === 0 || dx === 6) && dz === 3)
+            );
 
-            if (isEdge) {
-                for (let dy = 0; dy <= 2 && placed < MAX_PER_TURN; dy++) {
-                    if (isDoor && (dy === 0 || dy === 1)) continue;
-                    if (isWindow && dy === 1) {
-                        if (glass && await _safePlaceAt(bot, glass, ox + dx, oy + dy, oz + dz)) placed++;
-                        continue;
+            for (let dy = 0; dy <= 2 && placed < MAX_PER_TURN; dy++) {
+                if (isDoor && (dy === 0 || dy === 1)) {
+                    // Garante vão da porta aberto (remove eventual cobblestone travando a entrada!)
+                    const curD = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
+                    if (curD && UGLY_FILLER_BLOCKS.has(curD.name)) {
+                        try {
+                            if (bot.entity.position.distanceTo(curD.position) > 4.2) await goToPosition(bot, ox + dx, oy, oz - 1, 2.5);
+                            await bot.tool.equipForBlock(curD);
+                            await bot.dig(curD, true);
+                            placed++;
+                        } catch {}
                     }
-                    const mat = isCorner ? pillar : (dy === 0 ? stone : (plank || stone));
-                    if (await _safePlaceAt(bot, mat, ox + dx, oy + dy, oz + dz)) placed++;
+                    continue;
+                }
+                if (isWindow && dy === 1) {
+                    if (glass) {
+                        if (await _architectPlaceAt(bot, glass, ox + dx, oy + dy, oz + dz, oy, 'bottom', { acceptPred: isGlass, replaceUgly: true, replacePred: isPlank })) {
+                            placed++;
+                        }
+                    } else {
+                        // Mesmo sem vidro ainda, abre a moldura da janela se estiver tapada com cobblestone!
+                        const curW = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
+                        if (curW && UGLY_FILLER_BLOCKS.has(curW.name)) {
+                            try {
+                                if (bot.entity.position.distanceTo(curW.position) > 4.2) await goToPosition(bot, ox + dx, oy, oz + dz, 3);
+                                await bot.tool.equipForBlock(curW);
+                                await bot.dig(curW, true);
+                                placed++;
+                            } catch {}
+                        }
+                    }
+                    continue;
+                }
+                if (dy === 0) {
+                    if (stone && await _architectPlaceAt(bot, stone, ox + dx, oy, oz + dz, oy, 'bottom', { acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone' || isPlank(n) })) {
+                        placed++;
+                    }
+                } else if (plank) {
+                    // dy=1..2: SEMPRE madeira quente (*_planks), reformando paredes cinzas antigas de cobblestone!
+                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + dy, oz + dz, oy, 'bottom', { acceptPred: isPlank, replaceUgly: true })) {
+                        placed++;
+                    }
                 }
             }
         }
     }
 
-    // 2. Telhado inclinado em duas águas (usa madeira ou pedra nobre se madeira estiver escassa!)
-    if (placed < MAX_PER_TURN && roofMat) {
-        for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
+    // 3. Telhado Inclinado Real em Duas Águas (dy=3..5 com *_stairs + empenas de tábuas + cumeeira *_slab!)
+    if (placed < MAX_PER_TURN && (stairRoof || plank)) {
+        const slopeMat = stairRoof || plank;
+        const slopeAccept = stairRoof ? isStair : (n) => isStair(n) || isPlank(n);
+        // 3a. Beiral dy=3: escadas nas águas Leste/Oeste (dx=0,6) + empenas de tábuas (dz=0,6, dx=1..5)
+        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
+            for (const dx of [0, 6]) {
+                if (placed >= MAX_PER_TURN) break;
+                if (await _architectPlaceAt(bot, slopeMat, ox + dx, oy + 3, oz + dz, oy, 'bottom', { acceptPred: slopeAccept, replaceUgly: true, replacePred: stairRoof ? isPlank : null })) {
+                    placed++;
+                }
+            }
+        }
+        if (plank) {
+            for (const dz of [0, 6]) {
+                for (let dx = 1; dx <= 5 && placed < MAX_PER_TURN; dx++) {
+                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + 3, oz + dz, oy, 'bottom', { acceptPred: (n) => isPlank(n) || isStair(n), replaceUgly: true })) {
+                        placed++;
+                    }
+                }
+            }
+        }
+        // 3b. Água superior dy=4: escadas em dx=1 e dx=5 + empenas (dz=0,6, dx=2..4)
+        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
+            for (const dx of [1, 5]) {
+                if (placed >= MAX_PER_TURN) break;
+                if (await _architectPlaceAt(bot, slopeMat, ox + dx, oy + 4, oz + dz, oy, 'side', { acceptPred: slopeAccept, replaceUgly: true })) {
+                    placed++;
+                }
+            }
+        }
+        if (plank) {
+            for (const dz of [0, 6]) {
+                for (let dx = 2; dx <= 4 && placed < MAX_PER_TURN; dx++) {
+                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + 4, oz + dz, oy, 'bottom', { acceptPred: (n) => isPlank(n) || isStair(n), replaceUgly: true })) {
+                        placed++;
+                    }
+                }
+            }
+        }
+        // 3c. Cumeeira dy=5: lajes (*_slab) ou tábuas fechando o topo (dx=2..4, dz=0..6)
+        if (slabRidge) {
             for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
-                if (dx === 0 || dx === 6 || dz === 0 || dz === 6) {
-                    if (await _safePlaceAt(bot, roofMat, ox + dx, oy + 3, oz + dz, oy, 'bottom')) placed++;
+                for (let dx = 2; dx <= 4 && placed < MAX_PER_TURN; dx++) {
+                    if (await _architectPlaceAt(bot, slabRidge, ox + dx, oy + 5, oz + dz, oy, 'side', { acceptPred: isSlabOrPlank, replaceUgly: true })) {
+                        placed++;
+                    }
                 }
-            }
-        }
-        for (let dx = 1; dx <= 5 && placed < MAX_PER_TURN; dx++) {
-            for (let dz = 1; dz <= 5 && placed < MAX_PER_TURN; dz++) {
-                if (await _safePlaceAt(bot, roofMat, ox + dx, oy + 4, oz + dz, oy, 'side')) placed++;
             }
         }
     }
 
-    // 3. Auto-craft & instalação de mobília interna essencial (crafting_table, chest, door, bed, torch no piso/parede, sign na fachada)
-    await _autoCraftHouseKit(bot);
+    // 4. Mobília interna completa + fachada charmosa (porta, placa, lanternas e flores no jardim frontal!)
     const furniture = [
+        { item: _pickInventoryBlock(bot, ['*_door']), pos: [ox + 3, oy, oz], face: 'bottom', accept: isDoorBlk },
         { item: _pickInventoryBlock(bot, ['crafting_table']), pos: [ox + 1, oy, oz + 5], face: 'bottom' },
         { item: _pickInventoryBlock(bot, ['chest']), pos: [ox + 2, oy, oz + 5], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['furnace']), pos: [ox + 3, oy, oz + 5], face: 'bottom' },
         { item: _pickInventoryBlock(bot, ['*_bed']), pos: [ox + 5, oy, oz + 5], face: 'bottom' },
-        { item: _pickInventoryBlock(bot, ['torch', 'lantern']), pos: [ox + 3, oy, oz + 5], face: 'bottom' },
-        { item: _pickInventoryBlock(bot, ['*_door']), pos: [ox + 3, oy, oz], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['lantern', 'torch']), pos: [ox + 1, oy, oz + 1], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['lantern', 'torch']), pos: [ox + 4, oy + 1, oz - 1], face: 'side' },
         { item: _pickInventoryBlock(bot, ['*_sign']), pos: [ox + 2, oy + 1, oz - 1], face: 'side' },
+        { item: flower, pos: [ox + 1, oy, oz - 1], face: 'bottom' },
+        { item: flower, pos: [ox + 5, oy, oz - 1], face: 'bottom' },
     ];
     for (const f of furniture) {
         if (f.item && placed < MAX_PER_TURN) {
-            if (await _safePlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2], oy, f.face)) placed++;
+            if (await _architectPlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2], oy, f.face, { acceptPred: f.accept || null })) {
+                placed++;
+            }
         }
     }
 
-    log(bot, `BuildVillageHouse (${ownerName || bot.username}) em (${ox},${oy},${oz}): ${placed} blocos/móveis instalados nesta etapa! Repita para finalizar telhado e mobília.`);
+    const missingHints = [];
+    if (!logPillar) missingHints.push('*_log (4 pilares)');
+    if (!stairRoof) missingHints.push('*_stairs (telhado inclinado)');
+    if (!glass) missingHints.push('glass_pane/glass (janelas)');
+    if (!flower) missingHints.push('flores (jardim frontal)');
+    const hintStr = missingHints.length > 0 ? ` Faltando na mochila p/ nota 10: [${missingHints.join(', ')}].` : '';
+    log(bot, `BuildVillageHouse v3.0 (${ownerName || bot.username}) em (${ox},${oy},${oz}): ${placed} blocos/móveis arquitetônicos instalados!${hintStr}`);
     return placed > 0;
 }
 
@@ -7822,148 +8092,533 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
 }
 
 /**
- * Constrói a Praça Central (9x9 pavimentada, borda de pedra e 4 tochas/lanternas nos cantos)
- * ou Mercado Comunitário (barracas cobertas com baús públicos) ou Biblioteca Comunitária.
+ * V3.0: Espaços Cívicos Ricos & Criativos em Survival:
+ *   - `plaza` (42,64,216): Praça 11x11 criativa com piso desenhado (stone_bricks + *_planks),
+ *     FONTE D'ÁGUA ORNAMENTAL 3x3 no centro, 4 BANCOS DE PRAÇA (*_stairs, 8 assentos),
+ *     4 POSTES ALTOS COM LANTERNAS, 4 ÁRVORES ORNAMENTAIS (*_sapling), CANTEIROS DE FLORES e PLACA!
+ *   - `market` (42,64,236): Barracas cobertas com pilares de cerca, baús de troca, lanternas e placa!
+ *   - `library` (42,64,196): Edifício arquitetônico v3.0 (telhado de escadas + vidro) com 6+ estantes `bookshelf`!
  */
-export async function buildCivicSpace(bot, kind = 'plaza', cx = 40, cy = 64, cz = 216) {
+export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz = 216) {
     const x0 = Math.floor(Number(cx));
     const y0 = Math.floor(Number(cy));
     const z0 = Math.floor(Number(cz));
     if (_isMainHouseProtected(x0, z0)) {
-        log(bot, 'BuildCivicSpace RECUSADO dentro da Casa Grande! Use os terrenos planos do Plano Diretor (Leste: 40,64,216).');
+        log(bot, 'BuildCivicSpace RECUSADO dentro da Casa Grande! Use os terrenos planos do Plano Diretor (Leste: 42,64,216).');
         return false;
     }
 
-    await _ensurePlanksFromLogs(bot);
-    if (kind === 'market' || kind === 'library') {
-        await _autoCraftHouseKit(bot);
-    }
-    const stone = _pickInventoryBlock(bot, ['stone_bricks', 'cobblestone', 'andesite', 'oak_planks', '*_planks']);
-    const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'acacia_planks', '*_planks']) || stone;
-    const pillar = _pickInventoryBlock(bot, ['oak_fence', 'acacia_fence', 'oak_log', '*_log']) || plank;
+    await _ensurePlanksFromLogs(bot, 8);
+    await _autoCraftHouseKit(bot, {
+        wantStairs: true,
+        wantFurnace: false,
+        wantFence: true,
+        wantStoneBricks: true,
+        wantBookshelf: kind === 'library',
+    });
+
+    const nobleStone = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite']);
+    const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'acacia_planks', '*_planks']);
+    const benchStair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'acacia_stairs', '*_stairs']);
+    const lampPost = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'acacia_fence', 'cobblestone_wall', '*_fence']) || _pickInventoryBlock(bot, ['*_log']);
     const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
-    if (!stone && !plank) {
-        log(bot, `BuildCivicSpace(${kind}): sem blocos na mochila — pegue cobblestone/planks nos Baús Duplos primeiro.`);
+    const dirtMat = _pickInventoryBlock(bot, ['dirt', 'grass_block']);
+    const flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
+    const sapling = _pickInventoryBlock(bot, ORNAMENTAL_SAPLINGS);
+    const waterBucket = _pickInventoryBlock(bot, ['water_bucket']);
+    const signItem = _pickInventoryBlock(bot, ['*_sign']);
+
+    if (!nobleStone && !plank && !benchStair && !flower && !sapling && !waterBucket && !light) {
+        log(bot, `BuildCivicSpace(${kind}): sem materiais na mochila — traga madeira, stone_bricks/cobblestone, flores, mudas (*_sapling) ou water_bucket!`);
         return false;
     }
 
-    try { await goToPosition(bot, x0, y0, z0, 3); } catch {}
+    try { await goToPosition(bot, x0, y0, z0 - 4, 3); } catch {}
     const civicDist = bot.entity.position.distanceTo(new Vec3(x0, y0, z0));
-    if (civicDist > 16) {
-        log(bot, `BuildCivicSpace(${kind}): ainda longe do terreno (${civicDist.toFixed(0)}m de ${x0},${y0},${z0}) — aproxime-se primeiro com !goToCoordinates(${x0}, ${y0}, ${z0}, 2)!`);
+    if (civicDist > 18) {
+        log(bot, `BuildCivicSpace(${kind}): ainda longe do terreno (${civicDist.toFixed(0)}m de ${x0},${y0},${z0}) — aproxime-se primeiro com !goToCoordinates(${x0}, ${y0}, ${z0 - 4}, 2)!`);
         return false;
     }
+
     let placed = 0;
-    const MAX_PER_TURN = 12;
+    const MAX_PER_TURN = 14;
 
     if (kind === 'plaza') {
-        for (let dx = -4; dx <= 4 && placed < MAX_PER_TURN; dx++) {
-            for (let dz = -4; dz <= 4 && placed < MAX_PER_TURN; dz++) {
-                if (await _replaceGroundAt(bot, stone, x0 + dx, y0 - 1, z0 + dz)) placed++;
+        // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1)
+        const fountainRimMat = nobleStone || plank;
+        if (fountainRimMat) {
+            for (const [dx, dz] of [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]]) {
+                if (placed >= MAX_PER_TURN) break;
+                if (await _architectPlaceAt(bot, fountainRimMat, x0 + dx, y0, z0 + dz, y0, 'bottom', {
+                    acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite' || n.endsWith('_slab'),
+                })) placed++;
             }
         }
-        for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) {
-            if (placed < MAX_PER_TURN && pillar) {
-                if (await _safePlaceAt(bot, pillar, x0 + dx, y0, z0 + dz)) placed++;
+        // Garante fundo sólido na fonte e despeja ÁGUA no centro (x0, y0, z0)!
+        const centerBlk = bot.blockAt(new Vec3(x0, y0, z0));
+        if (waterBucket && centerBlk && centerBlk.name !== 'water' && placed < MAX_PER_TURN) {
+            if (centerBlk.name !== 'air' && centerBlk.name !== 'cave_air') {
+                try { await bot.tool.equipForBlock(centerBlk); await bot.dig(centerBlk, true); } catch {}
             }
-            if (placed < MAX_PER_TURN && light) {
-                if (await _safePlaceAt(bot, light, x0 + dx, y0 + 1, z0 + dz)) placed++;
+            try {
+                if (bot.entity.position.distanceTo(new Vec3(x0, y0, z0)) > 4.0) {
+                    await goToPosition(bot, x0, y0, z0 - 2, 2);
+                }
+                if (await placeBlock(bot, 'water', x0, y0, z0, 'bottom', true)) placed++;
+            } catch {}
+        }
+        // Lanternas nos 4 cantos da fonte (y0+1)
+        if (light) {
+            for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+                if (placed >= MAX_PER_TURN) break;
+                const rimBelow = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
+                if (rimBelow && rimBelow.boundingBox === 'block') {
+                    if (await _architectPlaceAt(bot, light, x0 + dx, y0 + 1, z0 + dz, y0, 'bottom', {
+                        acceptPred: (n) => n === 'lantern' || n === 'torch' || n === 'soul_lantern',
+                    })) placed++;
+                }
             }
         }
+
+        // 2. 4 BANCOS DE PRAÇA REAIS (*_stairs — 8 assentos ao redor da fonte!)
+        if (benchStair) {
+            const benchSpots = [
+                [-1, -3], [1, -3], // Banco Norte
+                [-1, 3], [1, 3],   // Banco Sul
+                [-3, -1], [-3, 1], // Banco Oeste
+                [3, -1], [3, 1],   // Banco Leste
+            ];
+            for (const [dx, dz] of benchSpots) {
+                if (placed >= MAX_PER_TURN) break;
+                if (await _architectPlaceAt(bot, benchStair, x0 + dx, y0, z0 + dz, y0, 'bottom', {
+                    acceptPred: (n) => Boolean(n && n.endsWith('_stairs')),
+                    replaceUgly: true,
+                })) placed++;
+            }
+        }
+
+        // 3. 4 POSTES ALTOS COM LANTERNAS NOS CANTOS INTERNOS (±3, ±3)
+        for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+            if (placed >= MAX_PER_TURN) break;
+            if (lampPost) {
+                if (await _architectPlaceAt(bot, lampPost, x0 + dx, y0, z0 + dz, y0, 'bottom', {
+                    acceptPred: (n) => Boolean(n && (n.endsWith('_fence') || n.endsWith('_wall') || n.endsWith('_log'))),
+                })) placed++;
+                if (placed < MAX_PER_TURN && await _architectPlaceAt(bot, lampPost, x0 + dx, y0 + 1, z0 + dz, y0, 'bottom', {
+                    acceptPred: (n) => Boolean(n && (n.endsWith('_fence') || n.endsWith('_wall') || n.endsWith('_log'))),
+                })) placed++;
+            }
+            if (light && placed < MAX_PER_TURN) {
+                const postTop = bot.blockAt(new Vec3(x0 + dx, y0 + 1, z0 + dz));
+                const ly = postTop && postTop.name !== 'air' ? y0 + 2 : y0 + 1;
+                if (await _architectPlaceAt(bot, light, x0 + dx, ly, z0 + dz, y0, 'bottom', {
+                    acceptPred: (n) => n === 'lantern' || n === 'torch',
+                })) placed++;
+            }
+        }
+
+        // 4. 4 ÁRVORES ORNAMENTAIS (*_sapling) NOS CANTOS VERDES (±4, ±4) + CANTEIROS DE FLORES!
+        const treeCorners = [[-4, -4], [4, -4], [-4, 4], [4, 4]];
+        for (const [dx, dz] of treeCorners) {
+            if (placed >= MAX_PER_TURN) break;
+            const groundBlk = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+            const topBlk = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
+            const hasTreeOrSapling = topBlk && (topBlk.name.endsWith('_sapling') || topBlk.name.endsWith('_log'));
+            if (hasTreeOrSapling) continue;
+            if (groundBlk && groundBlk.name !== 'grass_block' && groundBlk.name !== 'dirt') {
+                if (dirtMat && await _replaceGroundAt(bot, dirtMat, x0 + dx, y0 - 1, z0 + dz, true)) placed++;
+            }
+            const gAfter = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+            if (sapling && placed < MAX_PER_TURN && gAfter && (gAfter.name === 'grass_block' || gAfter.name === 'dirt')) {
+                if (await _safePlaceAt(bot, sapling, x0 + dx, y0, z0 + dz, y0, 'bottom')) placed++;
+            }
+        }
+
+        const flowerSpots = [[-3, -2], [3, -2], [-3, 2], [3, 2], [-2, -3], [2, -3], [-2, 3], [2, 3]];
+        for (const [dx, dz] of flowerSpots) {
+            if (placed >= MAX_PER_TURN) break;
+            const topBlk = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
+            if (topBlk && DECORATIVE_FLOWERS.includes(topBlk.name)) continue;
+            const groundBlk = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+            if (groundBlk && groundBlk.name !== 'grass_block' && groundBlk.name !== 'dirt') {
+                if (dirtMat && await _replaceGroundAt(bot, dirtMat, x0 + dx, y0 - 1, z0 + dz, true)) placed++;
+            }
+            const gAfter = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+            const curFlower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
+            if (curFlower && placed < MAX_PER_TURN && gAfter && (gAfter.name === 'grass_block' || gAfter.name === 'dirt')) {
+                if (await _safePlaceAt(bot, curFlower, x0 + dx, y0, z0 + dz, y0, 'bottom')) placed++;
+            }
+        }
+
+        // 5. PLACA DE BOAS-VINDAS DA PRAÇA
+        if (signItem && placed < MAX_PER_TURN) {
+            if (await _architectPlaceAt(bot, signItem, x0, y0, z0 - 5, y0, 'bottom', {
+                acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+            })) placed++;
+        }
+
+        // 6. PISO DESENHADO CRIATIVO (y0-1): cruzeta/anel em tábuas quentes + moldura stone_bricks (substitui cobblestone monótona!)
+        const treeSet = new Set(treeCorners.map(([a, b]) => `${a},${b}`));
+        const flowerSet = new Set(flowerSpots.map(([a, b]) => `${a},${b}`));
+        for (let dx = -5; dx <= 5 && placed < MAX_PER_TURN; dx++) {
+            for (let dz = -5; dz <= 5 && placed < MAX_PER_TURN; dz++) {
+                if (treeSet.has(`${dx},${dz}`) || flowerSet.has(`${dx},${dz}`)) continue;
+                const isOuterBorder = (Math.abs(dx) === 5 || Math.abs(dz) === 5);
+                const isCrossOrRing = (dx === 0 || dz === 0 || (Math.abs(dx) === 2 && Math.abs(dz) <= 2) || (Math.abs(dz) === 2 && Math.abs(dx) <= 2));
+                const desiredMat = isCrossOrRing && plank ? plank : (isOuterBorder && nobleStone ? nobleStone : (nobleStone || plank));
+                const replacePlainCobble = Boolean((isCrossOrRing && plank) || (isOuterBorder && nobleStone === 'stone_bricks'));
+                if (desiredMat && await _replaceGroundAt(bot, desiredMat, x0 + dx, y0 - 1, z0 + dz, replacePlainCobble)) {
+                    placed++;
+                }
+            }
+        }
+
+        const todo = [];
+        if (!waterBucket && bot.blockAt(new Vec3(x0, y0, z0))?.name !== 'water') todo.push('water_bucket (fonte d\'água!)');
+        if (!flower) todo.push('flores (poppy/dandelion/lilac)');
+        if (!sapling) todo.push('mudas (*_sapling p/ 4 árvores)');
+        if (!benchStair) todo.push('*_stairs (bancos)');
+        const hint = todo.length > 0 ? ` Próximos itens para praça 10/10: [${todo.join(', ')}].` : '';
+        log(bot, `BuildCivicSpace(plaza v3.0) em (${x0},${y0},${z0}): ${placed} elementos decorativos instalados (fonte, bancos, postes, flores, árvores, piso desenhado)!${hint}`);
+        return placed > 0;
     } else if (kind === 'market') {
-        // Duas barracas cobertas 5x3 com baú de troca e luz
+        const stallPillar = lampPost || plank;
         for (const shiftX of [-3, 3]) {
             for (const [px, pz] of [[-2, -1], [2, -1], [-2, 1], [2, 1]]) {
                 for (let dy = 0; dy <= 1 && placed < MAX_PER_TURN; dy++) {
-                    if (await _safePlaceAt(bot, pillar, x0 + shiftX + px, y0 + dy, z0 + pz)) placed++;
+                    if (stallPillar && await _safePlaceAt(bot, stallPillar, x0 + shiftX + px, y0 + dy, z0 + pz, y0)) placed++;
                 }
             }
             for (let rx = -2; rx <= 2 && placed < MAX_PER_TURN; rx++) {
                 for (let rz = -1; rz <= 1 && placed < MAX_PER_TURN; rz++) {
-                    if (await _safePlaceAt(bot, plank, x0 + shiftX + rx, y0 + 2, z0 + rz)) placed++;
+                    if (plank && await _safePlaceAt(bot, plank, x0 + shiftX + rx, y0 + 2, z0 + rz, y0)) placed++;
                 }
             }
             const chest = _pickInventoryBlock(bot, ['chest']);
             if (chest && placed < MAX_PER_TURN) {
-                if (await _safePlaceAt(bot, chest, x0 + shiftX, y0, z0)) placed++;
+                if (await _safePlaceAt(bot, chest, x0 + shiftX, y0, z0, y0)) placed++;
+            }
+            // Lanternas nos 2 cantos frontais de cada barraca!
+            if (light) {
+                for (const lx of [-2, 2]) {
+                    if (placed < MAX_PER_TURN && await _architectPlaceAt(bot, light, x0 + shiftX + lx, y0 + 3, z0 - 1, y0, 'bottom', {
+                        acceptPred: (n) => n === 'lantern' || n === 'torch',
+                    })) placed++;
+                }
             }
         }
+        if (signItem && placed < MAX_PER_TURN) {
+            if (await _architectPlaceAt(bot, signItem, x0, y0 + 1, z0 - 2, y0, 'bottom', {
+                acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+            })) placed++;
+        }
     } else if (kind === 'library') {
-        // Edifício da Biblioteca 7x5 com estantes (bookshelf) e iluminação
         const ok = await buildVillageHouse(bot, x0 - 3, y0, z0 - 3, 'Biblioteca');
         const shelf = _pickInventoryBlock(bot, ['bookshelf']);
         if (shelf) {
-            for (let dx = -2; dx <= 2; dx++) {
-                if (await _safePlaceAt(bot, shelf, x0 + dx, y0, z0 + 2)) placed++;
+            const shelfSpots = [
+                [-2, 0, 2], [-1, 0, 2], [0, 0, 2], [1, 0, 2], [2, 0, 2],
+                [-2, 1, 2], [-1, 1, 2], [1, 1, 2], [2, 1, 2],
+            ];
+            for (const [dx, dy, dz] of shelfSpots) {
+                if (placed >= MAX_PER_TURN) break;
+                const curShelf = _pickInventoryBlock(bot, ['bookshelf']);
+                if (!curShelf) break;
+                if (await _architectPlaceAt(bot, curShelf, x0 + dx, y0 + dy, z0 + dz, y0, 'bottom', {
+                    acceptPred: (n) => n === 'bookshelf',
+                })) placed++;
             }
         }
         if (ok) placed += 1;
     }
 
-    log(bot, `BuildCivicSpace(${kind}) em (${x0},${y0},${z0}): ${placed} blocos/elementos construídos!`);
+    log(bot, `BuildCivicSpace(${kind} v3.0) em (${x0},${y0},${z0}): ${placed} blocos/elementos construídos!`);
     return placed > 0;
 }
 
 /**
- * Limpa blocos estranhos empilhados em cima do telhado da Casa Grande (dirt/cobblestone soltos em Y>=68)
- * e tapa buracos rasos no gramado do Sítio Grande.
+ * V3.0: Constrói e expande a MINA ORGANIZADA 3x3 OFICIAL em (-32, 64, 206):
+ *   1. Pórtico arquitetônico digno na entrada (pilares de tora/pedra + viga superior + lanternas + placa);
+ *   2. Auto-crafta `cobblestone_stairs` e escava uma escadaria larga 3 blocos x 3 de altura descendo
+ *      para o Norte (-Z) com degraus de escada de pedra e iluminação a cada 4 degraus — fim dos túneis de rato 1x2!
  */
-export async function cleanRoofAndHoles(bot) {
-    let fixed = 0;
-    const MAX_OPS = 12;
+export async function buildOrganizedMine(bot, originX = -32, originY = 64, originZ = 206) {
+    const ox = Math.floor(Number(originX));
+    const oy = Math.floor(Number(originY));
+    const oz = Math.floor(Number(originZ));
+    if (_isMainHouseProtected(ox, oz)) {
+        log(bot, 'BuildOrganizedMine RECUSADO dentro do Sítio Grande! Use o Pórtico Oficial Oeste (-32, 64, 206).');
+        return false;
+    }
 
-    // 1. DEMOLE caixas não autorizadas de `acacia_planks` coladas ao lado/em cima da Casa Grande (Sítio Grande x=-21..18, z=206..235, y=64..76)
-    for (let y = 76; y >= 64 && fixed < MAX_OPS; y--) {
-        for (let x = -21; x <= 18 && fixed < MAX_OPS; x++) {
-            for (let z = 206; z <= 235 && fixed < MAX_OPS; z++) {
+    await _ensurePlanksFromLogs(bot, 8);
+    await _autoCraftHouseKit(bot, { wantStairs: false, wantFurnace: false });
+    // Auto-crafta cobblestone_stairs para degraus limpos!
+    const cobbleCnt = world.getInventoryCounts(bot).cobblestone || 0;
+    const cobbleStairCnt = world.getInventoryCounts(bot).cobblestone_stairs || 0;
+    if (cobbleCnt >= 6 && cobbleStairCnt < 12) {
+        try { await craftRecipe(bot, 'cobblestone_stairs', Math.min(3, Math.floor(cobbleCnt / 6))); } catch {}
+    }
+
+    try { await goToPosition(bot, ox, oy, oz + 2, 3); } catch {}
+    if (bot.entity.position.distanceTo(new Vec3(ox, oy, oz)) > 16) {
+        log(bot, `BuildOrganizedMine: ainda longe do Pórtico (${ox},${oy},${oz}) — aproxime-se com !goToCoordinates(${ox}, ${oy}, ${oz + 2}, 2)!`);
+        return false;
+    }
+
+    const nav = getAdaptiveNav(bot);
+    nav?.notePoi('mine_entrance', new Vec3(ox, oy, oz));
+
+    const pillarMat = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'birch_log', 'acacia_log', 'stone_bricks', 'cobblestone', '*_log']);
+    const beamMat = _pickInventoryBlock(bot, ['stone_bricks', 'oak_planks', 'spruce_planks', 'cobblestone', '*_planks']) || pillarMat;
+    const stairMat = _pickInventoryBlock(bot, ['cobblestone_stairs', 'stone_brick_stairs', 'oak_stairs', '*_stairs']);
+    const floorMat = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite']);
+    const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
+    const signItem = _pickInventoryBlock(bot, ['*_sign']);
+
+    let ops = 0;
+    const MAX_OPS = 14;
+
+    // 1. Pórtico monumental de entrada (largura 5: ox-2..ox+2 em z=oz)
+    if (pillarMat) {
+        for (const dx of [-2, 2]) {
+            for (let dy = 0; dy <= 2 && ops < MAX_OPS; dy++) {
+                if (await _architectPlaceAt(bot, pillarMat, ox + dx, oy + dy, oz, oy, 'bottom', {
+                    acceptPred: (n) => Boolean(n && (n.endsWith('_log') || n === 'stone_bricks' || n === 'cobblestone')),
+                })) ops++;
+            }
+        }
+    }
+    if (beamMat) {
+        for (let dx = -2; dx <= 2 && ops < MAX_OPS; dx++) {
+            if (await _architectPlaceAt(bot, beamMat, ox + dx, oy + 3, oz, oy, 'side', {
+                acceptPred: (n) => Boolean(n && (n.endsWith('_planks') || n === 'stone_bricks' || n === 'cobblestone' || n.endsWith('_log'))),
+            })) ops++;
+        }
+    }
+    if (light) {
+        for (const dx of [-2, 2]) {
+            if (ops < MAX_OPS && await _architectPlaceAt(bot, light, ox + dx, oy + 2, oz + 1, oy, 'side', {
+                acceptPred: (n) => n === 'lantern' || n === 'torch',
+            })) ops++;
+        }
+    }
+    if (signItem && ops < MAX_OPS) {
+        if (await _architectPlaceAt(bot, signItem, ox - 2, oy + 1, oz + 1, oy, 'side', {
+            acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+        })) ops++;
+    }
+
+    // 2. Escadaria larga 3x3 descendo para o Norte (dz = -step, dy = -step) com degraus cobblestone_stairs e luz a cada 4 degraus!
+    for (let step = 1; step <= 14 && ops < MAX_OPS && !bot.interrupt_code; step++) {
+        const sy = oy - step;
+        const sz = oz - step;
+        if (sy <= 12) break;
+
+        // Segurança: aborta degrau se houver lava/água adjacente!
+        let hazard = false;
+        for (let dx = -2; dx <= 2 && !hazard; dx++) {
+            for (let dy = -1; dy <= 3 && !hazard; dy++) {
+                const probe = bot.blockAt(new Vec3(ox + dx, sy + dy, sz));
+                if (probe && (probe.name === 'lava' || probe.name === 'water')) hazard = true;
+            }
+        }
+        if (hazard) break;
+
+        // 2a. Limpa a seção 3x3 (dx=-1..1, dy=1..3 acima do degrau; e dy=0 se não for escada)
+        for (let dx = -1; dx <= 1 && ops < MAX_OPS; dx++) {
+            for (let dy = 3; dy >= 1 && ops < MAX_OPS; dy--) {
+                const b = bot.blockAt(new Vec3(ox + dx, sy + dy, sz));
+                if (b && b.boundingBox === 'block' && b.diggable && b.name !== 'bedrock') {
+                    try {
+                        if (bot.entity.position.distanceTo(b.position) > 4.2) {
+                            await goToPosition(bot, ox, sy + 1, sz + 1, 2);
+                        }
+                        await bot.tool.equipForBlock(b);
+                        if (b.canHarvest(bot.heldItem ? bot.heldItem.type : null)) {
+                            await bot.dig(b, true);
+                            ops++;
+                        }
+                    } catch {}
+                }
+            }
+            // Garante piso sólido abaixo do degrau (sy-1)
+            const under = bot.blockAt(new Vec3(ox + dx, sy - 1, sz));
+            if (floorMat && ops < MAX_OPS && (!under || under.boundingBox !== 'block')) {
+                if (await _safePlaceAt(bot, floorMat, ox + dx, sy - 1, sz, sy + 1)) ops++;
+            }
+            // Instala degrau real `cobblestone_stairs` em (ox+dx, sy, sz)
+            const curTread = bot.blockAt(new Vec3(ox + dx, sy, sz));
+            if (stairMat && ops < MAX_OPS && curTread && !curTread.name.endsWith('_stairs')) {
+                if (curTread.boundingBox === 'block' && curTread.diggable && curTread.name !== 'bedrock') {
+                    try {
+                        if (bot.entity.position.distanceTo(curTread.position) > 4.2) {
+                            await goToPosition(bot, ox, sy + 1, sz + 1, 2);
+                        }
+                        await bot.tool.equipForBlock(curTread);
+                        if (curTread.canHarvest(bot.heldItem ? bot.heldItem.type : null)) {
+                            await bot.dig(curTread, true);
+                        }
+                    } catch {}
+                }
+                if (await _safePlaceAt(bot, stairMat, ox + dx, sy, sz, sy + 1, 'bottom')) ops++;
+            }
+        }
+
+        // 2b. Iluminação espaçada a cada 4 degraus na parede lateral!
+        if (step % 4 === 0 && light && ops < MAX_OPS) {
+            if (await _architectPlaceAt(bot, light, ox - 1, sy + 2, sz, sy + 1, 'side', {
+                acceptPred: (n) => n === 'lantern' || n === 'torch',
+            })) ops++;
+        }
+    }
+
+    log(bot, `BuildOrganizedMine 3x3 em (${ox},${oy},${oz}): ${ops} operações de pórtico/escadaria/iluminação concluídas! Repita para estender ainda mais fundo.`);
+    return ops > 0;
+}
+
+/**
+ * V3.0: Cura Total da Paisagem (`!healTerrainAndCanopies` e alias `!cleanRoofAndHoles`):
+ *   1. Demole os blocos remanescentes de `acacia_planks` no Sítio Grande (`x=-22..22, z=200..238, y=64..77`)
+ *      e lixo no telhado da Casa Grande (`y>=68`);
+ *   2. Fecha CRATERAS PROFUNDAS (até 5 blocos de fundo!) e TÚNEIS DE RATO 1x2 em toda a vila (`x=-68..72, z=188..248`),
+ *      preenchendo de baixo para cima (`y=59..62` com cobblestone/dirt e topo `y=63` com dirt para renascer grama!);
+ *   3. Remove FOLHAS FLUTUANTES no céu (`y=67..84` sem tronco `*_log` num raio de 4 blocos)!
+ */
+export async function healTerrainAndCanopies(bot) {
+    let fixed = 0;
+    const MAX_OPS = 14;
+
+    // 1. Demole caixa ilegal de acacia_planks colada à Casa Grande + lixo no telhado (top-down y=77..64)
+    for (let y = 77; y >= 64 && fixed < MAX_OPS && !bot.interrupt_code; y--) {
+        for (let x = -22; x <= 22 && fixed < MAX_OPS; x++) {
+            for (let z = 200; z <= 238 && fixed < MAX_OPS; z++) {
                 const blk = bot.blockAt(new Vec3(x, y, z));
                 if (!blk) continue;
                 const isAcaciaBox = (blk.name === 'acacia_planks');
-                const isRoofJunk = (y >= 69 && x >= -14 && x <= 4 && z >= 216 && z <= 230 && (blk.name === 'dirt' || blk.name === 'cobblestone' || blk.name === 'coarse_dirt'));
+                const isRoofJunk = (y >= 68 && x >= -14 && x <= 4 && z >= 216 && z <= 230 && (blk.name === 'dirt' || blk.name === 'cobblestone' || blk.name === 'coarse_dirt'));
                 if (isAcaciaBox || isRoofJunk) {
                     try {
                         if (bot.entity.position.distanceTo(new Vec3(x, y, z)) > 4.2) {
-                            await goToPosition(bot, x, y, z, 3);
+                            await goToPosition(bot, x, Math.min(y, 65), z, 3);
                         }
-                        await bot.tool.equipForBlock(blk);
-                        await bot.dig(blk, true);
-                        fixed++;
+                        if (bot.entity.position.distanceTo(new Vec3(x, y, z)) <= 5.2) {
+                            await bot.tool.equipForBlock(blk);
+                            await bot.dig(blk, true);
+                            fixed++;
+                        }
                     } catch {}
                 }
             }
         }
     }
 
-    // 2. Tapa apenas buracos rasos expostos ao ar livre (y=63 com céu livre em y=64..66 — evita travar em porões!)
-    const fillMat = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
-    if (fillMat && fixed < MAX_OPS) {
-        const holes = bot.findBlocks({
-            matching: (b) => b && b.name === 'air' && b.position.y === 63 &&
-                b.position.x >= -26 && b.position.x <= 26 && b.position.z >= 198 && b.position.z <= 238 &&
-                !_isMainHouseProtected(b.position.x, b.position.z),
-            maxDistance: 24,
-            count: 8,
-        });
-        for (const hPos of holes) {
-            if (fixed >= MAX_OPS) break;
-            const below = bot.blockAt(hPos.offset(0, -1, 0));
-            const above1 = bot.blockAt(hPos.offset(0, 1, 0));
-            const above2 = bot.blockAt(hPos.offset(0, 2, 0));
-            if (below && below.boundingBox === 'block' && above1?.name === 'air' && above2?.name === 'air') {
+    // 2. Fecha CRATERAS PROFUNDAS e TÚNEIS DE RATO 1x2 em toda a vila (exceto Casa Grande, casas e Mina 3x3 Oficial!)
+    const isProtectedInterior = (hx, hz) => {
+        if (hx >= -14 && hx <= 4 && hz >= 216 && hz <= 230) return true; // Casa Grande
+        if (hx >= -35 && hx <= -29 && hz >= 190 && hz <= 207) return true; // Mina Organizada 3x3
+        if (hx >= 10 && hx <= 18 && hz >= 214 && hz <= 222) return true; // Horta irrigada
+        const lots = [[-44, 224], [-58, 210], [-58, 234], [58, 210], [58, 228], [39, 193]];
+        for (const [lx, lz] of lots) {
+            if (hx >= lx && hx <= lx + 6 && hz >= lz && hz <= lz + 6) return true;
+        }
+        return false;
+    };
+
+    const topFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+    const deepFill = _pickInventoryBlock(bot, ['cobblestone', 'dirt', 'andesite', 'diorite', 'granite']) || topFill;
+    if (topFill && fixed < MAX_OPS && !bot.interrupt_code) {
+        const bp = bot.entity.position.floored();
+        const craterCols = [];
+        for (let dx = -24; dx <= 24; dx++) {
+            for (let dz = -24; dz <= 24; dz++) {
+                const hx = bp.x + dx;
+                const hz = bp.z + dz;
+                if (hx < -68 || hx > 72 || hz < 188 || hz > 248) continue;
+                if (isProtectedInterior(hx, hz)) continue;
+                const b63 = bot.blockAt(new Vec3(hx, 63, hz));
+                const b64 = bot.blockAt(new Vec3(hx, 64, hz));
+                const b65 = bot.blockAt(new Vec3(hx, 65, hz));
+                if (!b63 || (b63.name !== 'air' && b63.name !== 'cave_air')) continue;
+                if (!b64 || (b64.name !== 'air' && b64.name !== 'cave_air')) continue;
+                if (!b65 || (b65.name !== 'air' && b65.name !== 'cave_air')) continue;
+                // Evita rios naturais: exige que exista terra/grama/pedra ao redor em y=63
+                let solidRing = 0;
+                for (const [nx, nz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                    const nb = bot.blockAt(new Vec3(hx + nx, 63, hz + nz));
+                    if (nb && nb.boundingBox === 'block') solidRing++;
+                }
+                if (solidRing >= 1) {
+                    craterCols.push({ x: hx, z: hz, dist: Math.hypot(dx, dz) });
+                }
+            }
+        }
+        craterCols.sort((a, b) => a.dist - b.dist);
+
+        for (const col of craterCols.slice(0, 14)) {
+            if (fixed >= MAX_OPS || bot.interrupt_code) break;
+            // Acha o fundo da cratera/túnel (até y=58) e preenche de baixo para cima!
+            let bottomAirY = 63;
+            for (let y = 62; y >= 58; y--) {
+                const b = bot.blockAt(new Vec3(col.x, y, col.z));
+                if (b && (b.name === 'air' || b.name === 'cave_air')) {
+                    bottomAirY = y;
+                } else {
+                    break;
+                }
+            }
+            for (let y = bottomAirY; y <= 63 && fixed < MAX_OPS; y++) {
+                const mat = y === 63
+                    ? (_pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']) || topFill)
+                    : (_pickInventoryBlock(bot, ['cobblestone', 'dirt', 'andesite']) || deepFill);
+                if (!mat) break;
                 try {
-                    if (bot.entity.position.distanceTo(hPos) > 4.2) {
-                        await goToPosition(bot, hPos.x, hPos.y + 1, hPos.z, 3);
+                    if (bot.entity.position.distanceTo(new Vec3(col.x, y, col.z)) > 4.2) {
+                        await goToPosition(bot, col.x, 64, col.z, 2.5);
                     }
-                    if (await placeBlock(bot, fillMat, hPos.x, hPos.y, hPos.z, 'bottom', true)) fixed++;
+                    const ok = await placeBlock(bot, mat, col.x, y, col.z, 'bottom', true)
+                        || await placeBlock(bot, mat, col.x, y, col.z, 'side', true);
+                    if (ok) fixed++;
+                } catch {}
+            }
+        }
+    }
+
+    // 3. Remove FOLHAS FLUTUANTES órfãs no céu (y=67..84 sem tronco *_log num raio horizontal de 4 blocos)
+    if (fixed < MAX_OPS && !bot.interrupt_code) {
+        const { orphanLogs, floatingLeaves } = scanFloatingCanopiesNear(bot, bot.entity.position, 26);
+        const skyTargets = [...orphanLogs, ...floatingLeaves].slice(0, Math.max(0, MAX_OPS - fixed));
+        if (skyTargets.length > 0) {
+            const directOnes = [];
+            const highOnes = [];
+            for (const sp of skyTargets) {
+                if (bot.entity.position.distanceTo(sp) <= 4.8) directOnes.push(sp);
+                else highOnes.push(sp);
+            }
+            for (const sp of directOnes) {
+                if (fixed >= MAX_OPS) break;
+                const b = bot.blockAt(sp);
+                if (b && b.name !== 'air') {
+                    try { await bot.tool.equipForBlock(b); await bot.dig(b, true); fixed++; } catch {}
+                }
+            }
+            if (highOnes.length > 0 && fixed < MAX_OPS) {
+                try {
+                    const res = await _climbAndClearCanopyCluster(bot, highOnes.slice(0, 8));
+                    fixed += (res.logsBroken || 0) + (res.leavesBroken || 0);
                 } catch {}
             }
         }
     }
 
     if (fixed === 0) {
-        log(bot, 'CleanRoofAndHoles COMPLETE: Sítio Grande JÁ ESTÁ 100% LIMPO (0 caixas de acácia, 0 lixo no telhado)! Siga imediatamente para construir ruas, Praça Central, Biblioteca, Mercado e sua casa fora da cerca!');
+        log(bot, 'HealTerrainAndCanopies v3.0: área imediata limpa! Aproxime-se de outras crateras/folhas ou da caixa de acácia em (-7,64,210) se ainda restarem defeitos no mapa.');
         return true;
     }
-    log(bot, `CleanRoofAndHoles COMPLETE: ${fixed} blocos de caixa de acácia/telhado removidos e buracos tampados!`);
+    log(bot, `HealTerrainAndCanopies v3.0 COMPLETE: ${fixed} defeitos curados (blocos de acácia/telhado demolidos, crateras/túneis de rato fechados ou folhas flutuantes removidas)!`);
     return true;
+}
+
+export async function cleanRoofAndHoles(bot) {
+    return await healTerrainAndCanopies(bot);
 }

@@ -816,22 +816,22 @@ export const actionsList = [
         },
         {
             name: '!buildVillageHouse',
-            description: 'Survival Architectural Builder: construct a proper Minecraft-village house (7x7 stone foundation, corner log pillars, plank walls, door, windows, roof, bed, chest, crafting_table) at a flat city plot OUTSIDE the Main House using real inventory blocks.',
+            description: 'Survival Architectural Builder v3.0: build/upgrade a real Minecraft-village house (7x7 stone foundation, corner *_log pillars, warm *_planks walls — NEVER cobblestone prisons! — glass_pane windows, pitched gable roof with *_stairs + *_slab ridge, door, bed, chest, crafting_table, furnace, lantern, sign, and front flowers) OUTSIDE the Main House using real inventory blocks.',
             params: {
-                'x': { type: 'int', description: 'Plot corner X coordinate (e.g. -44, -58, 54).' },
+                'x': { type: 'int', description: 'Plot corner X coordinate (e.g. -44, -58, 58).' },
                 'y': { type: 'int', description: 'Ground level Y (64 on East/West plateaus).' },
-                'z': { type: 'int', description: 'Plot corner Z coordinate (e.g. 210, 224, 232).' },
+                'z': { type: 'int', description: 'Plot corner Z coordinate (e.g. 210, 224, 228, 234).' },
                 'owner_name': { type: 'string', description: 'Owner name for the house.' },
             },
             perform: runAsAction(async (agent, x, y, z, owner_name) => {
                 await skills.buildVillageHouse(agent.bot, x, y, z, owner_name);
-                agent.mind?.recordMilestone(`Avançou obra da casa de ${owner_name || agent.name} em (${x},${y},${z})`);
+                agent.mind?.recordMilestone(`Avançou obra arquitetônica v3.0 da casa de ${owner_name || agent.name} em (${x},${y},${z})`);
                 agent.society?.completeWorkOrder('build_house');
-            }, false, 12)
+            }, false, 14)
         },
         {
             name: '!buildPavedRoad',
-            description: 'Survival Urban Road Builder: pave a clean 3-block-wide street with lights every 8 blocks between (x1,z1) and (x2,z2) at height y.',
+            description: 'Survival Urban Road Builder: pave a clean 3-block-wide street with sidewalks and lights every 8 blocks between (x1,z1) and (x2,z2) at height y.',
             params: {
                 'x1': { type: 'int', description: 'Start X.' },
                 'z1': { type: 'int', description: 'Start Z.' },
@@ -847,28 +847,52 @@ export const actionsList = [
         },
         {
             name: '!buildCivicSpace',
-            description: 'Survival Civic Builder: build a shared public space ("plaza", "market", or "library") at flat East District coordinates (e.g. plaza at 40,64,216; market at 40,64,230; library at 40,64,202).',
+            description: 'Survival Civic Builder v3.0: build/upgrade a richly decorated public space ("plaza" at 42,64,216 with patterned stone/wood floor, central 3x3 water fountain, 4 park benches of *_stairs, 4 tall lantern posts, 4 ornamental trees and flowers; "market" at 42,64,236 with lit stalls, chests & sign; or "library" at 42,64,196 with pitched stair roof, glass windows & 6+ bookshelves).',
             params: {
                 'kind': { type: 'string', description: 'One of: plaza, market, library.' },
-                'x': { type: 'int', description: 'Center X.' },
+                'x': { type: 'int', description: 'Center X (42).' },
                 'y': { type: 'int', description: 'Surface Y (64).' },
-                'z': { type: 'int', description: 'Center Z.' },
+                'z': { type: 'int', description: 'Center Z (plaza=216, market=236, library=196).' },
             },
             perform: runAsAction(async (agent, kind, x, y, z) => {
                 await skills.buildCivicSpace(agent.bot, kind, x, y, z);
-                agent.mind?.recordMilestone(`Construiu espaço comum (${kind}) em (${x},${y},${z})`);
+                agent.mind?.recordMilestone(`Construiu/decorou espaço comum v3.0 (${kind}) em (${x},${y},${z})`);
                 agent.society?.completeWorkOrder(`civic_${kind}`);
-            }, false, 12)
+            }, false, 14)
+        },
+        {
+            name: '!buildOrganizedMine',
+            description: 'Survival Organized Mine Builder v3.0: build a grand stone/log mine portal archway with lanterns & sign at (-32, 64, 206) and carve a clean 3x3 wide descending staircase with cobblestone_stairs treads and spaced lights — ending narrow 1x2 rat tunnels forever!',
+            params: {
+                'x': { type: 'int', description: 'Mine portal X (recommended: -32).' },
+                'y': { type: 'int', description: 'Surface Y (64).' },
+                'z': { type: 'int', description: 'Mine portal Z (recommended: 206).' },
+            },
+            perform: runAsAction(async (agent, x, y, z) => {
+                await skills.buildOrganizedMine(agent.bot, x, y, z);
+                agent.mind?.recordMilestone(`Construiu/expandiu Mina Organizada 3x3 em (${x},${y},${z})`);
+                agent.society?.completeWorkOrder('organized_mine');
+            }, false, 14)
+        },
+        {
+            name: '!healTerrainAndCanopies',
+            description: 'Landscape Healing v3.0: demolish unauthorized acacia boxes in Sítio Grande & roof junk, fill deep surface craters and 1x2 rat tunnels across the village lawn with dirt/cobblestone (grass top), and remove floating tree leaves/orphan logs!',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.healTerrainAndCanopies(agent.bot);
+                agent.mind?.recordMilestone('Curou crateras, túneis de rato, folhas flutuantes e limpou o Sítio Grande');
+                agent.society?.completeWorkOrder('clean_roof_holes');
+            }, false, 14)
         },
         {
             name: '!cleanRoofAndHoles',
-            description: 'Remove stray dirt/cobblestone blocks stacked on top of the Main House roof and fill shallow holes in the Sítio Grande lawn.',
+            description: 'Alias to Landscape Healing v3.0 (!healTerrainAndCanopies): remove unauthorized acacia boxes & roof junk, seal surface craters and 1x2 rat tunnels, and clear floating leaves.',
             params: {},
             perform: runAsAction(async (agent) => {
                 await skills.cleanRoofAndHoles(agent.bot);
-                agent.mind?.recordMilestone('Limpou telhado da Casa Grande e fechou buracos no terreno');
+                agent.mind?.recordMilestone('Limpou telhado/acácia do Sítio Grande e curou buracos e folhas flutuantes');
                 agent.society?.completeWorkOrder('clean_roof_holes');
-            }, false, 12)
+            }, false, 14)
         },
         {
             name: '!runPlan',

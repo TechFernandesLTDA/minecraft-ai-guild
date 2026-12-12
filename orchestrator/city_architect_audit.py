@@ -1,15 +1,19 @@
-"""Auditor Arquitetônico 3D Real da Cidade & Casas (Minecraft 26.4 Anvil .mca).
+"""Auditor Arquitetônico 3D Real v3.0 — Minecraft 26.4 (NBT DataVersion 5136+).
 
-Executa `save-all flush` via RCON e lê diretamente os blocos 3D `(x, y, z)` das
-seções NBT dos arquivos `.mca` para avaliar profundamente cada construção:
-  - Casa Grande (telhado limpo, ausência de caixa de acácia colada, buracos no gramado);
-  - As 5 Casas Individuais (fundações, paredes, telhado, portas, janelas/vidro,
-    cama, baú, bancada, iluminação, buracos no chão);
-  - Espaços Comuns (Praça Central, Biblioteca, Mercado);
-  - Ruas & Calçadas (Avenida Leste, Avenida Oeste, Alameda Oeste).
+Suporta nativamente o formato heterogêneo de `block_states.palette` do Minecraft 26.4
+(`{"": "minecraft:..."}`, `{"id": "minecraft:...", "properties": {...}}` e legado `{"Name": ...}`),
+garantindo visão raio-X 100% exata de cada bloco 3D `(x, y, z)` sem falsos positivos.
 
-Gera diagnóstico detalhado com notas (0–10) e recomendações cirúrgicas para a
-próxima rodada de evolução dos agentes.
+Avalia com rigor estético e funcional real (0–10):
+  1. Sítio Grande & Paisagem Global (r=75): caixas intrusas, folhas flutuantes no céu,
+     crateras/buracos de superfície (profundidade 1–5) e caminhos de rato 1×2;
+  2. Praça Central: exige pavimentação mista, fonte central com água, bancos (*_stairs),
+     flores/canteiros, árvores ornamentais e lanternas (nunca mais dá 9.9 para piso cinza!);
+  3. 5 Casas Individuais: exige contraste madeira/pedra (penaliza prisões 100% cobblestone!),
+     pilares de tora, telhado inclinado com escadas (*_stairs), janelas de vidro, porta,
+     cama, baú, crafting_table, fornalha, lanterna/tocha, placa e 0 buracos;
+  4. Biblioteca (estantes bookshelf), Mercado (barracas, baús, lanternas, placas),
+     Mina Organizada (portal + escadaria ampla 3×3) e Ruas com Calçadas.
 """
 from __future__ import annotations
 
@@ -29,6 +33,26 @@ from .terrain_survey import _read_nbt_tag
 REG_DIR = ROOT / "runs" / "coop_26_3" / "server" / "world" / "dimensions" / "minecraft" / "overworld" / "region"
 SERVER_PROPS = ROOT / "runs" / "coop_26_3" / "server" / "server.properties"
 AUDIT_LOG = ROOT / "runs" / "v2_society_live" / "architect_audits.jsonl"
+
+FLOWER_BLOCKS = {
+    "dandelion", "poppy", "blue_orchid", "allium", "azure_bluet",
+    "red_tulip", "orange_tulip", "white_tulip", "pink_tulip",
+    "oxeye_daisy", "cornflower", "lily_of_the_valley", "lilac",
+    "rose_bush", "peony", "sunflower", "pink_petals", "flower_pot",
+    "potted_poppy", "potted_dandelion", "potted_oak_sapling", "sweet_berry_bush",
+}
+AIR_LIKE = {"air", "cave_air", "void_air"}
+PASSABLE_PLANT = {"short_grass", "tall_grass", "fern", "large_fern", "dead_bush"}
+
+
+def _extract_block_name(entry: Any) -> str:
+    if isinstance(entry, str):
+        raw = entry
+    elif isinstance(entry, dict):
+        raw = entry.get("Name") or entry.get("id") or entry.get("") or "minecraft:air"
+    else:
+        raw = "minecraft:air"
+    return str(raw).replace("minecraft:", "")
 
 
 def flush_world_via_rcon() -> bool:
@@ -90,10 +114,7 @@ class WorldBlockReader:
                 sy -= 256
             bs = sec.get("block_states") or {}
             pal_raw = bs.get("palette") or []
-            palette = [
-                str(e.get("Name", "minecraft:air") if isinstance(e, dict) else e).replace("minecraft:", "")
-                for e in pal_raw
-            ]
+            palette = [_extract_block_name(e) for e in pal_raw]
             data_longs = bs.get("data")
             if not palette:
                 continue
@@ -132,6 +153,81 @@ class WorldBlockReader:
         return palette[pi] if pi < len(palette) else "air"
 
 
+def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
+    """Varredura 3D real da paisagem urbana (r=68 ao redor da vila) atrás de defeitos visuais."""
+    acacia_in_sitio = 0
+    acacia_coords: list[tuple[int, int, int]] = []
+    roof_junk = 0
+    floating_leaves = 0
+    surface_craters = 0
+    rat_tunnels = 0
+
+    # 1. Caixa de acácia intrusa e lixo no telhado dentro do Sítio Grande (-22..22, z=200..238)
+    for x in range(-22, 23):
+        for z in range(200, 239):
+            for y in range(64, 78):
+                b = reader.get_block(x, y, z)
+                if b == "acacia_planks":
+                    acacia_in_sitio += 1
+                    if len(acacia_coords) < 5:
+                        acacia_coords.append((x, y, z))
+                if y >= 70 and -14 <= x <= 4 and 216 <= z <= 230 and b in ("dirt", "cobblestone", "coarse_dirt"):
+                    roof_junk += 1
+
+    # 2. Folhas flutuantes (leaves em y=67..84 sem nenhum *_log em raio 4) na área urbana (-65..70, z=190..250)
+    for x in range(-64, 70, 2):
+        for z in range(192, 250, 2):
+            for y in range(67, 84):
+                b = reader.get_block(x, y, z)
+                if not b.endswith("_leaves"):
+                    continue
+                has_trunk = False
+                for dx in range(-4, 5, 2):
+                    for dz in range(-4, 5, 2):
+                        for dy in range(-5, 3, 2):
+                            nb = reader.get_block(x + dx, y + dy, z + dz)
+                            if nb.endswith("_log") or nb.endswith("_wood"):
+                                has_trunk = True
+                                break
+                        if has_trunk:
+                            break
+                    if has_trunk:
+                        break
+                if not has_trunk:
+                    floating_leaves += 1
+
+    # 3. Crateras/buracos de superfície e caminhos de rato 1x2 (-65..70, z=196..248)
+    for x in range(-64, 70):
+        for z in range(196, 248):
+            # Ignora área interna da Casa Grande
+            if -14 <= x <= 4 and 216 <= z <= 230:
+                continue
+            b63 = reader.get_block(x, 63, z)
+            b64 = reader.get_block(x, 64, z)
+            if b63 in AIR_LIKE and b64 in AIR_LIKE:
+                # Só conta se cercado por solo de superfície (y=63 sólido em >= 2 vizinhos) -> cratera real!
+                solid_nbrs = sum(
+                    1
+                    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    if reader.get_block(x + dx, 63, z + dz) not in AIR_LIKE
+                )
+                b61 = reader.get_block(x, 61, z)
+                b62 = reader.get_block(x, 62, z)
+                if solid_nbrs >= 2 and b62 in AIR_LIKE and b61 in AIR_LIKE:
+                    rat_tunnels += 1
+                elif solid_nbrs >= 2:
+                    surface_craters += 1
+
+    return {
+        "acacia_box_in_sitio": acacia_in_sitio,
+        "acacia_sample": acacia_coords,
+        "roof_junk": roof_junk,
+        "floating_leaves_samples": floating_leaves,
+        "surface_craters": surface_craters,
+        "rat_tunnels": rat_tunnels,
+    }
+
+
 def audit_structure(
     reader: WorldBlockReader,
     name: str,
@@ -140,13 +236,14 @@ def audit_structure(
     z1: int,
     z2: int,
     y_floor: int = 64,
-    y_top: int = 71,
+    y_top: int = 72,
     kind: str = "house",
 ) -> dict[str, Any]:
-    counts: dict[str, int] = {}
-    wall_blocks = 0
-    roof_blocks = 0
-    floor_holes = 0
+    wood_walls = 0
+    cobble_walls = 0
+    log_pillars = 0
+    stair_roof = 0
+    flat_roof = 0
     doors = 0
     windows = 0
     beds = 0
@@ -154,20 +251,34 @@ def audit_structure(
     tables = 0
     furnaces = 0
     bookshelves = 0
-    lights = 0
+    lanterns = 0
+    torches = 0
     signs = 0
+    flowers = 0
+    benches = 0
+    trees_or_saplings = 0
+    water_blocks = 0
+    floor_holes = 0
+    paved_noble = 0
+    paved_cobble = 0
 
     for x in range(min(x1, x2), max(x1, x2) + 1):
         for z in range(min(z1, z2), max(z1, z2) + 1):
-            b_ground = reader.get_block(x, y_floor - 1, z)
-            if b_ground in ("air", "cave_air", "water"):
+            bg = reader.get_block(x, y_floor - 1, z)
+            if bg in AIR_LIKE:
                 floor_holes += 1
+            elif bg in ("stone_bricks", "chiseled_stone_bricks", "polished_andesite", "smooth_stone", "oak_planks", "spruce_planks", "birch_planks", "acacia_planks", "dark_oak_planks", "jungle_planks", "cherry_planks"):
+                paved_noble += 1
+            elif bg in ("cobblestone", "andesite", "gravel", "dirt_path"):
+                paved_cobble += 1
+
             for y in range(y_floor, y_top + 1):
                 b = reader.get_block(x, y, z)
-                if b in ("air", "cave_air", "short_grass", "tall_grass"):
+                if b in AIR_LIKE or b in PASSABLE_PLANT:
                     continue
-                counts[b] = counts.get(b, 0) + 1
-                if b.endswith("_door"):
+                if b == "water":
+                    water_blocks += 1
+                elif b.endswith("_door"):
                     doors += 1
                 elif "glass" in b:
                     windows += 1
@@ -181,30 +292,117 @@ def audit_structure(
                     furnaces += 1
                 elif b == "bookshelf":
                     bookshelves += 1
-                elif "torch" in b or "lantern" in b:
-                    lights += 1
+                elif "lantern" in b:
+                    lanterns += 1
+                elif "torch" in b:
+                    torches += 1
                 elif "sign" in b:
                     signs += 1
-                elif b.endswith("_planks") or b.endswith("_log") or b in ("cobblestone", "stone_bricks", "andesite", "oak_stairs", "spruce_stairs", "acacia_stairs"):
-                    if y <= y_floor + 2:
-                        wall_blocks += 1
+                elif b in FLOWER_BLOCKS:
+                    flowers += 1
+                elif b.endswith("_leaves") or b.endswith("_sapling"):
+                    trees_or_saplings += 1
+                elif b.endswith("_stairs"):
+                    if y == y_floor:
+                        benches += 1
                     else:
-                        roof_blocks += 1
+                        stair_roof += 1
+                elif b.endswith("_slab") and y >= y_floor + 3:
+                    stair_roof += 1
+                elif b.endswith("_log") or b.endswith("_wood"):
+                    log_pillars += 1
+                elif b.endswith("_planks"):
+                    if y <= y_floor + 2:
+                        wood_walls += 1
+                    else:
+                        flat_roof += 1
+                elif b in ("cobblestone", "stone_bricks", "andesite", "diorite", "granite", "stone"):
+                    if y <= y_floor + 2:
+                        cobble_walls += 1
+                    else:
+                        flat_roof += 1
 
     issues: list[str] = []
     score = 0.0
-    if kind == "house":
-        if wall_blocks >= 35:
-            score += 3.0
-        elif wall_blocks >= 12:
-            score += 1.5
-            issues.append(f"paredes parciais ({wall_blocks} blocos)")
+
+    if kind == "plaza":
+        total_area = (abs(x2 - x1) + 1) * (abs(z2 - z1) + 1)
+        paved_pct = round(((paved_noble + paved_cobble) / max(1, total_area)) * 100, 1)
+        noble_pct = round((paved_noble / max(1, total_area)) * 100, 1)
+        # Rigor real: quadrado cinza de cobblestone tira no máximo 1.5/10!
+        if paved_pct >= 65:
+            score += 1.0 + (1.0 if noble_pct >= 20 else 0.0)
         else:
-            issues.append(f"quase sem paredes ({wall_blocks} blocos)")
-        if roof_blocks >= 20:
+            issues.append(f"pavimentação baixa ({paved_pct}%)")
+        if noble_pct < 20:
+            issues.append(f"piso só cobblestone cinza sem detalhe ({noble_pct}% pedra nobre/madeira)")
+        if water_blocks >= 1:
             score += 2.0
         else:
-            issues.append(f"telhado incompleto ({roof_blocks} blocos)")
+            issues.append("sem fonte/espelho d'água central")
+        if benches >= 4:
+            score += 2.0
+        elif benches >= 1:
+            score += 0.8
+            issues.append(f"poucos bancos ({benches}/4 escadas)")
+        else:
+            issues.append("0 bancos (*_stairs)")
+        if flowers >= 6:
+            score += 1.5
+        elif flowers >= 2:
+            score += 0.6
+            issues.append(f"poucas flores/canteiros ({flowers}/6)")
+        else:
+            issues.append(f"sem flores/canteiros ({flowers})")
+        if trees_or_saplings >= 2:
+            score += 1.5
+        else:
+            issues.append("sem árvores ornamentais")
+        if lanterns >= 4:
+            score += 1.0
+        elif torches >= 4:
+            score += 0.3
+            issues.append(f"só tochas simples ({torches}) — usar lanternas em postes")
+        else:
+            issues.append("falta iluminação de praça")
+        return {
+            "name": name,
+            "score": round(min(10.0, score), 1),
+            "paved_pct": paved_pct,
+            "noble_pct": noble_pct,
+            "water": water_blocks,
+            "benches": benches,
+            "flowers": flowers,
+            "trees": trees_or_saplings,
+            "lanterns": lanterns,
+            "torches": torches,
+            "issues": issues,
+        }
+
+    if kind == "house":
+        total_walls = wood_walls + cobble_walls + log_pillars
+        cobble_ratio = cobble_walls / max(1, total_walls)
+        if total_walls >= 36:
+            score += 2.0
+        elif total_walls >= 16:
+            score += 1.0
+            issues.append(f"paredes parciais ({total_walls} blocos)")
+        else:
+            issues.append(f"quase sem paredes ({total_walls} blocos)")
+        if total_walls >= 16 and cobble_ratio > 0.62:
+            score = max(0.0, score - 1.5)
+            issues.append(f"caixa cinza feia ({int(cobble_ratio*100)}% cobblestone — precisa madeira + pilares de tora!)")
+        if log_pillars >= 8:
+            score += 1.0
+        else:
+            issues.append(f"faltam pilares de tora nos cantos ({log_pillars}/12)")
+        if stair_roof >= 16:
+            score += 2.0
+        elif flat_roof >= 16:
+            score += 0.8
+            issues.append("telhado reto simples — usar escadas (*_stairs) em duas águas")
+        else:
+            issues.append(f"telhado incompleto (escadas={stair_roof}, plano={flat_roof})")
         if doors >= 1:
             score += 1.0
         else:
@@ -212,88 +410,84 @@ def audit_structure(
         if windows >= 2:
             score += 1.0
         else:
-            issues.append("sem janelas de vidro")
+            issues.append(f"sem janelas de vidro ({windows}/2)")
         if beds >= 1:
-            score += 1.0
+            score += 0.8
         else:
             issues.append("sem cama")
         if chests >= 1 and tables >= 1:
-            score += 1.0
+            score += 0.8
         else:
-            issues.append("falta baú ou crafting_table")
-        if lights >= 1:
+            issues.append(f"falta mobília (baú={chests}, bancada={tables}, fornalha={furnaces})")
+        if lanterns >= 1 or torches >= 1:
             score += 0.5
         else:
             issues.append("sem iluminação interna")
-        if signs >= 1:
-            score += 0.5
+        if flowers >= 1 or signs >= 1:
+            score += 0.9
         else:
-            issues.append("sem placa identificadora")
-        if floor_holes > 2:
+            issues.append("sem jardim/flor nem placa na fachada")
+        if floor_holes > 3:
             score = max(0.0, score - 1.0)
             issues.append(f"{floor_holes} buracos no piso")
     elif kind == "library":
-        score += min(3.0, wall_blocks / 15.0)
-        score += min(2.0, roof_blocks / 12.0)
-        score += 2.0 if bookshelves >= 4 else (1.0 if bookshelves >= 1 else 0.0)
+        score += min(2.5, (wood_walls + log_pillars) / 14.0)
+        score += 2.0 if stair_roof >= 12 else (0.8 if flat_roof >= 12 else 0.0)
+        score += 2.5 if bookshelves >= 6 else (1.0 if bookshelves >= 2 else 0.0)
         score += 1.0 if doors >= 1 else 0.0
         score += 1.0 if windows >= 2 else 0.0
-        score += 1.0 if lights >= 2 else 0.0
-        if bookshelves == 0:
-            issues.append("0 estantes (bookshelf)")
-        if roof_blocks < 15:
-            issues.append(f"telhado incompleto ({roof_blocks})")
+        score += 1.0 if (lanterns >= 2 or torches >= 2) else 0.0
+        if bookshelves < 6:
+            issues.append(f"poucas estantes ({bookshelves}/6 bookshelf)")
+        if stair_roof < 12:
+            issues.append("falta telhado inclinado com escadas")
         if doors == 0:
             issues.append("sem porta")
-        if windows == 0:
-            issues.append("sem janelas de vidro")
+        if windows < 2:
+            issues.append(f"sem janelas de vidro ({windows}/2)")
     elif kind == "market":
-        score += min(4.0, (wall_blocks + roof_blocks) / 10.0)
-        score += 3.0 if chests >= 2 else (1.5 if chests == 1 else 0.0)
-        score += 2.0 if lights >= 2 else (1.0 if lights == 1 else 0.0)
-        score += 1.0 if signs >= 1 else 0.0
+        score += min(3.0, (wood_walls + log_pillars + flat_roof + stair_roof) / 12.0)
+        score += 2.5 if chests >= 2 else (1.0 if chests == 1 else 0.0)
+        score += 2.0 if lanterns >= 2 else (0.8 if torches >= 2 else 0.0)
+        score += 1.5 if signs >= 1 else 0.0
+        score += 1.0 if flowers >= 2 else 0.0
         if chests < 2:
-            issues.append(f"poucos baús de troca ({chests})")
-        if lights < 2:
-            issues.append(f"pouca iluminação ({lights})")
+            issues.append(f"poucos baús de troca ({chests}/2)")
+        if lanterns < 2:
+            issues.append(f"faltam lanternas nas barracas ({lanterns}/2)")
         if signs == 0:
-            issues.append("sem placa identificadora")
-    elif kind == "plaza":
-        paved = 0
-        for x in range(min(x1, x2), max(x1, x2) + 1):
-            for z in range(min(z1, z2), max(z1, z2) + 1):
-                b = reader.get_block(x, y_floor - 1, z)
-                if b in ("cobblestone", "stone_bricks", "andesite", "oak_planks", "spruce_planks", "smooth_stone"):
-                    paved += 1
-        total_area = (abs(x2 - x1) + 1) * (abs(z2 - z1) + 1)
-        pct = round((paved / max(1, total_area)) * 100, 1)
-        score = min(10.0, (pct / 100.0) * 7.0 + min(3.0, lights * 0.75))
-        if pct < 60:
-            issues.append(f"pavimentação baixa ({pct}%)")
-        if lights < 4:
-            issues.append(f"faltam postes iluminados ({lights}/4)")
-        return {
-            "name": name,
-            "score": round(score, 1),
-            "paved_pct": pct,
-            "lights": lights,
-            "floor_holes": floor_holes,
-            "issues": issues,
-        }
+            issues.append("sem placa")
+    elif kind == "mine":
+        score += min(4.0, (cobble_walls + log_pillars) / 8.0)
+        score += 3.0 if stair_roof >= 6 or benches >= 6 else 0.0
+        score += 2.0 if (lanterns >= 2 or torches >= 4) else 0.0
+        score += 1.0 if signs >= 1 else 0.0
+        if (stair_roof + benches) < 6:
+            issues.append("sem escadaria larga de pedra (*_stairs)")
+        if (lanterns + torches) < 3:
+            issues.append("entrada de mina escura")
+        if signs == 0:
+            issues.append("sem placa identificando a Mina")
 
     return {
         "name": name,
         "score": round(min(10.0, score), 1),
-        "wall_blocks": wall_blocks,
-        "roof_blocks": roof_blocks,
+        "wood_walls": wood_walls,
+        "cobble_walls": cobble_walls,
+        "log_pillars": log_pillars,
+        "stair_roof": stair_roof,
+        "flat_roof": flat_roof,
         "doors": doors,
         "windows": windows,
         "beds": beds,
         "chests": chests,
         "tables": tables,
+        "furnaces": furnaces,
         "bookshelves": bookshelves,
-        "lights": lights,
+        "lanterns": lanterns,
+        "torches": torches,
         "signs": signs,
+        "flowers": flowers,
         "floor_holes": floor_holes,
         "issues": issues,
     }
@@ -304,14 +498,24 @@ def audit_road(reader: WorldBlockReader, name: str, x1: int, z1: int, x2: int, z
     total = 0
     lights = 0
     holes = 0
-    PAVE_SET = {"cobblestone", "stone_bricks", "andesite", "gravel", "oak_planks", "spruce_planks", "acacia_planks", "dirt_path"}
+    PAVE_SET = {"cobblestone", "stone_bricks", "andesite", "diorite", "granite", "gravel", "oak_planks", "spruce_planks", "acacia_planks", "dirt_path"}
     for x in range(min(x1, x2), max(x1, x2) + 1):
         for z in range(min(z1, z2), max(z1, z2) + 1):
             total += 1
-            b = reader.get_block(x, y - 1, z)
-            if b in PAVE_SET:
+            hit_pave = False
+            hit_ground = False
+            for ty in (y, y - 1, y - 2):
+                b = reader.get_block(x, ty, z)
+                if b in PAVE_SET:
+                    hit_pave = True
+                    hit_ground = True
+                    break
+                if b not in AIR_LIKE and b not in PASSABLE_PLANT:
+                    hit_ground = True
+                    break
+            if hit_pave:
                 paved += 1
-            elif b in ("air", "cave_air"):
+            elif not hit_ground:
                 holes += 1
             for ly in (y, y + 1, y + 2):
                 bl = reader.get_block(x, ly, z)
@@ -331,31 +535,18 @@ def audit_road(reader: WorldBlockReader, name: str, x1: int, z1: int, x2: int, z
 def run_full_audit() -> dict[str, Any]:
     flush_world_via_rcon()
     r = WorldBlockReader()
-
-    # 1. Auditoria do Sítio Grande (caixa de acácia residual, lixo no telhado, buracos)
-    acacia_box_left = 0
-    roof_junk_left = 0
-    lawn_holes = 0
-    for x in range(-21, 19):
-        for z in range(206, 236):
-            if r.get_block(x, 63, z) in ("air", "cave_air"):
-                lawn_holes += 1
-            for y in range(64, 77):
-                b = r.get_block(x, y, z)
-                if b == "acacia_planks":
-                    acacia_box_left += 1
-                if y >= 69 and -14 <= x <= 4 and 216 <= z <= 230 and b in ("dirt", "cobblestone", "coarse_dirt"):
-                    roof_junk_left += 1
+    defects = scan_landscape_defects(r)
 
     buildings = [
-        audit_structure(r, "Casa Antigravity (-44,64,224)", -44, -38, 224, 230, 63, 71, "house"),
-        audit_structure(r, "Casa Atlas (-58,64,210)", -58, -52, 210, 216, 63, 71, "house"),
-        audit_structure(r, "Casa Orion (-58,64,234)", -58, -52, 234, 240, 63, 71, "house"),
-        audit_structure(r, "Casa Flora (58,64,210)", 58, 64, 210, 216, 63, 71, "house"),
-        audit_structure(r, "Casa Iris (58,64,228)", 58, 64, 228, 234, 63, 71, "house"),
-        audit_structure(r, "Biblioteca (42,64,196)", 39, 45, 193, 199, 63, 71, "library"),
-        audit_structure(r, "Mercado (42,64,236)", 37, 47, 234, 238, 63, 70, "market"),
-        audit_structure(r, "Praça Central (42,64,216)", 38, 46, 212, 220, 64, 68, "plaza"),
+        audit_structure(r, "Praça Central (42,64,216)", 36, 48, 210, 222, 64, 72, "plaza"),
+        audit_structure(r, "Casa Antigravity (-44,64,224)", -44, -36, 224, 231, 63, 72, "house"),
+        audit_structure(r, "Casa Atlas (-58,64,210)", -58, -50, 210, 217, 63, 72, "house"),
+        audit_structure(r, "Casa Orion (-58,64,234)", -58, -50, 234, 241, 63, 72, "house"),
+        audit_structure(r, "Casa Flora (58,64,210)", 58, 66, 210, 217, 63, 72, "house"),
+        audit_structure(r, "Casa Iris (58,64,228)", 58, 66, 228, 235, 63, 72, "house"),
+        audit_structure(r, "Biblioteca (42,64,196)", 38, 46, 192, 200, 63, 72, "library"),
+        audit_structure(r, "Mercado (42,64,236)", 37, 47, 233, 239, 63, 71, "market"),
+        audit_structure(r, "Mina Organizada Oeste (-32,64,206)", -35, -29, 202, 210, 60, 69, "mine"),
     ]
 
     roads = [
@@ -367,11 +558,7 @@ def run_full_audit() -> dict[str, Any]:
     avg_score = round(sum(b["score"] for b in buildings) / max(1, len(buildings)), 2)
     report = {
         "ts": int(time.time()),
-        "sitio_grande": {
-            "acacia_box_blocks_left": acacia_box_left,
-            "roof_junk_blocks_left": roof_junk_left,
-            "lawn_holes": lawn_holes,
-        },
+        "landscape_defects": defects,
         "avg_city_score": avg_score,
         "buildings": buildings,
         "roads": roads,
@@ -384,13 +571,17 @@ def run_full_audit() -> dict[str, Any]:
 
 def main() -> int:
     rep = run_full_audit()
-    sg = rep["sitio_grande"]
-    print(f"=== AUDITORIA ARQUITETÔNICA 3D REAL (Nota Média da Cidade: {rep['avg_city_score']}/10) ===")
-    print(f"Sítio Grande: caixa_acacia_restante={sg['acacia_box_blocks_left']} blocos | lixo_telhado={sg['roof_junk_blocks_left']} | buracos_gramado={sg['lawn_holes']}")
-    print("\n--- EDIFÍCIOS & ESPAÇOS COMUNS ---")
+    d = rep["landscape_defects"]
+    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v3.0 (Nota Média Real: {rep['avg_city_score']}/10) ===")
+    print(
+        f"DEFEITOS NA PAISAGEM: caixa_acacia_sitio={d['acacia_box_in_sitio']} blocos {d['acacia_sample'][:2]} | "
+        f"lixo_telhado={d['roof_junk']} | folhas_flutuantes={d['floating_leaves_samples']} | "
+        f"crateras_superficie={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']}"
+    )
+    print("\n--- EDIFÍCIOS, PRAÇA & MINA (RIGOR REAL 0–10) ---")
     for b in rep["buildings"]:
-        iss = ", ".join(b["issues"]) if b["issues"] else "impecável!"
-        print(f"  {b['name']:32s} | Nota={b['score']:4.1f}/10 | {iss}")
+        iss = ", ".join(b["issues"]) if b["issues"] else "excelente!"
+        print(f"  {b['name']:36s} | Nota={b['score']:4.1f}/10 | {iss}")
     print("\n--- RUAS & CALÇADAS ---")
     for rd in rep["roads"]:
         print(f"  {rd['name']:40s} | Pavimentado={rd['paved_pct']:5.1f}% ({rd['paved_blocks']}/{rd['total_blocks']}) | Luzes={rd['lights']} | Buracos={rd['holes']}")
