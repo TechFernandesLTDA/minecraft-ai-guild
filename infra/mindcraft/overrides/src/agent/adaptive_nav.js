@@ -1695,7 +1695,8 @@ export class AdaptiveNavigator {
             'action:buildGuildPlaza', 'action:buildWatchtower', 'action:craftGuildComfortAndBeds',
             'action:cleanFloatingCanopiesAndTerrain', 'action:mineResourcesExpedition',
             'action:buildVillageHouse', 'action:buildPavedRoad', 'action:buildCivicSpace',
-            'action:cleanRoofAndHoles', 'action:healTerrainAndCanopies', 'action:buildOrganizedMine',
+            'action:cleanRoofAndHoles', 'action:healTerrainAndCanopies', 'action:healSitioPerimeter',
+            'action:buildOrganizedMine', 'action:buildRavineSpiralStaircase', 'action:prepareBuildMaterials',
         ]);
         const curLabel = agent.actions?.currentActionLabel || '';
         const activelyMoving = Boolean(bot.pathfinder?.isMoving?.() || bot.controlState?.forward);

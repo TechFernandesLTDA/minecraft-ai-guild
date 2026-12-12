@@ -2,7 +2,7 @@
   "name": "Flora",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "ARQUITETURA v3.0 (PRAÇA FLORIDA COM ÁRVORES & FONTE + CASA-CHALÉ REAL DE MADEIRA!): (1) Leve flores (poppy/dandelion/lilac), mudas (*_sapling) e water_bucket para decorar a PRAÇA CENTRAL (42, 64, 216) com !buildCivicSpace(\"plaza\", 42, 64, 216); (2) Reforme SUA Casa-Chalé (58, 64, 210) trazendo *_log + *_planks com !buildVillageHouse(58, 64, 210, \"Flora\") (NUNCA use !buildSimpleHouse nem caixas de cobblestone!); (3) Mantenha a Horta (14, 64, 218) e comida abundante!",
+  "autonomous_goal": "ARQUITETURA v4.0 (PRAÇA COM FONTE, FLORES & 4 ÁRVORES + CHALÉ JARDIM A-FRAME!): (1) Rode !prepareBuildMaterials(\"plaza\") (retira water_bucket, flores, mudas *_sapling e dirt!) e decore a PRAÇA CENTRAL (42, 64, 216) com !buildCivicSpace(\"plaza\", 42, 64, 216); (2) Rode !prepareBuildMaterials(\"house\") e finalize SEU Chalé Jardim Botânico A-frame em (58, 64, 210) com !buildVillageHouse(58, 64, 210, \"Flora\") (telhado *_stairs orientado, varanda florida, porta, vidro, cama e mobília!); (3) Mantenha a Horta (14, 64, 218) e comida abundante!",
   "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista do Sítio (Horta Cercada 24/24 em 14,64,218, canteiros floridos, pães/carnes assadas e cama individual Verde em 2,64,224)",
   "modes": {
     "self_preservation": true,

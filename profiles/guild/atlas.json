@@ -2,7 +2,7 @@
   "name": "Atlas",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "ARQUITETURA v3.0 (MINA ORGANIZADA 3x3 + MERCADO + CASA DE MADEIRA!): (1) Construa e amplie a MINA ORGANIZADA 3x3 OFICIAL em (-32, 64, 206) com !buildOrganizedMine(-32, 64, 206) (pórtico de tora/pedra, lanternas, placa e escadaria larga 3x3 de cobblestone_stairs — PROIBIDO túneis de rato 1x2!); (2) Finalize o MERCADO (42, 64, 236) com lanternas/placa via !buildCivicSpace(\"market\", 42, 64, 236); (3) Reforme SUA Casa-Oficina (-58, 64, 210) levando *_log + *_planks com !buildVillageHouse(-58, 64, 210, \"Atlas\")!",
+  "autonomous_goal": "ARQUITETURA v4.0 (ESCADARIA CIRCULAR DA RAVINA NORTE + CASA-OFICINA A-FRAME!): (1) OBRA MONUMENTAL: rode !prepareBuildMaterials(\"ravine_stairs\") e construa a ESCADARIA CIRCULAR ESPIRAL descendo a Ravina Norte em frente ao Sítio Grande de Y=64 até o fundo Y=8 usando !buildRavineSpiralStaircase(6, 64, 185, 8) (pilar central, degraus largos orientados, guarda-corpo de segurança e lanternas!); (2) Rode !prepareBuildMaterials(\"house\") e reforme SUA Casa-Oficina (-58, 64, 210) em estilo A-frame de madeira + pedra + chaminé com !buildVillageHouse(-58, 64, 210, \"Atlas\")!",
   "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (Mina Organizada 3x3 em -32,64,206, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",
   "modes": {
     "self_preservation": true,

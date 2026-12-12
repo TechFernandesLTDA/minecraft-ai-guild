@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from orchestrator.city_architect_audit import _extract_block_name, audit_structure
+from orchestrator.city_architect_audit import _extract_block_name, audit_ravine_spiral_staircase, audit_structure
 from orchestrator.model_catalog import CURATED_MODELS, PROVIDERS
 from orchestrator.society_monitor import collect_snapshot, format_summary
 
@@ -33,7 +33,7 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
             data = json.loads((guild_dir / f"{name}.json").read_text(encoding="utf-8"))
             self.assertEqual(data["model"], "openrouter/deepseek/deepseek-v4.1-flash-1017", f"{name} must use newest DeepSeek Flash")
             self.assertTrue(
-                "ARQUITETURA v3.0" in data["autonomous_goal"] or "SOCIEDADE v2.0" in data["autonomous_goal"],
+                any(tag in data["autonomous_goal"] for tag in ("ARQUITETURA v4.0", "ARQUITETURA v3.0", "SOCIEDADE v2.0")),
                 f"{name} autonomous_goal must declare active architecture/society version",
             )
 
@@ -54,6 +54,18 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         self.assertLess(plaza_audit["score"], 3.0)
         self.assertTrue(any("bancos" in issue.lower() for issue in plaza_audit["issues"]))
         self.assertTrue(any("flores" in issue.lower() for issue in plaza_audit["issues"]))
+
+        # Ravine spiral staircase audit verifies depth, stairs, pillar, railings & lights
+        spiral_blocks = {}
+        for y in range(64, 7, -1):
+            spiral_blocks[(6, y, 185)] = "oak_log"
+            spiral_blocks[(8, y, 185)] = "cobblestone_stairs"
+            spiral_blocks[(9, y, 185)] = "oak_fence"
+            if y % 4 == 0:
+                spiral_blocks[(9, y + 1, 185)] = "lantern"
+        ravine_audit = audit_ravine_spiral_staircase(_FakeWorld(spiral_blocks))
+        self.assertGreaterEqual(ravine_audit["score"], 9.5)
+        self.assertEqual(ravine_audit["depth_pct"], 100.0)
 
     def test_society_monitor_collects_and_detects_movement(self) -> None:
         with tempfile.TemporaryDirectory() as td:

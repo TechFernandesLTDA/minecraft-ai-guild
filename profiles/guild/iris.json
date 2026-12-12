@@ -2,7 +2,7 @@
   "name": "Iris",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "ARQUITETURA v3.0 (VIDROS, ESTANTES, TELHADOS DE ESCADAS — PROIBIDO CAVAR PEDRA NA VILA!): (1) Funda areia em glass (!smartSmelt) e leve *_log + *_planks + glass_pane + bookshelf para finalizar a BIBLIOTECA (42, 64, 196) com !buildCivicSpace(\"library\", 42, 64, 196) (telhado inclinado *_stairs, vidros e 6+ estantes!); (2) Eleve SUA Casa-Ateliê (58, 64, 228) (já 4.9/10!) com pilares *_log, telhado *_stairs, glass_pane, flor e placa via !buildVillageHouse(58, 64, 228, \"Iris\") — NUNCA use !collectBlocks(\"cobblestone\") na superfície!",
+  "autonomous_goal": "ARQUITETURA v4.0 (BIBLIOTECA A-FRAME + ATELIÊ ENVIDRAÇADO NOTA 10 + LANTERNAS NO MERCADO!): (1) Rode !prepareBuildMaterials(\"library\") (retira/funde vidro, estantes bookshelf, tábuas, toras e lanternas!) e finalize a BIBLIOTECA (42, 64, 196) com !buildCivicSpace(\"library\", 42, 64, 196); (2) Rode !prepareBuildMaterials(\"house\") e transforme SEU Ateliê em (58, 64, 228) numa casa A-frame nota 10 (pilares oak_log, telhado *_stairs orientado, 5 vidros, varanda e flores!) com !buildVillageHouse(58, 64, 228, \"Iris\"); (3) Instale lanternas e placa no Mercado (42, 64, 236)!",
   "guild_role": "Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais da Casa Grande (5 Baús Duplos 54 slots, 6/6 camas exclusivas e cama individual Magenta em -5,64,228)",
   "modes": {
     "self_preservation": true,

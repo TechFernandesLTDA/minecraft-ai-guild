@@ -371,6 +371,43 @@ export class SocietyEngine {
         this._persist();
     }
 
+    _readLiveArchitectBrief() {
+        const now = Date.now();
+        if (this._archCache && now - this._archCacheTs < 30000) return this._archCache;
+        this._archCacheTs = now;
+        try {
+            const auditPath = path.resolve(process.cwd(), '..', 'runs', 'v2_society_live', 'latest_audit.json');
+            if (!existsSync(auditPath)) return null;
+            const raw = JSON.parse(readFileSync(auditPath, 'utf8'));
+            const d = raw.landscape_defects || {};
+            const myHouse = (raw.buildings || []).find((b) => String(b.name || '').toLowerCase().includes(this.name.toLowerCase()));
+            const plaza = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Praça'));
+            const ravine = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Escadaria Ravina'));
+            const lib = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Biblioteca'));
+            const mkt = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Mercado'));
+            const lines = [];
+            lines.push(`• 🏛️ RAIO-X 3D REAL AO VIVO: Cidade=${raw.avg_city_score}/10 | Buracos Entorno Sítio=${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} | Acácia Ilegal=${d.acacia_box_in_sitio ?? 0} | Folhas Flutuantes=${d.floating_leaves_samples ?? 0}`);
+            if (myHouse) {
+                lines.push(`• 🏠 SUA CASA (${myHouse.name}): Nota=${myHouse.score}/10 | Pendências: ${(myHouse.issues || []).slice(0, 4).join('; ') || 'concluída!'} -> Use !prepareBuildMaterials("house") ANTES de !buildVillageHouse(...)`);
+            }
+            if (this.name === 'Antigravity' && plaza) {
+                lines.push(`• 🌳 PRAÇA CENTRAL: Nota=${plaza.score}/10 (${(plaza.issues || []).slice(0, 4).join('; ')}) -> !prepareBuildMaterials("plaza") + !buildCivicSpace("plaza", 42, 64, 216)`);
+            } else if (this.name === 'Atlas' && ravine) {
+                lines.push(`• 🌀 ESCADARIA CIRCULAR DA RAVINA NORTE (6, 64->8, 185): Nota=${ravine.score}/10 (${(ravine.issues || []).slice(0, 3).join('; ')}) -> !prepareBuildMaterials("ravine_stairs") + !buildRavineSpiralStaircase(6, 64, 185, 8)`);
+            } else if (this.name === 'Flora' && plaza) {
+                lines.push(`• 🌸 JARDIM & FONTE DA PRAÇA: Nota=${plaza.score}/10 (${(plaza.issues || []).slice(0, 4).join('; ')}) -> !prepareBuildMaterials("plaza") + !buildCivicSpace("plaza", 42, 64, 216)`);
+            } else if (this.name === 'Orion') {
+                lines.push(`• 🛠️ CURA DO ENTORNO DO SÍTIO GRANDE: ${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} buracos + ${d.acacia_box_in_sitio ?? 0} acácia -> !prepareBuildMaterials("heal_terrain") + !healSitioPerimeter()`);
+            } else if (this.name === 'Iris' && lib) {
+                lines.push(`• 📚 BIBLIOTECA & MERCADO: Lib=${lib.score}/10 (${(lib.issues || []).slice(0, 3).join('; ')}) | Merc=${mkt?.score ?? '?'}/10 -> !prepareBuildMaterials("library") + !buildCivicSpace("library", 42, 64, 196)`);
+            }
+            this._archCache = lines;
+            return lines;
+        } catch {
+            return null;
+        }
+    }
+
     formatSocietyHUD(pos = null, inventoryFill = 0) {
         const s = this.state;
         const l = s.ledger || {};
@@ -381,13 +418,17 @@ export class SocietyEngine {
         const cmdt = TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length];
         const prac = THIRTY_GOOD_PRACTICES[(daySeed * 3 + (this.name.length || 0)) % THIRTY_GOOD_PRACTICES.length];
         const lines = [
-            '\n[SOCIEDADE AUTÔNOMA & TÁBUAS DE LIVRE-ARBÍTRIO — v2.2]',
+            '\n[SOCIEDADE AUTÔNOMA & ARQUITETURA RAIO-X — v4.0]',
             `• Civilização: ${s.era_name} (${s.era_progress_pct}%) | Ordens Concluídas=${s.completed_orders_count || 0} | Zona Atual: ${zone.label}`,
             `• Balança Global (${l.active_agents || 1} agentes): Comida=${l.total_cooked_food || 0}, Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)}, Carvão=${l.total_coal || 0}, Madeira=${l.total_logs || 0}, Escudos=${l.shield_equipped_agents || 0}`,
             `• Gargalos da Sociedade: ${bnText}`,
             `• Ordem de Trabalho Recomendada p/ ${this.name}: ${rec.title} -> ${rec.cmd}`,
             `• ✦ Inspiração da Voz do Alto (livre-arbítrio — siga se quiser): ${cmdt} | Boa Prática do Dia: ${prac}`,
         ];
+        const archBrief = this._readLiveArchitectBrief();
+        if (archBrief && archBrief.length > 0) {
+            lines.push(...archBrief);
+        }
         if (s.emergencies && s.emergencies.length > 0) {
             lines.push(`• 🚨 EMERGÊNCIA COLETIVA: ${s.emergencies.join(' | ')}`);
         }

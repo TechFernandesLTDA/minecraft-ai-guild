@@ -92,6 +92,7 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
         "rcon.port": str(RCON_PORT),
         "rcon.password": rcon_pw,
         "broadcast-rcon-to-ops": "false",
+        "max-tick-time": "-1",
     }
     (COOP_DIR / "server.properties").write_text(
         "".join(f"{k}={v}\n" for k, v in props.items()),
@@ -271,7 +272,18 @@ def main() -> int:
         while not stop_requested:
             time.sleep(2.0)
             now_ts = time.time()
-            if RELOAD_TRIGGER.exists():
+            if srv_proc is not None and srv_proc.poll() is not None:
+                _log(f"Servidor Minecraft encerrou (exit={srv_proc.returncode}) — reiniciando servidor + ViaProxy + MindCraft em 5s...")
+                terminate_process_tree(mc_proc)
+                if vp_proc is not None:
+                    terminate_process_tree(vp_proc)
+                time.sleep(5.0)
+                if not stop_requested:
+                    srv_proc, rcon_pw = _ensure_server()
+                    vp_proc = _ensure_viaproxy()
+                    mc_proc = _spawn_mindcraft()
+                    last_boot_ts = time.time()
+            elif RELOAD_TRIGGER.exists():
                 try:
                     RELOAD_TRIGGER.unlink()
                 except OSError:

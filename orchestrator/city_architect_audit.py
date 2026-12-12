@@ -218,12 +218,31 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
                 elif solid_nbrs >= 2:
                     surface_craters += 1
 
+    # 3b. Buracos imediatos ao redor do Sítio Grande (-34..34, z=190..246)
+    sitio_perimeter_holes = 0
+    for x in range(-34, 35):
+        for z in range(190, 247):
+            if -14 <= x <= 4 and 216 <= z <= 230:
+                continue
+            if -6 <= x <= 14 and z <= 190:
+                continue  # Ravina Norte natural
+            if reader.get_block(x, 63, z) in AIR_LIKE and reader.get_block(x, 64, z) in AIR_LIKE:
+                d = 0
+                for yy in range(63, 47, -1):
+                    if reader.get_block(x, yy, z) in AIR_LIKE:
+                        d += 1
+                    else:
+                        break
+                if 1 <= d <= 16:
+                    sitio_perimeter_holes += 1
+
     return {
         "acacia_box_in_sitio": acacia_in_sitio,
         "acacia_sample": acacia_coords,
         "roof_junk": roof_junk,
         "floating_leaves_samples": floating_leaves,
         "surface_craters": surface_craters,
+        "sitio_perimeter_holes": sitio_perimeter_holes,
         "rat_tunnels": rat_tunnels,
     }
 
@@ -532,6 +551,94 @@ def audit_road(reader: WorldBlockReader, name: str, x1: int, z1: int, x2: int, z
     }
 
 
+def audit_ravine_spiral_staircase(
+    reader: WorldBlockReader,
+    name: str = "Escadaria Ravina Norte (6,64->8,185)",
+    cx: int = 6,
+    cz: int = 185,
+    top_y: int = 64,
+    bottom_y: int = 8,
+) -> dict[str, Any]:
+    """Audita a Escadaria Circular/Espiral monumental descendo a Ravina Norte até o fundo (Y=8)."""
+    pillar_levels = 0
+    step_blocks = 0
+    railing_blocks = 0
+    lights = 0
+    deepest_y = top_y
+    constructed_mats = {
+        "cobblestone", "stone_bricks", "polished_andesite", "oak_planks", "spruce_planks",
+        "birch_planks", "acacia_planks", "oak_log", "spruce_log", "birch_log", "acacia_log",
+    }
+    for y in range(top_y, bottom_y - 1, -1):
+        center_b = reader.get_block(cx, y, cz)
+        if center_b in constructed_mats or center_b.endswith("_log") or center_b.endswith("_bricks"):
+            pillar_levels += 1
+        level_built = False
+        for dx in range(-3, 4):
+            for dz in range(-3, 4):
+                if dx == 0 and dz == 0:
+                    continue
+                b = reader.get_block(cx + dx, y, cz + dz)
+                if b.endswith("_stairs") or b.endswith("_slab") or b in ("stone_bricks", "oak_planks", "spruce_planks"):
+                    step_blocks += 1
+                    level_built = True
+                elif b.endswith("_fence") or b.endswith("_wall"):
+                    railing_blocks += 1
+                    level_built = True
+                elif "lantern" in b or "torch" in b:
+                    lights += 1
+        if level_built and y < deepest_y:
+            deepest_y = y
+
+    total_span = max(1, top_y - bottom_y)
+    depth_pct = round(min(100.0, ((top_y - deepest_y) / total_span) * 100.0), 1)
+    score = 0.0
+    issues: list[str] = []
+    score += min(4.0, (depth_pct / 100.0) * 4.0)
+    if depth_pct < 90:
+        issues.append(f"profundidade {depth_pct:.0f}% (chegou em Y={deepest_y}, meta Y={bottom_y})")
+    if step_blocks >= 40:
+        score += 2.0
+    elif step_blocks >= 12:
+        score += 1.0
+        issues.append(f"poucos degraus ({step_blocks}/40)")
+    else:
+        issues.append("escadaria circular ainda não iniciada (usar !buildRavineSpiralStaircase(6, 64, 185, 8))")
+    if pillar_levels >= 30:
+        score += 1.5
+    elif pillar_levels >= 8:
+        score += 0.7
+        issues.append(f"pilar central parcial ({pillar_levels}/{total_span})")
+    else:
+        issues.append("sem pilar central de sustentação")
+    if railing_blocks >= 24:
+        score += 1.5
+    elif railing_blocks >= 6:
+        score += 0.7
+        issues.append(f"guarda-corpo parcial ({railing_blocks}/24)")
+    else:
+        issues.append("sem guarda-corpo de segurança (*_fence / cobblestone_wall)")
+    if lights >= 8:
+        score += 1.0
+    elif lights >= 2:
+        score += 0.5
+        issues.append(f"pouca iluminação na espiral ({lights}/8)")
+    else:
+        issues.append("sem lanternas/tochas na espiral")
+
+    return {
+        "name": name,
+        "score": round(min(10.0, score), 1),
+        "depth_pct": depth_pct,
+        "deepest_y": deepest_y,
+        "step_blocks": step_blocks,
+        "pillar_levels": pillar_levels,
+        "railing_blocks": railing_blocks,
+        "lights": lights,
+        "issues": issues,
+    }
+
+
 def run_full_audit() -> dict[str, Any]:
     flush_world_via_rcon()
     r = WorldBlockReader()
@@ -539,14 +646,15 @@ def run_full_audit() -> dict[str, Any]:
 
     buildings = [
         audit_structure(r, "Praça Central (42,64,216)", 36, 48, 210, 222, 64, 72, "plaza"),
-        audit_structure(r, "Casa Antigravity (-44,64,224)", -44, -36, 224, 231, 63, 72, "house"),
-        audit_structure(r, "Casa Atlas (-58,64,210)", -58, -50, 210, 217, 63, 72, "house"),
-        audit_structure(r, "Casa Orion (-58,64,234)", -58, -50, 234, 241, 63, 72, "house"),
-        audit_structure(r, "Casa Flora (58,64,210)", 58, 66, 210, 217, 63, 72, "house"),
-        audit_structure(r, "Casa Iris (58,64,228)", 58, 66, 228, 235, 63, 72, "house"),
-        audit_structure(r, "Biblioteca (42,64,196)", 38, 46, 192, 200, 63, 72, "library"),
-        audit_structure(r, "Mercado (42,64,236)", 37, 47, 233, 239, 63, 71, "market"),
+        audit_structure(r, "Casa Antigravity (-44,64,224)", -45, -37, 223, 231, 64, 72, "house"),
+        audit_structure(r, "Casa Atlas (-58,64,210)", -59, -51, 209, 217, 64, 72, "house"),
+        audit_structure(r, "Casa Orion (-58,64,234)", -59, -51, 233, 241, 64, 72, "house"),
+        audit_structure(r, "Casa Flora (58,64,210)", 57, 65, 209, 217, 64, 72, "house"),
+        audit_structure(r, "Casa Iris (58,64,228)", 57, 65, 227, 235, 64, 72, "house"),
+        audit_structure(r, "Biblioteca (42,64,196)", 38, 46, 192, 200, 64, 72, "library"),
+        audit_structure(r, "Mercado (42,64,236)", 37, 47, 233, 239, 64, 71, "market"),
         audit_structure(r, "Mina Organizada Oeste (-32,64,206)", -35, -29, 202, 210, 60, 69, "mine"),
+        audit_ravine_spiral_staircase(r, "Escadaria Ravina Norte (6,64->8,185)", 6, 185, 64, 8),
     ]
 
     roads = [
@@ -566,22 +674,23 @@ def run_full_audit() -> dict[str, Any]:
     AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
     with AUDIT_LOG.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(report, ensure_ascii=False) + "\n")
+    (AUDIT_LOG.parent / "latest_audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return report
 
 
 def main() -> int:
     rep = run_full_audit()
     d = rep["landscape_defects"]
-    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v3.0 (Nota Média Real: {rep['avg_city_score']}/10) ===")
+    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v4.0 (Nota Média Real: {rep['avg_city_score']}/10) ===")
     print(
         f"DEFEITOS NA PAISAGEM: caixa_acacia_sitio={d['acacia_box_in_sitio']} blocos {d['acacia_sample'][:2]} | "
-        f"lixo_telhado={d['roof_junk']} | folhas_flutuantes={d['floating_leaves_samples']} | "
-        f"crateras_superficie={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']}"
+        f"buracos_entorno_sitio={d.get('sitio_perimeter_holes', 0)} | lixo_telhado={d['roof_junk']} | "
+        f"folhas_flutuantes={d['floating_leaves_samples']} | crateras_vila={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']}"
     )
-    print("\n--- EDIFÍCIOS, PRAÇA & MINA (RIGOR REAL 0–10) ---")
+    print("\n--- EDIFÍCIOS, PRAÇA, MINA & ESCADARIA DA RAVINA (RIGOR REAL 0–10) ---")
     for b in rep["buildings"]:
         iss = ", ".join(b["issues"]) if b["issues"] else "excelente!"
-        print(f"  {b['name']:36s} | Nota={b['score']:4.1f}/10 | {iss}")
+        print(f"  {b['name']:38s} | Nota={b['score']:4.1f}/10 | {iss}")
     print("\n--- RUAS & CALÇADAS ---")
     for rd in rep["roads"]:
         print(f"  {rd['name']:40s} | Pavimentado={rd['paved_pct']:5.1f}% ({rd['paved_blocks']}/{rd['total_blocks']}) | Luzes={rd['lights']} | Buracos={rd['holes']}")

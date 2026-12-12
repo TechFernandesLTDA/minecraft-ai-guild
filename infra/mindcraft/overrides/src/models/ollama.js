@@ -31,6 +31,7 @@ const KNOWN_COMMANDS = new Set([
     'forgeTeamGear', 'buildCommunityFarm', 'huntFoodDaytime', 'craftGuildComfortAndBeds',
     'organizeAndDeposit', 'smartSmelt', 'societyStatus', 'recordThought',
     'buildVillageHouse', 'buildPavedRoad', 'buildCivicSpace', 'buildOrganizedMine',
+    'buildRavineSpiralStaircase', 'prepareBuildMaterials', 'healSitioPerimeter',
     'healTerrainAndCanopies', 'cleanRoofAndHoles',
 ]);
 
@@ -111,6 +112,8 @@ export function sanitizeLocalModelResponse(rawText) {
         huntFoodDaytime: '(4)',
         buildCommunityFarm: '(14, 64, 218)',
         buildOrganizedMine: '(-32, 64, 206)',
+        buildRavineSpiralStaircase: '(6, 64, 185, 8)',
+        prepareBuildMaterials: '("house")',
     };
     for (const [cmd, defArgs] of Object.entries(DEFAULT_ARGS)) {
         const reEmpty = new RegExp(`!${cmd}(?:\\(\\s*\\)|(?=\\s|$|[.,;'"|)]))`, 'g');

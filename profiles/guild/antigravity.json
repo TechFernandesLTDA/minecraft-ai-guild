@@ -2,7 +2,7 @@
   "name": "Antigravity",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "ARQUITETURA v3.0 (AUDITORIA RAIO-X REAL 3.37/10 — CHEGA DE CAIXAS CINZAS E BURACOS!): (1) Cure o Sítio e o terreno com !healTerrainAndCanopies() (ainda restam 255 blocos de acácia colados na Casa Grande, crateras e folhas flutuantes!); (2) Transforme a PRAÇA CENTRAL (42, 64, 216) com !buildCivicSpace(\"plaza\", 42, 64, 216) (fonte 3x3, bancos de escada *_stairs, lanternas, piso desenhado, flores e árvores!); (3) Reforme SUA Casa Autoral (-44, 64, 224) levando *_log + *_planks + glass_pane com !buildVillageHouse(-44, 64, 224, \"Antigravity\")!",
+  "autonomous_goal": "ARQUITETURA v4.0 (SALTO 10x — CASAS A-FRAME COM VARANDA + PRAÇA CRIATIVA + ZERO BURACOS!): SEMPRE consulte o RAIO-X 3D AO VIVO no HUD e prepare materiais ANTES da obra! (1) Rode !prepareBuildMaterials(\"plaza\") e transforme a PRAÇA CENTRAL (42, 64, 216) com !buildCivicSpace(\"plaza\", 42, 64, 216) (fonte d'água 3x3, bancos orientados, lanternas, piso desenhado, árvores e flores!); (2) Rode !prepareBuildMaterials(\"house\") e reforme SEU Chalé A-frame em (-44, 64, 224) com !buildVillageHouse(-44, 64, 224, \"Antigravity\") (pilares oak_log, telhado *_stairs orientado com beiral, chaminé, varanda e vidros!); (3) Ajude a curar o entorno do Sítio com !healSitioPerimeter()!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,

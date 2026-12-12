@@ -875,6 +875,42 @@ export const actionsList = [
             }, false, 14)
         },
         {
+            name: '!buildRavineSpiralStaircase',
+            description: 'Monumental Survival Ravine Spiral Staircase v4.0: build a paved stone walkway + entry arch with lanterns & sign from the Sítio Grande North lawn and descend a wide circular 16-point spiral staircase with central column, oriented stairs, outer safety railings and lights all the way down the North Ravine from Y=64 to Y=8!',
+            params: {
+                'x': { type: 'int', description: 'Spiral center X (recommended: 6).' },
+                'top_y': { type: 'int', description: 'Rim Y level (recommended: 64).' },
+                'z': { type: 'int', description: 'Spiral center Z (recommended: 185).' },
+                'bottom_y': { type: 'int', description: 'Ravine bottom Y level (recommended: 8).' },
+            },
+            perform: runAsAction(async (agent, x, top_y, z, bottom_y) => {
+                await skills.buildRavineSpiralStaircase(agent.bot, x, top_y, z, bottom_y);
+                agent.mind?.recordMilestone(`Avançou a Escadaria Circular da Ravina Norte (${x},${top_y}->${bottom_y},${z})`);
+                agent.society?.completeWorkOrder('ravine_spiral');
+            }, false, 14)
+        },
+        {
+            name: '!prepareBuildMaterials',
+            description: 'Smart Autonomous Supply Chain v4.0: inspect the exact Bill of Materials for your project ("house", "plaza", "ravine_stairs", "library", "market", or "heal_terrain"), withdraw only missing items from Guild Double Chests (-3,64,207) in one trip, scoop water from South River if plaza needs a fountain, smelt sand->glass if needed, and pre-craft oriented stairs, slabs, fences, lanterns, doors & signs!',
+            params: {
+                'project': { type: 'string', description: 'One of: house, plaza, ravine_stairs, library, market, heal_terrain.' },
+            },
+            perform: runAsAction(async (agent, project) => {
+                await skills.prepareBuildMaterials(agent.bot, project);
+                agent.mind?.recordMilestone(`Preparou cadeia de suprimentos e materiais v4.0 para ${project}`);
+            }, false, 14)
+        },
+        {
+            name: '!healSitioPerimeter',
+            description: 'Sítio Grande Perimeter Total Healing v4.0: auto-refill dirt/cobblestone from Guild Chests if low, finish demolishing unauthorized acacia blocks & roof junk, seal all shallow and deep holes (up to depth 14) around the Sítio Grande perimeter with grass-ready dirt top, and clear floating leaves!',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.healSitioPerimeter(agent.bot);
+                agent.mind?.recordMilestone('Curou buracos do entorno do Sítio Grande, acácia ilegal e folhas flutuantes');
+                agent.society?.completeWorkOrder('clean_roof_holes');
+            }, false, 14)
+        },
+        {
             name: '!healTerrainAndCanopies',
             description: 'Landscape Healing v3.0: demolish unauthorized acacia boxes in Sítio Grande & roof junk, fill deep surface craters and 1x2 rat tunnels across the village lawn with dirt/cobblestone (grass top), and remove floating tree leaves/orphan logs!',
             params: {},
