@@ -147,6 +147,14 @@ export class Prompter {
             if (this.agent.decision_engine) {
                 stats += this.agent.decision_engine.formatTacticalHUD();
             }
+            if (this.agent.mind) {
+                stats += this.agent.mind.formatMindHUD();
+            }
+            if (this.agent.society) {
+                const pos = this.agent.bot?.entity?.position || null;
+                const invFill = Math.min(1, ((this.agent.bot?.inventory?.items?.() || []).length) / 36);
+                stats += this.agent.society.formatSocietyHUD(pos, invFill);
+            }
             prompt = prompt.replaceAll('$STATS', stats);
         }
         if (prompt.includes('$INVENTORY')) {

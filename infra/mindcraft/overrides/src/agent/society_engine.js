@@ -1,0 +1,319 @@
+/**
+ * SocietyEngine — Motor de Sociedade Autônoma em 5 Eras, Economia Interna e Zoneamento (v2.0).
+ *
+ * Melhorias implementadas neste módulo:
+ *   - V2-#13 (5 Eras da Sociedade): avalia em tempo real o progresso coletivo da civilização
+ *             em `./bots/society_state.json` (Sobrevivência -> Agricultura/Limpeza -> Indústria/Craft ->
+ *             Urbanismo/Escala -> Sociedade Próspera).
+ *   - V2-#14 (WorkOrderBoard): gera ordens de trabalho sem colisão por vocação e Era atual.
+ *   - V2-#15 (SupplyLedger): consolida estoque global dos 5 agentes para detectar gargalos reais.
+ *   - V2-#16 (DawnCouncil): assembleia automática ao amanhecer emitindo 1 diretriz coletiva no rádio.
+ *   - V2-#17 (MutualAidProtocol): alerta coletivo imediato quando algum agente está com vida/fome crítica.
+ *   - V2-#18 (ZoningPolicy): zoneamento espacial explícito do Sítio Grande (Residencial, Agrícola,
+ *             Industrial/Baús, Paisagismo/Colina e Zona Externa de Madeira/Mineração).
+ */
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import path from 'path';
+
+export const SOCIETY_ERAS = [
+    {
+        id: 1,
+        name: 'Era I — Sobrevivência & Abrigo Seguro',
+        summary: 'Garantir 6 camas individuais, comida assada mínima (>=15), ferramentas de pedra/ferro e noite segura.',
+    },
+    {
+        id: 2,
+        name: 'Era II — Agricultura, Limpeza & Logística',
+        summary: 'Horta irrigada produtiva, 5 Baús Duplos organizados, zero pilares 1x1 e zero copas flutuantes.',
+    },
+    {
+        id: 3,
+        name: 'Era III — Indústria & Craft Avançado',
+        summary: 'Fornalhas em escala, ferro abundante, escudos e armaduras para toda a guilda, vidro e pedra lisa.',
+    },
+    {
+        id: 4,
+        name: 'Era IV — Urbanismo, Estética & Escala',
+        summary: 'Iluminação espaçada sem spam, reflorestamento sustentável fora da cerca, oficinas e caminhos limpos.',
+    },
+    {
+        id: 5,
+        name: 'Era V — Sociedade Próspera & Autossustentável',
+        summary: 'Superávit contínuo de recursos, manutenção estética automática e expansão cooperativa contínua.',
+    },
+];
+
+// V2-#18: Zoneamento Espacial do Sítio Grande
+export const ZONING_MAP = {
+    residencial_casa: { minX: -15, maxX: 5, minZ: 215, maxZ: 231, label: 'Zona Residencial (Casa Grande & 6 Camas)', protected: true },
+    industrial_baus: { minX: -12, maxX: 4, minZ: 204, maxZ: 214, label: 'Zona Industrial (Pérgola, Oficinas & 5 Baús Duplos)', protected: true },
+    agricola_horta: { minX: 6, maxX: 22, minZ: 210, maxZ: 226, label: 'Zona Agrícola (Horta Cercada & Pomar)', protected: true },
+    paisagismo_colina: { minX: -22, maxX: -8, minZ: 192, maxZ: 208, label: 'Zona Panorâmica (Colina Norte & Canteiros)', protected: true },
+};
+
+export function getZoneAt(x, z) {
+    const nx = Number(x);
+    const nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(nz)) {
+        return { id: 'externa', label: 'Zona Externa (Florestas & Minas)', protected: false };
+    }
+    for (const [id, box] of Object.entries(ZONING_MAP)) {
+        if (nx >= box.minX && nx <= box.maxX && nz >= box.minZ && nz <= box.maxZ) {
+            return { id, label: box.label, protected: box.protected };
+        }
+    }
+    return { id: 'externa', label: 'Zona Externa (Florestas & Minas)', protected: false };
+}
+
+export function isProtectedZone(x, z) {
+    return getZoneAt(x, z).protected;
+}
+
+const ROLE_WORK_ORDERS = {
+    Antigravity: [
+        { id: 'clean_estate', eraMin: 1, title: 'Limpar pilares 1x1 e folhas flutuantes do Sítio Grande', cmd: '!cleanFloatingCanopiesAndTerrain(40)' },
+        { id: 'harvest_clean_wood', eraMin: 1, title: 'Colher madeira limpa fora da cerca (x<-22 ou x>23) e abastecer baús', cmd: '!collectBlocks("oak_log", 12)' },
+        { id: 'organize_builder', eraMin: 2, title: 'Organizar e depositar madeiras e blocos nos Baús Duplos', cmd: '!organizeAndDeposit()' },
+        { id: 'equip_upgrade', eraMin: 2, title: 'Equipar upgrades de ferro/escudo dos Baús da Guilda', cmd: '!equipBestFromGuildChests()' },
+    ],
+    Atlas: [
+        { id: 'mine_iron_coal', eraMin: 1, title: 'Expedição mineral pelo pórtico oeste (carvão, ferro e pedra)', cmd: '!mineResourcesExpedition(10)' },
+        { id: 'smart_smelt_ore', eraMin: 1, title: 'Fundir minérios brutos em lote eficiente nas fornalhas', cmd: '!smartSmelt()' },
+        { id: 'forge_guild_gear', eraMin: 2, title: 'Forjar picaretas, espadas, escudos e armaduras de ferro para a sociedade', cmd: '!forgeTeamGear()' },
+        { id: 'organize_smith', eraMin: 2, title: 'Depositar lingotes, carvão e equipamentos extras nos Baús Duplos', cmd: '!organizeAndDeposit()' },
+    ],
+    Flora: [
+        { id: 'tend_community_farm', eraMin: 1, title: 'Cultivar, colher e replantar a horta comunitária irrigada', cmd: '!buildCommunityFarm(14, 64, 218)' },
+        { id: 'hunt_cook_food', eraMin: 1, title: 'Garantir carnes assadas e pães para superávit alimentar', cmd: '!huntFoodDaytime(4)' },
+        { id: 'bake_bread_smelt', eraMin: 2, title: 'Assar carnes cruas ou produzir pães em escala', cmd: '!smartSmelt()' },
+        { id: 'organize_food', eraMin: 2, title: 'Abastecer Baú Duplo de Alimentos e Sementes', cmd: '!organizeAndDeposit()' },
+    ],
+    Orion: [
+        { id: 'patrol_clean_outer', eraMin: 1, title: 'Ronda diurna externa removendo pilares e copas soltas', cmd: '!cleanFloatingCanopiesAndTerrain(48)' },
+        { id: 'prospect_coal_clay', eraMin: 1, title: 'Prospectar carvão, areia e argila fora da cerca', cmd: '!collectBlocks("coal_ore", 8)' },
+        { id: 'equip_sentinel', eraMin: 2, title: 'Equipar escudo, espada e armadura para proteção da vila', cmd: '!equipBestFromGuildChests()' },
+        { id: 'organize_scout', eraMin: 2, title: 'Depositar recursos coletados nos Baús Duplos da Pérgola', cmd: '!organizeAndDeposit()' },
+    ],
+    Iris: [
+        { id: 'ensure_6_beds', eraMin: 1, title: 'Garantir 6 camas individuais instaladas e conforto na Casa Grande', cmd: '!craftGuildComfortAndBeds(6)' },
+        { id: 'organize_quartermaster', eraMin: 1, title: 'Auditar e organizar os 5 Baús Duplos de 54 slots', cmd: '!organizeAndDeposit()' },
+        { id: 'smelt_glass_stone', eraMin: 2, title: 'Fundir areia em vidro e pedra lisa para urbanismo', cmd: '!smartSmelt()' },
+        { id: 'clean_interior', eraMin: 2, title: 'Manter a Casa Grande e Pérgola livres de blocos soltos', cmd: '!cleanFloatingCanopiesAndTerrain(32)' },
+    ],
+};
+
+export class SocietyEngine {
+    constructor(agent, botsRootDir = null) {
+        this.agent = agent;
+        this.name = agent?.name || 'Unknown';
+        this.botsRoot = botsRootDir ? path.resolve(botsRootDir) : path.resolve('./bots');
+        this.statePath = path.join(this.botsRoot, 'society_state.json');
+        this._lastSyncMs = 0;
+        this._lastDawnDay = -1;
+        this.state = {
+            version: '2.0',
+            era_id: 1,
+            era_name: SOCIETY_ERAS[0].name,
+            era_progress_pct: 0,
+            day: 0,
+            ledger: {
+                active_agents: 0,
+                total_cooked_food: 0,
+                total_iron_ingot: 0,
+                total_raw_iron: 0,
+                total_coal: 0,
+                total_logs: 0,
+                total_cobblestone: 0,
+                iron_equipped_agents: 0,
+                shield_equipped_agents: 0,
+            },
+            bottlenecks: [],
+            emergencies: [],
+            active_orders: {},
+            completed_orders_count: 0,
+            updated_at: Math.floor(Date.now() / 1000),
+        };
+        this._load();
+    }
+
+    _load() {
+        try {
+            if (!existsSync(this.statePath)) return;
+            const parsed = JSON.parse(readFileSync(this.statePath, 'utf-8'));
+            if (parsed && typeof parsed === 'object') {
+                this.state = { ...this.state, ...parsed };
+            }
+        } catch {}
+    }
+
+    _persist() {
+        try {
+            mkdirSync(this.botsRoot, { recursive: true });
+            const tmp = `${this.statePath}.${process.pid}.tmp`;
+            writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf-8');
+            renameSync(tmp, this.statePath);
+        } catch {}
+    }
+
+    _readMemberSnapshots() {
+        const members = [];
+        try {
+            if (!existsSync(this.botsRoot)) return members;
+            const nowSec = Math.floor(Date.now() / 1000);
+            for (const f of readdirSync(this.botsRoot)) {
+                if (!f.startsWith('guild_member_') || !f.endsWith('.json')) continue;
+                try {
+                    const obj = JSON.parse(readFileSync(path.join(this.botsRoot, f), 'utf-8'));
+                    const tsVal = Number(obj?.updated_ts || obj?.ts || 0);
+                    if (obj && obj.name && (nowSec - tsVal <= 180)) {
+                        members.push(obj);
+                    }
+                } catch {}
+            }
+        } catch {}
+        return members;
+    }
+
+    /**
+     * V2-#13, #15, #16, #17: Sincroniza ledger coletivo, calcula Era da sociedade,
+     * detecta gargalos, emergências e emite Assembleia de Alvorada.
+     */
+    sync(currentDay = 0, timeOfDay = 6000, radioCallback = null) {
+        const now = Date.now();
+        if (now - this._lastSyncMs < 5000) return this.state;
+        this._lastSyncMs = now;
+        this._load();
+
+        const members = this._readMemberSnapshots();
+        const ledger = {
+            active_agents: members.length,
+            total_cooked_food: 0,
+            total_iron_ingot: 0,
+            total_raw_iron: 0,
+            total_coal: 0,
+            total_logs: 0,
+            total_cobblestone: 0,
+            iron_equipped_agents: 0,
+            shield_equipped_agents: 0,
+        };
+        const emergencies = [];
+
+        for (const m of members) {
+            const inv = m.gear_and_bag || m.inventory || {};
+            const hpVal = m.hp ?? m.health ?? 20;
+            ledger.total_cooked_food += Number(inv.cooked_food || 0);
+            ledger.total_iron_ingot += Number(inv.iron_ingot || 0);
+            ledger.total_raw_iron += Number(inv.raw_iron || 0);
+            ledger.total_coal += Number(inv.coal || 0);
+            ledger.total_logs += Number(inv.logs || 0);
+            ledger.total_cobblestone += Number(inv.cobblestone || 0);
+            if (String(inv.pick || '').startsWith('iron') || String(inv.pick || '').startsWith('diamond')) {
+                ledger.iron_equipped_agents += 1;
+            }
+            if (inv.has_shield) {
+                ledger.shield_equipped_agents += 1;
+            }
+            if (hpVal <= 8) {
+                emergencies.push(`${m.name} com HP crítico (${hpVal}/20)`);
+            } else if ((m.food ?? 20) <= 6) {
+                emergencies.push(`${m.name} com fome crítica (${m.food}/20)`);
+            }
+        }
+
+        // Gargalos reais da sociedade (SupplyLedger)
+        const bottlenecks = [];
+        if (ledger.total_cooked_food < 16) bottlenecks.push('comida_assada_baixa');
+        if (ledger.total_coal < 12) bottlenecks.push('carvao_combustivel_baixo');
+        if (ledger.total_iron_ingot + ledger.total_raw_iron < 12) bottlenecks.push('ferro_insuficiente');
+        if (ledger.total_logs < 16) bottlenecks.push('madeira_baixa');
+        if (ledger.shield_equipped_agents < Math.max(1, Math.min(3, members.length))) bottlenecks.push('escudos_pendentes');
+
+        // Cálculo de Era (1..5)
+        let eraId = 1;
+        let score = 0;
+        if (ledger.total_cooked_food >= 12) score += 20;
+        if (ledger.total_logs >= 12) score += 15;
+        if (ledger.total_coal >= 10) score += 15;
+        if (ledger.total_iron_ingot + ledger.total_raw_iron >= 12) score += 20;
+        if (ledger.iron_equipped_agents >= 2) score += 15;
+        if (ledger.shield_equipped_agents >= 2) score += 15;
+
+        if (score >= 85 && this.state.completed_orders_count >= 12) eraId = 5;
+        else if (score >= 70 && this.state.completed_orders_count >= 8) eraId = 4;
+        else if (score >= 50) eraId = 3;
+        else if (score >= 25) eraId = 2;
+        else eraId = 1;
+
+        const eraObj = SOCIETY_ERAS[eraId - 1] || SOCIETY_ERAS[0];
+        this.state.era_id = eraId;
+        this.state.era_name = eraObj.name;
+        this.state.era_progress_pct = Math.min(100, score);
+        this.state.day = Math.max(this.state.day || 0, Number(currentDay || 0));
+        this.state.ledger = ledger;
+        this.state.bottlenecks = bottlenecks;
+        this.state.emergencies = emergencies;
+        this.state.updated_at = Math.floor(now / 1000);
+
+        // V2-#16: Assembleia de Alvorada (somente Antigravity publica no início do dia para evitar spam)
+        if (this.name === 'Antigravity' && currentDay > this._lastDawnDay && timeOfDay >= 0 && timeOfDay < 1500) {
+            this._lastDawnDay = currentDay;
+            if (typeof radioCallback === 'function') {
+                const bn = bottlenecks.length ? `Foco: ${bottlenecks.slice(0, 2).join(', ')}.` : 'Estoques saudáveis — avançar urbanismo e escala!';
+                radioCallback(`[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}`, 'council');
+            }
+        }
+
+        this._persist();
+        return this.state;
+    }
+
+    /**
+     * V2-#14: Seleciona a melhor ordem de trabalho para este agente conforme vocação,
+     * gargalos da sociedade e inventário atual.
+     */
+    getRecommendedWorkOrder(inventoryFill = 0) {
+        const pool = ROLE_WORK_ORDERS[this.name] || ROLE_WORK_ORDERS.Antigravity;
+        if (inventoryFill >= 0.72) {
+            const org = pool.find((o) => o.cmd === '!organizeAndDeposit()');
+            if (org) return org;
+        }
+        const bn = this.state.bottlenecks || [];
+        if (this.name === 'Flora' && bn.includes('comida_assada_baixa')) {
+            return pool[0];
+        }
+        if (this.name === 'Atlas' && (bn.includes('ferro_insuficiente') || bn.includes('carvao_combustivel_baixo'))) {
+            return pool[0];
+        }
+        const idx = Math.floor((Date.now() / 120000)) % pool.length;
+        return pool[idx];
+    }
+
+    completeWorkOrder(orderId) {
+        this._load();
+        this.state.completed_orders_count = (this.state.completed_orders_count || 0) + 1;
+        this.state.active_orders[this.name] = {
+            last_completed: orderId,
+            ts: Math.floor(Date.now() / 1000),
+        };
+        this._persist();
+    }
+
+    formatSocietyHUD(pos = null, inventoryFill = 0) {
+        const s = this.state;
+        const l = s.ledger || {};
+        const zone = pos ? getZoneAt(pos.x, pos.z) : { label: 'Sítio Grande', protected: false };
+        const rec = this.getRecommendedWorkOrder(inventoryFill);
+        const bnText = (s.bottlenecks && s.bottlenecks.length) ? s.bottlenecks.join(', ') : 'nenhum crítico';
+        const lines = [
+            '\n[SOCIEDADE AUTÔNOMA & OBJETIVOS COLETIVOS — v2.0]',
+            `• Civilização: ${s.era_name} (${s.era_progress_pct}%) | Ordens Concluídas=${s.completed_orders_count || 0} | Zona Atual: ${zone.label}`,
+            `• Balança Global (${l.active_agents || 1} agentes): Comida=${l.total_cooked_food || 0}, Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)}, Carvão=${l.total_coal || 0}, Madeira=${l.total_logs || 0}, Escudos=${l.shield_equipped_agents || 0}`,
+            `• Gargalos da Sociedade: ${bnText}`,
+            `• Ordem de Trabalho Recomendada p/ ${this.name}: ${rec.title} -> ${rec.cmd}`,
+        ];
+        if (s.emergencies && s.emergencies.length > 0) {
+            lines.push(`• 🚨 EMERGÊNCIA COLETIVA: ${s.emergencies.join(' | ')}`);
+        }
+        return lines.join('\n') + '\n';
+    }
+}

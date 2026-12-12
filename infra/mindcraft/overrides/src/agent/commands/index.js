@@ -107,6 +107,19 @@ export function parseCommandMessage(message) {
     const params = commandParams(command);
     const paramNames = commandParamNames(command);
     
+    const DEFAULT_FALLBACK_ARGS = {
+        '!mineResourcesExpedition': ['10'],
+        '!cleanFloatingCanopiesAndTerrain': ['40'],
+        '!craftGuildComfortAndBeds': ['6'],
+        '!huntFoodDaytime': ['4'],
+        '!buildCommunityFarm': ['14', '64', '218'],
+    };
+    if (args.length === 0 && DEFAULT_FALLBACK_ARGS[command.name]) {
+        args = DEFAULT_FALLBACK_ARGS[command.name].slice();
+    } else if (command.name === '!goToCoordinates' && args.length === 3) {
+        args = [...args, '2'];
+    }
+
     if (args.length !== params.length)
         return `Command ${command.name} was given ${args.length} args, but requires ${params.length} args.`;
 

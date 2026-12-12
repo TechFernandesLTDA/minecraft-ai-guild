@@ -773,6 +773,48 @@ export const actionsList = [
             }, false, 12)
         },
         {
+            name: '!organizeAndDeposit',
+            description: 'Smart Inventory & Guild Chest Hygiene (v2.0): purge useless junk (rotten_flesh, poisonous_potato), keep essential survival tools/food/torches, and deposit surplus wood, ores, food, and stone into the nearest Double Chests cleanly.',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.organizeAndDeposit(agent.bot);
+                agent.mind?.recordMilestone('Organizou inventário e abasteceu os Baús Duplos da sociedade');
+                agent.society?.completeWorkOrder('organize_deposit');
+            }, false, 10)
+        },
+        {
+            name: '!smartSmelt',
+            description: 'Batch Industrial Smelting (v2.0): smelt raw_iron, raw_copper, raw_gold, sand, cobblestone, or raw meat in optimal batches using coal/charcoal first, then collect finished items without wasting fuel.',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.smartSmelt(agent.bot);
+                agent.mind?.recordMilestone('Concluiu fornada industrial eficiente para a sociedade');
+                agent.society?.completeWorkOrder('smart_smelt');
+            }, false, 12)
+        },
+        {
+            name: '!societyStatus',
+            description: 'Inspect the current Civilization Era, global resource balance, active bottlenecks, and personal thoughts/desires.',
+            params: {},
+            perform: async function (agent) {
+                const pos = agent.bot?.entity?.position || null;
+                const invFill = Math.min(1, ((agent.bot?.inventory?.items?.() || []).length) / 36);
+                const hud = (agent.mind?.formatMindHUD() || '') + (agent.society?.formatSocietyHUD(pos, invFill) || '');
+                return `Action output:\n${hud.trim()}`;
+            }
+        },
+        {
+            name: '!recordThought',
+            description: 'Record an internal reflection or long-term society goal in your private thought stream without spamming public chat.',
+            params: {
+                'thought': { type: 'string', description: 'Short reflection or plan in Portuguese.' }
+            },
+            perform: async function (agent, thought) {
+                agent.mind?.recordThought(thought);
+                return `Action output:\nThought recorded privately: "${String(thought || '').slice(0, 120)}"`;
+            }
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {
@@ -790,7 +832,10 @@ export const actionsList = [
                 }
                 const summaries = [];
                 for (let idx = 0; idx < rawSteps.length; idx++) {
-                    const stepStr = rawSteps[idx];
+                    let stepStr = rawSteps[idx];
+                    if (stepStr && !stepStr.startsWith('!') && /^[a-zA-Z][a-zA-Z0-9_]*/.test(stepStr)) {
+                        stepStr = '!' + stepStr;
+                    }
                     const cmdName = containsCommand(stepStr);
                     if (!cmdName || cmdName === '!runPlan' || cmdName === '!newAction') {
                         summaries.push(`Step ${idx + 1} (${stepStr}): skipped/invalid.`);

@@ -13,6 +13,8 @@ import { MemoryBank } from './memory_bank.js';
 import { isAdaptiveMoveEnabled, registerAdaptiveNav } from './adaptive_nav.js';
 import { registerDecisionEngine } from './decision_engine.js';
 import { GuildBoard } from './guild_board.js';
+import { AgentMind } from './agent_mind.js';
+import { SocietyEngine } from './society_engine.js';
 import { SelfPrompter } from './self_prompter.js';
 import convoManager from './conversation.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
@@ -51,6 +53,13 @@ export class Agent {
         this.adaptive_nav = registerAdaptiveNav(this);
         this.decision_engine = registerDecisionEngine(this);
         this.guild_board = isAdaptiveMoveEnabled() ? new GuildBoard(this) : null;
+        this.mind = new AgentMind(this);
+        this.society = new SocietyEngine(this);
+        if (typeof this.prompter?.chat_model?.attachAgentContext === 'function') {
+            this.prompter.chat_model.attachAgentContext(this.name, (thought) => {
+                this.mind?.recordThought(thought);
+            });
+        }
         this._guildInbox = [];
         this._lastPeerWakeMs = {};
         this.self_prompter = new SelfPrompter(this);
@@ -601,6 +610,10 @@ export class Agent {
         this.bot.on('death', () => {
             this.actions.cancelResume();
             this.actions.stop();
+            this.mind?.recordDeath('queda_no_mundo');
+        });
+        this.bot.on('sleep', () => {
+            this.mind?.recordSleep();
         });
         this.bot.on('kicked', (reason) => {
             if (!this._disconnectHandled) {
@@ -657,6 +670,28 @@ export class Agent {
     async update(delta) {
         this.adaptive_nav?.tick(delta);
         this.guild_board?.publishSnapshot();
+        if (this.bot?.entity && this.mind && this.society) {
+            const nowMs = Date.now();
+            if (!this._lastMindSyncMs || nowMs - this._lastMindSyncMs >= 5000) {
+                this._lastMindSyncMs = nowMs;
+                const invItems = this.bot.inventory?.items?.() || [];
+                const invFill = Math.min(1, invItems.length / 36);
+                const hasIron = invItems.some(it => String(it?.name || '').startsWith('iron_') || String(it?.name || '').startsWith('diamond_'));
+                const curDay = Math.floor((this.bot.time?.age || 0) / 24000);
+                const tod = this.bot.time?.timeOfDay ?? 6000;
+                const socState = this.society.sync(curDay, tod, (msg, kind) => this.guild_board?.postRadio(msg, kind));
+                this.mind.updateFromWorld({
+                    health: this.bot.health ?? 20,
+                    food: this.bot.food ?? 20,
+                    timeOfDay: tod,
+                    day: curDay,
+                    inventoryFill: invFill,
+                    hasIronGear: hasIron,
+                    societyEra: socState?.era_id || 1,
+                    allyNeedsCount: (socState?.emergencies || []).length,
+                });
+            }
+        }
         await this.bot.modes.update();
         this.self_prompter.update(delta);
         await this.checkTaskDone();
@@ -671,6 +706,7 @@ export class Agent {
         this.adaptive_nav?.flushSync();
         this.decision_engine?.flushSync();
         this.guild_board?.publishSnapshot(true);
+        this.mind?.persist(true);
         this.history.add('system', msg);
         this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
         this.history.save();

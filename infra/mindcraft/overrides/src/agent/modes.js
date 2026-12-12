@@ -175,8 +175,8 @@ const modes_list = [
             if (bot.isSleeping || getDecisionEngine(bot)?._turnBusy) return;
             const curAct = agent.actions?.currentActionLabel || '';
             if (/night_sleep|goToBed|runPlan|goToCoordinates|consume|self_preservation/i.test(curAct)) return;
-            if (!skills.isSleepableNight(bot)) return;
-            if (Date.now() - this.last_attempt < 38000) return;
+            if (!skills.isSleepableNight(bot) && (bot.time?.timeOfDay ?? 0) < 12100) return;
+            if (Date.now() - this.last_attempt < 34000) return;
 
             const closeGroundEnemy = world.getNearestEntityWhere(
                 bot,
@@ -454,6 +454,9 @@ const modes_list = [
             }
             if (world.shouldPlaceTorch(agent.bot)) {
                 if (Date.now() - this.last_place < this.cooldown * 1000) return;
+                // V2-#23: Higiene de iluminação — garante espaçamento mínimo de 7 blocos entre tochas
+                const nearTorch = world.getNearestBlock(agent.bot, 'torch', 7) || world.getNearestBlock(agent.bot, 'wall_torch', 7);
+                if (nearTorch) return;
                 this.last_place = Date.now();
                 execute(this, agent, async () => {
                     const pos = agent.bot.entity.position;

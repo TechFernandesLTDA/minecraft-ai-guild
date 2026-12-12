@@ -7342,3 +7342,130 @@ export async function mineResourcesExpedition(bot, steps = 10) {
     log(bot, `Mining Expedition COMPLETE at Y=${Math.floor(bot.entity.position.y)}: extracted [${minedOres.join(', ')}]!`);
     return minedOres.length > 0;
 }
+
+
+/**
+ * V2-#19 & V2-#21/#24: Organização inteligente de inventário, limpeza de lixo,
+ * depósito nos Baús Duplos da Guilda e replantio de mudas fora da cerca.
+ */
+export async function organizeAndDeposit(bot) {
+    const KEEP_MIN = {
+        cooked_porkchop: 8, cooked_beef: 8, cooked_mutton: 8, bread: 8, baked_potato: 8,
+        torch: 16, oak_planks: 16, cobblestone: 24, stick: 8, coal: 8, charcoal: 8,
+    };
+    const JUNK_ITEMS = new Set(['rotten_flesh', 'poisonous_potato', 'spider_eye', 'dead_bush', 'wheat_seeds']);
+    const ESSENTIAL_SUFFIXES = ['_pickaxe', '_sword', '_axe', '_shovel', '_hoe', '_helmet', '_chestplate', '_leggings', '_boots', 'shield', '_bed', 'water_bucket'];
+
+    const isEssential = (name) => ESSENTIAL_SUFFIXES.some((s) => name === s || name.endsWith(s));
+
+    // 1. Limpeza de lixo óbvio (mantém até 8 wheat_seeds p/ Flora)
+    const itemsNow = bot.inventory?.items?.() || [];
+    let tossed = 0;
+    for (const it of itemsNow) {
+        if (!it?.name) continue;
+        if (it.name === 'rotten_flesh' || it.name === 'poisonous_potato' || it.name === 'spider_eye') {
+            try {
+                await bot.toss(it.type, null, it.count);
+                tossed += it.count;
+            } catch {}
+        }
+    }
+
+    // 2. Replantio rápido se estiver fora da cerca com sapling na mão (V2-#24)
+    const pos = bot.entity?.position?.floored?.();
+    if (pos && (pos.x < -22 || pos.x > 23 || pos.z < 190 || pos.z > 238)) {
+        const sapling = bot.inventory.items().find((it) => it.name.endsWith('_sapling'));
+        const ground = bot.blockAt(pos.offset(0, -1, 0));
+        const feet = bot.blockAt(pos);
+        if (sapling && ground && (ground.name === 'grass_block' || ground.name === 'dirt') && feet && feet.name === 'air') {
+            try { await placeBlock(bot, sapling.name, pos.x, pos.y, pos.z, 'bottom', true); } catch {}
+        }
+    }
+
+    // 3. Vai até o baú mais próximo da Guilda no mesmo nível vertical (evita timeout tentando subir da mina profunda)
+    const chests = bot.findBlocks({
+        matching: (b) => b && (b.name === 'chest' || b.name === 'barrel'),
+        maxDistance: 44,
+        count: 6,
+    }).filter((c) => !pos || Math.abs(c.y - pos.y) <= 12);
+    if (!chests || chests.length === 0) {
+        log(bot, `OrganizeAndDeposit: ${tossed} junk discarded, no reachable chest on current level (Y=${pos ? pos.y : '?'}).`);
+        return tossed > 0;
+    }
+
+    const targetPos = chests[0];
+    try {
+        await goToPosition(bot, targetPos.x, targetPos.y, targetPos.z, 2);
+    } catch {}
+
+    const chestBlock = bot.blockAt(targetPos);
+    if (!chestBlock) return false;
+
+    let depositedTypes = 0;
+    let depositedTotal = 0;
+    let container = null;
+    try {
+        container = await bot.openContainer(chestBlock);
+        const curItems = bot.inventory.items();
+        for (const it of curItems) {
+            if (!it?.name || isEssential(it.name)) continue;
+            if (JUNK_ITEMS.has(it.name) && it.name !== 'wheat_seeds') continue;
+            const keep = KEEP_MIN[it.name] || 0;
+            const toDeposit = it.count - keep;
+            if (toDeposit <= 0) continue;
+            try {
+                await container.deposit(it.type, null, toDeposit);
+                depositedTypes += 1;
+                depositedTotal += toDeposit;
+            } catch {
+                // Baú cheio — para de tentar neste baú
+                break;
+            }
+        }
+    } catch (err) {
+        log(bot, `OrganizeAndDeposit warning: ${err?.message || err}`);
+    } finally {
+        try { container?.close(); } catch {}
+    }
+
+    log(bot, `OrganizeAndDeposit COMPLETE: deposited ${depositedTotal} items (${depositedTypes} types) cleanly into chest and purged ${tossed} junk.`);
+    return depositedTotal > 0 || tossed > 0;
+}
+
+/**
+ * V2-#22: Fundição industrial em lote (`smartSmelt`) — prioriza minérios e alimentos crus
+ * usando combustível eficiente (`coal`/`charcoal` antes de `planks`) sem desperdiçar.
+ */
+export async function smartSmelt(bot) {
+    const SMELT_PRIORITY = [
+        'raw_iron', 'raw_copper', 'raw_gold',
+        'porkchop', 'beef', 'mutton', 'chicken', 'cod', 'salmon', 'potato',
+        'sand', 'cobblestone', 'clay_ball',
+    ];
+    const counts = world.getInventoryCounts(bot);
+    let chosenItem = null;
+    let chosenCount = 0;
+    for (const candidate of SMELT_PRIORITY) {
+        const qty = counts[candidate] || 0;
+        if (qty > 0) {
+            chosenItem = candidate;
+            chosenCount = Math.min(qty, 8);
+            break;
+        }
+    }
+    if (!chosenItem) {
+        log(bot, 'SmartSmelt: nenhum minério bruto, carne crua ou areia no inventário para fundir agora.');
+        return false;
+    }
+
+    const hasFuel = (counts.coal || 0) + (counts.charcoal || 0) +
+        Object.entries(counts).reduce((s, [k, v]) => s + (k.endsWith('_planks') || k.endsWith('_log') ? v : 0), 0);
+    if (hasFuel <= 0) {
+        log(bot, `SmartSmelt: tem ${chosenCount}x ${chosenItem}, mas falta combustível (carvão ou madeira).`);
+        return false;
+    }
+
+    const ok = await smeltItem(bot, chosenItem, chosenCount);
+    log(bot, `SmartSmelt ${ok ? 'COMPLETE' : 'PARTIAL'}: ${chosenCount}x ${chosenItem}.`);
+    return ok;
+}

@@ -1,0 +1,322 @@
+"""Runner Local da Sociedade Autônoma v2.0 (Apple Silicon Ollama MLX — gemma4:12b).
+
+Sobe o servidor Minecraft 26.3 (mundo persistente Sítio Grande em `runs/coop_26_3/server`),
+ViaProxy 3.4.14 e os 5 agentes persistentes da Guilda (`Antigravity`, `Atlas`, `Flora`, `Orion`,
+`Iris`) apontando 100% para o modelo local `ollama/gemma4:12b` em `127.0.0.1:11434`.
+
+Suporta hot-reload dos agentes JS sem derrubar o servidor Minecraft:
+  `touch runs/v2_society_live/reload.trigger`
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from rcon.source import Client as RconClient
+
+from .config import ROOT
+from .toolchain import (
+    ensure_minecraft_server_jar,
+    ensure_viaproxy_jar,
+    find_or_install_java,
+    popen_session_kwargs,
+    require_node_binary,
+    required_java_major,
+    sync_mindcraft_overrides,
+    terminate_process_tree,
+)
+
+COOP_PORT = 25555
+VIAPROXY_PORT = 25554
+RCON_PORT = 25556
+MINDSERVER_PORT = 8055
+GUILD_ORDER = ("Antigravity", "Atlas", "Flora", "Orion", "Iris")
+
+COOP_DIR = ROOT / "runs" / "coop_26_3" / "server"
+LIVE_DIR = ROOT / "runs" / "v2_society_live"
+RELOAD_TRIGGER = LIVE_DIR / "reload.trigger"
+
+
+def _is_port_open(host: str, port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
+def _log(msg: str) -> None:
+    ts = time.strftime("%H:%M:%S")
+    print(f"[v2-society {ts}] {msg}", flush=True)
+
+
+def _read_rcon_password(server_dir: Path) -> str:
+    props = server_dir / "server.properties"
+    if props.exists():
+        for ln in props.read_text(encoding="utf-8", errors="replace").splitlines():
+            if ln.startswith("rcon.password="):
+                return ln.split("=", 1)[1].strip()
+    return secrets.token_hex(8)
+
+
+def _ensure_server() -> tuple[subprocess.Popen | None, str]:
+    COOP_DIR.mkdir(parents=True, exist_ok=True)
+    rcon_pw = _read_rcon_password(COOP_DIR)
+    if _is_port_open("127.0.0.1", COOP_PORT):
+        _log(f"Reutilizando servidor Minecraft 26.3 já ativo em localhost:{COOP_PORT}")
+        return None, rcon_pw
+
+    (COOP_DIR / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    props = {
+        "server-port": str(COOP_PORT),
+        "online-mode": "false",
+        "enforce-secure-profile": "false",
+        "white-list": "false",
+        "max-players": "12",
+        "spawn-protection": "0",
+        "view-distance": "12",
+        "simulation-distance": "8",
+        "difficulty": "normal",
+        "spawn-monsters": "true",
+        "level-name": "world",
+        "level-type": "minecraft:normal",
+        "allow-nether": "true",
+        "enable-rcon": "true",
+        "rcon.port": str(RCON_PORT),
+        "rcon.password": rcon_pw,
+        "broadcast-rcon-to-ops": "false",
+    }
+    (COOP_DIR / "server.properties").write_text(
+        "".join(f"{k}={v}\n" for k, v in props.items()),
+        encoding="utf-8",
+    )
+
+    java25 = find_or_install_java(min_major=required_java_major("26.3"))
+    bundler_cache = ROOT / "infra" / "server" / "bundler_cache_26_3"
+    bundler_cache.mkdir(parents=True, exist_ok=True)
+    srv_jar = ensure_minecraft_server_jar("26.3")
+
+    srv_log = LIVE_DIR / "server.log"
+    srv_fh = srv_log.open("wb")
+    proc = subprocess.Popen(
+        [
+            str(java25), "-Xms1024M", "-Xmx3072M", "-XX:+UseG1GC",
+            f"-DbundlerRepoDir={bundler_cache}",
+            "-jar", str(srv_jar), "nogui",
+        ],
+        cwd=str(COOP_DIR),
+        stdin=subprocess.DEVNULL,
+        stdout=srv_fh,
+        stderr=subprocess.STDOUT,
+        **popen_session_kwargs(),
+    )
+    done_re = re.compile(r"Done \([0-9.,]+s\)!")
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 120:
+        if srv_log.exists() and done_re.search(srv_log.read_text(errors="replace")):
+            break
+        if proc.poll() is not None:
+            raise RuntimeError(f"Servidor Minecraft encerrou cedo (exit={proc.returncode})")
+        time.sleep(0.4)
+    _log(f"Servidor Minecraft 26.3 pronto em {time.monotonic() - t0:.1f}s -> localhost:{COOP_PORT}")
+
+    try:
+        with RconClient("127.0.0.1", RCON_PORT, passwd=rcon_pw, timeout=5) as c:
+            c.run("gamerule keepInventory true")
+            c.run("gamerule keep_inventory true")
+            c.run("setworldspawn -5 64 211")
+            c.run("op Renan_kakinho")
+    except Exception as exc:
+        _log(f"Aviso RCON inicial: {exc}")
+    return proc, rcon_pw
+
+
+def _ensure_viaproxy() -> subprocess.Popen | None:
+    if _is_port_open("127.0.0.1", VIAPROXY_PORT):
+        _log(f"Reutilizando ViaProxy já ativo em 127.0.0.1:{VIAPROXY_PORT}")
+        return None
+    vp_jar = ensure_viaproxy_jar()
+    java_vp = find_or_install_java(min_major=21)
+    vp_log = LIVE_DIR / "viaproxy.log"
+    vp_fh = vp_log.open("wb")
+    proc = subprocess.Popen(
+        [
+            str(java_vp), "-Xms256M", "-Xmx768M", "-jar", str(vp_jar), "cli",
+            "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
+            "--target-address", f"127.0.0.1:{COOP_PORT}",
+            "--target-version", "26.3",
+            "--proxy-online-mode", "false",
+            "--chat-signing", "false",
+        ],
+        cwd=str(COOP_DIR),
+        stdin=subprocess.DEVNULL,
+        stdout=vp_fh,
+        stderr=subprocess.STDOUT,
+        **popen_session_kwargs(),
+    )
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 30:
+        if vp_log.exists() and "Binding proxy server" in vp_log.read_text(errors="replace"):
+            break
+        time.sleep(0.3)
+    _log(f"ViaProxy 3.4.14 ativo em 127.0.0.1:{VIAPROXY_PORT} -> 26.3")
+    return proc
+
+
+def _spawn_mindcraft() -> subprocess.Popen:
+    sync_mindcraft_overrides()
+    node_bin = str(require_node_binary())
+    profile_files = [ROOT / "profiles" / "guild" / f"{name.lower()}.json" for name in GUILD_ORDER]
+    for bname in GUILD_ORDER:
+        bdir = ROOT / "mindcraft" / "bots" / bname
+        bdir.mkdir(parents=True, exist_ok=True)
+        (bdir / ".adaptive_move").write_text("1\n", encoding="utf-8")
+        for tpl in ("execTemplate.js", "lintTemplate.js"):
+            dst = bdir / tpl
+            if not dst.exists():
+                for src in (ROOT / "mindcraft" / "bots" / tpl, ROOT / "mindcraft" / "bots" / "Antigravity" / tpl):
+                    if src.exists():
+                        shutil.copy2(src, dst)
+                        break
+
+    settings = {
+        "host": "127.0.0.1",
+        "port": VIAPROXY_PORT,
+        "minecraft_version": "1.21.6",
+        "auth": "offline",
+        "profiles": [str(p.resolve()) for p in profile_files],
+        "load_memory": True,
+        "auto_open_ui": False,
+        "render_bot_view": False,
+        "chat_ingame": True,
+        "chat_bot_messages": True,
+        "narrate_behavior": True,
+        "allow_insecure_coding": False,
+        "allow_vision": False,
+        "max_messages": 10,
+        "num_examples": 1,
+        "log_all_prompts": False,
+        "mindserver_port": MINDSERVER_PORT,
+        "spawn_timeout": 90,
+    }
+    env = os.environ.copy()
+    env["SETTINGS_JSON"] = json.dumps(settings)
+    env["MINDCRAFT_MOTOR_FIX"] = "1"
+    env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+    env["MINDCRAFT_WORLD_ID"] = "coop_26_3"
+    env["MINDCRAFT_TICK_END"] = "1"
+    env["OLLAMA_HOST"] = "http://127.0.0.1:11434"
+    env["OLLAMA_MODEL"] = "gemma4:12b"
+    env["OLLAMA_NUM_CTX"] = "4096"
+    env["OLLAMA_NUM_PREDICT"] = "180"
+    env["OLLAMA_KEEP_ALIVE"] = "8h"
+    env["OLLAMA_THINK"] = "0"
+    env["NO_PROXY"] = "127.0.0.1,localhost"
+
+    mc_log = LIVE_DIR / "mindcraft.log"
+    mc_fh = mc_log.open("ab")
+    proc = subprocess.Popen(
+        [node_bin, "main.js"],
+        cwd=str(ROOT / "mindcraft"),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=mc_fh,
+        stderr=subprocess.STDOUT,
+        **popen_session_kwargs(),
+    )
+    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> ollama/gemma4:12b")
+    return proc
+
+
+def main() -> int:
+    LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    if not _is_port_open("127.0.0.1", 11434):
+        _log("ERRO: Ollama não está ativo em 127.0.0.1:11434!")
+        return 1
+
+    srv_proc, rcon_pw = _ensure_server()
+    vp_proc = _ensure_viaproxy()
+    mc_proc = _spawn_mindcraft()
+
+    stop_requested = False
+
+    def _on_signal(signum, _frame):
+        nonlocal stop_requested
+        _log(f"Sinal {signum} recebido — encerrando com save-all flush...")
+        stop_requested = True
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+
+    last_boot_ts = time.time()
+    last_health_check_ts = time.time()
+
+    try:
+        while not stop_requested:
+            time.sleep(2.0)
+            now_ts = time.time()
+            if RELOAD_TRIGGER.exists():
+                try:
+                    RELOAD_TRIGGER.unlink()
+                except OSError:
+                    pass
+                _log("Hot-reload solicitado! Reiniciando MindCraft com overrides atualizados...")
+                terminate_process_tree(mc_proc)
+                time.sleep(2.0)
+                mc_proc = _spawn_mindcraft()
+                last_boot_ts = time.time()
+            elif mc_proc.poll() is not None:
+                _log(f"MindCraft encerrou (exit={mc_proc.returncode}) — reiniciando em 4s...")
+                time.sleep(4.0)
+                if not stop_requested:
+                    mc_proc = _spawn_mindcraft()
+                    last_boot_ts = time.time()
+            elif (now_ts - last_boot_ts) > 180 and (now_ts - last_health_check_ts) > 60:
+                last_health_check_ts = now_ts
+                bots_dir = ROOT / "mindcraft" / "bots"
+                stale = []
+                for bname in GUILD_ORDER:
+                    fp = bots_dir / f"guild_member_{bname}.json"
+                    try:
+                        d = json.loads(fp.read_text(encoding="utf-8"))
+                        age = now_ts - float(d.get("updated_ts") or d.get("ts") or 0)
+                        if age > 160:
+                            stale.append(f"{bname}({int(age)}s)")
+                    except Exception:
+                        stale.append(f"{bname}(missing)")
+                if stale:
+                    _log(f"Auto-healer detectou agentes offline {stale} — reiniciando MindCraft para reconectar 5/5...")
+                    terminate_process_tree(mc_proc)
+                    time.sleep(2.5)
+                    mc_proc = _spawn_mindcraft()
+                    last_boot_ts = time.time()
+    finally:
+        terminate_process_tree(mc_proc)
+        try:
+            with RconClient("127.0.0.1", RCON_PORT, passwd=rcon_pw, timeout=5) as c:
+                c.run("save-all flush")
+                time.sleep(1.0)
+                if srv_proc is not None:
+                    c.run("stop")
+        except Exception as exc:
+            _log(f"Aviso ao salvar via RCON: {exc}")
+        if vp_proc is not None:
+            terminate_process_tree(vp_proc)
+        if srv_proc is not None:
+            try:
+                srv_proc.wait(timeout=15)
+            except Exception:
+                terminate_process_tree(srv_proc)
+        _log("Sessão v2.0 encerrada com mundo salvo.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

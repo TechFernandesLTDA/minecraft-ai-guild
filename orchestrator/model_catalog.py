@@ -88,15 +88,15 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     },
     "ollama": {
         "id": "ollama",
-        "name": "Ollama / LM Studio Local (100% Offline & Sem Chave)",
-        "short_name": "Local (Ollama/LM Studio)",
+        "name": "Ollama Local (Apple Silicon MLX / GPU — 100% Grátis & Sem Chave)",
+        "short_name": "Local (Ollama MLX)",
         "base_url": "http://127.0.0.1:11434/v1",
         "key_url": "https://ollama.com",
-        "key_placeholder": "(opcional para local)",
+        "key_placeholder": "(não precisa de chave)",
         "requires_key": False,
-        "default_model": "qwen2.5:14b",
-        "default_fallback": "",
-        "description": "Roda localmente na sua GPU/Mac via Ollama (porta 11434) ou LM Studio (porta 1234).",
+        "default_model": "gemma4:12b",
+        "default_fallback": "llama3.2:latest",
+        "description": "Roda localmente em 100% GPU no MacBook (Apple Silicon M5 Pro MLX: 5 agentes simultâneos em ~3,4s com gemma4:12b a custo US$ 0,00).",
     },
     "custom": {
         "id": "custom",
@@ -114,6 +114,25 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 
 
 CURATED_MODELS: list[dict[str, Any]] = [
+    # --- LOCAL APPLE SILICON / OLLAMA (NOV-DEZ 2026 — 100% GRÁTIS E OFFLINE) ---
+    {
+        "id": "gemma4:12b",
+        "label": "Google Gemma 4 12B Local (Ollama MLX — RECOMENDADO MAC 24GB)",
+        "provider": "ollama",
+        "tier": "free",
+        "recommended": True,
+        "badge": "LOCAL MLX · US$ 0,00",
+        "notes": "8,3 GB em 100% GPU (Apple M5 Pro MLX), 5 agentes paralelos em ~3,4s, Português nativo e canal de pensamentos.",
+    },
+    {
+        "id": "nemotron-3.5-bolt",
+        "label": "NVIDIA Nemotron 3.5 Bolt E4B Local (Ollama — 6,2 GB)",
+        "provider": "ollama",
+        "tier": "free",
+        "recommended": True,
+        "badge": "LOCAL GRÁTIS",
+        "notes": "Pós-treinado com GRPO sobre Gemma 4 E4B para tool-calling multi-turno ultrarrápido (4B ativos).",
+    },
     # --- FREE NVIDIA NEMOTRON & :FREE (OpenRouter) ---
     {
         "id": "nvidia/nemotron-3.5-lightning:free",

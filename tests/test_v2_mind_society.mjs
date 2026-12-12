@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { sanitizeLocalModelResponse, computeDeterministicEmbedding } from '../mindcraft/src/models/ollama.js';
+import { AgentMind, classifyThought } from '../mindcraft/src/agent/agent_mind.js';
+import { SocietyEngine, getZoneAt, isProtectedZone } from '../mindcraft/src/agent/society_engine.js';
+
+// 1. Test V2-#02 & V2-#03: thought extraction + slash-command sanitization
+{
+    const raw = 'Pensamento: Preciso coletar madeira limpa para expandir a sociedade.\nVou buscar toras agora! `/collectBlocks("oak_log", 8)`';
+    const { cleanText, thought } = sanitizeLocalModelResponse(raw);
+    assert.equal(thought, 'Preciso coletar madeira limpa para expandir a sociedade.');
+    assert.ok(cleanText.includes('!collectBlocks("oak_log", 8)'), `Expected !collectBlocks, got: ${cleanText}`);
+    assert.ok(!cleanText.includes('/collectBlocks'), 'Should not retain leading slash');
+
+    const raw2 = 'Hello world! Pensamento: Preciso ir até a cama azul agora. Vou descansar! !goToCoordinates(-12, 64, 224)';
+    const res2 = sanitizeLocalModelResponse(raw2);
+    assert.ok(res2.thought.includes('cama azul'), `Expected mid-text thought capture, got: ${res2.thought}`);
+    assert.ok(!res2.cleanText.includes('Pensamento:'), `Thought leaked to chat: ${res2.cleanText}`);
+    assert.ok(res2.cleanText.includes('!goToCoordinates(-12, 64, 224, 2)'), `Expected 4-arg goToCoordinates, got: ${res2.cleanText}`);
+
+    const res3 = sanitizeLocalModelResponse('Vou minerar agora! !mineResourcesExpedition');
+    assert.ok(res3.cleanText.includes('!mineResourcesExpedition(10)'), `Expected default arg 10, got: ${res3.cleanText}`);
+
+    const res4 = sanitizeLocalModelResponse('Indo para o bosque! !move_to(-26, 64, 220)');
+    assert.ok(res4.cleanText.includes('!goToCoordinates(-26, 64, 220, 2)'), `Expected move_to alias fix, got: ${res4.cleanText}`);
+}
+
+// 2. Test V2-#04: deterministic offline embedding
+{
+    const v1 = computeDeterministicEmbedding('construir sociedade organizada no minecraft');
+    const v2 = computeDeterministicEmbedding('construir sociedade organizada no minecraft');
+    const v3 = computeDeterministicEmbedding('minerar diamante profundo');
+    assert.equal(v1.length, 64);
+    assert.deepEqual(v1, v2);
+    assert.notDeepEqual(v1, v3);
+}
+
+// 3. Test V2-#07..#12: AgentMind (thoughts, vitals, desires, milestones, social graph, anti-spam)
+const tmpBots = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-v2-mind-'));
+try {
+    const mind = new AgentMind({ name: 'Antigravity' }, tmpBots);
+    mind.updateFromWorld({ health: 6, food: 4, timeOfDay: 13000, day: 2, hostilesNearby: 2, inventoryFill: 0.85, clutterCount: 3 });
+    assert.equal(mind.state.mood, 'sobrevivencia_critica');
+    assert.ok(mind.state.desires.sobreviver > 0.7, 'Survival desire should spike at low HP/food/night');
+    assert.ok(mind.state.desires.organizar_e_limpar > 0.6, 'Organize desire should rise with full inv & clutter');
+
+    const t = mind.recordThought('Preciso forjar armadura de ferro para a equipe');
+    assert.equal(t.category, 'craft');
+    assert.equal(classifyThought('Dormir na minha cama antes dos phantoms'), 'sobrevivencia');
+
+    mind.recordMilestone('Limpou 15 folhas flutuantes do Sítio');
+    mind.recordSleep();
+    mind.recordSocialInteraction('Atlas', 5);
+    assert.equal(mind.state.nights_slept, 1);
+    assert.equal(mind.state.social_graph.Atlas.affinity, 75);
+
+    assert.equal(mind.shouldSuppressDuplicateChat('Indo organizar os baús agora!'), false);
+    assert.equal(mind.shouldSuppressDuplicateChat('Indo organizar os baús agora!'), true);
+
+    const hud = mind.formatMindHUD();
+    assert.ok(hud.includes('[MENTE, VIDA & VONTADES — v2.0]'));
+
+    // 4. Test V2-#13..#18: SocietyEngine (5 eras, ledger, zoning, work orders)
+    assert.equal(isProtectedZone(-5, 222), true);
+    assert.equal(getZoneAt(-5, 222).id, 'residencial_casa');
+    assert.equal(isProtectedZone(-40, 212), false);
+
+    fs.writeFileSync(
+        path.join(tmpBots, 'guild_member_Atlas.json'),
+        JSON.stringify({
+            name: 'Atlas',
+            ts: Math.floor(Date.now() / 1000),
+            health: 20,
+            food: 18,
+            inventory: { cooked_food: 16, iron_ingot: 14, raw_iron: 4, coal: 20, logs: 18, pick: 'iron_pickaxe', has_shield: true },
+        }),
+        'utf-8'
+    );
+    const soc = new SocietyEngine({ name: 'Antigravity' }, tmpBots);
+    const st = soc.sync(1, 200);
+    assert.ok(st.era_id >= 2, `Expected Era >= 2 with healthy ledger, got ${st.era_id}`);
+    assert.equal(st.ledger.total_iron_ingot, 14);
+    const order = soc.getRecommendedWorkOrder(0.8);
+    assert.equal(order.cmd, '!organizeAndDeposit()');
+    const socHud = soc.formatSocietyHUD({ x: -5, z: 222 }, 0.3);
+    assert.ok(socHud.includes('[SOCIEDADE AUTÔNOMA & OBJETIVOS COLETIVOS — v2.0]'));
+
+    console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
+} finally {
+    fs.rmSync(tmpBots, { recursive: true, force: true });
+}
