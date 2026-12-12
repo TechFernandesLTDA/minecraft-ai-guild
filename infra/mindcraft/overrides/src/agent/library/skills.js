@@ -7557,7 +7557,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     try { await goToPosition(bot, ox + 3, oy, oz - 2, 2); } catch {}
 
     let placed = 0;
-    const MAX_PER_TURN = 28; // Avança em lotes limpos sem dar timeout
+    const MAX_PER_TURN = 12; // Lotes curtos (~12-18s) para avançar continuamente sem bater no ActionWatchdog
 
     // 1. Fundação / piso 7x7 (ox..ox+6, oz..oz+6) e paredes (y = oy..oy+2)
     for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
@@ -7636,7 +7636,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
     }
 
     let placed = 0;
-    const MAX_PER_TURN = 32;
+    const MAX_PER_TURN = 12;
     const dx = Math.sign(ex - sx);
     const dz = Math.sign(ez - sz);
     const steps = Math.min(36, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
@@ -7698,7 +7698,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 40, cy = 64, cz 
 
     try { await goToPosition(bot, x0, y0, z0, 3); } catch {}
     let placed = 0;
-    const MAX_PER_TURN = 28;
+    const MAX_PER_TURN = 12;
 
     if (kind === 'plaza') {
         for (let dx = -4; dx <= 4 && placed < MAX_PER_TURN; dx++) {
@@ -7754,7 +7754,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 40, cy = 64, cz 
  */
 export async function cleanRoofAndHoles(bot) {
     let fixed = 0;
-    const MAX_OPS = 32;
+    const MAX_OPS = 12;
 
     // 1. DEMOLE caixas não autorizadas de `acacia_planks` coladas ao lado/em cima da Casa Grande (Sítio Grande x=-21..18, z=206..235, y=64..76)
     for (let y = 76; y >= 64 && fixed < MAX_OPS; y--) {
