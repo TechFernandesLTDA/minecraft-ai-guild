@@ -7469,3 +7469,296 @@ export async function smartSmelt(bot) {
     log(bot, `SmartSmelt ${ok ? 'COMPLETE' : 'PARTIAL'}: ${chosenCount}x ${chosenItem}.`);
     return ok;
 }
+
+
+/**
+ * Habilidades Construtivas Reais em Modo Survival — Plano Diretor da Cidade (v2.2).
+ *
+ * REGRAS INEGOCIÁVEIS:
+ *   - 100% Survival: usa exclusivamente blocos reais do inventário do agente (sem cheats/setblock);
+ *   - Proteção absoluta da Casa Grande (`x=-14..4, z=216..230`): NUNCA constrói em cima do telhado;
+ *   - Padrão arquitetônico de Vila do Minecraft: fundação de pedra, pilares de tora nos cantos,
+ *     paredes de tábuas, janelas abertas/vidro, porta, telhado em camadas, iluminação e mobília.
+ */
+function _pickInventoryBlock(bot, preferredNames = []) {
+    const items = bot.inventory?.items?.() || [];
+    for (const pref of preferredNames) {
+        const hit = items.find((it) => it.name === pref && it.count > 0);
+        if (hit) return hit.name;
+    }
+    for (const pref of preferredNames) {
+        if (pref.startsWith('*')) {
+            const suf = pref.slice(1);
+            const hit = items.find((it) => it.name.endsWith(suf) && it.count > 0);
+            if (hit) return hit.name;
+        }
+    }
+    return null;
+}
+
+function _isMainHouseProtected(x, z) {
+    return x >= -15 && x <= 5 && z >= 215 && z <= 231;
+}
+
+async function _safePlaceAt(bot, blockName, x, y, z) {
+    if (!blockName) return false;
+    if (_isMainHouseProtected(x, z) && y >= 64) return false;
+    const cur = bot.blockAt(new Vec3(x, y, z));
+    if (cur && cur.name !== 'air' && cur.name !== 'cave_air' && cur.name !== 'short_grass' && cur.name !== 'tall_grass') {
+        return false;
+    }
+    try {
+        if (bot.entity.position.distanceTo(new Vec3(x, y, z)) > 4.2) {
+            await goToPosition(bot, x, y, z, 3);
+        }
+        return await placeBlock(bot, blockName, x, y, z, 'bottom', true);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Constrói (ou avança por etapa) uma Casa Completa Estilo Vila do Minecraft (7x7, altura 5)
+ * em terreno plano fora da Casa Grande: fundação de pedra, pilares de tora nos cantos,
+ * paredes de tábuas, porta frontal, janelas, telhado e interior (cama, baú, crafting_table, tocha).
+ */
+export async function buildVillageHouse(bot, originX, originY, originZ, ownerName = '') {
+    const ox = Math.floor(Number(originX));
+    const oy = Math.floor(Number(originY));
+    const oz = Math.floor(Number(originZ));
+    if (_isMainHouseProtected(ox, oz)) {
+        log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 54,64,212).`);
+        return false;
+    }
+
+    const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'acacia_planks', 'birch_planks', '*_planks']);
+    const stone = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'stone']) || plank;
+    const pillar = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'acacia_log', 'birch_log', '*_log']) || stone;
+    if (!plank && !stone) {
+        log(bot, 'BuildVillageHouse: sem blocos de construção (planks/cobblestone) na mochila. Colete madeira/pedra ou pegue nos Baús Duplos primeiro!');
+        return false;
+    }
+
+    try { await goToPosition(bot, ox + 3, oy, oz - 2, 2); } catch {}
+
+    let placed = 0;
+    const MAX_PER_TURN = 28; // Avança em lotes limpos sem dar timeout
+
+    // 1. Fundação / piso 7x7 (ox..ox+6, oz..oz+6) e paredes (y = oy..oy+2)
+    for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
+        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
+            const isEdge = (dx === 0 || dx === 6 || dz === 0 || dz === 6);
+            const isCorner = (dx === 0 || dx === 6) && (dz === 0 || dz === 6);
+            const isDoor = (dz === 0 && dx === 3);
+            const isWindow = (isEdge && !isCorner && !isDoor && (dx === 3 || dz === 3));
+
+            if (isEdge) {
+                for (let dy = 0; dy <= 2 && placed < MAX_PER_TURN; dy++) {
+                    if (isDoor && (dy === 0 || dy === 1)) continue;
+                    if (isWindow && dy === 1) continue;
+                    const mat = isCorner ? pillar : (dy === 0 ? stone : (plank || stone));
+                    if (await _safePlaceAt(bot, mat, ox + dx, oy + dy, oz + dz)) placed++;
+                }
+            }
+        }
+    }
+
+    // 2. Telhado (oy+3) se paredes avançadas
+    if (placed < MAX_PER_TURN && plank) {
+        for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
+            for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
+                if (await _safePlaceAt(bot, plank, ox + dx, oy + 3, oz + dz)) placed++;
+            }
+        }
+    }
+
+    // 3. Mobília interna essencial (crafting_table, chest, bed, torch, door)
+    const furniture = [
+        { item: _pickInventoryBlock(bot, ['crafting_table']), pos: [ox + 1, oy, oz + 5] },
+        { item: _pickInventoryBlock(bot, ['chest']), pos: [ox + 2, oy, oz + 5] },
+        { item: _pickInventoryBlock(bot, ['*_bed']), pos: [ox + 5, oy, oz + 5] },
+        { item: _pickInventoryBlock(bot, ['torch', 'lantern']), pos: [ox + 3, oy + 1, oz + 5] },
+        { item: _pickInventoryBlock(bot, ['*_door']), pos: [ox + 3, oy, oz] },
+    ];
+    for (const f of furniture) {
+        if (f.item && placed < MAX_PER_TURN) {
+            if (await _safePlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2])) placed++;
+        }
+    }
+
+    log(bot, `BuildVillageHouse (${ownerName || bot.username}) em (${ox},${oy},${oz}): ${placed} blocos/móveis instalados nesta etapa! Repita para finalizar telhado e mobília.`);
+    return placed > 0;
+}
+
+/**
+ * Pavimenta uma rua de 3 blocos de largura entre (x1,z1) e (x2,z2) na altura y,
+ * com iluminação espaçada a cada 8 blocos.
+ */
+export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
+    const sx = Math.floor(Number(x1));
+    const sz = Math.floor(Number(z1));
+    const ex = Math.floor(Number(x2));
+    const ez = Math.floor(Number(z2));
+    const py = Math.floor(Number(y));
+
+    const pave = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'gravel', 'oak_planks', '*_planks']);
+    if (!pave) {
+        log(bot, 'BuildPavedRoad: sem cobblestone/tábuas na mochila para pavimentar a rua.');
+        return false;
+    }
+
+    let placed = 0;
+    const MAX_PER_TURN = 30;
+    const dx = Math.sign(ex - sx);
+    const dz = Math.sign(ez - sz);
+    const steps = Math.min(36, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
+
+    for (let i = 0; i <= steps && placed < MAX_PER_TURN; i++) {
+        const cx = sx + dx * Math.min(i, Math.abs(ex - sx));
+        const cz = sz + dz * Math.min(i, Math.abs(ez - sz));
+        const offsets = Math.abs(ex - sx) >= Math.abs(ez - sz) ? [[0, -1], [0, 0], [0, 1]] : [[-1, 0], [0, 0], [1, 0]];
+        for (const [ox, oz] of offsets) {
+            if (placed >= MAX_PER_TURN) break;
+            const bx = cx + ox;
+            const bz = cz + oz;
+            if (_isMainHouseProtected(bx, bz)) continue;
+            const cur = bot.blockAt(new Vec3(bx, py - 1, bz));
+            if (cur && cur.name !== pave && cur.name !== 'water') {
+                if (await _safePlaceAt(bot, pave, bx, py - 1, bz)) placed++;
+            }
+        }
+        if (i > 0 && i % 8 === 0 && placed < MAX_PER_TURN) {
+            const torch = _pickInventoryBlock(bot, ['lantern', 'torch']);
+            if (torch) {
+                const lx = cx + (Math.abs(ex - sx) >= Math.abs(ez - sz) ? 0 : 2);
+                const lz = cz + (Math.abs(ex - sx) >= Math.abs(ez - sz) ? -2 : 0);
+                if (await _safePlaceAt(bot, torch, lx, py, lz)) placed++;
+            }
+        }
+    }
+    log(bot, `BuildPavedRoad (${sx},${sz})->(${ex},${ez}) Y=${py}: ${placed} blocos de pavimentação/luz aplicados!`);
+    return placed > 0;
+}
+
+/**
+ * Constrói a Praça Central (9x9 pavimentada, borda de pedra e 4 tochas/lanternas nos cantos)
+ * ou Mercado Comunitário (barracas cobertas com baús públicos) ou Biblioteca Comunitária.
+ */
+export async function buildCivicSpace(bot, kind = 'plaza', cx = 40, cy = 64, cz = 216) {
+    const x0 = Math.floor(Number(cx));
+    const y0 = Math.floor(Number(cy));
+    const z0 = Math.floor(Number(cz));
+    if (_isMainHouseProtected(x0, z0)) {
+        log(bot, 'BuildCivicSpace RECUSADO dentro da Casa Grande! Use os terrenos planos do Plano Diretor (Leste: 40,64,216).');
+        return false;
+    }
+
+    const stone = _pickInventoryBlock(bot, ['stone_bricks', 'cobblestone', 'andesite', 'oak_planks', '*_planks']);
+    const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'acacia_planks', '*_planks']) || stone;
+    const pillar = _pickInventoryBlock(bot, ['oak_fence', 'acacia_fence', 'oak_log', '*_log']) || plank;
+    const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
+    if (!stone && !plank) {
+        log(bot, `BuildCivicSpace(${kind}): sem blocos na mochila — pegue cobblestone/planks nos Baús Duplos primeiro.`);
+        return false;
+    }
+
+    try { await goToPosition(bot, x0, y0, z0, 3); } catch {}
+    let placed = 0;
+    const MAX_PER_TURN = 28;
+
+    if (kind === 'plaza') {
+        for (let dx = -4; dx <= 4 && placed < MAX_PER_TURN; dx++) {
+            for (let dz = -4; dz <= 4 && placed < MAX_PER_TURN; dz++) {
+                if (await _safePlaceAt(bot, stone, x0 + dx, y0 - 1, z0 + dz)) placed++;
+            }
+        }
+        for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) {
+            if (placed < MAX_PER_TURN && pillar) {
+                if (await _safePlaceAt(bot, pillar, x0 + dx, y0, z0 + dz)) placed++;
+            }
+            if (placed < MAX_PER_TURN && light) {
+                if (await _safePlaceAt(bot, light, x0 + dx, y0 + 1, z0 + dz)) placed++;
+            }
+        }
+    } else if (kind === 'market') {
+        // Duas barracas cobertas 5x3 com baú de troca e luz
+        for (const shiftX of [-3, 3]) {
+            for (const [px, pz] of [[-2, -1], [2, -1], [-2, 1], [2, 1]]) {
+                for (let dy = 0; dy <= 1 && placed < MAX_PER_TURN; dy++) {
+                    if (await _safePlaceAt(bot, pillar, x0 + shiftX + px, y0 + dy, z0 + pz)) placed++;
+                }
+            }
+            for (let rx = -2; rx <= 2 && placed < MAX_PER_TURN; rx++) {
+                for (let rz = -1; rz <= 1 && placed < MAX_PER_TURN; rz++) {
+                    if (await _safePlaceAt(bot, plank, x0 + shiftX + rx, y0 + 2, z0 + rz)) placed++;
+                }
+            }
+            const chest = _pickInventoryBlock(bot, ['chest']);
+            if (chest && placed < MAX_PER_TURN) {
+                if (await _safePlaceAt(bot, chest, x0 + shiftX, y0, z0)) placed++;
+            }
+        }
+    } else if (kind === 'library') {
+        // Edifício da Biblioteca 7x5 com estantes (bookshelf) e iluminação
+        const ok = await buildVillageHouse(bot, x0 - 3, y0, z0 - 3, 'Biblioteca');
+        const shelf = _pickInventoryBlock(bot, ['bookshelf']);
+        if (shelf) {
+            for (let dx = -2; dx <= 2; dx++) {
+                if (await _safePlaceAt(bot, shelf, x0 + dx, y0, z0 + 2)) placed++;
+            }
+        }
+        if (ok) placed += 1;
+    }
+
+    log(bot, `BuildCivicSpace(${kind}) em (${x0},${y0},${z0}): ${placed} blocos/elementos construídos!`);
+    return placed > 0;
+}
+
+/**
+ * Limpa blocos estranhos empilhados em cima do telhado da Casa Grande (dirt/cobblestone soltos em Y>=68)
+ * e tapa buracos rasos no gramado do Sítio Grande.
+ */
+export async function cleanRoofAndHoles(bot) {
+    let fixed = 0;
+    const MAX_OPS = 24;
+
+    // 1. Remove blocos estranhos empilhados acima do telhado da Casa Grande (y=69..76)
+    for (let y = 76; y >= 69 && fixed < MAX_OPS; y--) {
+        for (let x = -14; x <= 4 && fixed < MAX_OPS; x++) {
+            for (let z = 216; z <= 230 && fixed < MAX_OPS; z++) {
+                const blk = bot.blockAt(new Vec3(x, y, z));
+                if (!blk) continue;
+                if (blk.name === 'dirt' || blk.name === 'cobblestone' || blk.name === 'coarse_dirt') {
+                    try {
+                        await goToPosition(bot, x, y, z, 3);
+                        await bot.tool.equipForBlock(blk);
+                        await bot.dig(blk, true);
+                        fixed++;
+                    } catch {}
+                }
+            }
+        }
+    }
+
+    // 2. Tapa buracos rasos (1-2 blocos abaixo de Y=64) no gramado ao redor da Casa Grande
+    const fillMat = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+    if (fillMat && fixed < MAX_OPS) {
+        const holes = bot.findBlocks({
+            matching: (b) => b && b.name === 'air' && b.position.y === 63 &&
+                b.position.x >= -24 && b.position.x <= 24 && b.position.z >= 198 && b.position.z <= 236 &&
+                !_isMainHouseProtected(b.position.x, b.position.z),
+            maxDistance: 32,
+            count: 10,
+        });
+        for (const hPos of holes) {
+            if (fixed >= MAX_OPS) break;
+            const below = bot.blockAt(hPos.offset(0, -1, 0));
+            if (below && below.boundingBox === 'block') {
+                if (await _safePlaceAt(bot, fillMat, hPos.x, hPos.y, hPos.z)) fixed++;
+            }
+        }
+    }
+
+    log(bot, `CleanRoofAndHoles COMPLETE: ${fixed} blocos estranhos no telhado removidos / buracos no terreno corrigidos!`);
+    return fixed > 0;
+}

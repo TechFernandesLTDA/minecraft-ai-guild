@@ -815,6 +815,62 @@ export const actionsList = [
             }
         },
         {
+            name: '!buildVillageHouse',
+            description: 'Survival Architectural Builder: construct a proper Minecraft-village house (7x7 stone foundation, corner log pillars, plank walls, door, windows, roof, bed, chest, crafting_table) at a flat city plot OUTSIDE the Main House using real inventory blocks.',
+            params: {
+                'x': { type: 'int', description: 'Plot corner X coordinate (e.g. -44, -58, 54).' },
+                'y': { type: 'int', description: 'Ground level Y (64 on East/West plateaus).' },
+                'z': { type: 'int', description: 'Plot corner Z coordinate (e.g. 210, 224, 232).' },
+                'owner_name': { type: 'string', description: 'Owner name for the house.' },
+            },
+            perform: runAsAction(async (agent, x, y, z, owner_name) => {
+                await skills.buildVillageHouse(agent.bot, x, y, z, owner_name);
+                agent.mind?.recordMilestone(`Avançou obra da casa de ${owner_name || agent.name} em (${x},${y},${z})`);
+                agent.society?.completeWorkOrder('build_house');
+            }, false, 12)
+        },
+        {
+            name: '!buildPavedRoad',
+            description: 'Survival Urban Road Builder: pave a clean 3-block-wide street with lights every 8 blocks between (x1,z1) and (x2,z2) at height y.',
+            params: {
+                'x1': { type: 'int', description: 'Start X.' },
+                'z1': { type: 'int', description: 'Start Z.' },
+                'x2': { type: 'int', description: 'End X.' },
+                'z2': { type: 'int', description: 'End Z.' },
+                'y': { type: 'int', description: 'Surface Y (64).' },
+            },
+            perform: runAsAction(async (agent, x1, z1, x2, z2, y) => {
+                await skills.buildPavedRoad(agent.bot, x1, z1, x2, z2, y);
+                agent.mind?.recordMilestone(`Pavimentou rua urbana (${x1},${z1})->(${x2},${z2})`);
+                agent.society?.completeWorkOrder('build_road');
+            }, false, 12)
+        },
+        {
+            name: '!buildCivicSpace',
+            description: 'Survival Civic Builder: build a shared public space ("plaza", "market", or "library") at flat East District coordinates (e.g. plaza at 40,64,216; market at 40,64,230; library at 40,64,202).',
+            params: {
+                'kind': { type: 'string', description: 'One of: plaza, market, library.' },
+                'x': { type: 'int', description: 'Center X.' },
+                'y': { type: 'int', description: 'Surface Y (64).' },
+                'z': { type: 'int', description: 'Center Z.' },
+            },
+            perform: runAsAction(async (agent, kind, x, y, z) => {
+                await skills.buildCivicSpace(agent.bot, kind, x, y, z);
+                agent.mind?.recordMilestone(`Construiu espaço comum (${kind}) em (${x},${y},${z})`);
+                agent.society?.completeWorkOrder(`civic_${kind}`);
+            }, false, 12)
+        },
+        {
+            name: '!cleanRoofAndHoles',
+            description: 'Remove stray dirt/cobblestone blocks stacked on top of the Main House roof and fill shallow holes in the Sítio Grande lawn.',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.cleanRoofAndHoles(agent.bot);
+                agent.mind?.recordMilestone('Limpou telhado da Casa Grande e fechou buracos no terreno');
+                agent.society?.completeWorkOrder('clean_roof_holes');
+            }, false, 12)
+        },
+        {
             name: '!runPlan',
             description: 'Execute a short deterministic sequence of 2 to 4 commands separated by `|` in a single turn (use single quotes inside for string args, e.g. "!placeBlockAt(\'oak_door\', -4, 64, 217) | !placeBlockAt(\'oak_door\', -3, 64, 217)"). Stops immediately if any step fails.',
             params: {
