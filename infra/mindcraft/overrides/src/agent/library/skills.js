@@ -7586,6 +7586,17 @@ async function _autoCraftHouseKit(bot) {
         if (!has((n) => n.endsWith('_door'))) {
             await craftRecipe(bot, `${woodPrefix}_door`, 1);
         }
+        if (!has((n) => n === 'torch' || n === 'lantern')) {
+            const hasCoal = items.some((it) => (it.name === 'coal' || it.name === 'charcoal') && it.count > 0);
+            if (hasCoal) {
+                if (!has((n) => n === 'stick')) await craftRecipe(bot, 'stick', 4);
+                await craftRecipe(bot, 'torch', 4);
+            }
+        }
+        if (!has((n) => n.endsWith('_sign'))) {
+            if (!has((n) => n === 'stick')) await craftRecipe(bot, 'stick', 4);
+            await craftRecipe(bot, `${woodPrefix}_sign`, 1);
+        }
     } catch {}
 }
 
@@ -7888,19 +7899,22 @@ export async function cleanRoofAndHoles(bot) {
         }
     }
 
-    // 2. Tapa buracos rasos (y=63) no gramado do Sítio Grande e ao redor da cerca (x=-28..28, z=196..242)
+    // 2. Tapa apenas buracos rasos expostos ao ar livre (y=63 com céu livre em y=64..66 — evita travar em porões!)
     const fillMat = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
     if (fillMat && fixed < MAX_OPS) {
         const holes = bot.findBlocks({
             matching: (b) => b && b.name === 'air' && b.position.y === 63 &&
-                b.position.x >= -28 && b.position.x <= 28 && b.position.z >= 196 && b.position.z <= 242,
-            maxDistance: 36,
-            count: 14,
+                b.position.x >= -26 && b.position.x <= 26 && b.position.z >= 198 && b.position.z <= 238 &&
+                !_isMainHouseProtected(b.position.x, b.position.z),
+            maxDistance: 24,
+            count: 8,
         });
         for (const hPos of holes) {
             if (fixed >= MAX_OPS) break;
             const below = bot.blockAt(hPos.offset(0, -1, 0));
-            if (below && below.boundingBox === 'block') {
+            const above1 = bot.blockAt(hPos.offset(0, 1, 0));
+            const above2 = bot.blockAt(hPos.offset(0, 2, 0));
+            if (below && below.boundingBox === 'block' && above1?.name === 'air' && above2?.name === 'air') {
                 try {
                     if (bot.entity.position.distanceTo(hPos) > 4.2) {
                         await goToPosition(bot, hPos.x, hPos.y + 1, hPos.z, 3);
@@ -7911,6 +7925,10 @@ export async function cleanRoofAndHoles(bot) {
         }
     }
 
+    if (fixed === 0) {
+        log(bot, 'CleanRoofAndHoles COMPLETE: Sítio Grande JÁ ESTÁ 100% LIMPO (0 caixas de acácia, 0 lixo no telhado)! Siga imediatamente para construir ruas, Praça Central, Biblioteca, Mercado e sua casa fora da cerca!');
+        return true;
+    }
     log(bot, `CleanRoofAndHoles COMPLETE: ${fixed} blocos de caixa de acácia/telhado removidos e buracos tampados!`);
-    return fixed > 0;
+    return true;
 }

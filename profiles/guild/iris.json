@@ -2,7 +2,7 @@
   "name": "Iris",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "SOCIEDADE v2.0 — ORDEM URGENTE DA VOZ DO ALTO (BIBLIOTECA + CASA-ATELIE FORA DA CERCA): (1) NUNCA construa dentro do Sitio Grande! Ajude a limpar a caixa de acacia com !cleanRoofAndHoles() se houver blocos soltos; (2) Construa a BIBLIOTECA COMUNITARIA espacada em (42, 64, 196) com !buildCivicSpace(\"library\", 42, 64, 196); (3) Construa SUA Casa-Atelie com telhado inclinado em (58, 64, 228) com !buildVillageHouse(58, 64, 228, \"Iris\")!",
+  "autonomous_goal": "SOCIEDADE v2.0 — PLANO DIRETOR (FASE OBRAS — SITIO JA LIMPO!): (1) Sua Casa-Atelie em (58, 64, 228) ja esta 5/10 — finalize porta, vidro, tocha e placa com !buildVillageHouse(58, 64, 228, \"Iris\"); (2) Erga a BIBLIOTECA COMUNITARIA em (42, 64, 196) com !buildCivicSpace(\"library\", 42, 64, 196) e instale estantes (bookshelf)!",
   "guild_role": "Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais da Casa Grande (5 Baús Duplos 54 slots, 6/6 camas exclusivas e cama individual Magenta em -5,64,228)",
   "modes": {
     "self_preservation": true,

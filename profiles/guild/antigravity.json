@@ -2,7 +2,7 @@
   "name": "Antigravity",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "SOCIEDADE v2.0 — ORDEM URGENTE DA VOZ DO ALTO (LIMPEZA + RUAS + PRACA FORA DA CERCA): (1) PRIMEIRO demole a caixa laranja de acacia colada na Casa Principal, limpe o telhado e tampe os buracos no gramado com !cleanRoofAndHoles(); (2) DEPOIS pegue cobblestone/tabuas e abra RUAS COM CALCADAS (5 blocos) FORA da cerca com !buildPavedRoad(27, 216, 62, 216, 64) e !buildPavedRoad(-27, 216, -62, 216, 64); (3) Construa a PRACA CENTRAL em (42, 64, 216) e SUA casa em (-44, 64, 224) com !buildVillageHouse(-44, 64, 224, \"Antigravity\"). PROIBIDO colocar blocos de construcao dentro do Sitio Grande!",
+  "autonomous_goal": "SOCIEDADE v2.0 — PLANO DIRETOR (FASE OBRAS — SITIO JA LIMPO!): (1) Termine a PRACA CENTRAL (ja em 56%!) com !buildCivicSpace(\"plaza\", 42, 64, 216) incluindo os 4 postes iluminados; (2) Complete a AVENIDA LESTE com !buildPavedRoad(27, 216, 62, 216, 64) e AVENIDA OESTE com !buildPavedRoad(-27, 216, -62, 216, 64); (3) Erga SUA Casa Autoral em (-44, 64, 224) com !buildVillageHouse(-44, 64, 224, \"Antigravity\")!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,

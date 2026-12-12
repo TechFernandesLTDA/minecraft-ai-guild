@@ -2,7 +2,7 @@
   "name": "Orion",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "SOCIEDADE v2.0 — ORDEM URGENTE DA VOZ DO ALTO (DEMOLIR CAIXA FEIA + RUAS OESTE): (1) PRIMEIRO ajude a demolir a caixa de acacia colada na Casa Principal, limpar o telhado e tampar os buracos da grama com !cleanRoofAndHoles(); (2) Abra a ALAMEDA OESTE COM CALCADAS fora da cerca com !buildPavedRoad(-56, 206, -56, 240, 64); (3) Construa SUA Casa-Cabana espacada em (-58, 64, 234) com !buildVillageHouse(-58, 64, 234, \"Orion\")!",
+  "autonomous_goal": "SOCIEDADE v2.0 — PLANO DIRETOR (FASE OBRAS — SITIO JA LIMPO!): (1) Complete a ALAMEDA OESTE (ja em 37%!) com !buildPavedRoad(-56, 206, -56, 240, 64) usando cobblestone/tabuas dos baus; (2) Finalize SUA Casa-Cabana completa (telhado, porta, bau, cama, tocha) em (-58, 64, 234) com !buildVillageHouse(-58, 64, 234, \"Orion\")!",
   "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",
   "modes": {
     "self_preservation": true,
