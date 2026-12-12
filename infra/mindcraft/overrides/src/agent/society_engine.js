@@ -195,8 +195,10 @@ export class SocietyEngine {
             total_cobblestone: 0,
             iron_equipped_agents: 0,
             shield_equipped_agents: 0,
+            chests_tracked: 0,
         };
         const emergencies = [];
+        const mergedChests = new Map();
 
         for (const m of members) {
             const inv = m.gear_and_bag || m.inventory || {};
@@ -217,6 +219,31 @@ export class SocietyEngine {
                 emergencies.push(`${m.name} com HP crítico (${hpVal}/20)`);
             } else if ((m.food ?? 20) <= 6) {
                 emergencies.push(`${m.name} com fome crítica (${m.food}/20)`);
+            }
+            // V2.1: Deduplica visão dos Baús Duplos (chests_by_pos) pegando a leitura mais recente por coordenada
+            const chests = m.chests_by_pos || {};
+            for (const [posKey, cObj] of Object.entries(chests)) {
+                if (!cObj || !cObj.items) continue;
+                const prev = mergedChests.get(posKey);
+                if (!prev || Number(cObj.ts || 0) >= Number(prev.ts || 0)) {
+                    mergedChests.set(posKey, cObj);
+                }
+            }
+        }
+
+        // Soma estoques dos Baús Duplos da sociedade ao SupplyLedger (evita penalizar a Era quando agentes depositam nos baús!)
+        const COOKED_SET = new Set(['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'golden_carrot']);
+        ledger.chests_tracked = mergedChests.size;
+        for (const cObj of mergedChests.values()) {
+            for (const [itemName, qtyRaw] of Object.entries(cObj.items || {})) {
+                const qty = Number(qtyRaw || 0);
+                if (qty <= 0) continue;
+                if (COOKED_SET.has(itemName)) ledger.total_cooked_food += qty;
+                else if (itemName === 'iron_ingot') ledger.total_iron_ingot += qty;
+                else if (itemName === 'raw_iron') ledger.total_raw_iron += qty;
+                else if (itemName === 'coal' || itemName === 'charcoal') ledger.total_coal += qty;
+                else if (itemName.endsWith('_log')) ledger.total_logs += qty;
+                else if (itemName === 'cobblestone') ledger.total_cobblestone += qty;
             }
         }
 

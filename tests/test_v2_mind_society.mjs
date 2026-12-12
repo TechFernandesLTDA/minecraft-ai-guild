@@ -25,6 +25,9 @@ import { SocietyEngine, getZoneAt, isProtectedZone } from '../mindcraft/src/agen
 
     const res4 = sanitizeLocalModelResponse('Indo para o bosque! !move_to(-26, 64, 220)');
     assert.ok(res4.cleanText.includes('!goToCoordinates(-26, 64, 220, 2)'), `Expected move_to alias fix, got: ${res4.cleanText}`);
+
+    const res5 = sanitizeLocalModelResponse('Coletando carvão! !collectBlock("coal_ore", 6)');
+    assert.ok(res5.cleanText.includes('!collectBlocks("coal_ore", 6)'), `Expected singular collectBlock fix, got: ${res5.cleanText}`);
 }
 
 // 2. Test V2-#04: deterministic offline embedding
@@ -75,13 +78,18 @@ try {
             health: 20,
             food: 18,
             inventory: { cooked_food: 16, iron_ingot: 14, raw_iron: 4, coal: 20, logs: 18, pick: 'iron_pickaxe', has_shield: true },
+            chests_by_pos: {
+                '-6,64,209': { ts: Math.floor(Date.now() / 1000), items: { bread: 10, iron_ingot: 6, oak_log: 24 } },
+            },
         }),
         'utf-8'
     );
     const soc = new SocietyEngine({ name: 'Antigravity' }, tmpBots);
     const st = soc.sync(1, 200);
     assert.ok(st.era_id >= 2, `Expected Era >= 2 with healthy ledger, got ${st.era_id}`);
-    assert.equal(st.ledger.total_iron_ingot, 14);
+    assert.equal(st.ledger.total_iron_ingot, 20);
+    assert.equal(st.ledger.total_cooked_food, 26);
+    assert.equal(st.ledger.chests_tracked, 1);
     const order = soc.getRecommendedWorkOrder(0.8);
     assert.equal(order.cmd, '!organizeAndDeposit()');
     const socHud = soc.formatSocietyHUD({ x: -5, z: 222 }, 0.3);

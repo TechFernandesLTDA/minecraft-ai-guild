@@ -94,9 +94,10 @@ export function sanitizeLocalModelResponse(rawText) {
     }
 
     // 6b. Mapeia aliases comuns alucinados por modelos locais para comandos reais do MindCraft
-    text = text.replace(/!?(?:move_to|travelTo|goTo|walkTo)\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/gi, '!goToCoordinates($1, $2, $3, 2)');
+    text = text.replace(/!?(?:move_to|travelTo|goTo|walkTo|walk|move)\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/gi, '!goToCoordinates($1, $2, $3, 2)');
     text = text.replace(/!?placeTorch\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/gi, "!placeBlockAt('torch', $1, $2, $3)");
     text = text.replace(/!nearbyEntities(?:\(\s*\))?/gi, '!entities');
+    text = text.replace(/!collectBlock\(/g, '!collectBlocks(');
     text = text.replace(/\bcollect_wood\b/gi, "!collectBlocks('oak_log', 8)");
     text = text.replace(/\bplant_sapling\b/gi, '!organizeAndDeposit()');
 
@@ -270,7 +271,11 @@ export class Ollama {
                 const rawContent = apiResponse?.message?.content || '';
                 const nativeThinking = apiResponse?.message?.thinking || '';
 
-                const { cleanText, thought } = sanitizeLocalModelResponse(rawContent);
+                // V2.1: Chamadas de consolidação de memória (`saving_memory`) preservam prosa pura sem reescrever comandos
+                const isMemoryPrompt = /Nova mem[oó]ria consolidada|Update your memory|summarize/i.test(compactSystem);
+                const { cleanText, thought } = isMemoryPrompt
+                    ? { cleanText: String(rawContent || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim(), thought: '' }
+                    : sanitizeLocalModelResponse(rawContent);
                 const combinedThought = [nativeThinking, thought].filter(Boolean).join(' | ').trim();
 
                 // Telemetria (V2-#05)
