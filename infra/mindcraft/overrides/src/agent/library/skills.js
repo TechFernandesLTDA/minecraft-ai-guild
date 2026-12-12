@@ -7676,7 +7676,12 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         return false;
     }
 
-    try { await goToPosition(bot, ox + 3, oy, oz - 2, 2); } catch {}
+    try { await goToPosition(bot, ox + 3, oy, oz - 2, 3); } catch {}
+    const lotDist = bot.entity.position.distanceTo(new Vec3(ox + 3, oy, oz + 3));
+    if (lotDist > 16) {
+        log(bot, `BuildVillageHouse (${ownerName || bot.username}): ainda longe do lote (${lotDist.toFixed(0)}m de ${ox},${oy},${oz}) — aproxime-se primeiro com !goToCoordinates(${ox + 3}, ${oy}, ${oz - 2}, 2)!`);
+        return false;
+    }
 
     let placed = 0;
     const MAX_PER_TURN = 14; // Lotes curtos (~12-18s) para avançar continuamente sem bater no ActionWatchdog
