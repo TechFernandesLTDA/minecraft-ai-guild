@@ -7541,11 +7541,9 @@ async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'b
         }
         const ok = await placeBlock(bot, blockName, x, y, z, placeOn, true);
         if (ok) return true;
-        // V2.5: Multi-face fallback (se 'bottom' falhar por vão abaixo, tenta ancoragem lateral 'side')
-        if (placeOn === 'bottom') {
-            return await placeBlock(bot, blockName, x, y, z, 'side', true);
-        }
-        return false;
+        // V2.8: Fallback multi-face (bottom <-> side) para destravar paredes/telhados/móveis
+        const altFace = placeOn === 'bottom' ? 'side' : 'bottom';
+        return await placeBlock(bot, blockName, x, y, z, altFace, true);
     } catch {
         return false;
     }
@@ -7627,7 +7625,10 @@ async function _replaceGroundAt(bot, blockName, x, y, z) {
             await bot.tool.equipForBlock(cur);
             await bot.dig(cur, true);
         }
-        return await placeBlock(bot, blockName, x, y, z, 'bottom', true);
+        const ok = await placeBlock(bot, blockName, x, y, z, 'bottom', true);
+        if (ok) return true;
+        // V2.8: Fallback lateral para fechar depressões de 1 bloco nas Avenidas/Alamedas
+        return await placeBlock(bot, blockName, x, y, z, 'side', true);
     } catch {
         return false;
     }
