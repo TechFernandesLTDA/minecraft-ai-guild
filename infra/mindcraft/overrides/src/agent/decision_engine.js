@@ -1050,6 +1050,64 @@ export class DecisionEngine {
         return { failed, extraNotes, deltaNote: deltaCheck.deltaNote };
     }
 
+    _rebuildMergedHomeChests() {
+        const merged = {};
+        for (const entry of Object.values(this.state.chests_by_pos || {})) {
+            for (const [itemName, cnt] of Object.entries(entry?.items || {})) {
+                if (cnt > 0) merged[itemName] = (merged[itemName] || 0) + cnt;
+            }
+        }
+        this.state.home_chest_contents = merged;
+    }
+
+    /**
+     * V4.3 Anti-Fantasma: remove snapshots de baús mais antigos que `maxAgeSec` (20 min)
+     * para evitar que itens já consumidos há horas fiquem travando a Guilda em loops de takeFromChest!
+     */
+    pruneStaleChests(maxAgeSec = 1200) {
+        if (!this.state.chests_by_pos) return false;
+        const now = Math.floor(Date.now() / 1000);
+        let pruned = false;
+        for (const [posKey, entry] of Object.entries(this.state.chests_by_pos)) {
+            const ts = Number(entry?.ts || 0);
+            if (ts > 0 && now - ts > maxAgeSec) {
+                delete this.state.chests_by_pos[posKey];
+                pruned = true;
+            }
+        }
+        if (pruned) {
+            this._rebuildMergedHomeChests();
+            this.scheduleSave();
+        }
+        return pruned;
+    }
+
+    /**
+     * V4.3 Negative-Cache Eviction: quando um agente confere baús locais e não acha `itemName`,
+     * limpa imediatamente o item fantasma de baús naquele raio e sincroniza com a Guilda!
+     */
+    evictMissingChestItem(itemName, botPos = null, radius = 28) {
+        if (!itemName || !this.state.chests_by_pos) return false;
+        let changed = false;
+        for (const [posKey, entry] of Object.entries(this.state.chests_by_pos)) {
+            if (!entry?.items?.[itemName]) continue;
+            if (botPos && typeof botPos.x === 'number') {
+                const [cx, cy, cz] = posKey.split(',').map(Number);
+                const dist = Math.hypot(cx - botPos.x, (cy - botPos.y) * 0.5, cz - botPos.z);
+                if (dist > radius) continue;
+            }
+            delete entry.items[itemName];
+            entry.ts = Math.floor(Date.now() / 1000);
+            changed = true;
+        }
+        if (changed) {
+            this._rebuildMergedHomeChests();
+            this.scheduleSave();
+            this.agent?.guild_board?.publishSnapshot(true);
+        }
+        return changed;
+    }
+
     /**
      * Melhoria #10a (Persistência Multi-Baú indexada por coordenada `chests_by_pos`):
      * Mantém cada baú da casa separado por `"x,y,z"` e recalcula `home_chest_contents` como a soma global!
@@ -1076,13 +1134,8 @@ export class DecisionEngine {
                 items: summary,
                 ts: Math.floor(Date.now() / 1000),
             };
-            const merged = {};
-            for (const entry of Object.values(this.state.chests_by_pos)) {
-                for (const [itemName, cnt] of Object.entries(entry?.items || {})) {
-                    merged[itemName] = (merged[itemName] || 0) + cnt;
-                }
-            }
-            this.state.home_chest_contents = merged;
+            this.pruneStaleChests(1200);
+            this._rebuildMergedHomeChests();
         } else {
             this.state.home_chest_contents = summary;
         }
@@ -1264,6 +1317,7 @@ export class DecisionEngine {
         const bot = this.bot;
         if (!bot?.entity?.position) return '';
         this.agent?.guild_board?.syncSharedKnowledgeToEngine(this);
+        this.pruneStaleChests(1200);
 
         const tod = bot.time?.timeOfDay ?? 0;
         const isNight = tod >= 12542 && tod <= 23458;

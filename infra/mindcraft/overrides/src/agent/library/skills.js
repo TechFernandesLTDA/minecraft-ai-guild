@@ -1691,13 +1691,30 @@ export async function takeFromChest(bot, itemName, num=-1) {
         return totalTaken > 0;
     }
 
-    const chests = _findNearbyChests(bot, 24, 6);
+    const dec = getDecisionEngine(bot);
+    dec?.pruneStaleChests?.(1200);
+    const chestsByPos = dec?.state?.chests_by_pos || {};
+
+    // V4.3: Se soubermos exatamente qual baú fresco (<=20 min, até 65 blocos) tem `itemName`, caminhe até ele primeiro!
+    const knownMatch = Object.entries(chestsByPos)
+        .filter(([, entry]) => (entry?.items?.[itemName] || 0) > 0)
+        .map(([posKey, entry]) => {
+            const [x, y, z] = posKey.split(',').map(Number);
+            const d = bot.entity?.position ? Math.hypot(x - bot.entity.position.x, z - bot.entity.position.z) : 999;
+            return { x, y, z, d, cnt: entry.items[itemName] };
+        })
+        .filter((e) => e.d <= 65)
+        .sort((a, b) => a.d - b.d)[0];
+    if (knownMatch && knownMatch.d > 14) {
+        try { await goToPosition(bot, knownMatch.x, knownMatch.y, knownMatch.z, 3); } catch {}
+    }
+
+    const chests = _findNearbyChests(bot, 24, 4);
     if (chests.length === 0) {
+        dec?.evictMissingChestItem?.(itemName, bot.entity?.position, 28);
         log(bot, `Could not find a chest nearby.`);
         return false;
     }
-    const dec = getDecisionEngine(bot);
-    const chestsByPos = dec?.state?.chests_by_pos || {};
     chests.sort((a, b) => {
         const ka = `${a.position.x},${a.position.y},${a.position.z}`;
         const kb = `${b.position.x},${b.position.y},${b.position.z}`;
@@ -1709,11 +1726,13 @@ export async function takeFromChest(bot, itemName, num=-1) {
 
     let totalTaken = 0;
     let remaining = num;
+    const tTakeStart = Date.now();
 
     for (const chest of chests) {
         if (num !== -1 && remaining <= 0) break;
+        if (Date.now() - tTakeStart > 24000) break;
         await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-        const chestContainer = await openContainerSafe(bot, chest, 4200);
+        const chestContainer = await openContainerSafe(bot, chest, 3800);
         if (!chestContainer) continue;
         try {
             const matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
@@ -1736,6 +1755,7 @@ export async function takeFromChest(bot, itemName, num=-1) {
     }
 
     if (totalTaken <= 0) {
+        dec?.evictMissingChestItem?.(itemName, bot.entity?.position, 28);
         log(bot, `Could not find any ${itemName} in the chest.`);
         return false;
     }
@@ -8981,15 +9001,15 @@ export async function prepareBuildMaterials(bot, project = 'house') {
 
     const BOMS = {
         house: [
-            { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 16, chestNames: ['oak_log', 'spruce_log', 'birch_log', 'acacia_log'] },
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 48, chestNames: ['oak_planks', 'acacia_planks', 'spruce_planks', 'birch_planks'] },
+            { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log', 'acacia_log', 'cherry_log'] },
+            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 48, chestNames: ['oak_planks', 'acacia_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'acacia_log', 'birch_log', 'spruce_log'] },
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks', want: 24, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
             { key: 'coal', match: (n) => n === 'coal' || n === 'charcoal' || n === 'torch' || n === 'lantern', want: 6, chestNames: ['lantern', 'torch', 'coal', 'charcoal'] },
             { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 2, chestNames: ['poppy', 'dandelion', 'cornflower', 'oxeye_daisy', 'lilac'] },
         ],
         plaza: [
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'acacia_planks', 'oak_log'] },
+            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'acacia_planks', 'birch_planks', 'oak_log', 'acacia_log', 'birch_log', 'spruce_log'] },
             { key: 'stone', match: (n) => n === 'stone_bricks' || n === 'stone' || n === 'cobblestone', want: 32, chestNames: ['stone_bricks', 'stone', 'cobblestone'] },
             { key: 'dirt', match: (n) => n === 'dirt', want: 12, chestNames: ['dirt'] },
             { key: 'water_bucket', match: (n) => n === 'water_bucket', want: 1, chestNames: ['water_bucket', 'bucket', 'iron_ingot'] },
@@ -9000,17 +9020,17 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         ravine_stairs: [
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 64, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
             { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 16, chestNames: ['oak_log', 'spruce_log', 'acacia_log', 'birch_log'] },
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks') || n.endsWith('_fence'), want: 24, chestNames: ['oak_fence', 'cobblestone_wall', 'oak_planks', 'acacia_planks'] },
+            { key: 'oak_planks', match: (n) => n.endsWith('_planks') || n.endsWith('_fence'), want: 24, chestNames: ['oak_fence', 'cobblestone_wall', 'oak_planks', 'acacia_planks', 'oak_log', 'acacia_log'] },
             { key: 'torch', match: (n) => n === 'lantern' || n === 'torch', want: 16, chestNames: ['lantern', 'torch', 'coal', 'charcoal'] },
         ],
         library: [
-            { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 16, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 48, chestNames: ['oak_planks', 'acacia_planks', 'birch_planks'] },
+            { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 20, chestNames: ['oak_log', 'spruce_log', 'birch_log', 'acacia_log'] },
+            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 48, chestNames: ['oak_planks', 'acacia_planks', 'birch_planks', 'oak_log', 'acacia_log', 'birch_log'] },
             { key: 'bookshelf', match: (n) => n === 'bookshelf' || n === 'book', want: 6, chestNames: ['bookshelf', 'book', 'paper', 'leather'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
         ],
         market: [
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 32, chestNames: ['oak_planks', 'acacia_planks', 'oak_log'] },
+            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 32, chestNames: ['oak_planks', 'acacia_planks', 'oak_log', 'acacia_log', 'birch_log'] },
             { key: 'lantern', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'iron_ingot', 'torch'] },
             { key: 'chest', match: (n) => n === 'chest', want: 2, chestNames: ['chest'] },
         ],
@@ -9023,9 +9043,14 @@ export async function prepareBuildMaterials(bot, project = 'house') {
     const bom = BOMS[kind] || BOMS.house;
     const countMatching = (pred) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (pred(it.name) ? it.count : 0), 0);
     const pulled = [];
+    const dec = getDecisionEngine(bot);
 
-    // 1. Vai aos Baús Duplos da Pérgola (-3, 64, 207) e retira o que falta em uma única passada rápida!
+    // 1. Vai aos Baús Duplos da Pérgola (-3, 64, 207) (com 1 tentativa de destravamento se estiver encurralado!)
     try { await goToPosition(bot, -3, 64, 207, 3); } catch {}
+    if (!timeUp() && bot.entity?.position && Math.hypot(bot.entity.position.x - (-3), bot.entity.position.z - 207) > 16) {
+        try { await moveAway(bot, 5); } catch {}
+        try { await goToPosition(bot, -3, 64, 207, 3); } catch {}
+    }
     const chests = _findNearbyChests(bot, 16, 5);
     for (const chest of chests) {
         if (timeUp()) break;
@@ -9053,6 +9078,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
                     } catch {}
                 }
             }
+            dec?.recordChestSnapshot(cont.containerItems(), chest.position);
         } finally {
             try { await cont.close(); } catch {}
         }

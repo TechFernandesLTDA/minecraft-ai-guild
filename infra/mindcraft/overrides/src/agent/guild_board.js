@@ -227,10 +227,14 @@ export class GuildBoard {
         decisionEngine.state.chests_by_pos = decisionEngine.state.chests_by_pos || {};
         decisionEngine.state.resource_hotspots = decisionEngine.state.resource_hotspots || {};
 
+        const nowSec = Math.floor(Date.now() / 1000);
         for (const ally of allies) {
             for (const [posKey, entry] of Object.entries(ally.chests_by_pos || {})) {
+                const entryTs = Number(entry?.ts || 0);
+                // V4.3: ignora snapshots de baús obsoletos (>20 min) para nunca propagar itens fantasma
+                if (entryTs > 0 && nowSec - entryTs > 1200) continue;
                 const localEntry = decisionEngine.state.chests_by_pos[posKey];
-                if (!localEntry || (entry?.ts || 0) > (localEntry.ts || 0)) {
+                if (!localEntry || entryTs > Number(localEntry.ts || 0)) {
                     decisionEngine.state.chests_by_pos[posKey] = entry;
                     chestUpdated = true;
                 }

@@ -84,6 +84,7 @@ export class SelfPrompter {
         this.loop_active = true;
         this.interrupt = false;
         let no_command_count = 0;
+        let fail_spin_count = 0;
         const MAX_NO_COMMAND = isAdaptiveMoveEnabled() ? 8 : 3;
         try {
             while (!this.interrupt && this.state === ACTIVE) {
@@ -117,7 +118,20 @@ export class SelfPrompter {
                 }
                 else {
                     no_command_count = 0;
-                    await new Promise(r => setTimeout(r, this.cooldown));
+                    let delayMs = this.cooldown;
+                    if (isAdaptiveMoveEnabled()) {
+                        // V4.3 Anti-Spin Backoff: se o bot cair em loop rápido de pathfinding/baú vazio
+                        // (ex: Flora com 323 chamadas por Unable to reach), aumenta progressivamente o respiro!
+                        const lastTurns = this.agent?.history?.turns || [];
+                        const lastOut = String(lastTurns[lastTurns.length - 1]?.content || '');
+                        if (/(Unable to reach|Could not find any|ActionWatchdogTimeout|0 elementos|0 blocos)/i.test(lastOut)) {
+                            fail_spin_count = Math.min(3, fail_spin_count + 1);
+                            delayMs = this.cooldown + fail_spin_count * 2500;
+                        } else {
+                            fail_spin_count = 0;
+                        }
+                    }
+                    await new Promise(r => setTimeout(r, delayMs));
                 }
             }
         } finally {
