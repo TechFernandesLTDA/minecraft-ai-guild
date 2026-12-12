@@ -7553,12 +7553,14 @@ async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'b
  * V2.5: Detecta a altura real predominante do solo sólido no lote (evita casas flutuando 1 bloco acima de Y=63!).
  */
 function _detectLotGroundY(bot, ox, oz, fallbackY = 64) {
+    // V2.9: Amostra APENAS o interior do lote (dx=1..5, dz=1..5) e APENAS solo natural (nunca paredes de planks/cobblestone!)
+    const NATURAL_GROUND = new Set(['grass_block', 'dirt', 'coarse_dirt', 'sand', 'podzol', 'stone', 'gravel', 'andesite', 'diorite', 'granite']);
     const samples = [];
-    for (let dx = 0; dx <= 6; dx += 2) {
-        for (let dz = 0; dz <= 6; dz += 2) {
-            for (let y = fallbackY + 2; y >= fallbackY - 4; y--) {
+    for (let dx = 1; dx <= 5; dx += 2) {
+        for (let dz = 1; dz <= 5; dz += 2) {
+            for (let y = fallbackY + 1; y >= fallbackY - 3; y--) {
                 const b = bot.blockAt(new Vec3(ox + dx, y, oz + dz));
-                if (b && b.boundingBox === 'block' && !b.name.includes('leaves')) {
+                if (b && NATURAL_GROUND.has(b.name)) {
                     samples.push(y + 1);
                     break;
                 }
