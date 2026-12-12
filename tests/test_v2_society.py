@@ -18,11 +18,11 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         self.assertIn("gemma4:12b", ids)
         self.assertIn("nemotron-3.5-bolt", ids)
 
-    def test_all_five_guild_profiles_target_local_gemma4(self) -> None:
+    def test_all_five_guild_profiles_target_deepseek_v4_1_flash(self) -> None:
         guild_dir = Path(__file__).resolve().parents[1] / "profiles" / "guild"
         for name in ("antigravity", "atlas", "flora", "orion", "iris"):
             data = json.loads((guild_dir / f"{name}.json").read_text(encoding="utf-8"))
-            self.assertEqual(data["model"], "ollama/gemma4:12b", f"{name} must use ollama/gemma4:12b")
+            self.assertEqual(data["model"], "openrouter/deepseek/deepseek-v4.1-flash-1017", f"{name} must use newest DeepSeek Flash")
             self.assertIn("SOCIEDADE v2.0", data["autonomous_goal"])
 
     def test_society_monitor_collects_and_detects_movement(self) -> None:

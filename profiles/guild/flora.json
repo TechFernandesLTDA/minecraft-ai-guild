@@ -1,7 +1,7 @@
 {
   "name": "Flora",
-  "model": "ollama/gemma4:12b",
-  "cooldown": 1800,
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "cooldown": 900,
   "autonomous_goal": "SOCIEDADE v2.0 — CHAMADO DA VOZ DO ALTO (PLANTACOES, PRACA & MERCADO): (1) Fique na superficie e tampe buracos; (2) Construa SUA casa-chale florida completa (cama, bau, crafting_table, placa); (3) Crie plantacoes organizadas, embeleze a PRACA CENTRAL com flores/arvores e abasteça as barracas de alimentos do MERCADO COMUNITARIO, tudo sinalizado!",
   "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista do Sítio (Horta Cercada 24/24 em 14,64,218, canteiros floridos, pães/carnes assadas e cama individual Verde em 2,64,224)",
   "modes": {

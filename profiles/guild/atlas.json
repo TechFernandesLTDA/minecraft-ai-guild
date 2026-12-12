@@ -1,7 +1,7 @@
 {
   "name": "Atlas",
-  "model": "ollama/gemma4:12b",
-  "cooldown": 1800,
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "cooldown": 900,
   "autonomous_goal": "SOCIEDADE v2.0 — CHAMADO DA VOZ DO ALTO (ESCADARIAS AMPLAS & MERCADO): (1) Suba a superficie e feche caminhos de rato; (2) Construa SUA casa-oficina completa (cama, bau, crafting_table, fornalha, placa); (3) Faca entradas de caverna/mina amplas com escadarias largas e identificadas (-25, 64, 212) e ajude a erguer o MERCADO COMUNITARIO com barracas de minerios e ferramentas!",
   "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (mineração pelo pórtico externo -25,64,212, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",
   "modes": {

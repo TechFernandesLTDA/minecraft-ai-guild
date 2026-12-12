@@ -2,6 +2,7 @@ import OpenAIApi from 'openai';
 import { appendFileSync } from 'fs';
 import { getKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
+import { sanitizeLocalModelResponse } from './ollama.js';
 
 // Override do harness & Portal Multiplataforma (OpenRouter, Gemini, NVIDIA NIM,
 // DeepSeek, OpenAI e endpoints locais compatíveis como Ollama/LM Studio).
@@ -138,6 +139,9 @@ export class OpenRouter {
             messages,
             max_tokens: maxTokens,
         };
+        if (adaptiveMode && primaryModel.toLowerCase().includes('deepseek-v4.1-flash')) {
+            pack.reasoning = { enabled: false };
+        }
         if (stop_seq) {
             pack.stop = stop_seq;
         }
@@ -186,7 +190,20 @@ export class OpenRouter {
                 finish_reason: choice.finish_reason ?? null,
             });
             console.log('Received.');
-            res = adaptiveMode ? stripReasoningBlocks(rawContent) : rawContent;
+            if (adaptiveMode) {
+                const isMemoryPrompt = /Nova mem[oó]ria consolidada|Update your memory|summarize/i.test(String(systemMessage || ''));
+                if (isMemoryPrompt) {
+                    res = stripReasoningBlocks(rawContent);
+                } else {
+                    const { cleanText, thought } = sanitizeLocalModelResponse(rawContent);
+                    if (thought && typeof this.onThought === 'function') {
+                        try { this.onThought(thought); } catch {}
+                    }
+                    res = cleanText || stripReasoningBlocks(rawContent);
+                }
+            } else {
+                res = rawContent;
+            }
         } catch (err) {
             console.error('Error while awaiting response:', err?.status || '', err?.message || err);
             logUsage({
@@ -216,6 +233,11 @@ export class OpenRouter {
         });
 
         return this.sendRequest(imageMessages, systemMessage);
+    }
+
+    attachAgentContext(agentName, onThought) {
+        this.agentName = agentName;
+        this.onThought = typeof onThought === 'function' ? onThought : null;
     }
 
     async embed(_text) {

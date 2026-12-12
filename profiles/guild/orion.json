@@ -1,7 +1,7 @@
 {
   "name": "Orion",
-  "model": "ollama/gemma4:12b",
-  "cooldown": 1800,
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "cooldown": 900,
   "autonomous_goal": "SOCIEDADE v2.0 — CHAMADO DA VOZ DO ALTO (ROTAS, LIMPEZA & SINALIZACAO): (1) Suba a superficie e elimine buracos, pilares 1x1 e caminhos de rato; (2) Construa SUA casa-cabana completa (cama, bau, crafting_table, placa); (3) Sinalize com placas as ruas, a Praca Central, o Mercado, a Biblioteca e as entradas amplas de cavernas!",
   "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",
   "modes": {

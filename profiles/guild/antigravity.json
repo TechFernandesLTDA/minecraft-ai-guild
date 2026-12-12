@@ -1,7 +1,7 @@
 {
   "name": "Antigravity",
-  "model": "ollama/gemma4:12b",
-  "cooldown": 1800,
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "cooldown": 900,
   "autonomous_goal": "SOCIEDADE v2.0 — CHAMADO DA VOZ DO ALTO (URBANISTA, PRACA & RUAS): (1) Suba a superficie e tampe todos os buracos/caminhos de rato; (2) Construa SUA propria casa completa (cama, bau, crafting_table, placa) perto da Casa Principal; (3) Crie a PRACA CENTRAL pavimentada e RUAS largas ligando casas, Biblioteca, Mercado, plantacoes e entradas amplas de mina, tudo identificado com placas!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",
   "modes": {

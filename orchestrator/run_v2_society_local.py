@@ -23,7 +23,7 @@ from pathlib import Path
 
 from rcon.source import Client as RconClient
 
-from .config import ROOT
+from .config import ROOT, api_key
 from .toolchain import (
     ensure_minecraft_server_jar,
     ensure_viaproxy_jar,
@@ -213,6 +213,13 @@ def _spawn_mindcraft() -> subprocess.Popen:
     env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
     env["MINDCRAFT_WORLD_ID"] = "coop_26_3"
     env["MINDCRAFT_TICK_END"] = "1"
+    or_key = api_key()
+    if or_key:
+        env["OPENROUTER_API_KEY"] = or_key
+    env["OPENROUTER_BASE_URL"] = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+    env["OPENROUTER_DEFAULT_MODEL"] = "deepseek/deepseek-v4.1-flash-1017"
+    env["OPENROUTER_FALLBACK_MODEL"] = "deepseek/deepseek-v4.1-flash"
+    env["USAGE_LOG"] = str(LIVE_DIR / "openrouter_usage.jsonl")
     env["OLLAMA_HOST"] = "http://127.0.0.1:11434"
     env["OLLAMA_MODEL"] = "gemma4:12b"
     env["OLLAMA_NUM_CTX"] = "4096"
@@ -232,14 +239,14 @@ def _spawn_mindcraft() -> subprocess.Popen:
         stderr=subprocess.STDOUT,
         **popen_session_kwargs(),
     )
-    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> ollama/gemma4:12b")
+    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> openrouter/deepseek/deepseek-v4.1-flash-1017")
     return proc
 
 
 def main() -> int:
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
-    if not _is_port_open("127.0.0.1", 11434):
-        _log("ERRO: Ollama não está ativo em 127.0.0.1:11434!")
+    if not api_key() and not _is_port_open("127.0.0.1", 11434):
+        _log("ERRO: Nem OPENROUTER_API_KEY nem Ollama local (127.0.0.1:11434) estão disponíveis!")
         return 1
 
     srv_proc, rcon_pw = _ensure_server()

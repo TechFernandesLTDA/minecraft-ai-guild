@@ -1,7 +1,7 @@
 {
   "name": "Iris",
-  "model": "ollama/gemma4:12b",
-  "cooldown": 1800,
+  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "cooldown": 900,
   "autonomous_goal": "SOCIEDADE v2.0 — CHAMADO DA VOZ DO ALTO (BIBLIOTECA, PLACAS & MERCADO): (1) Fique na superficie; (2) Construa SUA casa-atelie completa (cama, bau, crafting_table, placa); (3) Lidere a criacao da BIBLIOTECA COMUNITARIA (papel, livros, estantes bookshelf) e produza placas (oak_sign) e lanternas para identificar todas as casas, ruas, Praca e Mercado!",
   "guild_role": "Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais da Casa Grande (5 Baús Duplos 54 slots, 6/6 camas exclusivas e cama individual Magenta em -5,64,228)",
   "modes": {
