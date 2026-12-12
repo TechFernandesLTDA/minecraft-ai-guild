@@ -7792,9 +7792,18 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
             const bx = cx + ox;
             const bz = cz + oz;
             if (_isMainHouseProtected(bx, bz)) continue;
-            const cur = bot.blockAt(new Vec3(bx, py - 1, bz));
+            // V2.11: Segue suavemente o relevo natural do solo (py-3..py) igual às ruas das vilas nativas do Minecraft!
+            let surfY = py - 1;
+            for (let ty = py; ty >= py - 3; ty--) {
+                const tb = bot.blockAt(new Vec3(bx, ty, bz));
+                if (tb && tb.boundingBox === 'block' && !tb.name.includes('leaves')) {
+                    surfY = ty;
+                    break;
+                }
+            }
+            const cur = bot.blockAt(new Vec3(bx, surfY, bz));
             if (cur && cur.name !== mat && cur.name !== 'water') {
-                if (await _replaceGroundAt(bot, mat, bx, py - 1, bz)) placed++;
+                if (await _replaceGroundAt(bot, mat, bx, surfY, bz)) placed++;
             }
         }
         if (i > 0 && i % 8 === 0 && placed < MAX_PER_TURN) {
@@ -7839,6 +7848,11 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 40, cy = 64, cz 
     }
 
     try { await goToPosition(bot, x0, y0, z0, 3); } catch {}
+    const civicDist = bot.entity.position.distanceTo(new Vec3(x0, y0, z0));
+    if (civicDist > 16) {
+        log(bot, `BuildCivicSpace(${kind}): ainda longe do terreno (${civicDist.toFixed(0)}m de ${x0},${y0},${z0}) — aproxime-se primeiro com !goToCoordinates(${x0}, ${y0}, ${z0}, 2)!`);
+        return false;
+    }
     let placed = 0;
     const MAX_PER_TURN = 12;
 
