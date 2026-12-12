@@ -7668,8 +7668,9 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
 
     await _ensurePlanksFromLogs(bot);
     const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'acacia_planks', 'birch_planks', '*_planks']);
-    const stone = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'stone']) || plank;
+    const stone = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'diorite', 'granite', 'stone']) || plank;
     const pillar = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'acacia_log', 'birch_log', '*_log']) || stone;
+    const roofMat = plank || stone;
     const glass = _pickInventoryBlock(bot, ['glass_pane', 'glass']);
     if (!plank && !stone) {
         log(bot, 'BuildVillageHouse: sem blocos de construção (planks/cobblestone) na mochila. Colete madeira/pedra ou pegue nos Baús Duplos primeiro!');
@@ -7718,18 +7719,18 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         }
     }
 
-    // 2. Telhado inclinado em duas águas (ancoragem lateral + posição no chão oy para não falhar pathfinder no ar!)
-    if (placed < MAX_PER_TURN && plank) {
+    // 2. Telhado inclinado em duas águas (usa madeira ou pedra nobre se madeira estiver escassa!)
+    if (placed < MAX_PER_TURN && roofMat) {
         for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN; dx++) {
             for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN; dz++) {
                 if (dx === 0 || dx === 6 || dz === 0 || dz === 6) {
-                    if (await _safePlaceAt(bot, plank, ox + dx, oy + 3, oz + dz, oy, 'bottom')) placed++;
+                    if (await _safePlaceAt(bot, roofMat, ox + dx, oy + 3, oz + dz, oy, 'bottom')) placed++;
                 }
             }
         }
         for (let dx = 1; dx <= 5 && placed < MAX_PER_TURN; dx++) {
             for (let dz = 1; dz <= 5 && placed < MAX_PER_TURN; dz++) {
-                if (await _safePlaceAt(bot, plank, ox + dx, oy + 4, oz + dz, oy, 'side')) placed++;
+                if (await _safePlaceAt(bot, roofMat, ox + dx, oy + 4, oz + dz, oy, 'side')) placed++;
             }
         }
     }
@@ -7765,8 +7766,8 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
     const ez = Math.floor(Number(z2));
     const py = Math.floor(Number(y));
 
-    const pave = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'gravel', 'oak_planks', '*_planks']);
-    const curb = _pickInventoryBlock(bot, ['stone_bricks', 'oak_planks', 'spruce_planks', 'cobblestone']) || pave;
+    const pave = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'diorite', 'granite', 'stone', 'gravel', 'oak_planks', '*_planks']);
+    const curb = _pickInventoryBlock(bot, ['stone_bricks', 'andesite', 'diorite', 'oak_planks', 'spruce_planks', 'cobblestone']) || pave;
     if (!pave) {
         log(bot, 'BuildPavedRoad: sem cobblestone/tábuas na mochila para pavimentar a rua.');
         return false;
