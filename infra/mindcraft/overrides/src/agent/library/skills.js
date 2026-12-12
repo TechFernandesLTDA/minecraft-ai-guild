@@ -7719,18 +7719,19 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         }
     }
 
-    // 3. Auto-craft & instalação de mobília interna essencial (crafting_table, chest, door, bed, torch)
+    // 3. Auto-craft & instalação de mobília interna essencial (crafting_table, chest, door, bed, torch no piso/parede, sign na fachada)
     await _autoCraftHouseKit(bot);
     const furniture = [
-        { item: _pickInventoryBlock(bot, ['crafting_table']), pos: [ox + 1, oy, oz + 5] },
-        { item: _pickInventoryBlock(bot, ['chest']), pos: [ox + 2, oy, oz + 5] },
-        { item: _pickInventoryBlock(bot, ['*_bed']), pos: [ox + 5, oy, oz + 5] },
-        { item: _pickInventoryBlock(bot, ['torch', 'lantern']), pos: [ox + 3, oy + 1, oz + 5] },
-        { item: _pickInventoryBlock(bot, ['*_door']), pos: [ox + 3, oy, oz] },
+        { item: _pickInventoryBlock(bot, ['crafting_table']), pos: [ox + 1, oy, oz + 5], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['chest']), pos: [ox + 2, oy, oz + 5], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['*_bed']), pos: [ox + 5, oy, oz + 5], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['torch', 'lantern']), pos: [ox + 3, oy, oz + 5], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['*_door']), pos: [ox + 3, oy, oz], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['*_sign']), pos: [ox + 2, oy + 1, oz - 1], face: 'side' },
     ];
     for (const f of furniture) {
         if (f.item && placed < MAX_PER_TURN) {
-            if (await _safePlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2])) placed++;
+            if (await _safePlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2], oy, f.face)) placed++;
         }
     }
 
@@ -7808,6 +7809,10 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 40, cy = 64, cz 
         return false;
     }
 
+    await _ensurePlanksFromLogs(bot);
+    if (kind === 'market' || kind === 'library') {
+        await _autoCraftHouseKit(bot);
+    }
     const stone = _pickInventoryBlock(bot, ['stone_bricks', 'cobblestone', 'andesite', 'oak_planks', '*_planks']);
     const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'acacia_planks', '*_planks']) || stone;
     const pillar = _pickInventoryBlock(bot, ['oak_fence', 'acacia_fence', 'oak_log', '*_log']) || plank;
