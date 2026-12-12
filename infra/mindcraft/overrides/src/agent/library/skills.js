@@ -7529,8 +7529,15 @@ async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'b
     }
     try {
         const navY = standY !== null ? standY : y;
-        if (bot.entity.position.distanceTo(target) > 4.4) {
-            await goToPosition(bot, x, navY, z, 3);
+        const dist = bot.entity.position.distanceTo(target);
+        const hDist = Math.hypot(bot.entity.position.x - (x + 0.5), bot.entity.position.z - (z + 0.5));
+        // V2.7: Se o bot estiver em cima/dentro do próprio bloco alvo (hitbox collision), dá 2 passos para trás antes de colocar!
+        if (hDist < 1.35 && Math.abs(bot.entity.position.y - y) <= 2.1) {
+            const awayX = bot.entity.position.x >= x + 0.5 ? x + 3 : x - 2;
+            const awayZ = bot.entity.position.z >= z + 0.5 ? z + 3 : z - 2;
+            try { await goToPosition(bot, awayX, navY, awayZ, 1); } catch {}
+        } else if (dist > 4.4) {
+            await goToPosition(bot, x, navY, z, 2.5);
         }
         const ok = await placeBlock(bot, blockName, x, y, z, placeOn, true);
         if (ok) return true;

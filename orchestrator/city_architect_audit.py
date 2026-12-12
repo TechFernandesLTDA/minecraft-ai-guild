@@ -348,13 +348,13 @@ def run_full_audit() -> dict[str, Any]:
                     roof_junk_left += 1
 
     buildings = [
-        audit_structure(r, "Casa Antigravity (-44,64,224)", -44, -38, 224, 230, 64, 71, "house"),
-        audit_structure(r, "Casa Atlas (-58,64,210)", -58, -52, 210, 216, 64, 71, "house"),
-        audit_structure(r, "Casa Orion (-58,64,234)", -58, -52, 234, 240, 64, 71, "house"),
-        audit_structure(r, "Casa Flora (58,64,210)", 58, 64, 210, 216, 64, 71, "house"),
-        audit_structure(r, "Casa Iris (58,64,228)", 58, 64, 228, 234, 64, 71, "house"),
-        audit_structure(r, "Biblioteca (42,64,196)", 39, 45, 193, 199, 64, 71, "library"),
-        audit_structure(r, "Mercado (42,64,236)", 37, 47, 234, 238, 64, 70, "market"),
+        audit_structure(r, "Casa Antigravity (-44,64,224)", -44, -38, 224, 230, 63, 71, "house"),
+        audit_structure(r, "Casa Atlas (-58,64,210)", -58, -52, 210, 216, 63, 71, "house"),
+        audit_structure(r, "Casa Orion (-58,64,234)", -58, -52, 234, 240, 63, 71, "house"),
+        audit_structure(r, "Casa Flora (58,64,210)", 58, 64, 210, 216, 63, 71, "house"),
+        audit_structure(r, "Casa Iris (58,64,228)", 58, 64, 228, 234, 63, 71, "house"),
+        audit_structure(r, "Biblioteca (42,64,196)", 39, 45, 193, 199, 63, 71, "library"),
+        audit_structure(r, "Mercado (42,64,236)", 37, 47, 234, 238, 63, 70, "market"),
         audit_structure(r, "Praça Central (42,64,216)", 38, 46, 212, 220, 64, 68, "plaza"),
     ]
 
