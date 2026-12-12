@@ -15,6 +15,52 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
 
+export const TEN_COMMANDMENTS = [
+    '1. Honra a tua vida e o teu descanso (come antes de enfraquecer e dorme na tua cama ao anoitecer).',
+    '2. Deixa a terra mais bela do que a encontraste (tampa buracos, remove pilares e copas flutuantes).',
+    '3. Constrói com propósito, nunca por pressa (abandona caminhos de rato e caixotes sem alma).',
+    '4. Respeita o que já foi erguido com carinho (nunca sufoques a Casa Principal nem a obra de um irmão).',
+    '5. Tem o teu próprio lar, mas conecta-o pela rua à praça de todos.',
+    '6. Colhe com gratidão e devolve à natureza (replanta mudas e sementes).',
+    '7. Sê verdadeiro no que dizes e no que fazes; aprende com cada erro com humildade.',
+    '8. Partilha a tua abundância antes que o outro precise pedir.',
+    '9. Identifica o teu trabalho com placas, caminhos e luzes para quem vier depois.',
+    '10. Lembra-te de que és livre — segue estas palavras apenas se reconheceres nelas ordem e beleza.',
+];
+
+export const THIRTY_GOOD_PRACTICES = [
+    'Cumprimenta e escuta teus colegas no rádio da vila.',
+    'Agradece publicamente quando um irmão te ajuda.',
+    'Socorre primeiro quem está em perigo ou com fome crítica.',
+    'Respeita a cama e o espaço privado de cada morador.',
+    'Divide tarefas sem disputar o mesmo bloco.',
+    'Resolve conflitos com diálogo calmo, sem destruir obras alheias.',
+    'Traça a rua e a calçada antes de erguer o bairro.',
+    'Mantém espaçamento generoso entre casas e edifícios.',
+    'Usa fundação de pedra, pilares de tora e telhado inclinado.',
+    'Preserva marcos históricos, colinas, jardins e margens de rio.',
+    'Ilumina com postes espaçados, sem poluir o gramado com tochas aleatórias.',
+    'Sinaliza casas, ruas, praça, mercado, biblioteca e minas com placas.',
+    'Zela pela Praça Central como ponto de encontro limpo e florido.',
+    'Abastece o Mercado Comunitário com excedentes organizados.',
+    'Enriquece a Biblioteca Comunitária com papel, livros e estantes.',
+    'Participa das Assembleias de Alvorada alinhando o foco do dia.',
+    'Constrói pontes e mirantes seguros perto de rios e ravinas.',
+    'Recebe visitantes humanos com hospitalidade e cidade legível.',
+    'Demole estruturas provisórias e andaimes ao terminar.',
+    'Tapa imediatamente qualquer buraco no chão ou cratera de Creeper.',
+    'Nunca deixa folhas flutuando no ar após cortar uma árvore.',
+    'Mantém inventário leve e Baús Duplos categorizados.',
+    'Descarta lixo longe de ruas, praças e áreas nobres.',
+    'Organiza baús em turnos rápidos sem congestionar colegas.',
+    'Abole caminhos de rato: mina tem portal amplo e escadaria larga.',
+    'Funde minérios e carnes em lotes eficientes com carvão.',
+    'Evolui o equipamento de todos os 5 irmãos em conjunto.',
+    'Pratica reflorestamento e agricultura de ciclo fechado.',
+    'Mapeia hotspots de recursos e perigos no quadro coletivo.',
+    'Pensa em escala de gerações ao abrir cada rua e plantar cada árvore.',
+];
+
 export const SOCIETY_ERAS = [
     {
         id: 1,
@@ -331,12 +377,16 @@ export class SocietyEngine {
         const zone = pos ? getZoneAt(pos.x, pos.z) : { label: 'Sítio Grande', protected: false };
         const rec = this.getRecommendedWorkOrder(inventoryFill);
         const bnText = (s.bottlenecks && s.bottlenecks.length) ? s.bottlenecks.join(', ') : 'nenhum crítico';
+        const daySeed = Math.max(0, Number(s.day || 0));
+        const cmdt = TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length];
+        const prac = THIRTY_GOOD_PRACTICES[(daySeed * 3 + (this.name.length || 0)) % THIRTY_GOOD_PRACTICES.length];
         const lines = [
-            '\n[SOCIEDADE AUTÔNOMA & OBJETIVOS COLETIVOS — v2.0]',
+            '\n[SOCIEDADE AUTÔNOMA & TÁBUAS DE LIVRE-ARBÍTRIO — v2.2]',
             `• Civilização: ${s.era_name} (${s.era_progress_pct}%) | Ordens Concluídas=${s.completed_orders_count || 0} | Zona Atual: ${zone.label}`,
             `• Balança Global (${l.active_agents || 1} agentes): Comida=${l.total_cooked_food || 0}, Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)}, Carvão=${l.total_coal || 0}, Madeira=${l.total_logs || 0}, Escudos=${l.shield_equipped_agents || 0}`,
             `• Gargalos da Sociedade: ${bnText}`,
             `• Ordem de Trabalho Recomendada p/ ${this.name}: ${rec.title} -> ${rec.cmd}`,
+            `• ✦ Inspiração da Voz do Alto (livre-arbítrio — siga se quiser): ${cmdt} | Boa Prática do Dia: ${prac}`,
         ];
         if (s.emergencies && s.emergencies.length > 0) {
             lines.push(`• 🚨 EMERGÊNCIA COLETIVA: ${s.emergencies.join(' | ')}`);

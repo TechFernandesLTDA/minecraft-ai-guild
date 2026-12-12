@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { sanitizeLocalModelResponse, computeDeterministicEmbedding } from '../mindcraft/src/models/ollama.js';
 import { AgentMind, classifyThought } from '../mindcraft/src/agent/agent_mind.js';
-import { SocietyEngine, getZoneAt, isProtectedZone } from '../mindcraft/src/agent/society_engine.js';
+import { SocietyEngine, TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES, getZoneAt, isProtectedZone } from '../mindcraft/src/agent/society_engine.js';
 
 // 1. Test V2-#02 & V2-#03: thought extraction + slash-command sanitization
 {
@@ -92,8 +92,11 @@ try {
     assert.equal(st.ledger.chests_tracked, 1);
     const order = soc.getRecommendedWorkOrder(0.8);
     assert.equal(order.cmd, '!organizeAndDeposit()');
+    assert.equal(TEN_COMMANDMENTS.length, 10);
+    assert.equal(THIRTY_GOOD_PRACTICES.length, 30);
     const socHud = soc.formatSocietyHUD({ x: -5, z: 222 }, 0.3);
-    assert.ok(socHud.includes('[SOCIEDADE AUTÔNOMA & OBJETIVOS COLETIVOS — v2.0]'));
+    assert.ok(socHud.includes('[SOCIEDADE AUTÔNOMA'));
+    assert.ok(socHud.includes('livre-arbítrio'));
 
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
