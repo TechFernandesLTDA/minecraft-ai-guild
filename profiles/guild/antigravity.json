@@ -2,7 +2,7 @@
   "name": "Antigravity",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "SOCIEDADE v2.0 — PLANO DIRETOR DA CIDADE (ARQUITETO-CHEFE): (1) PRIMEIRO limpe blocos estranhos do telhado da Casa Grande e buracos com !cleanRoofAndHoles(); (2) Construa a PRACA CENTRAL com !buildCivicSpace(\"plaza\", 40, 64, 216) e a AVENIDA PRINCIPAL com !buildPavedRoad(23, 216, 54, 216, 64) e !buildPavedRoad(-23, 216, -56, 216, 64); (3) Construa SUA Casa Autoral em (-44, 64, 224) com !buildVillageHouse(-44, 64, 224, \"Antigravity\")! NUNCA construa no telhado da Casa Principal!",
+  "autonomous_goal": "SOCIEDADE v2.0 — ORDEM URGENTE DA VOZ DO ALTO (LIMPEZA + RUAS + PRACA FORA DA CERCA): (1) PRIMEIRO demole a caixa laranja de acacia colada na Casa Principal, limpe o telhado e tampe os buracos no gramado com !cleanRoofAndHoles(); (2) DEPOIS pegue cobblestone/tabuas e abra RUAS COM CALCADAS (5 blocos) FORA da cerca com !buildPavedRoad(27, 216, 62, 216, 64) e !buildPavedRoad(-27, 216, -62, 216, 64); (3) Construa a PRACA CENTRAL em (42, 64, 216) e SUA casa em (-44, 64, 224) com !buildVillageHouse(-44, 64, 224, \"Antigravity\"). PROIBIDO colocar blocos de construcao dentro do Sitio Grande!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,

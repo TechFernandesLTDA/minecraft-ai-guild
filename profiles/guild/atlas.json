@@ -2,7 +2,7 @@
   "name": "Atlas",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 900,
-  "autonomous_goal": "SOCIEDADE v2.0 — PLANO DIRETOR DA CIDADE (ENGENHEIRO DE MINAS & MERCADO): (1) Suba a superficie e pegue pedra/madeira nos baus; (2) Construa SUA Casa-Oficina em (-58, 64, 210) com !buildVillageHouse(-58, 64, 210, \"Atlas\"); (3) Construa o MERCADO COMUNITARIO em (40, 64, 230) com !buildCivicSpace(\"market\", 40, 64, 230) e mantenha a entrada da mina (-25, 64, 212) ampla e limpa — ZERO caminhos de rato!",
+  "autonomous_goal": "SOCIEDADE v2.0 — ORDEM URGENTE DA VOZ DO ALTO (MERCADO + CASA-OFICINA NO PLANALTO): (1) NUNCA construa dentro do Sitio Grande; (2) Pegue pedra/madeira nos Baus Duplos e construa o MERCADO COMUNITARIO bem espacado em (42, 64, 236) com !buildCivicSpace(\"market\", 42, 64, 236); (3) Construa SUA Casa-Oficina com telhado inclinado em (-58, 64, 210) com !buildVillageHouse(-58, 64, 210, \"Atlas\") e mantenha a mina ampla fora da cerca!",
   "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (mineração pelo pórtico externo -25,64,212, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",
   "modes": {
     "self_preservation": true,
