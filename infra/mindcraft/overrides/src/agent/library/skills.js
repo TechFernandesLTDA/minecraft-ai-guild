@@ -1767,7 +1767,7 @@ export async function viewChest(bot) {
         return true;
     }
 
-    const chests = _findNearbyChests(bot, 24, 6);
+    const chests = _findNearbyChests(bot, 20, 4);
     if (chests.length === 0) {
         log(bot, `Could not find a chest nearby.`);
         return false;
@@ -1775,9 +1775,12 @@ export async function viewChest(bot) {
     const dec = getDecisionEngine(bot);
     const aggregated = {};
     let openedCount = 0;
+    const tViewStart = Date.now();
     for (const chest of chests) {
+        if (bot.interrupt_code || Date.now() - tViewStart > 24000) break;
         await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-        const chestContainer = await openContainerSafe(bot, chest, 4200);
+        if (bot.interrupt_code || Date.now() - tViewStart > 26000) break;
+        const chestContainer = await openContainerSafe(bot, chest, 3800);
         if (!chestContainer) continue;
         openedCount++;
         const items = chestContainer.containerItems();
@@ -8488,28 +8491,47 @@ export async function buildOrganizedMine(bot, originX = -32, originY = 64, origi
 export async function healTerrainAndCanopies(bot) {
     let fixed = 0;
     const MAX_OPS = 14;
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 32000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
-    // 1. Demole caixa ilegal de acacia_planks colada à Casa Grande + lixo no telhado (top-down y=77..64)
-    for (let y = 77; y >= 64 && fixed < MAX_OPS && !bot.interrupt_code; y--) {
-        for (let x = -22; x <= 22 && fixed < MAX_OPS; x++) {
-            for (let z = 200; z <= 238 && fixed < MAX_OPS; z++) {
+    // 1. Demole caixa ilegal de acacia_planks colada à Casa Grande + lixo no telhado (prioriza alvos alcançáveis mais próximos!)
+    const bp0 = bot.entity.position;
+    const demoTargets = [];
+    for (let y = 76; y >= 64; y--) {
+        for (let x = -22; x <= 22; x++) {
+            for (let z = 200; z <= 238; z++) {
                 const blk = bot.blockAt(new Vec3(x, y, z));
                 if (!blk) continue;
                 const isAcaciaBox = (blk.name === 'acacia_planks');
-                const isRoofJunk = (y >= 68 && x >= -14 && x <= 4 && z >= 216 && z <= 230 && (blk.name === 'dirt' || blk.name === 'cobblestone' || blk.name === 'coarse_dirt'));
+                const isRoofJunk = (y >= 69 && x >= -14 && x <= 4 && z >= 216 && z <= 230 && (blk.name === 'dirt' || blk.name === 'cobblestone' || blk.name === 'coarse_dirt'));
                 if (isAcaciaBox || isRoofJunk) {
-                    try {
-                        if (bot.entity.position.distanceTo(new Vec3(x, y, z)) > 4.2) {
-                            await goToPosition(bot, x, Math.min(y, 65), z, 3);
-                        }
-                        if (bot.entity.position.distanceTo(new Vec3(x, y, z)) <= 5.2) {
-                            await bot.tool.equipForBlock(blk);
-                            await bot.dig(blk, true);
-                            fixed++;
-                        }
-                    } catch {}
+                    const reachableTier = y <= 69 ? 0 : 1;
+                    const dist = Math.hypot(x - bp0.x, z - bp0.z) + Math.abs(y - bp0.y) * 1.5;
+                    demoTargets.push({ x, y, z, reachableTier, dist });
                 }
             }
+        }
+    }
+    demoTargets.sort((a, b) => (a.reachableTier - b.reachableTier) || (a.dist - b.dist));
+
+    let failedWalks = 0;
+    for (const tgt of demoTargets.slice(0, 22)) {
+        if (fixed >= MAX_OPS || timeUp() || failedWalks >= 3) break;
+        const blk = bot.blockAt(new Vec3(tgt.x, tgt.y, tgt.z));
+        if (!blk || blk.name === 'air') continue;
+        try {
+            if (bot.entity.position.distanceTo(blk.position) > 4.4) {
+                await goToPosition(bot, tgt.x, Math.min(tgt.y, 65), tgt.z, 2.5);
+            }
+            if (bot.entity.position.distanceTo(blk.position) <= 5.4) {
+                await bot.tool.equipForBlock(blk);
+                await bot.dig(blk, true);
+                fixed++;
+            } else {
+                failedWalks++;
+            }
+        } catch {
+            failedWalks++;
         }
     }
 
@@ -8527,11 +8549,11 @@ export async function healTerrainAndCanopies(bot) {
 
     const topFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
     const deepFill = _pickInventoryBlock(bot, ['cobblestone', 'dirt', 'andesite', 'diorite', 'granite']) || topFill;
-    if (topFill && fixed < MAX_OPS && !bot.interrupt_code) {
+    if (topFill && fixed < MAX_OPS && !timeUp()) {
         const bp = bot.entity.position.floored();
         const craterCols = [];
-        for (let dx = -24; dx <= 24; dx++) {
-            for (let dz = -24; dz <= 24; dz++) {
+        for (let dx = -22; dx <= 22; dx++) {
+            for (let dz = -22; dz <= 22; dz++) {
                 const hx = bp.x + dx;
                 const hz = bp.z + dz;
                 if (hx < -68 || hx > 72 || hz < 188 || hz > 248) continue;
@@ -8555,8 +8577,8 @@ export async function healTerrainAndCanopies(bot) {
         }
         craterCols.sort((a, b) => a.dist - b.dist);
 
-        for (const col of craterCols.slice(0, 14)) {
-            if (fixed >= MAX_OPS || bot.interrupt_code) break;
+        for (const col of craterCols.slice(0, 12)) {
+            if (fixed >= MAX_OPS || timeUp()) break;
             // Acha o fundo da cratera/túnel (até y=58) e preenche de baixo para cima!
             let bottomAirY = 63;
             for (let y = 62; y >= 58; y--) {
@@ -8567,7 +8589,7 @@ export async function healTerrainAndCanopies(bot) {
                     break;
                 }
             }
-            for (let y = bottomAirY; y <= 63 && fixed < MAX_OPS; y++) {
+            for (let y = bottomAirY; y <= 63 && fixed < MAX_OPS && !timeUp(); y++) {
                 const mat = y === 63
                     ? (_pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']) || topFill)
                     : (_pickInventoryBlock(bot, ['cobblestone', 'dirt', 'andesite']) || deepFill);
@@ -8585,8 +8607,8 @@ export async function healTerrainAndCanopies(bot) {
     }
 
     // 3. Remove FOLHAS FLUTUANTES órfãs no céu (y=67..84 sem tronco *_log num raio horizontal de 4 blocos)
-    if (fixed < MAX_OPS && !bot.interrupt_code) {
-        const { orphanLogs, floatingLeaves } = scanFloatingCanopiesNear(bot, bot.entity.position, 26);
+    if (fixed < MAX_OPS && !timeUp()) {
+        const { orphanLogs, floatingLeaves } = scanFloatingCanopiesNear(bot, bot.entity.position, 24);
         const skyTargets = [...orphanLogs, ...floatingLeaves].slice(0, Math.max(0, MAX_OPS - fixed));
         if (skyTargets.length > 0) {
             const directOnes = [];
@@ -8596,15 +8618,15 @@ export async function healTerrainAndCanopies(bot) {
                 else highOnes.push(sp);
             }
             for (const sp of directOnes) {
-                if (fixed >= MAX_OPS) break;
+                if (fixed >= MAX_OPS || timeUp()) break;
                 const b = bot.blockAt(sp);
                 if (b && b.name !== 'air') {
                     try { await bot.tool.equipForBlock(b); await bot.dig(b, true); fixed++; } catch {}
                 }
             }
-            if (highOnes.length > 0 && fixed < MAX_OPS) {
+            if (highOnes.length > 0 && fixed < MAX_OPS && !timeUp()) {
                 try {
-                    const res = await _climbAndClearCanopyCluster(bot, highOnes.slice(0, 8));
+                    const res = await _climbAndClearCanopyCluster(bot, highOnes.slice(0, 6));
                     fixed += (res.logsBroken || 0) + (res.leavesBroken || 0);
                 } catch {}
             }
@@ -8612,10 +8634,10 @@ export async function healTerrainAndCanopies(bot) {
     }
 
     if (fixed === 0) {
-        log(bot, 'HealTerrainAndCanopies v3.0: área imediata limpa! Aproxime-se de outras crateras/folhas ou da caixa de acácia em (-7,64,210) se ainda restarem defeitos no mapa.');
+        log(bot, 'HealTerrainAndCanopies v3.1: área imediata limpa! Aproxime-se de outras crateras/folhas ou da caixa de acácia em (-7,64,210) se ainda restarem defeitos no mapa.');
         return true;
     }
-    log(bot, `HealTerrainAndCanopies v3.0 COMPLETE: ${fixed} defeitos curados (blocos de acácia/telhado demolidos, crateras/túneis de rato fechados ou folhas flutuantes removidas)!`);
+    log(bot, `HealTerrainAndCanopies v3.1 COMPLETE (${Math.round((Date.now() - tStart) / 1000)}s): ${fixed} defeitos curados (acácia/telhado demolidos, crateras/túneis fechados ou folhas limpas)!`);
     return true;
 }
 

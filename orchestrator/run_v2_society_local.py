@@ -228,6 +228,7 @@ def _spawn_mindcraft() -> subprocess.Popen:
     env["OLLAMA_THINK"] = "0"
     env["NO_PROXY"] = "127.0.0.1,localhost"
 
+    LIVE_DIR.mkdir(parents=True, exist_ok=True)
     mc_log = LIVE_DIR / "mindcraft.log"
     mc_fh = mc_log.open("ab")
     proc = subprocess.Popen(
