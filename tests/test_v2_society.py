@@ -119,6 +119,30 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         self.assertGreaterEqual(broken_audit["floating_old_roof"], 10)
         self.assertEqual(broken_audit["room_partition"], 0)
 
+        # V12.2 Library accepts both bookshelf & survival chiseled_bookshelf (6/6 shelves -> >= 9.0/10)
+        for shelf_block in ("bookshelf", "chiseled_bookshelf"):
+            lib_blocks = {}
+            for dx in range(7):
+                for dz in range(7):
+                    lib_blocks[(dx, 63, dz)] = "oak_planks"
+                    if dx in (0, 6) or dz in (0, 6):
+                        lib_blocks[(dx, 64, dz)] = "oak_log" if (dx in (0, 6) and dz in (0, 6)) else "oak_planks"
+                        lib_blocks[(dx, 65, dz)] = "oak_planks"
+                        lib_blocks[(dx, 66, dz)] = "oak_planks"
+            lib_blocks[(3, 64, 0)] = "oak_door"
+            lib_blocks[(1, 65, 0)] = "glass_pane"
+            lib_blocks[(5, 65, 0)] = "glass_pane"
+            lib_blocks[(2, 65, 2)] = "lantern"
+            lib_blocks[(4, 65, 2)] = "lantern"
+            for dz in range(7):
+                for sdx in (0, 1, 5, 6):
+                    lib_blocks[(sdx, 67 + (1 if sdx in (1, 5) else 0), dz)] = "oak_stairs"
+            for sx in range(1, 6):
+                lib_blocks[(sx, 64, 5)] = shelf_block
+            lib_blocks[(1, 65, 5)] = shelf_block
+            lib_audit = audit_structure(_FakeWorld(lib_blocks), f"Biblioteca-{shelf_block}", 0, 6, 0, 6, 64, 72, "library")
+            self.assertGreaterEqual(lib_audit["score"], 9.0, f"Library with {shelf_block} should score >= 9.0: {lib_audit}")
+
     def test_society_monitor_collects_and_detects_movement(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             bots = Path(td)

@@ -3,7 +3,7 @@
   "model": "openrouter/minimax/minimax-m4",
   "dual_flash_model": "qwen/qwen4-35b-a3b",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (v10.1 RECONSTRUIR PAREDES DA CASA-OFICINA + CAMA = 10/10 + ESCADARIA RAVINA Y=44->Y=8!): (1) Colha madeira no Bosque Oeste (!tendTreeFarm(\"west\")) ou rode !prepareBuildMaterials(\"house\"), consiga 1 cama (!gatherWoolAndSand(1, 0) -> !craftRecipe(\"white_bed\", 1)) e feche os buracos de parede da Casa-Oficina com !buildVillageHouse(-58, 64, 210, \"Atlas\") (agora protegido contra reabertura!) até bater 10/10!; (2) Continue a Escadaria Circular da Ravina Norte (!prepareBuildMaterials(\"ravine_stairs\") -> !buildRavineSpiralStaircase(6, 64, 185, 8)) descendo de Y=44 até Y=8!; (3) Minere ferro/carvão (!mineResourcesExpedition(10)) e funda lingotes (!forgeTeamGear())!",
+  "autonomous_goal": "ARQUITETURA v5.0 (v12.5 CAMA TINGIDA NA CASA-OFICINA 10/10 + FUNDIÇÃO + RAVINA Y=43->Y=8!): (1) Conclua sua Casa-Oficina (-58,64,210 -> falta apenas 1 cama; auto-tingimento de lãs ativo!) rodando !prepareBuildMaterials(\"house\") -> !buildVillageHouse(-58,64,210,\"Atlas\") até bater 10/10!; (2) Funda ferro/carnes para o superávit com !smartSmelt() e !forgeTeamGear(); (3) Desça pela espiral da Escadaria Circular da Ravina Norte (!prepareBuildMaterials(\"ravine_stairs\") -> !buildRavineSpiralStaircase(6,64,185,8)) levando a obra de Y=43 até Y=8!",
   "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (Mina Organizada 3x3 em -32,64,206, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",
   "modes": {
     "self_preservation": true,

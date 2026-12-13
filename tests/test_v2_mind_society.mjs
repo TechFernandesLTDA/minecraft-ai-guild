@@ -215,6 +215,31 @@ try {
     const planText = enc.formatDetailedGuildCraftingPlan('estante', 1, { oak_log: 2 }, { sugar_cane: 9, leather: 3 }, { version: '1.21.4' });
     assert.ok(planText.includes('BAÚ DA GUILDA TEM'), 'Detailed plan must surface missing materials available in guild chests');
 
+    // 9. V12.1 Anti-Herd Emergency Rescuer Election (only 1 helper sees SOCORRO DESIGNADO, others stay on construction)
+    const nowSec = Math.floor(Date.now() / 1000);
+    fs.writeFileSync(path.join(tmpBots, 'guild_member_Iris.json'), JSON.stringify({
+        name: 'Iris', updated_ts: nowSec, hp: 7, food: 9, pos: { x: 42, y: 64, z: 215 }, gear_and_bag: { cooked_food: 0 },
+    }));
+    fs.writeFileSync(path.join(tmpBots, 'guild_member_Flora.json'), JSON.stringify({
+        name: 'Flora', updated_ts: nowSec, hp: 20, food: 20, pos: { x: 40, y: 64, z: 215 }, gear_and_bag: { cooked_food: 6 },
+    }));
+    fs.writeFileSync(path.join(tmpBots, 'guild_member_Orion.json'), JSON.stringify({
+        name: 'Orion', updated_ts: nowSec, hp: 20, food: 20, pos: { x: 24, y: 64, z: 224 }, gear_and_bag: { cooked_food: 0 },
+    }));
+    const socFlora = new SocietyEngine({ name: 'Flora' }, tmpBots);
+    const socOrion = new SocietyEngine({ name: 'Orion' }, tmpBots);
+    const socIris = new SocietyEngine({ name: 'Iris' }, tmpBots);
+    socFlora._lastSyncMs = 0;
+    const synced = socFlora.sync(5, 6000);
+    assert.strictEqual(synced.designated_rescuers?.Iris, 'Flora', 'Closest healthy agent with food must be the sole designated rescuer');
+    socOrion._lastSyncMs = 0;
+    socOrion.sync(5, 6000);
+    socIris._lastSyncMs = 0;
+    socIris.sync(5, 6000);
+    assert.ok(socFlora.formatSocietyHUD().includes('SOCORRO DESIGNADO'), 'Designated rescuer must see rescue alert');
+    assert.ok(socIris.formatSocietyHUD().includes('EMERGÊNCIA PESSOAL'), 'Injured agent must see personal emergency');
+    assert.ok(!socOrion.formatSocietyHUD().includes('SOCORRO DESIGNADO') && !socOrion.formatSocietyHUD().includes('EMERGÊNCIA'), 'Non-designated builder must NOT be distracted by herd alert');
+
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
     fs.rmSync(tmpBots, { recursive: true, force: true });

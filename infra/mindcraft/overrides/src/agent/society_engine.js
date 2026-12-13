@@ -477,17 +477,49 @@ export class SocietyEngine {
             if (myHouse) {
                 lines.push(`CASA(${myHouse.score}/10): ${(myHouse.issues || []).slice(0, 3).join('; ') || '10/10 ok!'}`);
             }
+            const mine = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Mina'));
             const lm = raw.landmarks || {};
+            const roads = raw.roads || [];
+            const unfinishedRoad = roads.find((r) => Number(r.paved_pct || 0) < 98.0);
+            const led = this.state?.ledger || {};
+
             if (this.name === 'Antigravity' && plaza) {
-                lines.push(`PRAÇA(${plaza.score}/10) | PORTO(10,64,246): ${lm.port?.phase || 'F1'} (${lm.port?.pct ?? 0}%) | Método Davi: F1 terreno->F2 alicerce->F3 profundidade->F4 telhado->F5 paisagismo`);
+                lines.push(`PRAÇA(${plaza.score}/10) | PORTO(10,64,246): ${lm.port?.phase || 'F1'} (${lm.port?.pct ?? 0}%)`);
+                const agFocus = (d.sitio_roof_debris ?? 0) > 0
+                    ? `!clearVillageDebris("sitio_roof")`
+                    : (plaza.score < 9.8 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                        : (unfinishedRoad ? `!buildPavedRoad(27,216,62,216,64)` : `!prepareBuildMaterials("library") -> !buildCivicSpace("library",42,64,196)`));
+                lines.push(`• FOCO AGORA: ${agFocus}`);
             } else if (this.name === 'Atlas' && ravine) {
                 lines.push(`RAVINA(${ravine.score}/10): ${(ravine.issues || []).slice(0, 2).join('; ')}`);
+                const atFocus = (myHouse?.score ?? 10) < 9.9
+                    ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
+                    : (((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 6)
+                        ? `!smartSmelt()`
+                        : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`);
+                lines.push(`• FOCO AGORA: ${atFocus}`);
             } else if (this.name === 'Flora' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10) | MOINHO(24,64,224): ${lm.windmill?.phase || 'F1'} (${lm.windmill?.pct ?? 0}%)`);
+                const flFocus = (led.total_cooked_food || 0) < 12
+                    ? `!buildCommunityFarm(14,64,218) ou !smartSmelt()`
+                    : (plaza.score < 9.8 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                        : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill",24,64,224)`);
+                lines.push(`• FOCO AGORA: ${flFocus}`);
             } else if (this.name === 'Orion') {
-                lines.push(`LIMPEZA: Entulho=${d.unauthorized_debris ?? 0} Telhado=${d.sitio_roof_debris ?? 0} | MERC(${mkt?.score ?? '?'}/10) | TORRE(-26,67,195): ${lm.watchtower?.phase || 'F1'} (${lm.watchtower?.pct ?? 0}%)`);
+                lines.push(`LIMPEZA: Entulho=${d.unauthorized_debris ?? 0} Telhado=${d.sitio_roof_debris ?? 0} Crateras=${d.surface_craters ?? 0} | MERC(${mkt?.score ?? '?'}/10) | TORRE(-26,67,195): ${lm.watchtower?.pct ?? 0}%`);
+                const orFocus = ((d.surface_craters ?? 0) > 40 && Math.floor(Date.now() / 60000) % 2 === 0)
+                    ? `!clearVillageDebris("craters")`
+                    : ((mine?.score ?? 10) < 9.5 ? `!buildOrganizedMine(-32,64,206)`
+                        : ((lm.watchtower?.pct ?? 0) < 100 ? `!prepareBuildMaterials("watchtower") -> !buildLandmark("watchtower",-26,67,195)`
+                            : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`));
+                lines.push(`• FOCO AGORA: ${orFocus}`);
             } else if (this.name === 'Iris' && lib) {
                 lines.push(`LIB(${lib.score}/10): ${(lib.issues || []).slice(0, 2).join('; ')} | MERC(${mkt?.score ?? '?'}/10)`);
+                const irFocus = (myHouse?.score ?? 10) < 9.8
+                    ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,228,"Iris")`
+                    : (lib.score < 9.5 ? `!prepareBuildMaterials("library") -> !buildCivicSpace("library",42,64,196)`
+                        : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`);
+                lines.push(`• FOCO AGORA: ${irFocus}`);
             }
             this._archCache = lines;
             return lines;

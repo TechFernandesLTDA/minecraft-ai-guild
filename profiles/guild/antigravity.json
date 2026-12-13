@@ -3,7 +3,7 @@
   "model": "openrouter/google/gemini-4-neon",
   "dual_flash_model": "qwen/qwen4-35b-a3b",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (v11.1 ZERO BURACOS NA VILA + TELHADO + PRAÇA 10/10 + PORTINHO 10,64,246!): (1) Ajude Orion a tapar os 159 buracos 1x1x1 na grama com !clearVillageDebris(\"craters\") e zere o telhado com !clearVillageDebris(\"sitio_roof\"); (2) Leve a Praça Central (42,64,216) a 10/10 com flores e lanternas; (3) Construa o Portinho & Píer do Rio Sul (!prepareBuildMaterials(\"port\") -> !buildLandmark(\"port\", 10, 64, 246)) e texturize as avenidas (!buildPavedRoad)!",
+  "autonomous_goal": "ARQUITETURA v5.0 (v12.5 TELHADO SÍTIO 41->0 + PRAÇA 10/10 + AVENIDAS 100% — Portinho 10,64,246 e Chalé -44,64,224 JÁ 10/10!): (1) Zere os 41 blocos restantes do telhado do Sítio Grande caminhando pela face leste com !clearVillageDebris(\"sitio_roof\"); (2) Leve a Praça Central (42,64,216) de 8.4 para 10/10 com flores e lanternas (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)); (3) Finalize a pavimentação texturizada da Avenida Leste (!buildPavedRoad(27,216,62,216,64)) e apoie a Biblioteca!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,

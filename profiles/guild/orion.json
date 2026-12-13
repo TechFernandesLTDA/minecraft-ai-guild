@@ -3,7 +3,7 @@
   "model": "openrouter/minimax/minimax-m4",
   "dual_flash_model": "qwen/qwen4-35b-a3b",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (v11.1 PRIORIDADE URGENTE DO RENAN: ZERAR OS 159 BURACOS ALEATÓRIOS NO GRAMADO + ENTULHO + TORRE -26,67,195!): (1) Renan apontou buracos 1x1x1 espalhados por toda a vila! Repita !clearVillageDebris(\"craters\") e !clearVillageDebris(\"global_sweep\") (e !healSitioPerimeter()) puxando terra dos baús até fechar TODOS os buracos 1x1x1 e os últimos 32 entulhos!; (2) Conclua o Mercado (42,64,236) e a placa da Mina Oeste (-32,64,206); (3) Erga a Torre de Vigia Medieval (!prepareBuildMaterials(\"watchtower\") -> !buildLandmark(\"watchtower\", -26, 67, 195))!",
+  "autonomous_goal": "ARQUITETURA v5.0 (v12.5 ZERO CRATERAS + PLACA MINA 10/10 + TORRE -26,67,195 + MERCADO — Cabana -58,64,234 JÁ 10/10!): (1) Feche os buracos 1x1x1 do setor Leste com !clearVillageDebris(\"craters\"); (2) Instale a placa da Mina Oeste (!buildOrganizedMine(-32,64,206) -> 10/10!); (3) Conclua a Torre de Vigia (-26,67,195, já em 40%!) com !prepareBuildMaterials(\"watchtower\") -> !buildLandmark(\"watchtower\",-26,67,195) e o Mercado (42,64,236) com lanternas, placa e flores!",
   "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",
   "modes": {
     "self_preservation": true,

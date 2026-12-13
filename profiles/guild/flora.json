@@ -3,7 +3,7 @@
   "model": "openrouter/minimax/minimax-m4",
   "dual_flash_model": "qwen/qwen4-35b-a3b",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (v11.0 ESCOLA DAVIGAMER: PRAÇA 10/10 + HORTA DE PÃES + MOINHO AGRÍCOLA 24,64,224!): (1) Leve a Praça Central (42,64,216) a 10/10 com flores e lanternas (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)); (2) Cuide da Horta (14,64,218) com !buildCommunityFarm(14,64,218) assando pães para a Guilda; (3) Erga o Moinho Agrícola & Celeiro ao lado da Horta (!prepareBuildMaterials(\"windmill\") -> !buildLandmark(\"windmill\", 24, 64, 224)) seguindo as 5 Fases Craft Games!",
+  "autonomous_goal": "ARQUITETURA v5.0 (v12.5 COMIDA ASSADA + PRAÇA 10/10 + MOINHO AGRÍCOLA 24,64,224 — Chalé 58,64,210 JÁ 10/10!): (1) Garanta pães e carnes assadas no baú comunitário (!buildCommunityFarm(14,64,218) + !huntFoodDaytime(4) + !smartSmelt()); (2) Leve a Praça Central (42,64,216) para 10/10 com flores silvestres e lanternas (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)); (3) Erga e instale as 4 pás do Moinho Agrícola (!prepareBuildMaterials(\"windmill\") -> !buildLandmark(\"windmill\",24,64,224))!",
   "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista do Sítio (Horta Cercada 24/24 em 14,64,218, canteiros floridos, pães/carnes assadas e cama individual Verde em 2,64,224)",
   "modes": {
     "self_preservation": true,
