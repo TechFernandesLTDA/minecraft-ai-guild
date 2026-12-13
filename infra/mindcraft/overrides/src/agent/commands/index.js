@@ -262,14 +262,15 @@ export async function executeCommand(agent, message) {
 }
 
 const COMPACT_GUILD_DOCS = [
-    ['!prepareBuildMaterials', '(project:str)', 'retira materiais nos baús e pré-crafta (house|plaza|ravine_stairs|library|market|heal_terrain)'],
+    ['!prepareBuildMaterials', '(project:str)', 'retira materiais nos baús e pré-crafta (house|plaza|ravine_stairs|library|market|heal_terrain|windmill|watchtower|port)'],
     ['!tendTreeFarm', '(side:str)', 'planta mudas, aduba e colhe madeira renovável no Bosque Leste/Oeste ("east"|"west"|"auto")'],
-    ['!buildVillageHouse', '(x:int,y:int,z:int,owner:str)', 'casa A-frame v6.0 c/ demolição, beiral, varanda, venezianas e chaminé'],
+    ['!buildVillageHouse', '(x:int,y:int,z:int,owner:str)', 'casa A-frame v11.0 (Escola Davi) c/ contrafortes, jardineiras, barris, beiral, varanda, venezianas e chaminé'],
     ['!buildCivicSpace', '(kind:str,x:int,y:int,z:int)', 'plaza|market|library|mirante v6.0'],
+    ['!buildLandmark', '(kind:str,x:int,y:int,z:int)', 'marco Craft Games v11.0: windmill(24,64,224) | watchtower(-26,67,195) | port(10,64,246)'],
     ['!buildRavineSpiralStaircase', '(x:int,topY:int,z:int,botY:int)', 'escadaria circular na Ravina Norte (6,64,185,8)'],
     ['!buildFootbridge', '(x1:int,z1:int,x2:int,z2:int,y:int)', 'ponte peatonal 3 blocos c/ pilares, guarda-corpo e lanternas'],
     ['!buildOrganizedMine', '(x:int,y:int,z:int)', 'mina larga 3x3 oficial (-32,64,206)'],
-    ['!buildPavedRoad', '(x1:int,z1:int,x2:int,z2:int,y:int)', 'rua pavimentada c/ luz'],
+    ['!buildPavedRoad', '(x1:int,z1:int,x2:int,z2:int,y:int)', 'caminho orgânico texturizado (Escola Davi) c/ postes e flores'],
     ['!healSitioPerimeter', '()', 'demole acácia ilegal, fecha buracos do Sítio e limpa folhas'],
     ['!clearVillageDebris', '(sector:str)', 'demole ruínas, pedras soltas, blocos flutuantes e lixo no telhado (plaza_north|plaza_south|east_houses|west_alley|south_sitio|sitio_roof|auto)'],
     ['!goToBed', '()', 'dorme na SUA cama individual à noite'],

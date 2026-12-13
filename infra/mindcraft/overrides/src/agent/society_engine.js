@@ -89,8 +89,16 @@ export const SOCIETY_ERAS = [
     },
 ];
 
-// V2-#18 & Rodada 15 (Plano Diretor Urbano GDMC Completo):
-// Zonas históricas do Sítio Grande (`protected: true`) + Distritos Urbanos edificáveis (`protected: false`)!
+export const DAVI_CRAFT_GAMES_PHASES = [
+    'F1: Topografia & Marcação (respeitar colinas/rios, nivelar pegada sem achatar tudo)',
+    'F2: Alicerce Pesado & Esqueleto Saliente (pedra na base + troncos verticais nos cantos)',
+    'F3: Profundidade & Enxaimel (contrafortes, recuo de paredes, jardineiras e venezianas)',
+    'F4: Telhado Dinâmico c/ Beiral (escadas + lajes, overhang saliente e chaminé)',
+    'F5: Paisagismo, Estradas Texturizadas & Luz Atmosférica (mistura de pedra/cascalho, barris, arbustos e lanternas em postes)',
+];
+
+// V2-#18 & Rodada 15 & V11.0 (Plano Diretor Urbano GDMC + Marcos Escola DaviGamer / Craft Games):
+// Zonas históricas do Sítio Grande (`protected: true`) + Distritos Urbanos & Marcos edificáveis (`protected: false`)!
 export const ZONING_MAP = {
     residencial_casa: { minX: -15, maxX: 5, minZ: 215, maxZ: 231, label: 'Zona Residencial (Casa Grande & 6 Camas)', protected: true },
     industrial_baus: { minX: -12, maxX: 4, minZ: 204, maxZ: 214, label: 'Zona Industrial (Pérgola, Oficinas & 5 Baús Duplos)', protected: true },
@@ -103,6 +111,9 @@ export const ZONING_MAP = {
     distrito_mineiro_oeste: { minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Distrito Mineiro Oeste (Mina 3x3 Oficial)', protected: false },
     bosque_leste: { minX: 72, maxX: 90, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Leste (Viveiro de Carvalho & Bétula)', protected: false },
     bosque_oeste: { minX: -90, maxX: -72, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Oeste (Viveiro de Carvalho & Bétula)', protected: false },
+    moinho_agricola: { minX: 21, maxX: 27, minZ: 221, maxZ: 227, label: 'Marco Craft Games: Moinho Agrícola & Celeiro (24,64,224)', protected: false },
+    torre_vigia_oeste: { minX: -29, maxX: -23, minZ: 192, maxZ: 198, label: 'Marco Craft Games: Torre de Vigia Medieval (-26,67,195)', protected: false },
+    portinho_rio_sul: { minX: 6, maxX: 14, minZ: 243, maxZ: 254, label: 'Marco Craft Games: Portinho & Píer do Rio Sul (10,64,246)', protected: false },
 };
 
 export function getZoneAt(x, z) {
@@ -433,18 +444,19 @@ export class SocietyEngine {
             const lib = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Biblioteca'));
             const mkt = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Mercado'));
             const lines = [];
-            lines.push(`RAIO-X: Cidade=${raw.avg_city_score}/10 Buracos=${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} Acacia=${d.acacia_box_in_sitio ?? 0} Folhas=${d.floating_leaves_samples ?? 0}`);
+            lines.push(`RAIO-X: Cidade=${raw.avg_city_score}/10 GDMC=${raw.gdmc_scores?.overall ?? '?'}/10 Entulho=${d.unauthorized_debris ?? 0} TelhadoSitio=${d.sitio_roof_debris ?? 0} Folhas=${d.floating_leaves_samples ?? 0}`);
             if (myHouse) {
-                lines.push(`CASA(${myHouse.score}/10): ${(myHouse.issues || []).slice(0, 3).join('; ') || 'ok'}`);
+                lines.push(`CASA(${myHouse.score}/10): ${(myHouse.issues || []).slice(0, 3).join('; ') || '10/10 ok!'}`);
             }
+            const lm = raw.landmarks || {};
             if (this.name === 'Antigravity' && plaza) {
-                lines.push(`PRAÇA(${plaza.score}/10): ${(plaza.issues || []).slice(0, 3).join('; ')}`);
+                lines.push(`PRAÇA(${plaza.score}/10) | PORTO(10,64,246): ${lm.port?.phase || 'F1'} (${lm.port?.pct ?? 0}%) | Método Davi: F1 terreno->F2 alicerce->F3 profundidade->F4 telhado->F5 paisagismo`);
             } else if (this.name === 'Atlas' && ravine) {
                 lines.push(`RAVINA(${ravine.score}/10): ${(ravine.issues || []).slice(0, 2).join('; ')}`);
             } else if (this.name === 'Flora' && plaza) {
-                lines.push(`PRAÇA(${plaza.score}/10): ${(plaza.issues || []).slice(0, 3).join('; ')}`);
+                lines.push(`PRAÇA(${plaza.score}/10) | MOINHO(24,64,224): ${lm.windmill?.phase || 'F1'} (${lm.windmill?.pct ?? 0}%)`);
             } else if (this.name === 'Orion') {
-                lines.push(`CURA: ${d.sitio_perimeter_holes ?? d.surface_craters ?? 0} buracos, ${d.acacia_box_in_sitio ?? 0} acácia`);
+                lines.push(`LIMPEZA: Entulho=${d.unauthorized_debris ?? 0} Telhado=${d.sitio_roof_debris ?? 0} | MERC(${mkt?.score ?? '?'}/10) | TORRE(-26,67,195): ${lm.watchtower?.phase || 'F1'} (${lm.watchtower?.pct ?? 0}%)`);
             } else if (this.name === 'Iris' && lib) {
                 lines.push(`LIB(${lib.score}/10): ${(lib.issues || []).slice(0, 2).join('; ')} | MERC(${mkt?.score ?? '?'}/10)`);
             }

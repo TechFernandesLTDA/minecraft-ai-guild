@@ -890,6 +890,21 @@ export const actionsList = [
             }, false, 14)
         },
         {
+            name: '!buildLandmark',
+            description: 'Craft Games / DaviGamer Architectural Landmarks v11.0 (100% Survival, 5-Phase Planning): build iconic themed landmarks with depth, terrain adaptation, textured stone/timber palettes and atmospheric lanterns — "windmill" (24,64,224 beside the Farm), "watchtower" (-26,67,195 on West Hilltop), or "port" (10,64,246 pier into South River). Run !prepareBuildMaterials(kind) first!',
+            params: {
+                'kind': { type: 'string', description: 'One of: windmill, watchtower, port.' },
+                'x': { type: 'int', description: 'Center X coordinate (windmill=24, watchtower=-26, port=10).' },
+                'y': { type: 'int', description: 'Ground elevation Y (windmill=64, watchtower=67, port=64).' },
+                'z': { type: 'int', description: 'Center Z coordinate (windmill=224, watchtower=195, port=246).' },
+            },
+            perform: runAsAction(async (agent, kind, x, y, z) => {
+                await skills.buildLandmark(agent.bot, kind, x, y, z);
+                agent.mind?.recordMilestone(`Avançou marco arquitetônico Craft Games (${kind}) em (${x},${y},${z})`);
+                agent.society?.completeWorkOrder(`landmark_${kind}`);
+            }, false, 14)
+        },
+        {
             name: '!buildFootbridge',
             description: 'Civil Engineering Pedestrian Bridge (GDMC v6.0): build a 3-wide wooden footbridge with support piers down to solid ground, fence handrails, and lanterns between (x1,z1) and (x2,z2) at elevation y.',
             params: {
@@ -921,7 +936,7 @@ export const actionsList = [
             name: '!prepareBuildMaterials',
             description: 'Smart Autonomous Supply Chain v4.0: inspect the exact Bill of Materials for your project ("house", "plaza", "ravine_stairs", "library", "market", or "heal_terrain"), withdraw only missing items from Guild Double Chests (-3,64,207) in one trip, scoop water from South River if plaza needs a fountain, smelt sand->glass if needed, and pre-craft oriented stairs, slabs, fences, lanterns, doors & signs!',
             params: {
-                'project': { type: 'string', description: 'One of: house, plaza, ravine_stairs, library, market, heal_terrain.' },
+                'project': { type: 'string', description: 'One of: house, plaza, ravine_stairs, library, market, heal_terrain, windmill, watchtower, port.' },
             },
             perform: runAsAction(async (agent, project) => {
                 await skills.prepareBuildMaterials(agent.bot, project);

@@ -87,8 +87,8 @@ export function classifyDualFlashRoute(turns, dynamicTail = '', turnCounter = 0,
     if (/Hostiles=(?!none\b)/i.test(tail) || ownLowHp || ownEmerg) {
         return { useFast: false, reason: 'emergency', route: 'ultra_complex' };
     }
-    // 4) Replanejamento arquitetônico real (apenas quando obra travou com 0 progresso, concluiu 100%, ou precisa plano de craft) -> Cérebro Ultra
-    if (/(Falta realmente na casa|PLANO COMPLETO DE CRAFTING|demolidos=0|instalou=0|ainda longe do lote|sem materiais na mochila|CASA 100% CONCLUÍDA)/i.test(recentText)) {
+    // 4) Replanejamento arquitetônico real (conclusão de obra, plano de craft ou falta de material; evita loop Ultra em demolidos=0 repetido!) -> Cérebro Ultra
+    if (/(Falta realmente na casa|PLANO COMPLETO DE CRAFTING|sem materiais na mochila|CASA 100% CONCLUÍDA)/i.test(recentText)) {
         return { useFast: false, reason: 'architectural_planning', route: 'ultra_complex' };
     }
     // 5) Checkpoint estratégico periódico (a cada 5 turnos -> equilíbrio ideal ~30-35% Ultra / ~65-70% Qwen4-35B-A3B!)

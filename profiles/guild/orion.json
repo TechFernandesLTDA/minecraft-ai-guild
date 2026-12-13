@@ -3,7 +3,7 @@
   "model": "openrouter/minimax/minimax-m4",
   "dual_flash_model": "qwen/qwen4-35b-a3b",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (v9.2 PARABÉNS: SUA CABANA BATEU 10.0/10! AGORA LIMPEZA GLOBAL + MERCADO + MINA OESTE + FERRO!): (1) Ajude a zerar as últimas 57 pedras soltas com !clearVillageDebris(\"global_sweep\") e o telhado da Casa Grande com !clearVillageDebris(\"sitio_roof\"); (2) Complete o Mercado Central (42, 64, 236) com lanternas e placa (!prepareBuildMaterials(\"market\") -> !buildCivicSpace(\"market\", 42, 64, 236)) e ilumine/coloque placa na Mina Oeste (!buildOrganizedMine(-32, 64, 206)); (3) Extraia ferro e carvão (!mineResourcesExpedition(10)) para abastecer os baús!",
+  "autonomous_goal": "ARQUITETURA v5.0 (v11.0 ESCOLA DAVIGAMER: ZERAR ENTULHO + MERCADO 10/10 + TORRE DE VIGIA -26,67,195!): (1) Zere os 32 entulhos reais com !clearVillageDebris(\"global_sweep\") e ajude em !clearVillageDebris(\"sitio_roof\"); (2) Conclua o Mercado (42,64,236) com lanternas e placa (!prepareBuildMaterials(\"market\") -> !buildCivicSpace(\"market\",42,64,236)) e a placa da Mina Oeste (!buildOrganizedMine(-32,64,206)); (3) Erga a Torre de Vigia Medieval no topo da colina Oeste (!prepareBuildMaterials(\"watchtower\") -> !buildLandmark(\"watchtower\", -26, 67, 195))!",
   "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",
   "modes": {
     "self_preservation": true,

@@ -3941,9 +3941,24 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
     const goalTotal = startMeat + Math.max(2, Math.min(16, Math.floor(targetMeat)));
     await equipHighestAttack(bot);
 
+    const tHuntStart = Date.now();
+    const huntTimeUp = () => Date.now() - tHuntStart > 48000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const navSafeHunt = async (tx, ty, tz, rad = 3, ms = 9000) => {
+        let to = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, tx, ty, tz, rad),
+                new Promise((r) => setTimeout(() => { to = true; r(); }, ms)),
+            ]);
+        } catch {}
+        if (to) {
+            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+        }
+    };
+
     // Sai pela frente da casa primeiro para não bater nas paredes
-    if (bot.entity.position.distanceTo(new Vec3(homeX, homeY, homeZ)) < 6) {
-        await goToPosition(bot, homeX + 1, homeY, homeZ - 5, 2);
+    if (!huntTimeUp() && bot.entity.position.distanceTo(new Vec3(homeX, homeY, homeZ)) < 6) {
+        await navSafeHunt(homeX + 1, homeY, homeZ - 5, 2, 7000);
     }
 
     const patrolWaypoints = [
@@ -3955,7 +3970,7 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
     let wpIdx = 0;
     let kills = 0;
 
-    while (!bot.interrupt_code && countRawMeat() < goalTotal) {
+    while (!huntTimeUp() && countRawMeat() < goalTotal) {
         const curTod = bot.time?.timeOfDay ?? 0;
         if ((curTod >= 11500 && curTod <= 23450) || (bot.health ?? 20) <= 9) {
             log(bot, `Dusk approaching or health low — returning safely home with gathered meat.`);
@@ -3973,27 +3988,36 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
         if (candidates.length > 0) {
             const target = candidates[0];
             if (bot.entity.position.distanceTo(target.position) > 16) {
-                await goToPosition(bot, target.position.x, target.position.y, target.position.z, 4);
+                await navSafeHunt(target.position.x, target.position.y, target.position.z, 4, 8500);
             }
-            const killed = await attackEntity(bot, target, true);
-            if (killed) kills++;
+            if (!huntTimeUp()) {
+                const killed = await attackEntity(bot, target, true);
+                if (killed) kills++;
+            }
             continue;
         }
 
         if (wpIdx >= patrolWaypoints.length) break;
         const wp = patrolWaypoints[wpIdx++];
-        await goToPosition(bot, wp.x, wp.y, wp.z, 3);
+        await navSafeHunt(wp.x, wp.y, wp.z, 3, 9000);
     }
 
     // Retorna para a Pérgola de Oficinas (-4, 64, 208), assa carnes cruas e abastece o Baú Duplo de Alimentos (-6, 64, 209) mantendo 6 rações consigo!
-    await goToPosition(bot, -4, 64, 208, 2);
+    if (!huntTimeUp()) {
+        await navSafeHunt(-4, 64, 208, 2, 9500);
+    }
     const invBack = world.getInventoryCounts(bot);
     const hasFuel = ((invBack.coal || 0) + (invBack.charcoal || 0)) > 0 || Object.keys(invBack).some(k => k.endsWith('_planks') && invBack[k] >= 2);
-    if (hasFuel) {
+    if (hasFuel && !huntTimeUp()) {
         for (const rawKey of ['porkchop', 'beef', 'mutton', 'chicken', 'rabbit']) {
             const rawQty = world.getInventoryCounts(bot)[rawKey] || 0;
-            if (rawQty > 0 && !bot.interrupt_code) {
-                try { await smeltItem(bot, rawKey, Math.min(rawQty, 8)); } catch {}
+            if (rawQty > 0 && !huntTimeUp()) {
+                try {
+                    await Promise.race([
+                        smeltItem(bot, rawKey, Math.min(rawQty, 8)),
+                        new Promise((r) => setTimeout(r, 11000)),
+                    ]);
+                } catch {}
             }
         }
     }
@@ -8258,6 +8282,10 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         (dz === -1 && dy === 0 && (dx === 0 || dx === 1 || dx === 5 || dx === 6)) ||
         (dz === -1 && dy === 1 && (dx === 1 || dx === 2 || dx === 4 || dx === 5)) ||
         (dz === -1 && dy === 2 && dx >= 1 && dx <= 5 && isSlab(bName)) ||
+        // V11.0 Escola DaviGamer: contrafortes nos 4 cantos + jardineiras laterais e traseiras!
+        ((dx === -1 || dx === 7) && (dz === 0 || dz === 6) && dy === 0 && (isStair(bName) || isStoneTrim(bName) || Boolean(bName && bName.endsWith('_wall')))) ||
+        ((dx === -1 || dx === 7) && dz === 3 && dy <= 1) ||
+        (dx === 3 && dz === 7 && dy <= 1) ||
         ((dz === -1 || dz === 7) && dy === 3 && (dx === 0 || dx === 6) && isStair(bName)) ||
         ((dz === -1 || dz === 7) && dy === 4 && (dx === 1 || dx === 5) && isStair(bName)) ||
         ((dz === -1 || dz === 7) && dy === 5 && (((dx === 2 || dx === 4) && isStair(bName)) || (dx === 3 && isSlab(bName))))
@@ -8762,6 +8790,17 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         { item: trapdoor, pos: [ox + 6, oy + 1, oz - 1], face: 'side', accept: (n) => Boolean(n && n.endsWith('_trapdoor')) },
         { item: flower, pos: [ox + 0, oy, oz - 1], face: 'bottom' },
         { item: flower, pos: [ox + 6, oy, oz - 1], face: 'bottom' },
+        // V11.0 Escola DaviGamer (Profundidade Real): contrafortes de pedra nos 4 cantos + jardineiras laterais/traseira + barril rústico!
+        { item: _pickInventoryBlock(bot, ['cobblestone_stairs', 'stone_brick_stairs', 'stone_bricks', 'cobblestone_wall']) || stone, pos: [ox - 1, oy, oz], face: 'bottom', accept: (n) => isStair(n) || isStoneTrim(n) || Boolean(n && n.endsWith('_wall')), lookDir: [1, 0] },
+        { item: _pickInventoryBlock(bot, ['cobblestone_stairs', 'stone_brick_stairs', 'stone_bricks', 'cobblestone_wall']) || stone, pos: [ox + 7, oy, oz], face: 'bottom', accept: (n) => isStair(n) || isStoneTrim(n) || Boolean(n && n.endsWith('_wall')), lookDir: [-1, 0] },
+        { item: _pickInventoryBlock(bot, ['cobblestone_stairs', 'stone_brick_stairs', 'stone_bricks', 'cobblestone_wall']) || stone, pos: [ox - 1, oy, oz + 6], face: 'bottom', accept: (n) => isStair(n) || isStoneTrim(n) || Boolean(n && n.endsWith('_wall')), lookDir: [1, 0] },
+        { item: _pickInventoryBlock(bot, ['cobblestone_stairs', 'stone_brick_stairs', 'stone_bricks', 'cobblestone_wall']) || stone, pos: [ox + 7, oy, oz + 6], face: 'bottom', accept: (n) => isStair(n) || isStoneTrim(n) || Boolean(n && n.endsWith('_wall')), lookDir: [-1, 0] },
+        { item: trapdoor, pos: [ox - 1, oy + 1, oz + 3], face: 'side', accept: (n) => Boolean(n && n.endsWith('_trapdoor')) },
+        { item: trapdoor, pos: [ox + 7, oy + 1, oz + 3], face: 'side', accept: (n) => Boolean(n && n.endsWith('_trapdoor')) },
+        { item: flower, pos: [ox - 1, oy, oz + 3], face: 'bottom' },
+        { item: flower, pos: [ox + 7, oy, oz + 3], face: 'bottom' },
+        { item: flower, pos: [ox + 3, oy, oz + 7], face: 'bottom' },
+        { item: _pickInventoryBlock(bot, ['barrel']), pos: [ox + 2, oy, oz - 1], face: 'bottom' },
     ];
     for (const f of furniture) {
         if (f.item && totalOps() < MAX_OPS && !timeUp()) {
@@ -8837,48 +8876,64 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     } else if (missingHints.length > 0) {
         statusHint = ` Falta realmente na casa: [${missingHints.join(', ')}] -> rode !prepareBuildMaterials("house")!`;
     }
-    log(bot, `BuildVillageHouse v8.6 [${style.label}/${lockedWood}] em (${ox},${oy},${oz}): demoliu=${demolished}, instalou=${placed}, buracos_piso=${remFloorHoles}, buracos_parede=${remWallHoles}, janelas=${builtWindows}/5, cama=${builtBed > 0 ? 'SIM' : 'NÃO'}!${statusHint}`);
+    const daviPhase = remFloorHoles > 0 ? 'F1(Terreno)'
+        : (builtPillars < 10 || remWallHoles > 0) ? 'F2-F3(Esqueleto/Paredes)'
+        : builtRoofStairs < 16 ? 'F4(Telhado/Beiral)'
+        : (builtBed < 1 || builtWindows < 2) ? 'F5(Acabamento/Mobília)'
+        : 'CONCLUÍDA(F1-F5)';
+    log(bot, `BuildVillageHouse v11.0 [${style.label}/${lockedWood}|Fase:${daviPhase}] em (${ox},${oy},${oz}): demoliu=${demolished}, instalou=${placed}, buracos_piso=${remFloorHoles}, buracos_parede=${remWallHoles}, janelas=${builtWindows}/5, cama=${builtBed > 0 ? 'SIM' : 'NÃO'}!${statusHint}`);
     return placed > 0 || demolished > 0;
 }
 
 /**
- * Pavimenta uma rua de 3 blocos de largura entre (x1,z1) e (x2,z2) na altura y,
- * com iluminação espaçada a cada 8 blocos.
+ * V11.0 Escola DaviGamer (Craft Games): Caminhos Orgânicos Texturizados!
+ * Mistura deterministicamente pedra/tijolo/andesito/cascalho/terra batida na pista de 3 blocos,
+ * com meio-fio nobre, postes medievais de 2 cercas + lanterna a cada 7 blocos e flores salpicadas nas margens!
  */
 export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const sx = Math.floor(Number(x1));
     const sz = Math.floor(Number(z1));
     const ex = Math.floor(Number(x2));
     const ez = Math.floor(Number(z2));
     const py = Math.floor(Number(y));
 
-    const pave = _pickInventoryBlock(bot, ['cobblestone', 'stone_bricks', 'andesite', 'diorite', 'granite', 'stone', 'gravel', 'oak_planks', '*_planks']);
-    const curb = _pickInventoryBlock(bot, ['stone_bricks', 'andesite', 'diorite', 'oak_planks', 'spruce_planks', 'cobblestone']) || pave;
+    const roadPalette = ['stone_bricks', 'cobblestone', 'andesite', 'gravel', 'coarse_dirt', 'stone', 'diorite', 'oak_planks']
+        .filter((nm) => (world.getInventoryCounts(bot)[nm] || 0) > 0);
+    const pave = roadPalette[0] || _pickInventoryBlock(bot, ['*_planks']);
+    const curb = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite', 'oak_planks', 'spruce_planks']) || pave;
+    const flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
     if (!pave) {
-        log(bot, 'BuildPavedRoad: sem cobblestone/tábuas na mochila para pavimentar a rua.');
+        log(bot, 'BuildPavedRoad v11.0: sem cobblestone/stone_bricks/andesite/tábuas na mochila para pavimentar o caminho texturizado.');
         return false;
     }
 
+    const pickTexturedRoadMat = (bx, bz) => {
+        const avail = roadPalette.filter((nm) => (world.getInventoryCounts(bot)[nm] || 0) > 0);
+        if (avail.length === 0) return pave;
+        const h = Math.abs((bx * 31 + bz * 17) ^ (bx * 7 - bz * 13)) % avail.length;
+        return avail[h];
+    };
+
     let placed = 0;
-    const MAX_PER_TURN = 12;
+    const MAX_PER_TURN = 16;
     const dx = Math.sign(ex - sx);
     const dz = Math.sign(ez - sz);
     const steps = Math.min(36, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
 
-    // Rua central de 3 blocos + calçadas laterais de 1 bloco (5 blocos totais) + postes a cada 8 blocos
-    for (let i = 0; i <= steps && placed < MAX_PER_TURN; i++) {
+    for (let i = 0; i <= steps && placed < MAX_PER_TURN && !timeUp(); i++) {
         const cx = sx + dx * Math.min(i, Math.abs(ex - sx));
         const cz = sz + dz * Math.min(i, Math.abs(ez - sz));
         const alongX = Math.abs(ex - sx) >= Math.abs(ez - sz);
         const offsets = alongX
-            ? [[0, -2, curb], [0, -1, pave], [0, 0, pave], [0, 1, pave], [0, 2, curb]]
-            : [[-2, 0, curb], [-1, 0, pave], [0, 0, pave], [1, 0, pave], [2, 0, curb]];
-        for (const [ox, oz, mat] of offsets) {
-            if (placed >= MAX_PER_TURN) break;
+            ? [[0, -2, true], [0, -1, false], [0, 0, false], [0, 1, false], [0, 2, true]]
+            : [[-2, 0, true], [-1, 0, false], [0, 0, false], [1, 0, false], [2, 0, true]];
+        for (const [ox, oz, isCurb] of offsets) {
+            if (placed >= MAX_PER_TURN || timeUp()) break;
             const bx = cx + ox;
             const bz = cz + oz;
             if (_isMainHouseProtected(bx, bz)) continue;
-            // V2.11: Segue suavemente o relevo natural do solo (py-3..py) igual às ruas das vilas nativas do Minecraft!
             let surfY = py - 1;
             for (let ty = py; ty >= py - 3; ty--) {
                 const tb = bot.blockAt(new Vec3(bx, ty, bz));
@@ -8888,22 +8943,41 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 }
             }
             const cur = bot.blockAt(new Vec3(bx, surfY, bz));
-            if (cur && cur.name !== mat && cur.name !== 'water') {
-                if (await _replaceGroundAt(bot, mat, bx, surfY, bz)) placed++;
+            const mat = isCurb ? curb : pickTexturedRoadMat(bx, bz);
+            const alreadyRoad = cur && (cur.name === 'stone_bricks' || cur.name === 'cobblestone' || cur.name === 'andesite' || cur.name === 'gravel' || cur.name === 'polished_andesite');
+            if (cur && cur.name !== mat && cur.name !== 'water' && (!alreadyRoad || (isCurb && mat === 'stone_bricks' && cur.name !== 'stone_bricks'))) {
+                if (await _replaceGroundAt(bot, mat, bx, surfY, bz, isCurb && mat === 'stone_bricks')) placed++;
             }
         }
-        if (i > 0 && i % 8 === 0 && placed < MAX_PER_TURN) {
-            const post = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'acacia_fence']);
-            const torch = _pickInventoryBlock(bot, ['lantern', 'torch']);
+        // Postes medievais espaçados (2 cercas de altura + lanterna/tocha no topo) a cada 7 blocos + flores na margem oposta!
+        if (i > 0 && i % 7 === 0 && placed < MAX_PER_TURN && !timeUp()) {
+            const post = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'birch_fence', 'cobblestone_wall']);
+            const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
             const lx = cx + (alongX ? 0 : -2);
             const lz = cz + (alongX ? -2 : 0);
             if (!_isMainHouseProtected(lx, lz)) {
-                if (post) await _safePlaceAt(bot, post, lx, py, lz);
-                if (torch && await _safePlaceAt(bot, torch, lx, post ? py + 1 : py, lz)) placed++;
+                if (post) {
+                    await _safePlaceAt(bot, post, lx, py, lz, py);
+                    await _safePlaceAt(bot, post, lx, py + 1, lz, py);
+                }
+                const lightY = post ? py + 2 : py;
+                if (light && await _architectPlaceAt(bot, light, lx, lightY, lz, py, 'bottom', {
+                    acceptPred: (n) => n === 'lantern' || n === 'torch',
+                    replacePred: light === 'lantern' ? ((n) => n === 'torch') : null,
+                })) placed++;
+            }
+            const fx = cx + (alongX ? 0 : 3);
+            const fz = cz + (alongX ? 3 : 0);
+            if (flower && !_isMainHouseProtected(fx, fz) && placed < MAX_PER_TURN && !timeUp()) {
+                const fg = bot.blockAt(new Vec3(fx, py - 1, fz));
+                const ft = bot.blockAt(new Vec3(fx, py, fz));
+                if (fg && (fg.name === 'grass_block' || fg.name === 'dirt') && ft && ft.name === 'air') {
+                    if (await _safePlaceAt(bot, flower, fx, py, fz, py, 'bottom')) placed++;
+                }
             }
         }
     }
-    log(bot, `BuildPavedRoad com calçadas (${sx},${sz})->(${ex},${ez}) Y=${py}: ${placed} blocos de rua/calçada/poste aplicados!`);
+    log(bot, `BuildPavedRoad v11.0 (Caminho Orgânico Texturizado DaviGamer) (${sx},${sz})->(${ex},${ez}) Y=${py}: ${placed} blocos/postes/flores instalados!`);
     return placed > 0;
 }
 
@@ -9964,6 +10038,25 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             { key: 'dirt', match: (n) => n === 'dirt' || n === 'grass_block', want: 64, chestNames: ['dirt'] },
             { key: 'cobblestone', match: (n) => n === 'cobblestone', want: 64, chestNames: ['cobblestone', 'andesite', 'diorite'] },
         ],
+        windmill: [
+            { key: 'stone', match: (n) => n === 'stone_bricks' || n === 'cobblestone', want: 40, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
+            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_fence', 'barrel'] },
+            { key: 'sail', match: (n) => n.endsWith('_wool') || n.endsWith('_fence'), want: 16, chestNames: ['white_wool', 'oak_fence', 'birch_fence', 'hay_block'] },
+            { key: 'light', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'torch', 'iron_ingot', 'raw_iron', 'coal'] },
+        ],
+        watchtower: [
+            { key: 'stone', match: (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'cobblestone_wall', want: 64, chestNames: ['stone_bricks', 'cobblestone_wall', 'cobblestone', 'stone'] },
+            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 28, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n) || n === 'ladder', want: 40, chestNames: ['oak_planks', 'spruce_planks', 'ladder', 'oak_fence'] },
+            { key: 'light', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'torch', 'iron_ingot', 'raw_iron', 'coal'] },
+        ],
+        port: [
+            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_slab', 'oak_fence', 'barrel', 'chest'] },
+            { key: 'stone', match: (n) => n === 'stone_bricks' || n === 'cobblestone', want: 20, chestNames: ['stone_bricks', 'cobblestone'] },
+            { key: 'light', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'torch', 'iron_ingot', 'raw_iron', 'coal'] },
+        ],
     };
 
     const bom = BOMS[kind] || BOMS.house;
@@ -10501,6 +10594,9 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         { name: 'Mercado', x1: 37, x2: 47, z1: 233, z2: 239, maxProtectedY: 75 },
         { name: 'Mina', x1: -36, x2: -28, z1: 200, z2: 212, maxProtectedY: 75 },
         { name: 'Ravina', x1: 1, x2: 14, z1: 179, z2: 193, maxProtectedY: 75 },
+        { name: 'Moinho CraftGames', x1: 20, x2: 28, z1: 220, z2: 228, maxProtectedY: 82 },
+        { name: 'Torre Vigia CraftGames', x1: -30, x2: -22, z1: 191, z2: 199, maxProtectedY: 86 },
+        { name: 'Portinho Rio Sul', x1: 5, x2: 15, z1: 242, z2: 255, maxProtectedY: 76 },
     ];
     const isProtected = (x, y, z) => OFFICIAL_ZONES.some(
         (zObj) => x >= zObj.x1 && x <= zObj.x2 && z >= zObj.z1 && z <= zObj.z2 && y <= zObj.maxProtectedY
@@ -10739,4 +10835,321 @@ export async function clearVillageDebris(bot, sector = 'auto') {
             : `Ainda restam ${remainingInSector} blocos aqui — repita !clearVillageDebris("${chosenKey}") até zerar!`)
     );
     return cleared > 0 || holesFilled > 0;
+}
+
+/**
+ * V11.0 ESCOLA DAVIGAMER / CRAFT GAMES (`!buildLandmark(kind, cx, cy, cz)` — 100% Survival!):
+ * Constrói em 5 Fases (F1 Terreno/Fundação -> F2 Esqueleto -> F3 Enxaimel/Profundidade -> F4 Estrutura Alta/Pás/Ameias -> F5 Luz/Paisagismo):
+ *   - `windmill`   (24, 64, 224): Moinho Agrícola & Celeiro ao lado da Horta com 4 pás de moinho, barris e lanternas!
+ *   - `watchtower` (-22, 68, 196): Torre de Vigia Medieval no topo da colina Oeste com fundação adaptada ao relevo, ameias e farol!
+ *   - `port`       (10, 64, 246): Portinho & Píer do Rio Sul entrando sobre a água com pilares até o leito, barris, baú e lanternas!
+ */
+export async function buildLandmark(bot, kind = 'windmill', cx = 24, cy = 64, cz = 224) {
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 46000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const lmKind = String(kind || 'windmill').toLowerCase().trim();
+    const defaults = {
+        windmill: [24, 64, 224],
+        watchtower: [-26, 67, 195],
+        port: [10, 64, 246],
+    };
+    const def = defaults[lmKind] || defaults.windmill;
+    const x0 = Number.isFinite(Number(cx)) ? Math.floor(Number(cx)) : def[0];
+    const y0 = Number.isFinite(Number(cy)) ? Math.floor(Number(cy)) : def[1];
+    const z0 = Number.isFinite(Number(cz)) ? Math.floor(Number(cz)) : def[2];
+
+    if (_isMainHouseProtected(x0, z0)) {
+        log(bot, 'BuildLandmark RECUSADO dentro da Casa Grande! Use windmill(24,64,224), watchtower(-26,67,195) ou port(10,64,246).');
+        return false;
+    }
+
+    await _ensurePlanksFromLogs(bot, 10);
+    if (!timeUp()) {
+        await Promise.race([
+            _autoCraftHouseKit(bot, { wantStairs: true, wantFurnace: false, wantFence: true, wantStoneBricks: true }),
+            new Promise((r) => setTimeout(r, 9000)),
+        ]);
+    }
+
+    const stone = _pickInventoryBlock(bot, ['stone_bricks', 'cobblestone', 'polished_andesite', 'andesite']);
+    const logMat = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'birch_log', '*_log']);
+    const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', '*_planks']);
+    const fence = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'birch_fence', 'cobblestone_wall', '*_fence']);
+    const wallCap = _pickInventoryBlock(bot, ['cobblestone_wall', 'stone_brick_wall']) || fence || stone;
+    const stair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'cobblestone_stairs', '*_stairs']);
+    const slab = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'cobblestone_slab', '*_slab']) || plank;
+    const sailMat = _pickInventoryBlock(bot, ['white_wool', 'light_gray_wool', 'oak_fence', 'birch_fence', 'birch_planks']) || fence || plank;
+    const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
+    const decor = _pickInventoryBlock(bot, ['barrel', 'hay_block', 'chest']);
+    const signItem = _pickInventoryBlock(bot, ['*_sign']);
+
+    if (!stone && !plank && !logMat) {
+        log(bot, `BuildLandmark(${lmKind}): sem materiais — rode !prepareBuildMaterials("${lmKind}") primeiro!`);
+        return false;
+    }
+
+    const navSafeLm = async (tx, ty, tz, rad = 3, ms = 11000) => {
+        let to = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, tx, ty, tz, rad),
+                new Promise((r) => setTimeout(() => { to = true; r(); }, ms)),
+            ]);
+        } catch {}
+        if (to) {
+            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+        }
+    };
+
+    const approachZ = lmKind === 'port' ? z0 - 2 : z0 - 4;
+    await navSafeLm(x0, y0, approachZ, 3, 12000);
+    if (Math.hypot(bot.entity.position.x - x0, bot.entity.position.z - z0) > 20) {
+        log(bot, `BuildLandmark(${lmKind}): ainda longe (${Math.round(Math.hypot(bot.entity.position.x - x0, bot.entity.position.z - z0))}m) — aproxime-se com !goToCoordinates(${x0}, ${y0}, ${approachZ}, 2)!`);
+        return false;
+    }
+
+    let placed = 0;
+    const MAX_OPS = 22;
+    const scafBlocks = [];
+    const wantLanternUp = light === 'lantern';
+    const lightAcc = (n) => wantLanternUp ? n === 'lantern' : (n === 'lantern' || n === 'torch');
+    const lightRep = wantLanternUp ? ((n) => n === 'torch' || n === 'wall_torch') : null;
+
+    const climbSafeInside = async (targetStandY, sx = x0, sz = z0) => {
+        const curY = Math.floor(bot.entity.position.y);
+        if (curY >= targetStandY || timeUp()) return curY;
+        await navSafeLm(sx, curY, sz, 1.2, 5000);
+        const yBefore = Math.floor(bot.entity.position.y);
+        const colX = Math.floor(bot.entity.position.x);
+        const colZ = Math.floor(bot.entity.position.z);
+        const need = Math.min(5, targetStandY - yBefore);
+        if (need > 0 && !timeUp()) {
+            try {
+                await Promise.race([
+                    adaptivePillarUp(bot, need),
+                    new Promise((r) => setTimeout(r, 7500)),
+                ]);
+            } catch {}
+            const yAfter = Math.floor(bot.entity.position.y);
+            for (let py = yBefore; py < yAfter; py++) {
+                scafBlocks.push(new Vec3(colX, py, colZ));
+            }
+            return yAfter;
+        }
+        return yBefore;
+    };
+
+    let phaseTag = 'F1(Terreno)';
+    try {
+        if (lmKind === 'port') {
+            // PORTINHO & PÍER DO RIO SUL (Craft Games 59): Cais em z=z0-1..z0+1 + Píer de 3 blocos entrando no rio z=z0+2..z0+7!
+            phaseTag = 'F1-F2(Cais e Pilares no Rio)';
+            for (let dz = -1; dz <= 7 && placed < MAX_OPS && !timeUp(); dz++) {
+                const isPier = dz >= 2;
+                const halfW = isPier ? 1 : 2;
+                for (let dx = -halfW; dx <= halfW && placed < MAX_OPS && !timeUp(); dx++) {
+                    const bx = x0 + dx;
+                    const bz = z0 + dz;
+                    // Pilares de tora descendo até o leito do rio nos cantos do píer!
+                    if (isPier && (dz === 3 || dz === 7) && Math.abs(dx) === 1 && logMat) {
+                        for (let py = y0 - 1; py >= y0 - 4 && placed < MAX_OPS && !timeUp(); py--) {
+                            const sub = bot.blockAt(new Vec3(bx, py, bz));
+                            if (sub && sub.boundingBox === 'block') break;
+                            if (await _safePlaceAt(bot, logMat, bx, py, bz, y0, 'side')) placed++;
+                        }
+                    }
+                    const deckMat = isPier ? (plank || slab || stone) : (stone || plank);
+                    const curDeck = bot.blockAt(new Vec3(bx, y0 - 1, bz));
+                    if (deckMat && (!curDeck || curDeck.boundingBox !== 'block' || (isPier && curDeck.name !== deckMat))) {
+                        if (curDeck && curDeck.boundingBox === 'block') {
+                            if (await _replaceGroundAt(bot, deckMat, bx, y0 - 1, bz, false)) placed++;
+                        } else if (await _safePlaceAt(bot, deckMat, bx, y0 - 1, bz, y0, 'side')) {
+                            placed++;
+                        }
+                    }
+                }
+            }
+            // F3-F5: Postes portuários com lanternas, guarda-corpo lateral, barris/baú de carga e placa!
+            if (placed < MAX_OPS && !timeUp()) {
+                phaseTag = 'F3-F5(Postes, Lanternas e Carga)';
+                for (const [px, pz] of [[-2, -1], [2, -1], [-1, 3], [1, 3], [-1, 7], [1, 7]]) {
+                    if (placed >= MAX_OPS || timeUp()) break;
+                    if (logMat || fence) {
+                        const pm = (pz === 7 || pz === -1) ? (logMat || fence) : (fence || logMat);
+                        if (await _architectPlaceAt(bot, pm, x0 + px, y0, z0 + pz, y0, 'bottom', {
+                            acceptPred: (n) => Boolean(n && (n.endsWith('_log') || n.endsWith('_fence'))),
+                        })) placed++;
+                        if (placed < MAX_OPS && !timeUp() && await _architectPlaceAt(bot, fence || pm, x0 + px, y0 + 1, z0 + pz, y0, 'bottom', {
+                            acceptPred: (n) => Boolean(n && (n.endsWith('_fence') || n.endsWith('_log'))),
+                        })) placed++;
+                        if (light && (pz === -1 || pz === 7) && placed < MAX_OPS && !timeUp()) {
+                            if (await _architectPlaceAt(bot, light, x0 + px, y0 + 2, z0 + pz, y0, 'bottom', {
+                                acceptPred: lightAcc, replacePred: lightRep,
+                            })) placed++;
+                        }
+                    }
+                }
+                if (decor && placed < MAX_OPS && !timeUp()) {
+                    for (const [bx, bz] of [[-2, 0], [-2, 1], [2, 0]]) {
+                        if (placed >= MAX_OPS || timeUp()) break;
+                        const curD = _pickInventoryBlock(bot, ['barrel', 'chest', 'hay_block']);
+                        if (curD && await _architectPlaceAt(bot, curD, x0 + bx, y0, z0 + bz, y0, 'bottom', {
+                            acceptPred: (n) => n === 'barrel' || n === 'chest' || n === 'hay_block',
+                        })) placed++;
+                    }
+                }
+                if (signItem && placed < MAX_OPS && !timeUp()) {
+                    if (await _architectPlaceAt(bot, signItem, x0 + 2, y0 + 1, z0 - 2, y0, 'side', {
+                        acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+                    })) placed++;
+                }
+            }
+        } else if (lmKind === 'windmill') {
+            // MOINHO AGRÍCOLA & CELEIRO (Escola DaviGamer): base 5x5 pedra -> enxaimel Y=65..70 -> 4 pás em cruz na face Norte (z=z0-3)!
+            phaseTag = 'F1-F2(Alicerce 5x5 e Pilares)';
+            for (let dx = -2; dx <= 2 && placed < MAX_OPS && !timeUp(); dx++) {
+                for (let dz = -2; dz <= 2 && placed < MAX_OPS && !timeUp(); dz++) {
+                    const g = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+                    if (stone && (!g || g.boundingBox !== 'block')) {
+                        if (await _safePlaceAt(bot, stone, x0 + dx, y0 - 1, z0 + dz, y0, 'side')) placed++;
+                    }
+                }
+            }
+            for (let dy = 0; dy <= 5 && placed < MAX_OPS && !timeUp(); dy++) {
+                if (dy >= 3) {
+                    phaseTag = 'F3-F4(Corpo Enxaimel e Topo)';
+                    await climbSafeInside(y0 + dy - 2, x0, z0);
+                }
+                const standY = Math.max(y0, Math.floor(bot.entity.position.y));
+                for (let dx = -2; dx <= 2 && placed < MAX_OPS && !timeUp(); dx++) {
+                    for (let dz = -2; dz <= 2 && placed < MAX_OPS && !timeUp(); dz++) {
+                        const isEdge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+                        if (!isEdge) continue;
+                        if (dz === -2 && dx === 0 && dy <= 1) continue; // entrada frontal
+                        const isCorner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+                        const mat = isCorner ? (logMat || stone) : (dy <= 1 ? (stone || plank) : (plank || stone));
+                        if (mat && await _architectPlaceAt(bot, mat, x0 + dx, y0 + dy, z0 + dz, standY, 'bottom', {
+                            acceptPred: (n) => Boolean(n && (n.endsWith('_log') || n.endsWith('_planks') || n === 'stone_bricks' || n === 'cobblestone')),
+                        })) placed++;
+                    }
+                }
+            }
+            // F4: Eixo & 4 Pás do Moinho na fachada Norte (z = z0 - 3, centro em y = y0 + 5)!
+            if (placed < MAX_OPS && !timeUp() && (logMat || sailMat)) {
+                phaseTag = 'F4-F5(4 Pás do Moinho e Detalhes)';
+                await climbSafeInside(y0 + 3, x0, z0 - 3);
+                const standSailY = Math.max(y0, Math.floor(bot.entity.position.y));
+                if (logMat && await _architectPlaceAt(bot, logMat, x0, y0 + 5, z0 - 3, standSailY, 'side', {
+                    acceptPred: (n) => Boolean(n && n.endsWith('_log')),
+                })) placed++;
+                const sailOffsets = [
+                    [0, 1], [0, 2], [0, 3], [1, 2], [1, 3],     // pá superior
+                    [0, -1], [0, -2], [0, -3], [-1, -2], [-1, -3], // pá inferior
+                    [1, 0], [2, 0], [3, 0], [2, -1], [3, -1],   // pá leste
+                    [-1, 0], [-2, 0], [-3, 0], [-2, 1], [-3, 1], // pá oeste
+                ];
+                for (const [sdx, sdy] of sailOffsets) {
+                    if (placed >= MAX_OPS || timeUp()) break;
+                    const isArm = sdx === 0 || sdy === 0;
+                    const sm = isArm ? (fence || plank) : (sailMat || plank);
+                    if (sm && await _architectPlaceAt(bot, sm, x0 + sdx, y0 + 5 + sdy, z0 - 3, standSailY, 'side', {
+                        acceptPred: (n) => Boolean(n && (n.endsWith('_wool') || n.endsWith('_fence') || n.endsWith('_planks'))),
+                    })) placed++;
+                }
+            }
+            // F5: Lanternas de fachada e barris/feno na base!
+            if (placed < MAX_OPS && !timeUp()) {
+                if (light) {
+                    for (const lx of [-1, 1]) {
+                        if (placed < MAX_OPS && !timeUp() && await _architectPlaceAt(bot, light, x0 + lx, y0 + 2, z0 - 3, y0, 'side', {
+                            acceptPred: lightAcc, replacePred: lightRep,
+                        })) placed++;
+                    }
+                }
+                if (decor) {
+                    for (const [bx, bz] of [[-3, -1], [3, -1]]) {
+                        if (placed < MAX_OPS && !timeUp() && await _architectPlaceAt(bot, decor, x0 + bx, y0, z0 + bz, y0, 'bottom', {
+                            acceptPred: (n) => n === 'barrel' || n === 'hay_block' || n === 'chest',
+                        })) placed++;
+                    }
+                }
+            }
+        } else {
+            // TORRE DE VIGIA MEDIEVAL (watchtower em -22, 68, 196): adapta fundação à colina + torre 5x5 + mirante 7x7 com ameias e 4 lanternas!
+            phaseTag = 'F1-F2(Terraforming Fundação na Colina)';
+            for (let dx = -2; dx <= 2 && placed < MAX_OPS && !timeUp(); dx++) {
+                for (let dz = -2; dz <= 2 && placed < MAX_OPS && !timeUp(); dz++) {
+                    for (let py = y0 - 1; py >= y0 - 4 && placed < MAX_OPS && !timeUp(); py--) {
+                        const sub = bot.blockAt(new Vec3(x0 + dx, py, z0 + dz));
+                        if (sub && sub.boundingBox === 'block') break;
+                        if (stone && await _safePlaceAt(bot, stone, x0 + dx, py, z0 + dz, y0, 'side')) placed++;
+                    }
+                }
+            }
+            for (let dy = 0; dy <= 6 && placed < MAX_OPS && !timeUp(); dy++) {
+                if (dy >= 3) {
+                    phaseTag = 'F3-F4(Torre Enxaimel e Mirante)';
+                    await climbSafeInside(y0 + dy - 2, x0, z0);
+                }
+                const standY = Math.max(y0, Math.floor(bot.entity.position.y));
+                for (let dx = -2; dx <= 2 && placed < MAX_OPS && !timeUp(); dx++) {
+                    for (let dz = -2; dz <= 2 && placed < MAX_OPS && !timeUp(); dz++) {
+                        const isEdge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+                        if (!isEdge) continue;
+                        if (dz === 2 && dx === 0 && dy <= 1) continue; // entrada voltada ao Sul (vila)
+                        if (dy === 4 && (dx === 0 || dz === 0)) continue; // fendas de arqueiro
+                        const isCorner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+                        const mat = isCorner ? (logMat || stone) : (dy <= 2 ? (stone || plank) : (plank || stone));
+                        if (mat && await _architectPlaceAt(bot, mat, x0 + dx, y0 + dy, z0 + dz, standY, 'bottom', {
+                            acceptPred: (n) => Boolean(n && (n.endsWith('_log') || n.endsWith('_planks') || n === 'stone_bricks' || n === 'cobblestone')),
+                        })) placed++;
+                    }
+                }
+            }
+            // F4-F5: Plataforma saliente 7x7 em dy=7 + ameias + 4 lanternas de farol!
+            if (placed < MAX_OPS && !timeUp()) {
+                phaseTag = 'F4-F5(Ameias e Farol da Torre)';
+                await climbSafeInside(y0 + 5, x0, z0);
+                const standTopY = Math.max(y0, Math.floor(bot.entity.position.y));
+                for (let dx = -3; dx <= 3 && placed < MAX_OPS && !timeUp(); dx++) {
+                    for (let dz = -3; dz <= 3 && placed < MAX_OPS && !timeUp(); dz++) {
+                        const isRim = Math.abs(dx) === 3 || Math.abs(dz) === 3;
+                        if (plank && await _architectPlaceAt(bot, plank, x0 + dx, y0 + 7, z0 + dz, standTopY, 'side', {
+                            acceptPred: (n) => Boolean(n && (n.endsWith('_planks') || n === 'stone_bricks' || n === 'cobblestone')),
+                        })) placed++;
+                        if (isRim && ((Math.abs(dx) + Math.abs(dz)) % 2 === 0) && wallCap && placed < MAX_OPS && !timeUp()) {
+                            if (await _architectPlaceAt(bot, wallCap, x0 + dx, y0 + 8, z0 + dz, standTopY, 'bottom', {
+                                acceptPred: (n) => Boolean(n && (n.endsWith('_wall') || n.endsWith('_fence') || n === 'stone_bricks')),
+                            })) placed++;
+                        }
+                    }
+                }
+                if (light) {
+                    for (const [lx, lz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+                        if (placed < MAX_OPS && !timeUp() && await _architectPlaceAt(bot, light, x0 + lx, y0 + 9, z0 + lz, standTopY, 'bottom', {
+                            acceptPred: lightAcc, replacePred: lightRep,
+                        })) placed++;
+                    }
+                }
+            }
+        }
+    } finally {
+        if (scafBlocks.length > 0) {
+            await navSafeLm(x0, y0, approachZ, 3, 5000);
+            for (const sp of scafBlocks.reverse()) {
+                const sb = bot.blockAt(sp);
+                if (sb && sb.name !== 'air' && sb.name !== 'cave_air') {
+                    try {
+                        if (bot.entity.position.distanceTo(sp) <= 5.0) {
+                            await bot.tool.equipForBlock(sb);
+                            await bot.dig(sb, true);
+                        }
+                    } catch {}
+                }
+            }
+        }
+    }
+
+    log(bot, `BuildLandmark(${lmKind} v11.0 DaviGamer | ${phaseTag}) em (${x0},${y0},${z0}): ${placed} blocos estruturais/decorativos instalados! Repita até concluir F1->F5.`);
+    return placed > 0;
 }

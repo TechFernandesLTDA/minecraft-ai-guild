@@ -1842,7 +1842,7 @@ export class AdaptiveNavigator {
             'action:buildVillageHouse', 'action:buildPavedRoad', 'action:buildCivicSpace',
             'action:cleanRoofAndHoles', 'action:healTerrainAndCanopies', 'action:healSitioPerimeter',
             'action:buildOrganizedMine', 'action:buildRavineSpiralStaircase', 'action:prepareBuildMaterials',
-            'action:clearVillageDebris', 'action:tendTreeFarm', 'action:gatherWoolAndSand', 'action:buildFootbridge',
+            'action:clearVillageDebris', 'action:tendTreeFarm', 'action:gatherWoolAndSand', 'action:buildFootbridge', 'action:buildLandmark',
         ]);
         const curLabel = agent.actions?.currentActionLabel || '';
         const activelyMoving = Boolean(bot.pathfinder?.isMoving?.() || bot.controlState?.forward);

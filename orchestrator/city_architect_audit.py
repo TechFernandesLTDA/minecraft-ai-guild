@@ -251,6 +251,9 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
         (37, 47, 233, 239),   # Mercado
         (-36, -28, 200, 212), # Mina
         (1, 14, 179, 193),    # Ravina Norte
+        (20, 28, 220, 228),   # Moinho Craft Games
+        (-30, -22, 191, 199), # Torre Vigia Craft Games
+        (5, 15, 242, 255),    # Portinho Rio Sul Craft Games
     )
     debris_mats = {"acacia_planks", "cobblestone", "oak_planks", "birch_planks", "spruce_planks", "stone_bricks"}
     unauthorized_debris = 0
@@ -776,6 +779,38 @@ def audit_tree_farms(reader: WorldBlockReader) -> dict[str, dict[str, int]]:
     return out
 
 
+def audit_landmarks(reader: WorldBlockReader) -> dict[str, dict[str, Any]]:
+    """V11.0 Escola DaviGamer / Craft Games: mede blocos estruturais/decorativos 3D dos 3 Marcos Temáticos."""
+    specs = {
+        "windmill": ("Moinho Agrícola (24,64,224)", 20, 28, 220, 228, 63, 74, 85),
+        "watchtower": ("Torre de Vigia (-26,67,195)", -30, -22, 191, 199, 64, 79, 110),
+        "port": ("Portinho Rio Sul (10,64,246)", 6, 14, 244, 254, 60, 68, 55),
+    }
+    built_mats = (
+        "_planks", "_log", "_fence", "_wall", "_stairs", "_slab", "_wool", "_sign",
+        "stone_bricks", "cobblestone", "lantern", "torch", "barrel", "chest", "hay_block",
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for key, (label, x1, x2, z1, z2, y1, y2, target_cnt) in specs.items():
+        blocks = 0
+        lights = 0
+        max_y = y1
+        for x in range(x1, x2 + 1):
+            for z in range(z1, z2 + 1):
+                for y in range(y1, y2 + 1):
+                    b = reader.get_block(x, y, z)
+                    if any(b == m or b.endswith(m) for m in built_mats):
+                        blocks += 1
+                        if y > max_y:
+                            max_y = y
+                        if "lantern" in b or "torch" in b:
+                            lights += 1
+        pct = min(100, round((blocks / max(1, target_cnt)) * 100))
+        phase = "F1(Planejado)" if pct < 15 else ("F2(Alicerce)" if pct < 40 else ("F3(Corpo)" if pct < 70 else ("F4(Estrutura Alta)" if pct < 95 else "F5(Concluído)")))
+        out[key] = {"name": label, "blocks": blocks, "lights": lights, "max_y": max_y, "pct": pct, "phase": phase}
+    return out
+
+
 def compute_gdmc_scores(
     defects: dict[str, Any],
     buildings: list[dict[str, Any]],
@@ -845,6 +880,7 @@ def run_full_audit() -> dict[str, Any]:
 
     avg_score = round(sum(b["score"] for b in buildings) / max(1, len(buildings)), 2)
     tree_farms = audit_tree_farms(r)
+    landmarks = audit_landmarks(r)
     chronicle_exists = (ROOT / "mindcraft" / "bots" / "city_chronicle.md").exists()
     gdmc_scores = compute_gdmc_scores(defects, buildings, roads, chronicle_exists=chronicle_exists)
     report = {
@@ -853,6 +889,7 @@ def run_full_audit() -> dict[str, Any]:
         "avg_city_score": avg_score,
         "gdmc_scores": gdmc_scores,
         "tree_farms": tree_farms,
+        "landmarks": landmarks,
         "buildings": buildings,
         "roads": roads,
     }
@@ -889,6 +926,11 @@ def main() -> int:
         print("\n--- BOSQUES SUSTENTÁVEIS (SILVICULTURA DA VILA) ---")
         for lbl, st in tf.items():
             print(f"  {lbl:20s} | Mudas={st['saplings']:2d} | Toras(árvores)={st['logs']:3d} | Luzes={st['lights']:2d}")
+    lm = rep.get("landmarks", {})
+    if lm:
+        print("\n--- MARCOS CRAFT GAMES (ESCOLA DAVIGAMER v11.0) ---")
+        for _k, st in lm.items():
+            print(f"  {st['name']:34s} | Progresso={st['pct']:3d}% ({st['blocks']} blocos, luzes={st['lights']}) | {st['phase']}")
     return 0
 
 
