@@ -2473,7 +2473,42 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         const doorCheckInterval = startDoorInterval(bot);
         let reached = false;
         try {
-            reached = await nav.navigateWaypoints(bot, x, y, z, min_distance);
+            // V8.2 Chunked Waypoint Stepping: divide travessias longas (>32m na superfície) em etapas de ~26m,
+            // contornando a Fonte da Praça Central (37..47, z=212..220) e eliminando "Unable to reach, 67 blocks away"!
+            const startP = bot.entity?.position;
+            const totalHoriz = startP ? Math.hypot(x - startP.x, z - startP.z) : 0;
+            if (startP && totalHoriz > 32 && startP.y >= 56 && y >= 56 && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3') {
+                const maxLegs = Math.min(4, Math.ceil(totalHoriz / 26));
+                for (let leg = 1; leg < maxLegs; leg++) {
+                    if (bot.interrupt_code || bot._isStaleAction?.()) break;
+                    const cp = bot.entity.position;
+                    const rem = Math.hypot(x - cp.x, z - cp.z);
+                    if (rem <= 28) break;
+                    const frac = Math.min(0.85, 26 / rem);
+                    let wx = Math.round(cp.x + (x - cp.x) * frac);
+                    let wz = Math.round(cp.z + (z - cp.z) * frac);
+                    // Contorna a Fonte/Bancos da Praça Central (37..47, z=212..220) pela pista livre z=210
+                    if (wx >= 37 && wx <= 47 && wz >= 212 && wz <= 220) {
+                        wz = 210;
+                    }
+                    // Contorna a Casa Grande (-14..4, z=216..230) pelo corredor norte z=213
+                    if (wx >= -14 && wx <= 4 && wz >= 216 && wz <= 230) {
+                        wz = 213;
+                    }
+                    const beforeDist = Math.hypot(x - cp.x, z - cp.z);
+                    try {
+                        await Promise.race([
+                            nav.navigateWaypoints(bot, wx, Math.round(y), wz, 4),
+                            new Promise((r) => setTimeout(r, 9000)),
+                        ]);
+                    } catch {}
+                    const afterDist = Math.hypot(x - bot.entity.position.x, z - bot.entity.position.z);
+                    if (beforeDist - afterDist < 4) break;
+                }
+            }
+            if (!bot.interrupt_code && !bot._isStaleAction?.()) {
+                reached = await nav.navigateWaypoints(bot, x, y, z, min_distance);
+            }
         } finally {
             clearInterval(doorCheckInterval);
         }
@@ -9810,8 +9845,8 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             if (nearSand && !_isMainHouseProtected(nearSand.position.x, nearSand.position.z) && !timeUp()) {
                 try {
                     await Promise.race([
-                        collectBlock(bot, 'sand', 8),
-                        new Promise((r) => setTimeout(r, 9000)),
+                        collectBlock(bot, 'sand', 12),
+                        new Promise((r) => setTimeout(r, 10000)),
                     ]);
                     if (countMatching((n) => n === 'sand') >= 4) pulled.push('praia_sul(sand)');
                 } catch {}
@@ -9976,9 +10011,14 @@ export async function tendTreeFarm(bot, side = 'auto') {
     const NOBLE_SAPLINGS = ['oak_sapling', 'birch_sapling', 'spruce_sapling', 'cherry_sapling'];
     const ALL_SAPLINGS = [...NOBLE_SAPLINGS, 'acacia_sapling', 'jungle_sapling', 'dark_oak_sapling'];
 
-    // 1. Se tiver poucas mudas na mochila (< 4), passa nos Baús Duplos da Pérgola (-3,64,207) para pegar mudas, ossos e tochas!
+    // 1. Se tiver poucas mudas na mochila (< 4), passa nos Baús Duplos da Pérgola (-3,64,207) com timeout curto!
     if (countMatching((n) => ALL_SAPLINGS.includes(n)) < 4 && !timeUp()) {
-        try { await goToPosition(bot, -3, 64, 207, 3); } catch {}
+        try {
+            await Promise.race([
+                goToPosition(bot, -3, 64, 207, 3),
+                new Promise((r) => setTimeout(r, 9000)),
+            ]);
+        } catch {}
         const dec = getDecisionEngine(bot);
         const chests = _findNearbyChests(bot, 16, 4);
         for (const chest of chests) {
@@ -10009,14 +10049,15 @@ export async function tendTreeFarm(bot, side = 'auto') {
         try { await craftRecipe(bot, 'bone_meal', Math.min(4, countMatching((n) => n === 'bone'))); } catch {}
     }
 
-    // 2. V7.1 Rota em 2 etapas pela Avenida pavimentada (elimina "Unable to reach -78,64,214, 75 blocks away"!)
+    // 2. V8.2 Rota em 2 etapas pela pista livre (contornando a Fonte da Praça Central em z=211!)
     const startDist = bot.entity?.position ? bot.entity.position.distanceTo(centerPos) : 0;
     if (startDist > 40 && !timeUp()) {
-        const midX = pickSide === 'east' ? 40 : -40;
+        const midX = pickSide === 'east' ? 52 : -40;
+        const midZ = pickSide === 'east' ? 211 : 215;
         try {
             await Promise.race([
-                goToPosition(bot, midX, 64, 216, 4),
-                new Promise((r) => setTimeout(r, 11000)),
+                goToPosition(bot, midX, 64, midZ, 4),
+                new Promise((r) => setTimeout(r, 10000)),
             ]);
         } catch {}
     }
