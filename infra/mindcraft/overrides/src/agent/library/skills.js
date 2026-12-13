@@ -9586,8 +9586,8 @@ export async function healTerrainAndCanopies(bot) {
     }
 
     if (fixed === 0) {
-        log(bot, 'HealSitioPerimeter v4.0: setor imediato limpo! Caminhe até os setores mais esburacados ao redor do Sítio Grande (ex: (8,64,240), (0,64,240), (-24,64,208) ou (24,64,200)) e rode !healSitioPerimeter() novamente!');
-        return true;
+        // V9.0: Se o setor imediato não tinha buracos, redireciona automaticamente para demolir ruínas, pedras soltas e lixo no telhado!
+        return await clearVillageDebris(bot, 'auto');
     }
     log(bot, `HealSitioPerimeter v4.0 COMPLETE (${Math.round((Date.now() - tStart) / 1000)}s): ${fixed} buracos/blocos de acácia/folhas curados no entorno do Sítio Grande!`);
     return true;
@@ -10349,4 +10349,240 @@ export async function tendTreeFarm(bot, side = 'auto') {
         `Bosque ativo: ${activeSaplings} mudas + ${grownTrees} troncos!${nextAdvice}`
     );
     return harvestedLogs > 0 || plantedSaplings > 0 || bonemealed > 0;
+}
+
+/**
+ * V9.0 OPERAÇÃO LIMPEZA TOTAL 100% SURVIVAL (`!clearVillageDebris(sector)`):
+ * Demole e recicla ruínas antigas fora dos lotes oficiais, blocos de cobblestone/acácia flutuando no ar,
+ * muretas quebradas soltas e o lixo em cima do telhado da Casa Grande (`sitio_roof`, Y=69..76),
+ * respeitando 100% todas as 5 casas oficiais, Praça, Biblioteca, Mercado, Horta, Pérgola, Mina e Ravina!
+ */
+export async function clearVillageDebris(bot, sector = 'auto') {
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 32000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+
+    const OFFICIAL_ZONES = [
+        { name: 'Casa Grande', x1: -15, x2: 5, z1: 215, z2: 231, maxProtectedY: 68 },
+        { name: 'Pergola', x1: -10, x2: 4, z1: 203, z2: 213, maxProtectedY: 75 },
+        { name: 'Horta', x1: 12, x2: 20, z1: 216, z2: 224, maxProtectedY: 75 },
+        { name: 'Praca', x1: 36, x2: 48, z1: 210, z2: 222, maxProtectedY: 75 },
+        { name: 'Casa Antigravity', x1: -46, x2: -36, z1: 222, z2: 232, maxProtectedY: 75 },
+        { name: 'Casa Atlas', x1: -60, x2: -50, z1: 208, z2: 218, maxProtectedY: 75 },
+        { name: 'Casa Orion', x1: -60, x2: -50, z1: 232, z2: 242, maxProtectedY: 75 },
+        { name: 'Casa Flora', x1: 56, x2: 66, z1: 208, z2: 218, maxProtectedY: 75 },
+        { name: 'Casa Iris', x1: 56, x2: 66, z1: 226, z2: 236, maxProtectedY: 75 },
+        { name: 'Biblioteca', x1: 38, x2: 46, z1: 192, z2: 200, maxProtectedY: 75 },
+        { name: 'Mercado', x1: 37, x2: 47, z1: 233, z2: 239, maxProtectedY: 75 },
+        { name: 'Mina', x1: -36, x2: -28, z1: 200, z2: 212, maxProtectedY: 75 },
+        { name: 'Ravina', x1: 1, x2: 14, z1: 179, z2: 193, maxProtectedY: 75 },
+    ];
+    const isProtected = (x, y, z) => OFFICIAL_ZONES.some(
+        (zObj) => x >= zObj.x1 && x <= zObj.x2 && z >= zObj.z1 && z <= zObj.z2 && y <= zObj.maxProtectedY
+    );
+
+    const SECTORS = {
+        plaza_north: { label: 'Ruína Norte da Praça (30..52, z=200..209)', x1: 30, x2: 52, z1: 200, z2: 209, y1: 64, y2: 71, anchor: [40, 64, 205], roof: false },
+        plaza_south: { label: 'Ruína Sul da Praça (30..52, z=223..232)', x1: 30, x2: 52, z1: 223, z2: 232, y1: 64, y2: 71, anchor: [40, 64, 227], roof: false },
+        east_houses: { label: 'Entulhos Casas Leste (49..55, z=202..238)', x1: 49, x2: 55, z1: 202, z2: 238, y1: 64, y2: 71, anchor: [52, 64, 218], roof: false },
+        west_alley: { label: 'Pedras Soltas Alameda Oeste (-62..-48, z=219..231)', x1: -62, x2: -48, z1: 219, z2: 231, y1: 64, y2: 71, anchor: [-55, 64, 225], roof: false },
+        south_sitio: { label: 'Acácia Abandonada Sul (-14..4, z=237..249)', x1: -14, x2: 4, z1: 237, z2: 249, y1: 64, y2: 71, anchor: [-5, 64, 242], roof: false },
+        sitio_roof: { label: 'Lixo no Telhado da Casa Grande (-14..-1, y=69..76)', x1: -14, x2: -1, z1: 214, z2: 228, y1: 69, y2: 76, anchor: [-16, 64, 220], roof: true },
+    };
+
+    const DEBRIS_MATS = new Set([
+        'acacia_planks', 'cobblestone', 'oak_planks', 'birch_planks', 'spruce_planks',
+        'stone_bricks', 'cobblestone_wall', 'acacia_stairs', 'acacia_slab', 'acacia_fence',
+        'crafting_table', 'furnace',
+    ]);
+    const ROOF_JUNK_MATS = new Set(['dirt', 'coarse_dirt', 'cobblestone', 'acacia_planks']);
+
+    const reqKey = String(sector || 'auto').toLowerCase().trim();
+    let chosenKey = SECTORS[reqKey] ? reqKey : null;
+    if (!chosenKey) {
+        const order = ['plaza_north', 'plaza_south', 'east_houses', 'west_alley', 'south_sitio', 'sitio_roof'];
+        const pos = bot.entity?.position;
+        order.sort((a, b) => {
+            const sa = SECTORS[a];
+            const sb = SECTORS[b];
+            const da = pos ? Math.hypot(pos.x - sa.anchor[0], pos.z - sa.anchor[2]) : 0;
+            const db = pos ? Math.hypot(pos.x - sb.anchor[0], pos.z - sb.anchor[2]) : 0;
+            return da - db;
+        });
+        chosenKey = order[0];
+        for (const k of order) {
+            const s = SECTORS[k];
+            let hasAny = false;
+            for (let x = s.x1; x <= s.x2 && !hasAny; x += 2) {
+                for (let z = s.z1; z <= s.z2 && !hasAny; z += 2) {
+                    for (let y = s.y1; y <= s.y2; y++) {
+                        if (!s.roof && isProtected(x, y, z)) continue;
+                        const b = bot.blockAt(new Vec3(x, y, z));
+                        if (!b) continue;
+                        if (s.roof ? ROOF_JUNK_MATS.has(b.name) : DEBRIS_MATS.has(b.name)) {
+                            hasAny = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (hasAny) {
+                chosenKey = k;
+                break;
+            }
+        }
+    }
+
+    const sec = SECTORS[chosenKey];
+    const navSafe = async (tx, ty, tz, rad = 3, ms = 11000) => {
+        let timedOut = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, tx, ty, tz, rad),
+                new Promise((r) => setTimeout(() => { timedOut = true; r(); }, ms)),
+            ]);
+        } catch {}
+        if (timedOut) {
+            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+        }
+    };
+
+    await navSafe(sec.anchor[0], sec.anchor[1], sec.anchor[2], 3, 12000);
+    const distAnchor = bot.entity?.position ? Math.hypot(bot.entity.position.x - sec.anchor[0], bot.entity.position.z - sec.anchor[2]) : 999;
+    if (distAnchor > 22) {
+        log(bot, `ClearVillageDebris(${sec.label}): ainda longe (${Math.round(distAnchor)}m) — aproxime-se com !goToCoordinates(${sec.anchor[0]}, ${sec.anchor[1]}, ${sec.anchor[2]}, 3)!`);
+        return false;
+    }
+
+    let cleared = 0;
+    let holesFilled = 0;
+    const MAX_CLEAR = 24;
+    const scafBlocks = [];
+
+    try {
+        if (sec.roof) {
+            const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
+            if (scafMat && !timeUp()) {
+                for (let sy = 64; sy <= 69 && !timeUp(); sy++) {
+                    const stepX = -16 + Math.min(2, Math.floor((sy - 64) / 2));
+                    const curS = bot.blockAt(new Vec3(stepX, sy, 220));
+                    if (curS && (curS.name === 'air' || curS.name === 'cave_air')) {
+                        if (await _safePlaceAt(bot, scafMat, stepX, sy, 220, sy, 'bottom')) {
+                            scafBlocks.push(new Vec3(stepX, sy, 220));
+                        }
+                    }
+                }
+                await navSafe(-14, 70, 220, 2, 8000);
+            }
+            for (let y = sec.y2; y >= sec.y1 && cleared < MAX_CLEAR && !timeUp(); y--) {
+                for (let x = sec.x1; x <= sec.x2 && cleared < MAX_CLEAR && !timeUp(); x++) {
+                    for (let z = sec.z1; z <= sec.z2 && cleared < MAX_CLEAR && !timeUp(); z++) {
+                        const b = bot.blockAt(new Vec3(x, y, z));
+                        if (!b || !ROOF_JUNK_MATS.has(b.name)) continue;
+                        if (bot.entity.position.distanceTo(b.position) > 4.4) {
+                            await navSafe(x, Math.min(72, y), z, 2.5, 5000);
+                        }
+                        if (bot.entity.position.distanceTo(b.position) <= 5.0) {
+                            try {
+                                await bot.tool.equipForBlock(b);
+                                await bot.dig(b, true);
+                                cleared++;
+                            } catch {}
+                        }
+                    }
+                }
+            }
+        } else {
+            const targets = [];
+            for (let y = sec.y2; y >= sec.y1; y--) {
+                for (let x = sec.x1; x <= sec.x2; x++) {
+                    for (let z = sec.z1; z <= sec.z2; z++) {
+                        if (isProtected(x, y, z)) continue;
+                        const b = bot.blockAt(new Vec3(x, y, z));
+                        if (!b || b.name === 'air' || b.name === 'cave_air') continue;
+                        const isDirtPillar = (y >= 65 && (b.name === 'dirt' || b.name === 'coarse_dirt'));
+                        const isOrphanLog = (b.name.endsWith('_log') && !bot.blockAt(new Vec3(x, y + 2, z))?.name?.endsWith('_leaves'));
+                        if (DEBRIS_MATS.has(b.name) || isDirtPillar || isOrphanLog) {
+                            targets.push({ pos: b.position.clone(), y });
+                        }
+                    }
+                }
+            }
+            const botP = bot.entity.position;
+            targets.sort((a, b) => (a.pos.distanceTo(botP) + (a.y >= 68 ? 4 : 0)) - (b.pos.distanceTo(botP) + (b.y >= 68 ? 4 : 0)));
+
+            for (const t of targets) {
+                if (cleared >= MAX_CLEAR || timeUp()) break;
+                const b = bot.blockAt(t.pos);
+                if (!b || b.name === 'air' || b.name === 'cave_air') continue;
+                if (bot.entity.position.distanceTo(t.pos) > 4.4) {
+                    await navSafe(t.pos.x, 64, t.pos.z, 2.5, 5000);
+                }
+                if (bot.entity.position.distanceTo(t.pos) > 4.8 && t.pos.y >= 67) {
+                    const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
+                    if (scafMat) {
+                        const sx = t.pos.x;
+                        const sz = t.pos.z;
+                        for (const sy of [64, 65]) {
+                            const sb = bot.blockAt(new Vec3(sx, sy, sz));
+                            if (sb && (sb.name === 'air' || sb.name === 'cave_air')) {
+                                if (await _safePlaceAt(bot, scafMat, sx, sy, sz, sy, 'bottom')) {
+                                    scafBlocks.push(new Vec3(sx, sy, sz));
+                                }
+                            }
+                        }
+                        await navSafe(sx, 66, sz, 1.5, 4500);
+                    }
+                }
+                if (bot.entity.position.distanceTo(t.pos) <= 5.0) {
+                    try {
+                        await bot.tool.equipForBlock(b);
+                        await bot.dig(b, true);
+                        cleared++;
+                    } catch {}
+                }
+            }
+
+            const dirtFill = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
+            if (dirtFill && !timeUp()) {
+                for (let x = sec.x1; x <= sec.x2 && holesFilled < 8 && !timeUp(); x++) {
+                    for (let z = sec.z1; z <= sec.z2 && holesFilled < 8 && !timeUp(); z++) {
+                        if (isProtected(x, 63, z)) continue;
+                        const g = bot.blockAt(new Vec3(x, 63, z));
+                        if (g && (g.name === 'air' || g.name === 'cave_air')) {
+                            if (await _safePlaceAt(bot, dirtFill, x, 63, z, 64, 'side')) holesFilled++;
+                        }
+                    }
+                }
+            }
+        }
+    } finally {
+        if (scafBlocks.length > 0) {
+            await navSafe(sec.anchor[0], 64, sec.anchor[2], 3, 5000);
+            for (const sp of scafBlocks.reverse()) {
+                const sb = bot.blockAt(sp);
+                if (sb && sb.name !== 'air' && sb.name !== 'cave_air') {
+                    try {
+                        if (bot.entity.position.distanceTo(sp) <= 5.0) {
+                            await bot.tool.equipForBlock(sb);
+                            await bot.dig(sb, true);
+                        }
+                    } catch {}
+                }
+            }
+        }
+    }
+
+    if (!timeUp()) {
+        try { await pickupNearbyItems(bot, 10); } catch {}
+    }
+
+    const otherSectors = Object.keys(SECTORS).filter((k) => k !== chosenKey).join('|');
+    log(
+        bot,
+        `ClearVillageDebris(${sec.label}) v9.0: demolidos=${cleared} blocos de entulho/pedras soltas, buracos_tapados=${holesFilled}! ` +
+        (cleared === 0
+            ? `Este setor está limpo! Avance para outro setor: !clearVillageDebris("${otherSectors.split('|')[0]}") (${otherSectors}).`
+            : `Repita !clearVillageDebris("${chosenKey}") até zerar este setor!`)
+    );
+    return cleared > 0 || holesFilled > 0;
 }

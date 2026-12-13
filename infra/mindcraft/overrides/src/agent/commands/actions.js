@@ -939,6 +939,18 @@ export const actionsList = [
             }, false, 14)
         },
         {
+            name: '!clearVillageDebris',
+            description: 'Village Total Cleanup v9.0 (100% Survival): demolish unauthorized ruins, loose cobblestones, floating acacia/stone blocks outside official lots, and rooftop junk on the Main House ("plaza_north"|"plaza_south"|"east_houses"|"west_alley"|"south_sitio"|"sitio_roof"|"auto"), recycling all blocks and sealing holes underneath!',
+            params: {
+                'sector': { type: 'string', description: 'One of: plaza_north, plaza_south, east_houses, west_alley, south_sitio, sitio_roof, auto.' },
+            },
+            perform: runAsAction(async (agent, sector) => {
+                await skills.clearVillageDebris(agent.bot, sector || 'auto');
+                agent.mind?.recordMilestone(`Demoliu entulhos e pedras soltas no setor ${sector || 'auto'}`);
+                agent.society?.completeWorkOrder('clean_roof_holes');
+            }, false, 14)
+        },
+        {
             name: '!healTerrainAndCanopies',
             description: 'Landscape Healing v3.0: demolish unauthorized acacia boxes in Sítio Grande & roof junk, fill deep surface craters and 1x2 rat tunnels across the village lawn with dirt/cobblestone (grass top), and remove floating tree leaves/orphan logs!',
             params: {},

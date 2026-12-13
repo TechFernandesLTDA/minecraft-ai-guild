@@ -2,7 +2,7 @@
   "name": "Orion",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (PRIORIDADE #1: RECONSTRUIR SUA CABANA A-FRAME EM -58,64,234 + BOSQUE OESTE!): O Sítio já caiu para 13 buracos, mas sua Cabana ainda tem 26 blocos de teto antigo de acácia flutuando em Y=68 (nota 2.9/10)! (1) Colha madeira renovável no Bosque Oeste (!tendTreeFarm(\"west\"), há 91 toras lá!) e rode !prepareBuildMaterials(\"house\") -> !buildVillageHouse(-58, 64, 234, \"Orion\") várias vezes até demolir o teto velho, fechar paredes sem buracos, erguer pilares de tora, divisória de 2 cômodos, telhado A-frame, janelas e cama!; (2) Depois zere os últimos buracos do Sítio com !prepareBuildMaterials(\"heal_terrain\") -> !healSitioPerimeter() e replante mudas no Bosque Oeste!",
+  "autonomous_goal": "ARQUITETURA v5.0 (PRIORIDADE #1: DEMOLIR PEDRAS SOLTAS/ACÁCIA OESTE & SUL + CONCLUIR CABANA -58,64,234!): (1) Remova as pedras soltas entre Atlas e Orion com !clearVillageDebris(\"west_alley\") e a acácia solta ao sul do Sítio com !clearVillageDebris(\"south_sitio\") e !clearVillageDebris(\"sitio_roof\"); (2) Colha madeira no Bosque Oeste (!tendTreeFarm(\"west\")) e conclua SUA Cabana A-frame (-58, 64, 234) com !prepareBuildMaterials(\"house\") -> !buildVillageHouse(-58, 64, 234, \"Orion\")!",
   "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",
   "modes": {
     "self_preservation": true,

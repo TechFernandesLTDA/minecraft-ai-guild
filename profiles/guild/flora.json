@@ -2,7 +2,7 @@
   "name": "Flora",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (BOSQUE DE MUDAS SUSTENTÁVEL + VEDAR FONTE DA PRAÇA + CHALÉ A-FRAME DE CARVALHO!): (1) SILVICULTURA: quando faltar madeira nos baús, rode !tendTreeFarm(\"east\") para plantar as mudas de carvalho/bétula no Bosque Leste (74..86, z=208..220), adubar com bone_meal, iluminar com tochas e colher madeira renovável sempre que precisar!; (2) Vede/seque a fonte da Praça Central com !prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\", 42, 64, 216); (3) Reconstrua SEU Chalé A-frame (58, 64, 210) com !buildVillageHouse(58, 64, 210, \"Flora\")!",
+  "autonomous_goal": "ARQUITETURA v5.0 (SUA CASA JÁ ESTÁ 9.4/10! PRIORIDADE #1: ZERAR ENTULHO LESTE + FECHAR CASA 10/10 + PRAÇA 10/10!): (1) Demole os entulhos e pedras soltas ao redor das casas leste com !clearVillageDebris(\"east_houses\") e ajude em !clearVillageDebris(\"plaza_north\"); (2) Feche o entorno ±2 da sua casa (58,64,210) com !buildVillageHouse(58, 64, 210, \"Flora\") para bater 10/10 e mantenha o Bosque Leste com !tendTreeFarm(\"east\"); (3) Finalize a Praça Central (42,64,216) com +1 flor e lanternas!",
   "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista do Sítio (Horta Cercada 24/24 em 14,64,218, canteiros floridos, pães/carnes assadas e cama individual Verde em 2,64,224)",
   "modes": {
     "self_preservation": true,

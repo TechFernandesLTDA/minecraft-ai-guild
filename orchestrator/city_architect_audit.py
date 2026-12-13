@@ -236,10 +236,50 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
                 if 1 <= d <= 16:
                     sitio_perimeter_holes += 1
 
+    # 4. V9.0 Varredura Honesta de Entulhos, Ruínas & Pedras Soltas FORA dos lotes oficiais + Lixo no telhado da Casa Grande!
+    official_zones = (
+        (-15, 5, 215, 231),   # Casa Grande
+        (-10, 4, 203, 213),   # Pérgola
+        (12, 20, 216, 224),   # Horta
+        (36, 48, 210, 222),   # Praça Central
+        (-46, -36, 222, 232), # Casa Antigravity
+        (-60, -50, 208, 218), # Casa Atlas
+        (-60, -50, 232, 242), # Casa Orion
+        (56, 66, 208, 218),   # Casa Flora
+        (56, 66, 226, 236),   # Casa Iris
+        (38, 46, 192, 200),   # Biblioteca
+        (37, 47, 233, 239),   # Mercado
+        (-36, -28, 200, 212), # Mina
+        (1, 14, 179, 193),    # Ravina Norte
+    )
+    debris_mats = {"acacia_planks", "cobblestone", "oak_planks", "birch_planks", "spruce_planks", "stone_bricks"}
+    unauthorized_debris = 0
+    floating_debris = 0
+    for x in range(-70, 71):
+        for z in range(185, 252):
+            if any(x1 <= x <= x2 and z1 <= z <= z2 for x1, x2, z1, z2 in official_zones):
+                continue
+            for y in range(64, 76):
+                b = reader.get_block(x, y, z)
+                if b in debris_mats:
+                    unauthorized_debris += 1
+                    if y >= 65 and reader.get_block(x, y - 1, z) in AIR_LIKE:
+                        floating_debris += 1
+
+    sitio_roof_debris = 0
+    for x in range(-15, 6):
+        for z in range(214, 232):
+            for y in range(69, 78):
+                if reader.get_block(x, y, z) in ("dirt", "coarse_dirt", "cobblestone", "acacia_planks"):
+                    sitio_roof_debris += 1
+
     return {
         "acacia_box_in_sitio": acacia_in_sitio,
         "acacia_sample": acacia_coords,
         "roof_junk": roof_junk,
+        "sitio_roof_debris": sitio_roof_debris,
+        "unauthorized_debris": unauthorized_debris,
+        "floating_debris": floating_debris,
         "floating_leaves_samples": floating_leaves,
         "surface_craters": surface_craters,
         "sitio_perimeter_holes": sitio_perimeter_holes,
@@ -743,12 +783,15 @@ def compute_gdmc_scores(
     chronicle_exists: bool = False,
 ) -> dict[str, float]:
     """Rodada 15: Calcula o Índice Oficial GDMC (0–10) nos 4 pilares do Plano Diretor 3D."""
-    # 1. Adaptabilidade (integração ao relevo: buracos fechados, acácia ilegal removida, ravina)
+    # 1. Adaptabilidade (integração ao relevo: buracos fechados, acácia ilegal removida, entulho/ruínas limpos, ravina)
     holes = int(defects.get("sitio_perimeter_holes", defects.get("surface_craters", 0)) or 0)
     acacia = int(defects.get("acacia_box_in_sitio", 0) or 0)
+    unauth_debris = int(defects.get("unauthorized_debris", 0) or 0)
+    roof_debris = int(defects.get("sitio_roof_debris", 0) or 0)
     ravine = next((b for b in buildings if "Ravina" in str(b.get("name", ""))), None)
     ravine_score = float(ravine.get("score", 0.0)) if ravine else 0.0
-    adaptability = max(0.0, min(10.0, 7.0 - min(4.5, holes / 40.0) - min(2.5, acacia / 60.0) + (ravine_score * 0.30)))
+    debris_pen = min(2.0, unauth_debris / 150.0) + min(0.8, roof_debris / 100.0)
+    adaptability = max(0.0, min(10.0, 7.0 - min(4.5, holes / 40.0) - min(2.0, acacia / 60.0) - debris_pen + (ravine_score * 0.30)))
 
     # 2. Funcionalidade (malha viária, iluminação, mina organizada e edifícios habitáveis)
     avg_road = sum(float(rd.get("paved_pct", 0.0)) for rd in roads) / max(1, len(roads))
@@ -824,14 +867,14 @@ def main() -> int:
     rep = run_full_audit()
     d = rep["landscape_defects"]
     g = rep.get("gdmc_scores", {})
-    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v7.0 (Nota Média Real: {rep['avg_city_score']}/10 | Índice GDMC: {g.get('overall', 0)}/10) ===")
+    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v9.0 (Nota Média Real: {rep['avg_city_score']}/10 | Índice GDMC: {g.get('overall', 0)}/10) ===")
     print(
         f"GDMC 4-PILARES: Adaptabilidade={g.get('adaptability', 0)} | Funcionalidade={g.get('functionality', 0)} | "
         f"Estética={g.get('aesthetics', 0)} | Narrativa={g.get('narrative', 0)}"
     )
     print(
-        f"DEFEITOS NA PAISAGEM: caixa_acacia_sitio={d['acacia_box_in_sitio']} blocos {d['acacia_sample'][:2]} | "
-        f"buracos_entorno_sitio={d.get('sitio_perimeter_holes', 0)} | lixo_telhado={d['roof_junk']} | "
+        f"DEFEITOS NA PAISAGEM: entulho_ruinas_fora_lotes={d.get('unauthorized_debris', 0)} blocos ({d.get('floating_debris', 0)} flutuando!) | "
+        f"lixo_telhado_sitio={d.get('sitio_roof_debris', d['roof_junk'])} | buracos_entorno_sitio={d.get('sitio_perimeter_holes', 0)} | "
         f"folhas_flutuantes={d['floating_leaves_samples']} | crateras_vila={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']}"
     )
     print("\n--- EDIFÍCIOS, PRAÇA, MINA & ESCADARIA DA RAVINA (RIGOR REAL 0–10) ---")
