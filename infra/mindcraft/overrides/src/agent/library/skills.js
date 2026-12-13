@@ -836,7 +836,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     const isUrbanSurfaceBlock = (pos) => (
         process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
         pos && pos.y >= 56 &&
-        pos.x >= -74 && pos.x <= 78 && pos.z >= 184 && pos.z <= 254 &&
+        pos.x >= -74 && pos.x <= 78 && pos.z >= 184 && pos.z <= 248 &&
         !(pos.x >= -34 && pos.x <= -30 && pos.z >= 190 && pos.z <= 207)
     );
     const isBuiltStructureLog = (pos) => {
@@ -8360,7 +8360,19 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         await _ensurePlanksFromLogs(bot, 12);
     }
 
-    if (!plank && !logPillar && !stairRoof && !stone && !glass) {
+    // V8.5: Só sai antecipadamente se NÃO houver teto antigo flutuando em Y=68..70 (assim limpa ruínas mesmo sem madeira!)
+    const hasHighJunkNow = (() => {
+        for (let dy = 4; dy <= 6; dy++) {
+            for (let dx = 0; dx <= 6; dx++) {
+                for (let dz = 0; dz <= 6; dz++) {
+                    const b = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
+                    if (b && b.name !== 'air' && b.name !== 'cave_air' && !isBlueprintSolid(dx, dy, dz, b.name)) return true;
+                }
+            }
+        }
+        return false;
+    })();
+    if (!hasHighJunkNow && !plank && !logPillar && !stairRoof && !stone && !glass) {
         log(bot, `BuildVillageHouse v7.0 [${style.label}]: piso/limpeza feitos (demoliu=${demolished}, piso=${placed}), mas faltam materiais -> rode !tendTreeFarm("auto") e !prepareBuildMaterials("house")!`);
         return placed > 0 || demolished > 0;
     }
@@ -8507,14 +8519,29 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         })());
 
         if (needsHighWork && totalOps() < MAX_OPS && !timeUp()) {
-            const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'oak_planks']);
+            const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'oak_planks', 'acacia_planks']);
             let builtScaf = false;
+            let scafSpot = [ox + 3, oz + 2];
             try {
                 if (scafMat) {
-                    await _safePlaceAt(bot, scafMat, ox + 3, oy, oz + 2, oy, 'bottom');
-                    await _safePlaceAt(bot, scafMat, ox + 3, oy + 1, oz + 2, oy + 1, 'bottom');
-                    try { await goToPosition(bot, ox + 3, oy + 2, oz + 2, 1.5); } catch {}
-                    builtScaf = true;
+                    // Tenta subir em (ox+3, oz+2) e, se não alcançar oy+2, tenta ponto alternativo (ox+3, oz+4)
+                    for (const [sx, sz] of [[ox + 3, oz + 2], [ox + 3, oz + 4]]) {
+                        scafSpot = [sx, sz];
+                        await _safePlaceAt(bot, scafMat, sx, oy, sz, oy, 'bottom');
+                        await _safePlaceAt(bot, scafMat, sx, oy + 1, sz, oy + 1, 'bottom');
+                        builtScaf = true;
+                        let scafTimeout = false;
+                        try {
+                            await Promise.race([
+                                goToPosition(bot, sx, oy + 2, sz, 1.5),
+                                new Promise((r) => setTimeout(() => { scafTimeout = true; r(); }, 7000)),
+                            ]);
+                        } catch {}
+                        if (scafTimeout) {
+                            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                        }
+                        if (Math.round(bot.entity.position.y) >= oy + 2) break;
+                    }
                 }
                 const standHighY = Math.round(bot.entity.position.y);
 
@@ -8584,10 +8611,12 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
             } finally {
                 if (builtScaf) {
                     try { await goToPosition(bot, ox + 3, oy, oz + 1, 1.5); } catch {}
-                    for (const sy of [oy + 1, oy]) {
-                        const sb = bot.blockAt(new Vec3(ox + 3, sy, oz + 2));
-                        if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
-                            try { await bot.tool.equipForBlock(sb); await bot.dig(sb, true); } catch {}
+                    for (const [sx, sz] of [[ox + 3, oz + 2], [ox + 3, oz + 4]]) {
+                        for (const sy of [oy + 1, oy]) {
+                            const sb = bot.blockAt(new Vec3(sx, sy, sz));
+                            if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
+                                try { await bot.tool.equipForBlock(sb); await bot.dig(sb, true); } catch {}
+                            }
                         }
                     }
                 }
@@ -9838,14 +9867,14 @@ export async function prepareBuildMaterials(bot, project = 'house') {
                 let sandNavTimeout = false;
                 try {
                     await Promise.race([
-                        goToPosition(bot, 10, 63, 250, 4),
+                        goToPosition(bot, 10, 64, 246, 3),
                         new Promise((r) => setTimeout(() => { sandNavTimeout = true; r(); }, 11000)),
                     ]);
                 } catch {}
                 if (sandNavTimeout) {
                     try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
                 }
-                nearSand = world.getNearestBlock(bot, 'sand', 22);
+                nearSand = world.getNearestBlock(bot, 'sand', 24);
             }
             if (nearSand && !_isMainHouseProtected(nearSand.position.x, nearSand.position.z) && !timeUp()) {
                 try {
