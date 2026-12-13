@@ -1476,32 +1476,38 @@ export class AdaptiveNavigator {
                 return bot.entity.position.distanceTo(target) <= minDistance + 1.5;
             }
 
-            // Escolhe waypoint a ~18 blocos desviando de abismos e células com hazards
+            // Escolhe waypoint a ~18 blocos (e fallback de 10 blocos incluindo contorno 145°/180° se bloqueado por casa/cerca!)
             const baseAngle = Math.atan2(dz, dx);
-            const stepLen = Math.min(18, dist2D);
-            const anglesDeg = [0, 25, -25, 55, -55, 85, -85, 115, -115];
+            const anglesDeg = [0, 25, -25, 55, -55, 85, -85, 115, -115, 145, -145];
             let bestWp = null;
             let bestScore = Infinity;
 
-            for (const deg of anglesDeg) {
-                const ang = baseAngle + (deg * Math.PI) / 180;
-                const wx = pos.x + Math.cos(ang) * stepLen;
-                const wz = pos.z + Math.sin(ang) * stepLen;
-                const wy = this._findWalkableSurfaceY(bot, wx, wz, pos.y);
-                if (wy === null) continue;
-                // Verifica também o ponto médio do segmento contra fendas estreitas no meio do passo!
-                const mx = (pos.x + wx) / 2;
-                const mz = (pos.z + wz) / 2;
-                const my = this._findWalkableSurfaceY(bot, mx, mz, pos.y);
-                if (my === null) continue;
-                const wp = new Vec3(wx, wy, wz);
-                const mid = new Vec3(mx, my, mz);
-                const hazardCost = this.getStepPenalty(wp) + 0.7 * this.getStepPenalty(mid);
-                const score = wp.distanceTo(target) + 1.5 * hazardCost + Math.abs(deg) * 0.08;
-                if (score < bestScore) {
-                    bestScore = score;
-                    bestWp = wp;
+            for (const stepLen of [Math.min(18, dist2D), Math.min(10, dist2D)]) {
+                for (const deg of anglesDeg) {
+                    const ang = baseAngle + (deg * Math.PI) / 180;
+                    const wx = pos.x + Math.cos(ang) * stepLen;
+                    const wz = pos.z + Math.sin(ang) * stepLen;
+                    // Desvia da Fonte/Bancos da Praça Central (38..46, z=212..220) se não for o destino final
+                    if (wx >= 38 && wx <= 46 && wz >= 212 && wz <= 220 && !(x >= 36 && x <= 48 && z >= 210 && z <= 222)) {
+                        continue;
+                    }
+                    const wy = this._findWalkableSurfaceY(bot, wx, wz, pos.y);
+                    if (wy === null) continue;
+                    // Verifica também o ponto médio do segmento contra fendas estreitas no meio do passo!
+                    const mx = (pos.x + wx) / 2;
+                    const mz = (pos.z + wz) / 2;
+                    const my = this._findWalkableSurfaceY(bot, mx, mz, pos.y);
+                    if (my === null) continue;
+                    const wp = new Vec3(wx, wy, wz);
+                    const mid = new Vec3(mx, my, mz);
+                    const hazardCost = this.getStepPenalty(wp) + 0.7 * this.getStepPenalty(mid);
+                    const score = wp.distanceTo(target) + 1.5 * hazardCost + Math.abs(deg) * 0.08;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestWp = wp;
+                    }
                 }
+                if (bestWp) break;
             }
 
             if (!bestWp) break;

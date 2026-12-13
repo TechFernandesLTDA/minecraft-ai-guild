@@ -2473,51 +2473,23 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         const doorCheckInterval = startDoorInterval(bot);
         let reached = false;
         try {
-            // V8.2 Chunked Waypoint Stepping: divide travessias longas (>32m na superfície) em etapas de ~26m,
-            // contornando a Fonte da Praça Central (37..47, z=212..220) e eliminando "Unable to reach, 67 blocks away"!
+            // V8.4: Deixa `nav.navigateWaypoints` conduzir os hops adaptativos (18m->10m) sem cortar no meio a 9s,
+            // apenas contornando a Fonte da Praça Central se a linha reta atravessá-la!
             const startP = bot.entity?.position;
-            const totalHoriz = startP ? Math.hypot(x - startP.x, z - startP.z) : 0;
-            if (startP && totalHoriz > 32 && startP.y >= 56 && y >= 56 && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3') {
-                const maxLegs = Math.min(4, Math.ceil(totalHoriz / 26));
-                for (let leg = 1; leg < maxLegs; leg++) {
-                    if (bot.interrupt_code || bot._isStaleAction?.()) break;
-                    const cp = bot.entity.position;
-                    const rem = Math.hypot(x - cp.x, z - cp.z);
-                    if (rem <= 28) break;
-                    const frac = Math.min(0.85, 26 / rem);
-                    let wx = Math.round(cp.x + (x - cp.x) * frac);
-                    let wz = Math.round(cp.z + (z - cp.z) * frac);
-                    // Contorna a Fonte/Bancos da Praça Central (37..47, z=212..220) pela pista livre z=210
-                    if (wx >= 37 && wx <= 47 && wz >= 212 && wz <= 220) {
-                        wz = 210;
-                    }
-                    // Contorna a Casa Grande (-14..4, z=216..230) pelo corredor norte z=213
-                    if (wx >= -14 && wx <= 4 && wz >= 216 && wz <= 230) {
-                        wz = 213;
-                    }
-                    const beforeDist = Math.hypot(x - cp.x, z - cp.z);
-                    // Sonda altura real do solo em (wx, wz) para nunca mirar dentro de barranco ou no ar!
-                    let wy = Math.round(y);
-                    for (let ty = 70; ty >= 58; ty--) {
-                        const bFoot = bot.blockAt(new Vec3(wx, ty - 1, wz));
-                        const bAir = bot.blockAt(new Vec3(wx, ty, wz));
-                        if (bFoot && bFoot.boundingBox === 'block' && bAir && bAir.boundingBox === 'empty') {
-                            wy = ty;
-                            break;
-                        }
-                    }
-                    let legTimedOut = false;
+            if (startP && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && startP.y >= 56 && y >= 56) {
+                const crossesPlaza = ((startP.x < 37 && x > 47) || (startP.x > 47 && x < 37))
+                    && Math.min(startP.z, z) <= 220 && Math.max(startP.z, z) >= 212;
+                if (crossesPlaza && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                    let bypassTimeout = false;
                     try {
                         await Promise.race([
-                            nav.navigateWaypoints(bot, wx, wy, wz, 4),
-                            new Promise((r) => setTimeout(() => { legTimedOut = true; r(); }, 9000)),
+                            nav.navigateWaypoints(bot, 42, 64, 210, 4),
+                            new Promise((r) => setTimeout(() => { bypassTimeout = true; r(); }, 12000)),
                         ]);
                     } catch {}
-                    if (legTimedOut) {
+                    if (bypassTimeout) {
                         try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
                     }
-                    const afterDist = Math.hypot(x - bot.entity.position.x, z - bot.entity.position.z);
-                    if (beforeDist - afterDist < 3) break;
                 }
             }
             if (!bot.interrupt_code && !bot._isStaleAction?.()) {
@@ -8783,14 +8755,18 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         return false;
     }
 
+    // V8.4 Anti-Watchdog em buildCivicSpace: teto de 12s no kit + 14s na chegada com setGoal(null)!
     await _ensurePlanksFromLogs(bot, 8);
-    await _autoCraftHouseKit(bot, {
-        wantStairs: true,
-        wantFurnace: false,
-        wantFence: true,
-        wantStoneBricks: true,
-        wantBookshelf: kind === 'library',
-    });
+    await Promise.race([
+        _autoCraftHouseKit(bot, {
+            wantStairs: true,
+            wantFurnace: false,
+            wantFence: true,
+            wantStoneBricks: true,
+            wantBookshelf: kind === 'library',
+        }),
+        new Promise((r) => setTimeout(r, 12000)),
+    ]);
 
     const nobleStone = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite']);
     const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'acacia_planks', '*_planks']);
@@ -8808,7 +8784,16 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         return false;
     }
 
-    try { await goToPosition(bot, x0, y0, z0 - 4, 3); } catch {}
+    let civicNavTimeout = false;
+    try {
+        await Promise.race([
+            goToPosition(bot, x0, y0, z0 - 4, 3),
+            new Promise((r) => setTimeout(() => { civicNavTimeout = true; r(); }, 14000)),
+        ]);
+    } catch {}
+    if (civicNavTimeout) {
+        try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+    }
     const civicDist = bot.entity.position.distanceTo(new Vec3(x0, y0, z0));
     if (civicDist > 18) {
         log(bot, `BuildCivicSpace(${kind}): ainda longe do terreno (${civicDist.toFixed(0)}m de ${x0},${y0},${z0}) — aproxime-se primeiro com !goToCoordinates(${x0}, ${y0}, ${z0 - 4}, 2)!`);
