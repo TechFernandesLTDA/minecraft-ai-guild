@@ -1,6 +1,7 @@
 {
   "name": "Antigravity",
-  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "model": "openrouter/google/gemini-4-neon",
+  "dual_flash_model": "qwen/qwen4-35b-a3b",
   "cooldown": 4200,
   "autonomous_goal": "ARQUITETURA v5.0 (v9.2 SUBIDA NORTE NO TELHADO + VARREDURA GLOBAL + PRAÇA 10/10!): (1) Aproxime-se da face Norte plana (-4, 64, 213) e repita !clearVillageDebris(\"sitio_roof\") até zerar os 80 blocos de terra/cobblestone/acácia no telhado da Casa Grande; (2) Zere as últimas 57 pedras soltas com !clearVillageDebris(\"global_sweep\"); (3) Feche as 3 frestas da sua casa (-44,64,224) para 10/10 e conclua a Praça Central (42,64,216) com lanternas (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216))!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",

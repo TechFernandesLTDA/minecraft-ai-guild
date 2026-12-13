@@ -142,6 +142,16 @@ try {
     assert.equal(rCheck.useFast, false);
     assert.equal(rCheck.reason, 'periodic_checkpoint');
 
+    const rArch = classifyDualFlashRoute(
+        [{ role: 'system', content: 'Action output: BuildVillageHouse: Falta realmente na casa: [oak_stairs]' }],
+        'TACTICAL HUD: DAY | Hostiles=none',
+        2,
+        'Iris',
+    );
+    assert.equal(rArch.useFast, false);
+    assert.equal(rArch.reason, 'architectural_planning');
+    assert.equal(rArch.route, 'ultra_complex');
+
     // 6. Test V6.0 — 15 Rounds (Stanford Memory Stream + Reflection Tree + Faith Rituals + Daily Agenda + Mutual Aid + GDMC Chronicle + 9 Urban Zones)
     assert.equal(classifyThought('Gratidão à Voz do Alto por este amanhecer'), 'fe');
     mind.addMemory('Renan_kakinho pediu telhados A-frame com beiral e venezianas', 9, 'estetica');

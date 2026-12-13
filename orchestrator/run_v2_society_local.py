@@ -218,8 +218,8 @@ def _spawn_mindcraft() -> subprocess.Popen:
     if or_key:
         env["OPENROUTER_API_KEY"] = or_key
     env["OPENROUTER_BASE_URL"] = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
-    env["OPENROUTER_DEFAULT_MODEL"] = "deepseek/deepseek-v4.1-flash-1017"
-    env["OPENROUTER_FALLBACK_MODEL"] = "upstage/solar-mini-4-5"
+    env["OPENROUTER_DEFAULT_MODEL"] = "qwen/qwen4-35b-a3b"
+    env["OPENROUTER_FALLBACK_MODEL"] = "deepseek/deepseek-v4.1-flash-1017"
     env["USAGE_LOG"] = str(LIVE_DIR / "openrouter_usage.jsonl")
     env["OLLAMA_HOST"] = "http://127.0.0.1:11434"
     env["OLLAMA_MODEL"] = "gemma4:12b"
@@ -241,7 +241,7 @@ def _spawn_mindcraft() -> subprocess.Popen:
         stderr=subprocess.STDOUT,
         **popen_session_kwargs(),
     )
-    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> openrouter/deepseek/deepseek-v4.1-flash-1017")
+    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> Ultra-Inteligência Híbrida v10.0 (Gemini 4 Neon + MiniMax M4 + Qwen4-35B-A3B)")
     return proc
 
 

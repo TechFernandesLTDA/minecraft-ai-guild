@@ -1,6 +1,7 @@
 {
   "name": "Atlas",
-  "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+  "model": "openrouter/minimax/minimax-m4",
+  "dual_flash_model": "qwen/qwen4-35b-a3b",
   "cooldown": 4200,
   "autonomous_goal": "ARQUITETURA v5.0 (v9.2 SUA CASA ESTÁ 9.3/10 — FALTA SÓ 1 CAMA! + ESCADARIA RAVINA Y=46->Y=8 + FERRO DA VILA!): (1) Consiga 1 cama (!gatherWoolAndSand(1, 0) ou !craftRecipe(\"white_bed\", 1)) e instale em !buildVillageHouse(-58, 64, 210, \"Atlas\") para fechar 10/10!; (2) Continue a Escadaria Circular da Ravina Norte (!prepareBuildMaterials(\"ravine_stairs\") -> !buildRavineSpiralStaircase(6, 64, 185, 8)) descendo sem pressa de Y=46 até Y=8!; (3) Minere ferro e carvão na Mina 3x3 (!mineResourcesExpedition(10)) e funda lingotes (!forgeTeamGear()) para as lanternas e armaduras da Guilda!",
   "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (Mina Organizada 3x3 em -32,64,206, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",

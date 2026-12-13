@@ -63,35 +63,40 @@ function isStopUnsupportedError(err) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function classifyDualFlashRoute(turns, dynamicTail = '', turnCounter = 0, agentName = '') {
-    // Rodada 3 (Dual-Flash Adaptive Router): decide em 0ms entre Fast-Flash (Qwen 3.7 Flash, saída 2x mais barata)
-    // e DeepSeek V4.1 Flash (raciocínio espacial/social/recuperação de erro).
+    // V10.0 (Ultra-Inteligência Híbrida): decide em 0ms entre Fast-Flash (Qwen4-35B-A3B, US$0,024/1M, cache US$0,0012)
+    // e o Cérebro Ultra do agente (Gemini 4 Neon no Antigravity; MiniMax M4 2,74T nos outros 4).
     const recentText = (Array.isArray(turns) ? turns.slice(-2) : [])
         .map((t) => String(t?.content || ''))
         .join('\n');
     const tail = String(dynamicTail || '');
 
-    // 1) Conversa direta com o parceiro humano -> DeepSeek (maior fluência e contexto social)
+    // 1) Conversa direta com o parceiro humano -> Cérebro Ultra (máxima fluência e contexto social)
     if (/Renan_kakinho/i.test(recentText)) {
-        return { useFast: false, reason: 'human_chat', route: 'deepseek_complex' };
+        return { useFast: false, reason: 'human_chat', route: 'ultra_complex' };
     }
-    // 2) Recuperação de falha/timeout/bloqueio -> DeepSeek (diagnóstico e desvio tático)
-    if (/(Action interrupted\/failed|WatchdogTimeout|Could not|BLOQUEADO|No path|Erro ao|falhou|stuck)/i.test(recentText)) {
-        return { useFast: false, reason: 'error_recovery', route: 'deepseek_complex' };
+    // 2) Recuperação de falha/timeout/bloqueio/sem alcance -> Cérebro Ultra (diagnóstico e desvio tático)
+    if (/(Action interrupted\/failed|WatchdogTimeout|Could not|BLOQUEADO|No path|Erro ao|falhou|stuck|Unable to reach)/i.test(recentText)) {
+        return { useFast: false, reason: 'error_recovery', route: 'ultra_complex' };
     }
-    // 3) Combate local ou emergência PESSOAL (hostis próximos, HP próprio <= 10 ou emergência citando o agente) -> DeepSeek
+    // 3) Combate local ou emergência PESSOAL (hostis próximos, HP próprio <= 10 ou emergência citando o agente) -> Cérebro Ultra
     const ownHpMatch = tail.match(/\bHP=(\d+)\/20/);
     const ownLowHp = ownHpMatch ? Number(ownHpMatch[1]) <= 10 : false;
     const ownEmerg = agentName
         ? new RegExp(`EMERGÊNCIA:[^\\n]*${agentName}`, 'i').test(tail)
         : /EMERGÊNCIA:/i.test(tail);
     if (/Hostiles=(?!none\b)/i.test(tail) || ownLowHp || ownEmerg) {
-        return { useFast: false, reason: 'emergency', route: 'deepseek_complex' };
+        return { useFast: false, reason: 'emergency', route: 'ultra_complex' };
     }
-    // 4) Checkpoint estratégico periódico (a cada 5 turnos) -> DeepSeek
-    if (turnCounter > 0 && turnCounter % 5 === 0) {
-        return { useFast: false, reason: 'periodic_checkpoint', route: 'deepseek_complex' };
+    // 4) Replanejamento arquitetônico, conclusão de obra ou receita multi-passo -> Cérebro Ultra
+    if (/(Falta realmente na casa|PLANO COMPLETO DE CRAFTING|restantes_aqui=[1-9]|ainda longe do lote|sem materiais na mochila|CASA 100% CONCLUÍDA)/i.test(recentText)) {
+        return { useFast: false, reason: 'architectural_planning', route: 'ultra_complex' };
     }
-    // 5) Turno rotineiro (logística de baús, fundição, preparo de materiais, passo incremental de obra, dormir) -> Dual-Flash rápido (ex: Solar Mini 4.5)
+    // 5) Checkpoint estratégico periódico (a cada 4 turnos no Arquiteto-Chefe Antigravity, 5 nos demais) -> Cérebro Ultra
+    const checkStride = /^antigravity$/i.test(String(agentName || '')) ? 4 : 5;
+    if (turnCounter > 0 && turnCounter % checkStride === 0) {
+        return { useFast: false, reason: 'periodic_checkpoint', route: 'ultra_complex' };
+    }
+    // 6) Turno rotineiro (execução incremental de obra, coleta, deslocamento, cultivo, dormir) -> Fast-Flash (Qwen4-35B-A3B)
     return { useFast: true, reason: 'routine_fast', route: 'dual_flash_fast' };
 }
 
@@ -113,15 +118,31 @@ function buildProviderRouting(modelId, relaxed = false) {
     };
 }
 
-function supportsDisableReasoning(modelId) {
+function buildReasoningConfig(modelId) {
     const id = String(modelId || '').toLowerCase();
-    return (
+    // Modelos de raciocínio obrigatório (calibrados via smoke test ao vivo em 13/12/2026):
+    // `effort: 'minimal'` garante raciocínio cirúrgico de fronteira em 2-4s sem estourar latência nem tokens!
+    if (id.includes('gemini-4-') || id.includes('minimax-m4')) {
+        return { effort: 'minimal' };
+    }
+    if (
         id.includes('deepseek-v4.1-flash') ||
         id.includes('solar-mini') ||
         id.includes('qwen3.7-flash') ||
         id.includes('qwen3.6-flash') ||
         id.includes('qwen4')
-    );
+    ) {
+        return { enabled: false };
+    }
+    return null;
+}
+
+function resolveModelMaxTokens(modelId, baseMaxTokens, adaptiveMode) {
+    if (!adaptiveMode) return baseMaxTokens;
+    const id = String(modelId || '').toLowerCase();
+    if (id.includes('gemini-4-')) return Math.max(baseMaxTokens, 520);
+    if (id.includes('minimax-m4')) return Math.max(baseMaxTokens, 480);
+    return baseMaxTokens;
 }
 
 function supportsStopSequence(modelId) {
@@ -231,19 +252,27 @@ export class OpenRouter {
         const fallbackModel = (process.env.OPENROUTER_FALLBACK_MODEL || '').trim();
         const isOpenRouterHost = String(this.baseURL || '').includes('openrouter.ai');
 
-        // Rodada 3 (Dual-Flash Híbrido em especialista): ex. Iris combina Qwen 3.7 Flash (rotina) + DeepSeek V4.1 Flash (complexo/erro/humano)
+        // V10.0 (Ultra-Inteligência Híbrida em todos os agentes):
+        // - Memória (`isMemoryPrompt`) sempre usa o Fast-Flash (Qwen4-35B-A3B), nunca gastando Ultra para resumir memória;
+        // - Turnos rotineiros usam Fast-Flash (Qwen4-35B-A3B);
+        // - Arquitetura, erro, combate, humano e checkpoints estratégicos acionam o Cérebro Ultra (Gemini 4 Neon / MiniMax M4)!
         let selectedModel = primaryModel;
-        let routeTag = primaryModel.toLowerCase().includes('deepseek') ? 'deepseek_shared' : 'primary';
+        let routeTag = primaryModel.toLowerCase().includes('deepseek') ? 'deepseek_shared' : 'ultra_primary';
         let dualDecision = null;
-        if (adaptiveMode && !isMemoryPrompt && this.dualFlashModel && isOpenRouterHost) {
-            this._turnCounter += 1;
-            dualDecision = classifyDualFlashRoute(turns, dynamicTail, this._turnCounter, this.agentName || '');
-            if (dualDecision.useFast) {
+        if (adaptiveMode && this.dualFlashModel && isOpenRouterHost) {
+            if (isMemoryPrompt) {
                 selectedModel = this.dualFlashModel;
-                routeTag = dualDecision.route;
+                routeTag = 'dual_flash_memory';
             } else {
-                selectedModel = primaryModel;
-                routeTag = dualDecision.route;
+                this._turnCounter += 1;
+                dualDecision = classifyDualFlashRoute(turns, dynamicTail, this._turnCounter, this.agentName || '');
+                if (dualDecision.useFast) {
+                    selectedModel = this.dualFlashModel;
+                    routeTag = dualDecision.route;
+                } else {
+                    selectedModel = primaryModel;
+                    routeTag = dualDecision.route;
+                }
             }
         }
 
@@ -251,7 +280,7 @@ export class OpenRouter {
             const p = {
                 model: modelId,
                 messages,
-                max_tokens: maxTokens,
+                max_tokens: resolveModelMaxTokens(modelId, maxTokens, adaptiveMode),
             };
             if (isOpenRouterHost) {
                 p.usage = { include: true };
@@ -259,8 +288,9 @@ export class OpenRouter {
                     p.provider = buildProviderRouting(modelId, relaxed);
                 }
             }
-            if (adaptiveMode && supportsDisableReasoning(modelId)) {
-                p.reasoning = { enabled: false };
+            if (adaptiveMode) {
+                const reasCfg = buildReasoningConfig(modelId);
+                if (reasCfg) p.reasoning = reasCfg;
             }
             if (stop_seq && supportsStopSequence(modelId)) {
                 p.stop = stop_seq;
@@ -288,21 +318,51 @@ export class OpenRouter {
                         primaryErr = relaxedErr;
                     }
                 }
-                // Se fast-flash (Qwen) falhar, escala imediatamente para o primaryModel (DeepSeek)
+                // Se fast-flash (Qwen4-35B-A3B) falhar, escala imediatamente para o primaryModel (Ultra)
                 if (!completion && dualDecision?.useFast && selectedModel !== primaryModel) {
                     console.warn(`[OpenRouter/DualFlash] Fast model ${selectedModel} failed (${primaryErr?.status || primaryErr?.message}); escalating to ${primaryModel}...`);
                     activeModel = primaryModel;
-                    routeTag = 'deepseek_recovery';
-                    completion = await this._callModelWithRetry(buildPack(primaryModel, false), 2);
+                    routeTag = 'ultra_recovery';
+                    try {
+                        completion = await this._callModelWithRetry(buildPack(primaryModel, false), 2);
+                    } catch (escErr) {
+                        primaryErr = escErr;
+                    }
                 }
-                if (!completion && adaptiveMode && fallbackModel && fallbackModel !== activeModel &&
-                    (isRetryableStatus(primaryErr) || [400, 404].includes(Number(primaryErr?.status || 0)))) {
-                    console.warn(`[OpenRouter/API] Model ${activeModel} unavailable (${primaryErr?.status || primaryErr?.message}); trying fallback ${fallbackModel}...`);
-                    activeModel = fallbackModel;
-                    routeTag = 'fallback';
-                    completion = await this._callModelWithRetry(buildPack(fallbackModel, true), 2);
-                } else if (!completion) {
+                // Fallback resiliente (ex: DeepSeek V4.1 Flash -> Qwen4-35B-A3B -> fallback env) se Ultra falhar ou der 402/429/503
+                const fallbackChain = [...new Set(['deepseek/deepseek-v4.1-flash-1017', this.dualFlashModel, fallbackModel].filter((m) => m && m !== activeModel))];
+                for (const fb of fallbackChain) {
+                    if (completion) break;
+                    if (adaptiveMode && (isRetryableStatus(primaryErr) || [400, 402, 404].includes(Number(primaryErr?.status || 0)))) {
+                        console.warn(`[OpenRouter/API] Model ${activeModel} unavailable (${primaryErr?.status || primaryErr?.message}); trying fallback ${fb}...`);
+                        activeModel = fb;
+                        routeTag = 'fallback';
+                        try {
+                            completion = await this._callModelWithRetry(buildPack(fb, true), 2);
+                        } catch (fbErr) {
+                            primaryErr = fbErr;
+                        }
+                    }
+                }
+                if (!completion) {
                     throw primaryErr;
+                }
+            }
+
+            // Guarda anti-truncamento de reasoning: se o modelo Ultra consumiu todo o max_tokens pensando e devolveu content vazio,
+            // aciona o Fast-Flash (Qwen4-35B-A3B) ou fallback imediatamente em vez de abortar o turno!
+            if (adaptiveMode && completion?.choices?.[0]) {
+                const c0 = completion.choices[0];
+                if (c0.finish_reason === 'length' && !String(c0.message?.content ?? '').trim()) {
+                    const rescueModel = (this.dualFlashModel && this.dualFlashModel !== activeModel)
+                        ? this.dualFlashModel
+                        : (fallbackModel && fallbackModel !== activeModel ? fallbackModel : null);
+                    if (rescueModel) {
+                        console.warn(`[OpenRouter/Hybrid] ${activeModel} returned empty content (reasoning length limit); rescuing turn with ${rescueModel}...`);
+                        activeModel = rescueModel;
+                        routeTag = 'length_rescue';
+                        completion = await this._callModelWithRetry(buildPack(rescueModel, true), 2);
+                    }
                 }
             }
 
