@@ -7715,14 +7715,27 @@ async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'b
         const navY = standY !== null ? standY : y;
         const dist = bot.entity.position.distanceTo(target);
         const hDist = Math.hypot(bot.entity.position.x - (x + 0.5), bot.entity.position.z - (z + 0.5));
-        // V2.7: Se o bot estiver em cima/dentro do próprio bloco alvo (hitbox collision), dá 2 passos para trás antes de colocar!
+        // V2.7/V8.6: Se o bot estiver em cima/dentro do bloco alvo, recua com timeout limpo (6.5s) para nunca estourar watchdog 120s!
+        const navStepSafe = async (gx, gy, gz, rad) => {
+            let timedOut = false;
+            try {
+                await Promise.race([
+                    goToPosition(bot, gx, gy, gz, rad),
+                    new Promise((r) => setTimeout(() => { timedOut = true; r(); }, 6500)),
+                ]);
+            } catch {}
+            if (timedOut) {
+                try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+            }
+        };
         if (hDist < 1.35 && Math.abs(bot.entity.position.y - y) <= 2.1) {
             const awayX = bot.entity.position.x >= x + 0.5 ? x + 3 : x - 2;
             const awayZ = bot.entity.position.z >= z + 0.5 ? z + 3 : z - 2;
-            try { await goToPosition(bot, awayX, navY, awayZ, 1); } catch {}
+            await navStepSafe(awayX, navY, awayZ, 1);
         } else if (dist > 4.4) {
-            await goToPosition(bot, x, navY, z, 2.5);
+            await navStepSafe(x, navY, z, 2.5);
         }
+        if (bot.entity.position.distanceTo(target) > 5.0) return false;
         const ok = await placeBlock(bot, blockName, x, y, z, placeOn, true, lookDir);
         if (ok) return true;
         // V2.8: Fallback multi-face (bottom <-> side) para destravar paredes/telhados/móveis
@@ -7828,8 +7841,18 @@ async function _architectPlaceAt(bot, blockName, x, y, z, standY = null, placeOn
         try {
             const navY = standY !== null ? standY : y;
             if (bot.entity.position.distanceTo(target) > 4.2) {
-                await goToPosition(bot, x, navY, z, 2.5);
+                let timedOut = false;
+                try {
+                    await Promise.race([
+                        goToPosition(bot, x, navY, z, 2.5),
+                        new Promise((r) => setTimeout(() => { timedOut = true; r(); }, 6500)),
+                    ]);
+                } catch {}
+                if (timedOut) {
+                    try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                }
             }
+            if (bot.entity.position.distanceTo(target) > 4.9) return false;
             await bot.tool.equipForBlock(cur);
             await bot.dig(cur, true);
             await new Promise(r => setTimeout(r, 80));
@@ -8691,13 +8714,53 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         }
     }
 
+    // V8.6 Sensor Real de Obra Concluída: mede nos BLOCOS REAIS da casa o que realmente falta (fim de falsos avisos!)
+    let builtPillars = 0;
+    let builtWindows = 0;
+    let builtRoofStairs = 0;
+    let builtBed = 0;
+    let builtPartition = 0;
+    for (const [cx, cz] of [[0, 0], [6, 0], [0, 6], [6, 6]]) {
+        for (let dy = 0; dy <= 2; dy++) {
+            if (isLog(bot.blockAt(new Vec3(ox + cx, oy + dy, oz + cz))?.name)) builtPillars++;
+        }
+    }
+    for (const [wx, wz] of [[1, 0], [5, 0], [3, 6], [0, 3], [6, 3]]) {
+        if (isGlass(bot.blockAt(new Vec3(ox + wx, oy + 1, oz + wz))?.name)) builtWindows++;
+    }
+    for (let dy = 3; dy <= 5; dy++) {
+        for (let dx = 0; dx <= 6; dx++) {
+            for (let dz = 0; dz <= 6; dz++) {
+                const rn = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz))?.name;
+                if (isStair(rn) || isSlab(rn)) builtRoofStairs++;
+            }
+        }
+    }
+    for (let dx = 1; dx <= 5; dx++) {
+        for (let dz = 1; dz <= 5; dz++) {
+            if (bot.blockAt(new Vec3(ox + dx, oy, oz + dz))?.name?.endsWith('_bed')) builtBed++;
+        }
+    }
+    for (const [pdx, pdy] of [[1, 0], [5, 0], [1, 1], [5, 1], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2]]) {
+        const pn = bot.blockAt(new Vec3(ox + pdx, oy + pdy, oz + 3))?.name;
+        if (pn && pn !== 'air' && pn !== 'cave_air') builtPartition++;
+    }
+
     const missingHints = [];
-    if (!logPillar) missingHints.push(`${lockedWood}_log (4 pilares)`);
-    if (!plank) missingHints.push(`${lockedWood}_planks (paredes)`);
-    if (!stairRoof) missingHints.push(`${lockedWood}_stairs ou cobblestone_stairs (telhado A-frame)`);
-    if (!glass) missingHints.push('glass_pane/glass (janelas)');
-    const hintStr = missingHints.length > 0 ? ` Faltando: [${missingHints.join(', ')}] -> rode !tendTreeFarm("auto") e !prepareBuildMaterials("house")!` : '';
-    log(bot, `BuildVillageHouse v7.0 [${style.label}/${lockedWood}] em (${ox},${oy},${oz}): demoliu=${demolished}, instalou=${placed}, buracos_piso=${remFloorHoles}, buracos_parede=${remWallHoles}!${hintStr}`);
+    if (builtPillars < 10 && !logPillar) missingHints.push(`${lockedWood}_log (pilares ${builtPillars}/12)`);
+    if (remWallHoles > 0 && !plank) missingHints.push(`${lockedWood}_planks (${remWallHoles} buracos parede)`);
+    if (builtRoofStairs < 16 && !stairRoof) missingHints.push(`${lockedWood}_stairs ou cobblestone_stairs (telhado A-frame)`);
+    if (builtWindows < 2 && !glass) missingHints.push(`glass_pane/glass (janelas ${builtWindows}/5)`);
+    if (builtBed < 1) missingHints.push('1 cama (*_bed) -> use !gatherWoolAndSand(1, 0) ou !craftRecipe("white_bed", 1)');
+    if (builtPartition < 5 && !plank) missingHints.push(`divisória interna (${builtPartition}/9)`);
+
+    let statusHint = '';
+    if (remFloorHoles === 0 && remWallHoles === 0 && builtPillars >= 10 && builtRoofStairs >= 16 && builtWindows >= 2 && builtBed >= 1 && builtPartition >= 5) {
+        statusHint = ' CASA 100% CONCLUÍDA (10/10)! Não precisa mais chamar !buildVillageHouse aqui — avance para obras cívicas (Escadaria Ravina Norte, Praça, Biblioteca ou Mercado)!';
+    } else if (missingHints.length > 0) {
+        statusHint = ` Falta realmente na casa: [${missingHints.join(', ')}] -> rode !prepareBuildMaterials("house")!`;
+    }
+    log(bot, `BuildVillageHouse v8.6 [${style.label}/${lockedWood}] em (${ox},${oy},${oz}): demoliu=${demolished}, instalou=${placed}, buracos_piso=${remFloorHoles}, buracos_parede=${remWallHoles}, janelas=${builtWindows}/5, cama=${builtBed > 0 ? 'SIM' : 'NÃO'}!${statusHint}`);
     return placed > 0 || demolished > 0;
 }
 
