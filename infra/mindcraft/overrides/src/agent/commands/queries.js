@@ -12,6 +12,7 @@ import {
     getCraftingIndex,
     searchAllRecipes,
 } from '../crafting_encyclopedia.js';
+import { getSharedKnowledgeLedger } from '../ecology_codex.js';
 
 const pad = (str) => {
     return '\n' + str + '\n';
@@ -385,4 +386,18 @@ export const queryList = [
             return getCommandDocs(agent);
         }
     },
+    ...(isAdaptiveMoveEnabled() ? [
+        {
+            name: '!consultCodex',
+            description: 'Consult the Guild Ecological & Technical Codex (biomas, materiais, combustivel, animais, plantacoes, crescimento, aprendizado, or any specific item/biome/animal name).',
+            params: {
+                'topic': { type: 'string', description: 'Topic or item/biome/animal name (e.g. "biomas", "materiais", "animais", "plantacoes", "crescimento", "aprendizado", "sheep").' }
+            },
+            perform: function (agent, topic) {
+                const ledger = getSharedKnowledgeLedger();
+                if (!ledger) return 'Codex available only in adaptive mode.';
+                return pad(ledger.queryCodex(topic, agent.name));
+            }
+        }
+    ] : []),
 ];

@@ -12,7 +12,9 @@ import { NPCContoller } from './npc/controller.js';
 import { MemoryBank } from './memory_bank.js';
 import { isAdaptiveMoveEnabled, registerAdaptiveNav } from './adaptive_nav.js';
 import { registerDecisionEngine } from './decision_engine.js';
+import { getSharedKnowledgeLedger } from './ecology_codex.js';
 import * as skills from './library/skills.js';
+import * as world from './library/world.js';
 import { GuildBoard } from './guild_board.js';
 import { AgentMind } from './agent_mind.js';
 import { SocietyEngine } from './society_engine.js';
@@ -697,6 +699,27 @@ export class Agent {
                 const curDay = Math.floor((this.bot.time?.age || 0) / 24000);
                 const tod = this.bot.time?.timeOfDay ?? 6000;
                 const socState = this.society.sync(curDay, tod, (msg, kind) => this.guild_board?.postRadio(msg, kind));
+                const ledger = getSharedKnowledgeLedger();
+                if (ledger && isAdaptiveMoveEnabled()) {
+                    try {
+                        const biomeNow = world.getBiomeName(this.bot) || 'plains';
+                        const nearAnimals = world.getNearbyEntities(this.bot, 24)
+                            .filter(e => e?.name && ['cow', 'sheep', 'pig', 'chicken', 'bee', 'rabbit', 'horse', 'wolf', 'salmon', 'cod'].includes(e.name))
+                            .map(e => e.name);
+                        const nearRes = world.getNearestBlocks(this.bot, ['oak_log', 'birch_log', 'sugar_cane', 'clay', 'sand', 'iron_ore', 'coal_ore', 'wheat', 'carrots'], 16, 6)
+                            .map(b => b?.name)
+                            .filter(Boolean);
+                        const ecoRes = ledger.recordBiomeObservation(this.name, biomeNow, this.bot.entity.position, nearRes, nearAnimals);
+                        if (ecoRes?.isNewBiome) {
+                            this.mind.recordMilestone(`Descobriu o bioma ${biomeNow}`);
+                            this.mind.recordThought(`Novo bioma descoberto: ${biomeNow}! Registrando recursos locais para toda a Guilda.`);
+                        }
+                        if (ecoRes?.leveledUp) {
+                            this.mind.recordMilestone(`Evoluiu sabedoria Minecraft para Nível ${ecoRes.newLevel}`);
+                            this.mind.recordThought(`Meu conhecimento sobre biomas, materiais, animais e plantações evoluiu para o Nível ${ecoRes.newLevel}!`);
+                        }
+                    } catch {}
+                }
                 this.mind.updateFromWorld({
                     health: this.bot.health ?? 20,
                     food: this.bot.food ?? 20,
@@ -725,6 +748,7 @@ export class Agent {
         this.decision_engine?.flushSync();
         this.guild_board?.publishSnapshot(true);
         this.mind?.persist(true);
+        getSharedKnowledgeLedger()?.persist(true);
         this.history.add('system', msg);
         this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
         this.history.save();

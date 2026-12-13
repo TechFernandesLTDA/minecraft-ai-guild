@@ -6,6 +6,7 @@ import settings from "../../../settings.js";
 import { getAdaptiveNav, getGearTierScore, getRemainingDurability, isAdaptiveMoveEnabled, isDoorOrGateOpen, isEdibleFoodItem, isWoodenDoorOrGate, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
 import { autoResolveCraftPrerequisites, getDecisionEngine } from "../decision_engine.js";
 import { formatDetailedGuildCraftingPlan, resolveItemAlias } from "../crafting_encyclopedia.js";
+import { chooseAlternatingRowSeed, getBreedingFoodsForAnimal, getSharedKnowledgeLedger, shouldPreserveBreedingPair } from "../ecology_codex.js";
 
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
@@ -294,6 +295,11 @@ export async function craftRecipe(bot, itemName, num=1) {
         }
         if(craftLimit.num<num) log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftLimit.num}. You now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
         else log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
+        if (isAdaptiveMoveEnabled()) {
+            try {
+                getSharedKnowledgeLedger()?.recordMaterialLearning(bot.username, itemName, 'crafted', bot.entity?.position, Math.max(1, Math.min(craftLimit.num, num)));
+            } catch {}
+        }
     } finally {
         if (placedTable) {
             await collectBlock(bot, 'crafting_table', 1);
@@ -1015,6 +1021,11 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             }
             if (success) {
                 collected++;
+                if (isAdaptiveMoveEnabled()) {
+                    try {
+                        getSharedKnowledgeLedger()?.recordMaterialLearning(bot.username, blockType, 'mined', block?.position || bot.entity?.position, 1);
+                    } catch {}
+                }
                 if (isWoodLog && block?.position) {
                     // Silvicultura Limpa: ao abater uma árvore, remove também os galhos/troncos superiores conectados para NUNCA deixar folhas voando!
                     const extraLogs = await _fellRemainingCanopyLogs(bot, block.position);
@@ -4128,10 +4139,69 @@ export async function beautifyHouse(bot, floorBlock = 'cobblestone', x = -6, y =
     return true;
 }
 
+async function _breedNearbyAnimalsStep(bot, ledger = null, biomeNow = 'plains', maxPairs = 2) {
+    if (!isAdaptiveMoveEnabled() || !bot?.entity) return 0;
+    const nowMs = Date.now();
+    bot._recentBredEntities = bot._recentBredEntities || new Map();
+    const breedableSpecies = ['cow', 'sheep', 'pig', 'chicken', 'rabbit'];
+    const nearby = world.getNearbyEntities(bot, 24).filter(e => (
+        e && e.isValid !== false && breedableSpecies.includes(e.name) &&
+        !(e.metadata && e.metadata[16] === true) &&
+        nowMs - (bot._recentBredEntities.get(e.id) || 0) > 280000
+    ));
+    if (nearby.length < 2) return 0;
+
+    let pairsBred = 0;
+    const inv = world.getInventoryCounts(bot);
+    for (const sp of breedableSpecies) {
+        if (pairsBred >= maxPairs || bot.interrupt_code) break;
+        const foods = getBreedingFoodsForAnimal(sp);
+        const feedKey = foods.find(fk => (inv[fk] || 0) >= 2);
+        if (!feedKey) continue;
+        const adults = nearby.filter(e => e.name === sp);
+        if (adults.length < 2) continue;
+
+        let partnerA = adults[0];
+        let partnerB = null;
+        for (let i = 1; i < adults.length; i++) {
+            if (adults[i].position.distanceTo(partnerA.position) <= 14) {
+                partnerB = adults[i];
+                break;
+            }
+        }
+        if (!partnerB) continue;
+
+        for (const animal of [partnerA, partnerB]) {
+            const foodItem = bot.inventory.items().find(it => it.name === feedKey);
+            if (!foodItem) break;
+            try {
+                if (bot.entity.position.distanceTo(animal.position) > 3.5) {
+                    await Promise.race([
+                        goToPosition(bot, animal.position.x, animal.position.y, animal.position.z, 2.2),
+                        new Promise((r) => setTimeout(r, 5500)),
+                    ]);
+                }
+                if (bot.entity.position.distanceTo(animal.position) <= 4.5 && animal.isValid !== false) {
+                    await bot.equip(foodItem, 'hand');
+                    await bot.lookAt(animal.position.offset(0, 0.7, 0), true);
+                    await bot.activateEntity(animal);
+                    bot._recentBredEntities.set(animal.id, Date.now());
+                    await new Promise((r) => setTimeout(r, 250));
+                }
+            } catch {}
+        }
+        pairsBred++;
+        try { ledger?.recordFaunaLearning(bot.username, sp, 'bred', biomeNow, 1); } catch {}
+    }
+    return pairsBred;
+}
+
 export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 64, homeZ = 219) {
     /**
-     * Patrulha diurna multi-espécie para obter carne fresca (`porkchop`, `beef`, `mutton`,
-     * `chicken`, `rabbit`) com retorno automático à casa antes do pôr do sol (`t >= 11300`).
+     * Etologia Sustentável & Caça Diurna Segura (v16.0):
+     *   1. Preserva sempre casais reprodutores mínimos (>= 2 adultos vivos por espécie num raio de 64m);
+     *   2. Quando carregar trigo/cenoura/batata/sementes, reproduz o casal antes de abater excedentes;
+     *   3. Nunca ataca filhotes nem abelhas polinizadoras; assa as carnes ao voltar!
      **/
     const tod = bot.time?.timeOfDay ?? 0;
     if (tod >= 11600 && tod <= 23450) {
@@ -4139,6 +4209,8 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
         return false;
     }
 
+    const ledger = getSharedKnowledgeLedger();
+    const biomeNow = world.getBiomeName(bot) || 'plains';
     const foodAnimals = new Set(['pig', 'cow', 'sheep', 'chicken', 'rabbit', 'mooshroom']);
     const countRawMeat = () => {
         const inv = world.getInventoryCounts(bot);
@@ -4177,6 +4249,7 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
     ];
     let wpIdx = 0;
     let kills = 0;
+    let pairsBred = 0;
 
     while (!huntTimeUp() && countRawMeat() < goalTotal) {
         const curTod = bot.time?.timeOfDay ?? 0;
@@ -4185,11 +4258,23 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
             break;
         }
 
-        const candidates = world.getNearbyEntities(bot, 96).filter(
+        if (isAdaptiveMoveEnabled() && pairsBred < 2) {
+            pairsBred += await _breedNearbyAnimalsStep(bot, ledger, biomeNow, 1);
+            await equipHighestAttack(bot);
+        }
+
+        const allNearbyAnimals = world.getNearbyEntities(bot, 96).filter(e => e && foodAnimals.has(e.name));
+        const adultCountsBySpecies = {};
+        for (const a of allNearbyAnimals) {
+            if (!(a.metadata && a.metadata[16] === true)) {
+                adultCountsBySpecies[a.name] = (adultCountsBySpecies[a.name] || 0) + 1;
+            }
+        }
+        const criticalHunger = (bot.food ?? 20) <= 6 && startMeat === 0;
+        const candidates = allNearbyAnimals.filter(
             e => (
-                e &&
-                foodAnimals.has(e.name) &&
                 !(e.metadata && e.metadata[16] === true) &&
+                !shouldPreserveBreedingPair(adultCountsBySpecies[e.name] || 0, false, criticalHunger) &&
                 !(process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && e.position.x >= -20 && e.position.x <= 21 && e.position.z >= 200 && e.position.z <= 235)
             )
         );
@@ -4200,7 +4285,10 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
             }
             if (!huntTimeUp()) {
                 const killed = await attackEntity(bot, target, true);
-                if (killed) kills++;
+                if (killed) {
+                    kills++;
+                    try { ledger?.recordFaunaLearning(bot.username, target.name, 'harvested_surplus', biomeNow, 1); } catch {}
+                }
             }
             continue;
         }
@@ -4326,7 +4414,9 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         }
     }
 
-    // 2. Patrulha campinas com ovelhas (Oeste/Leste conforme posição do agente) + tosquia com `shears`!
+    // 2. Patrulha campinas com ovelhas (Oeste/Leste) + tosquia sem abate com `shears` + reprodução sustentável!
+    const ledger = getSharedKnowledgeLedger();
+    const biomeNow = world.getBiomeName(bot) || 'plains';
     if (!timeUp() && bot.entity?.position && bot.entity.position.distanceTo(new Vec3(-2, 64, 209)) <= 26) {
         const invShears = world.getInventoryCounts(bot).shears || 0;
         if (!invShears) {
@@ -4341,6 +4431,9 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
                     if (ww) { try { await cont.withdraw(ww.type, null, Math.min(4, ww.count)); } catch {} }
                 } finally { try { await cont.close(); } catch {} }
                 if (world.getInventoryCounts(bot).shears) break;
+            }
+            if (!(world.getInventoryCounts(bot).shears || 0) && (world.getInventoryCounts(bot).iron_ingot || 0) >= 2) {
+                try { await craftRecipe(bot, 'shears', 1); } catch {}
             }
         }
     }
@@ -4357,6 +4450,7 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
     }
     let wpIdx = 0;
     let sheepHunted = 0;
+    const visitedSheepIds = new Set();
 
     while (!timeUp() && countBedSetsReady() < bedsTarget) {
         const curTod = bot.time?.timeOfDay ?? 0;
@@ -4364,27 +4458,43 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
             log(bot, `Dusk approaching or health low — returning safely home.`);
             break;
         }
-        const sheepList = world.getNearbyEntities(bot, 96).filter(
+        const sheepAll = world.getNearbyEntities(bot, 96).filter(
             e => e && e.name === 'sheep' && !(e.metadata && e.metadata[16] === true)
         );
+        const shearsItem = bot.inventory?.items?.().find((it) => it.name === 'shears');
+        const sheepList = sheepAll.filter(e => {
+            if (visitedSheepIds.has(e.id)) return false;
+            const meta17 = Number(e.metadata?.[17] ?? 0);
+            const isSheared = (meta17 & 0x10) !== 0;
+            return shearsItem ? !isSheared : true;
+        });
+
+        if (isAdaptiveMoveEnabled() && (world.getInventoryCounts(bot).wheat || 0) >= 2 && sheepAll.length >= 2) {
+            try { await _breedNearbyAnimalsStep(bot, ledger, biomeNow, 1); } catch {}
+        }
+
         if (sheepList.length > 0) {
             const target = sheepList[0];
+            visitedSheepIds.add(target.id);
             if (bot.entity.position.distanceTo(target.position) > 3.5) {
                 await navSafeWool(target.position.x, target.position.y, target.position.z, 2.5, 9000);
             }
-            const shearsItem = bot.inventory?.items?.().find((it) => it.name === 'shears');
-            if (shearsItem && target.isValid !== false && bot.entity.position.distanceTo(target.position) <= 4.5 && !timeUp()) {
+            if (shearsItem && target.isValid !== false && bot.entity.position.distanceTo(target.position) <= 4.8 && !timeUp()) {
                 try {
                     await bot.equip(shearsItem, 'hand');
+                    await bot.lookAt(target.position.offset(0, 0.7, 0), true);
                     await bot.activateEntity(target);
                     await new Promise((r) => setTimeout(r, 380));
                     await pickupNearbyItems(bot, 6);
                     sheepHunted++;
+                    try { ledger?.recordFaunaLearning(bot.username, 'sheep', 'sheared', biomeNow, 1); } catch {}
                     continue;
                 } catch {}
             }
-            if (!timeUp() && await attackEntity(bot, target, true)) {
+            // Conservação de espécie: NUNCA abate ovelha quando tem tesoura ou quando restam <= 2 ovelhas adultas!
+            if (!shearsItem && !shouldPreserveBreedingPair(sheepAll.length, false, false) && !timeUp() && await attackEntity(bot, target, true)) {
                 sheepHunted++;
+                try { ledger?.recordFaunaLearning(bot.username, 'sheep', 'harvested_surplus', biomeNow, 1); } catch {}
                 await pickupNearbyItems(bot);
             }
             continue;
@@ -4408,9 +4518,113 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
     }
     log(
         bot,
-        `Wool & sand expedition complete: collected ${sandCollected} sand (glass/sand supply=${countGlassSupply()}/${sandTarget}), hunted ${sheepHunted} sheep (complete 3-wool bed sets ready=${countBedSetsReady()}/${bedsTarget}), and returned safely home.`
+        `Wool & sand expedition complete: collected ${sandCollected} sand (glass/sand supply=${countGlassSupply()}/${sandTarget}), sheared/tended ${sheepHunted} sheep (complete 3-wool bed sets ready=${countBedSetsReady()}/${bedsTarget}), and returned safely home.`
     );
     return countGlassSupply() >= sandTarget || countBedSetsReady() >= bedsTarget || sandCollected > 0 || sheepHunted > 0;
+}
+
+export async function husbandryAndBreed(bot) {
+    /**
+     * Pecuária Sustentável & Etologia Aplicada (`!husbandryAndBreed`, 100% Survival):
+     *   1. Retira trigo, cenoura, batata, sementes e tesoura (`shears`) dos Baús Duplos da Pérgola (ou crafta `shears` com 2 ferros);
+     *   2. Percorre os pastos ao redor da vila tosquiando ovelhas com lã (sem matar!);
+     *   3. Alimenta e reproduz casais adultos de vacas (`wheat` -> gera `leather` p/ livros/armaduras),
+     *      ovelhas (`wheat`), porcos (`carrot`/`potato`) e galinhas (`wheat_seeds`);
+     *   4. Recolhe lã, ovos e itens derrubados e deposita excedentes nos Baús Duplos!
+     **/
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const ledger = getSharedKnowledgeLedger();
+    const biomeNow = world.getBiomeName(bot) || 'plains';
+
+    // 1. Abastece suprimentos de manejo nos Baús Duplos da Pérgola (-3, 64, 207)
+    if (!timeUp() && bot.entity?.position) {
+        if (bot.entity.position.distanceTo(new Vec3(-3, 64, 208)) > 24) {
+            try { await Promise.race([goToPosition(bot, -3, 64, 208, 3), new Promise((r) => setTimeout(r, 8000))]); } catch {}
+        }
+        const chests = _findNearbyChests(bot, 18, 4);
+        for (const ch of chests) {
+            if (timeUp()) break;
+            const cont = await openContainerSafe(bot, ch, 3200);
+            if (!cont) continue;
+            try {
+                const bag = world.getInventoryCounts(bot);
+                for (const [fk, cap] of [['wheat', 12], ['carrot', 10], ['potato', 10], ['wheat_seeds', 10]]) {
+                    if ((bag[fk] || 0) >= cap) continue;
+                    const hit = cont.containerItems().find(it => it.name === fk && it.count > 0);
+                    if (hit) {
+                        try { await cont.withdraw(hit.type, null, Math.min(cap - (bag[fk] || 0), hit.count)); } catch {}
+                    }
+                }
+                if (!(bag.shears || 0)) {
+                    const sh = cont.containerItems().find(it => it.name === 'shears');
+                    if (sh) { try { await cont.withdraw(sh.type, null, 1); } catch {} }
+                }
+            } finally {
+                try { await cont.close(); } catch {}
+            }
+        }
+        if (!(world.getInventoryCounts(bot).shears || 0) && (world.getInventoryCounts(bot).iron_ingot || 0) >= 2) {
+            try { await craftRecipe(bot, 'shears', 1); } catch {}
+        }
+    }
+
+    const pastures = [
+        new Vec3(-32, 65, 220),
+        new Vec3(28, 65, 220),
+        new Vec3(-10, 64, 250),
+        new Vec3(52, 65, 245),
+    ];
+    let totalSheared = 0;
+    let totalBred = 0;
+    const shearedIds = new Set();
+
+    for (const wp of pastures) {
+        if (timeUp()) break;
+        const shearsItem = bot.inventory?.items?.().find(it => it.name === 'shears');
+        if (shearsItem) {
+            const woolSheep = world.getNearbyEntities(bot, 26).filter(e => {
+                if (!e || e.name !== 'sheep' || e.isValid === false || shearedIds.has(e.id)) return false;
+                if (e.metadata && e.metadata[16] === true) return false;
+                return (Number(e.metadata?.[17] ?? 0) & 0x10) === 0;
+            });
+            for (const shTarget of woolSheep.slice(0, 3)) {
+                if (timeUp()) break;
+                shearedIds.add(shTarget.id);
+                try {
+                    if (bot.entity.position.distanceTo(shTarget.position) > 3.5) {
+                        await Promise.race([goToPosition(bot, shTarget.position.x, shTarget.position.y, shTarget.position.z, 2.5), new Promise((r) => setTimeout(r, 5500))]);
+                    }
+                    if (bot.entity.position.distanceTo(shTarget.position) <= 4.8 && shTarget.isValid !== false) {
+                        await bot.equip(shearsItem, 'hand');
+                        await bot.lookAt(shTarget.position.offset(0, 0.7, 0), true);
+                        await bot.activateEntity(shTarget);
+                        await new Promise((r) => setTimeout(r, 320));
+                        totalSheared++;
+                        try { ledger?.recordFaunaLearning(bot.username, 'sheep', 'sheared', biomeNow, 1); } catch {}
+                    }
+                } catch {}
+            }
+        }
+        totalBred += await _breedNearbyAnimalsStep(bot, ledger, biomeNow, 2);
+        try { await pickupNearbyItems(bot, 8); } catch {}
+        if (!timeUp()) {
+            try { await Promise.race([goToPosition(bot, wp.x, wp.y, wp.z, 3), new Promise((r) => setTimeout(r, 6500))]); } catch {}
+        }
+    }
+
+    for (const surplusKey of ['white_wool', 'light_gray_wool', 'gray_wool', 'black_wool', 'brown_wool', 'leather', 'egg', 'feather']) {
+        const cnt = world.getInventoryCounts(bot)[surplusKey] || 0;
+        if (cnt > 0 && !timeUp()) {
+            try { await putInChest(bot, surplusKey, cnt); } catch {}
+        }
+    }
+
+    log(bot, `HusbandryAndBreed v16.0 COMPLETE: sheared=${totalSheared} sheep (no kill!), bred=${totalBred} animal pairs in ${biomeNow}!`);
+    return totalSheared > 0 || totalBred > 0;
 }
 
 export async function buildSecondFloor(bot, wallBlock = 'acacia_planks', ox = -6, oy = 64, oz = 217, width = 6, length = 6) {
@@ -5901,7 +6115,8 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
     bot.setControlState('sprint', false);
     bot.setControlState('jump', false);
 
-    // 0. Turbo-Safra da Flora: retira até 16 bone_meal e wheat parados no baú para fertilizar e assar pães!
+    // 0. Turbo-Safra da Flora v16.0: retira bone_meal, wheat e variedade de culturas (fileiras alternadas 2x) dos baús!
+    const ledger = getSharedKnowledgeLedger();
     const dec = getDecisionEngine(bot);
     const chestKnown = dec?.state?.home_chest_contents || {};
     if ((world.getInventoryCounts(bot).bone_meal || 0) < 4 && (chestKnown.bone_meal || 0) > 0) {
@@ -5909,6 +6124,11 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
     }
     if ((world.getInventoryCounts(bot).wheat || 0) < 6 && (chestKnown.wheat || 0) >= 3) {
         try { await takeFromChest(bot, 'wheat', Math.min(18, chestKnown.wheat)); } catch {}
+    }
+    for (const cropSeed of ['carrot', 'potato', 'wheat_seeds', 'beetroot_seeds']) {
+        if ((world.getInventoryCounts(bot)[cropSeed] || 0) < 4 && (chestKnown[cropSeed] || 0) > 0) {
+            try { await takeFromChest(bot, cropSeed, Math.min(8, chestKnown[cropSeed])); } catch {}
+        }
     }
     if (bot.entity.position.distanceTo(new Vec3(fx - 1, fy, fz + 2)) > 6) {
         await goToPosition(bot, fx - 1, fy, fz + 2, 2);
@@ -6021,6 +6241,7 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
                                 await bot.activateBlock(curC);
                                 await new Promise(r => setTimeout(r, 100));
                             }
+                            try { ledger?.recordAgronomyLearning(bot.username, aboveBlk.name, 'bonemealed', 1); } catch {}
                         } catch {}
                     }
                 }
@@ -6032,6 +6253,7 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
                         await goToPosition(bot, sx, sy + 1, sz, 2.2);
                         await bot.dig(nowCrop, true);
                         await pickupNearbyItems(bot);
+                        try { ledger?.recordAgronomyLearning(bot.username, nowCrop.name, 'mature_harvested', 1); } catch {}
                     } catch {}
                 } else {
                     planted++;
@@ -6061,7 +6283,7 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
 
             if (bot.blockAt(soilPos)?.name === 'farmland' && bot.blockAt(abovePos)?.name === 'air') {
                 const curInv = world.getInventoryCounts(bot);
-                const seedKey = ['carrot', 'potato', 'wheat_seeds', 'beetroot_seeds'].find(k => (curInv[k] || 0) > 0);
+                const seedKey = chooseAlternatingRowSeed(dx, curInv);
                 if (seedKey) {
                     const seedItem = bot.inventory.findInventoryItem(seedKey);
                     if (seedItem) {
@@ -6071,6 +6293,7 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
                             await bot.activateBlock(bot.blockAt(soilPos));
                             await new Promise(r => setTimeout(r, 100));
                             planted++;
+                            try { ledger?.recordAgronomyLearning(bot.username, seedKey, 'alternating_row_planted', 1); } catch {}
                         } catch {}
                     }
                 }
@@ -6109,9 +6332,69 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
     if ((postFarmInv.wheat || 0) >= 3) {
         try { await craftRecipe(bot, 'bread', Math.floor(postFarmInv.wheat / 3)); } catch {}
     }
+    // Compostagem Ativa v16.0: transforma sementes excedentes (> 16) em bone_meal no Composter próximo!
+    const nearComp = world.getNearestBlock(bot, 'composter', 24);
+    const excessWheatSeeds = world.getInventoryCounts(bot).wheat_seeds || 0;
+    if (nearComp && excessWheatSeeds > 16) {
+        const compCount = Math.min(8, excessWheatSeeds - 14);
+        const wsItem = bot.inventory.findInventoryItem('wheat_seeds');
+        if (wsItem) {
+            try {
+                await goToPosition(bot, nearComp.position.x, nearComp.position.y, nearComp.position.z, 2.2);
+                await bot.equip(wsItem, 'hand');
+                await bot.lookAt(nearComp.position.offset(0.5, 0.9, 0.5), true);
+                for (let ci = 0; ci < compCount; ci++) {
+                    if (!bot.inventory.findInventoryItem('wheat_seeds')) break;
+                    await bot.activateBlock(nearComp);
+                    await new Promise(r => setTimeout(r, 80));
+                }
+                try { ledger?.recordAgronomyLearning(bot.username, 'bone_meal', 'composted_bonemeal', compCount); } catch {}
+            } catch {}
+        }
+    }
     for (const seedType of ['wheat_seeds', 'beetroot_seeds', 'melon_seeds', 'pumpkin_seeds']) {
         if ((world.getInventoryCounts(bot)[seedType] || 0) > 24) {
             try { await discard(bot, seedType, world.getInventoryCounts(bot)[seedType] - 24); } catch {}
+        }
+    }
+    // Cultivo & Colheita Sustentável de Cana-de-Açúcar (quebra SÓ do 2º bloco p/ cima, preservando 100% da raiz!)
+    let caneHarvested = 0;
+    let canePlanted = 0;
+    if (!bot.interrupt_code) {
+        const canes = world.getNearestBlocksWhere(
+            bot,
+            b => Boolean(b && b.name === 'sugar_cane'),
+            36,
+            16
+        );
+        for (const cb of canes) {
+            if (caneHarvested >= 6 || bot.interrupt_code) break;
+            const below = bot.blockAt(cb.position.offset(0, -1, 0));
+            const above = bot.blockAt(cb.position.offset(0, 1, 0));
+            const rootSoil = below && below.name !== 'sugar_cane';
+            if (rootSoil && above && above.name === 'sugar_cane') {
+                try {
+                    await goToPosition(bot, above.position.x, above.position.y, above.position.z, 2.8);
+                    await bot.dig(above, true);
+                    caneHarvested++;
+                    await pickupNearbyItems(bot, 5);
+                    try { ledger?.recordAgronomyLearning(bot.username, 'sugar_cane', 'cane_top_harvested', 1); } catch {}
+                } catch {}
+            }
+        }
+        const caneBag = bot.inventory.findInventoryItem('sugar_cane');
+        if (caneBag) {
+            for (const [dxW, dzW] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                if (canePlanted >= 3 || !bot.inventory.findInventoryItem('sugar_cane')) break;
+                const spotGround = bot.blockAt(new Vec3(fx + 2 + dxW, baseSoilY, fz + 2 + dzW));
+                const spotAir = bot.blockAt(new Vec3(fx + 2 + dxW, baseSoilY + 1, fz + 2 + dzW));
+                if (spotGround && ['dirt', 'grass_block', 'sand'].includes(spotGround.name) && spotAir && spotAir.name === 'air') {
+                    if (await _safePlaceAt(bot, 'sugar_cane', spotAir.position.x, spotAir.position.y, spotAir.position.z, baseSoilY + 1, 'bottom')) {
+                        canePlanted++;
+                        try { ledger?.recordAgronomyLearning(bot.username, 'sugar_cane', 'cane_planted', 1); } catch {}
+                    }
+                }
+            }
         }
     }
     let breadHave = world.getInventoryCounts(bot).bread || 0;
@@ -8574,6 +8857,11 @@ export async function smartSmelt(bot) {
         }
     }
     log(bot, `SmartSmelt ${ok ? 'COMPLETE' : 'PARTIAL'}: ${picked.count}x ${picked.item}.`);
+    if (ok && isAdaptiveMoveEnabled()) {
+        try {
+            getSharedKnowledgeLedger()?.recordMaterialLearning(bot.username, picked.item, 'smelted', bot.entity?.position, picked.count);
+        } catch {}
+    }
     return ok;
 }
 
@@ -12012,6 +12300,13 @@ export async function tendTreeFarm(bot, side = 'auto') {
     // Recolhe mudas/maçãs/toras caídas no chão do bosque antes de sair!
     if (!timeUp()) {
         try { await pickupNearbyItems(bot, 10); } catch {}
+    }
+    if (isAdaptiveMoveEnabled()) {
+        try {
+            const led = getSharedKnowledgeLedger();
+            if (harvestedLogs > 0) led?.recordAgronomyLearning(bot.username, 'tree_log', 'mature_harvested', harvestedLogs);
+            if (plantedSaplings > 0) led?.recordAgronomyLearning(bot.username, 'tree_sapling', 'tree_replanted', plantedSaplings);
+        } catch {}
     }
 
     const nextAdvice = (harvestedLogs === 0 && activeSaplings >= 8)

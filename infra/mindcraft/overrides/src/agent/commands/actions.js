@@ -1051,6 +1051,16 @@ export const actionsList = [
                 return `Action output:\n${summaries.join('\n')}`;
             }
         },
+        {
+            name: '!husbandryAndBreed',
+            description: 'Sustainable Animal Husbandry v16.0 (100% Survival): shear wool sheep without killing, breed cow/sheep/pig/chicken pairs for leather & food, and preserve breeding stock.',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.husbandryAndBreed(agent.bot);
+                agent.mind?.recordMilestone('Praticou pecuária sustentável e reprodução de animais nos pastos da Guilda');
+                agent.society?.completeWorkOrder('husbandry');
+            }, false, 10)
+        },
     ] : []),
     {
         name: '!useOn',

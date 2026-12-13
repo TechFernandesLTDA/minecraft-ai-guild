@@ -33,6 +33,8 @@ import {
     planRecursiveCraft,
     resolveItemAlias,
 } from './crafting_encyclopedia.js';
+import { getSharedKnowledgeLedger } from './ecology_codex.js';
+import * as world from './library/world.js';
 
 const botToDecision = new WeakMap();
 
@@ -1538,6 +1540,14 @@ export class DecisionEngine {
         if (guildHud) {
             lines.push(guildHud);
         }
+        try {
+            const ecoLedger = getSharedKnowledgeLedger();
+            if (ecoLedger) {
+                let biomeNow = 'plains';
+                try { biomeNow = world.getBiomeName(bot) || 'plains'; } catch {}
+                lines.push(ecoLedger.formatCompactEcoHUD(this.agent?.name || bot.username || 'Guild', biomeNow, bot.entity.position));
+            }
+        } catch {}
         return lines.join('\n');
     }
 }
