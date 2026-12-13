@@ -263,11 +263,14 @@ export class SocietyEngine {
             chests_tracked: 0,
         };
         const emergencies = [];
+        const injuredList = [];
+        const helpersList = [];
         const mergedChests = new Map();
 
         for (const m of members) {
             const inv = m.gear_and_bag || m.inventory || {};
             const hpVal = m.hp ?? m.health ?? 20;
+            const foodVal = m.food ?? 20;
             ledger.total_cooked_food += Number(inv.cooked_food || 0);
             ledger.total_iron_ingot += Number(inv.iron_ingot || 0);
             ledger.total_raw_iron += Number(inv.raw_iron || 0);
@@ -282,8 +285,12 @@ export class SocietyEngine {
             }
             if (hpVal <= 8) {
                 emergencies.push(`${m.name} com HP crítico (${hpVal}/20)`);
-            } else if ((m.food ?? 20) <= 6) {
-                emergencies.push(`${m.name} com fome crítica (${m.food}/20)`);
+                injuredList.push(m);
+            } else if (foodVal <= 6) {
+                emergencies.push(`${m.name} com fome crítica (${foodVal}/20)`);
+                injuredList.push(m);
+            } else if (hpVal >= 14) {
+                helpersList.push(m);
             }
             // V2.1: Deduplica visão dos Baús Duplos (chests_by_pos) pegando a leitura mais recente por coordenada
             const chests = m.chests_by_pos || {};
@@ -336,6 +343,27 @@ export class SocietyEngine {
         else if (score >= 25) eraId = 2;
         else eraId = 1;
 
+        const designatedRescuers = {};
+        for (const inj of injuredList) {
+            const candidates = helpersList.filter((h) => h.name !== inj.name);
+            if (candidates.length === 0) continue;
+            candidates.sort((a, b) => {
+                const fa = Number((a.gear_and_bag || a.inventory || {}).cooked_food || 0);
+                const fb = Number((b.gear_and_bag || b.inventory || {}).cooked_food || 0);
+                const aHasFood = fa >= 2 ? 1 : (fa > 0 ? 0.5 : 0);
+                const bHasFood = fb >= 2 ? 1 : (fb > 0 ? 0.5 : 0);
+                if (bHasFood !== aHasFood) return bHasFood - aHasFood;
+                const pa = a.pos || a.position || {};
+                const pb = b.pos || b.position || {};
+                const pi = inj.pos || inj.position || {};
+                const da = Math.hypot((pa.x || 0) - (pi.x || 0), (pa.z || 0) - (pi.z || 0));
+                const db = Math.hypot((pb.x || 0) - (pi.x || 0), (pb.z || 0) - (pi.z || 0));
+                if (fb !== fa && Math.abs(da - db) < 12) return fb - fa;
+                return da - db;
+            });
+            designatedRescuers[inj.name] = candidates[0].name;
+        }
+
         const prevEraId = this.state.era_id || 1;
         const eraObj = SOCIETY_ERAS[eraId - 1] || SOCIETY_ERAS[0];
         this.state.era_id = eraId;
@@ -345,6 +373,7 @@ export class SocietyEngine {
         this.state.ledger = ledger;
         this.state.bottlenecks = bottlenecks;
         this.state.emergencies = emergencies;
+        this.state.designated_rescuers = designatedRescuers;
         this.state.updated_at = Math.floor(now / 1000);
 
         if (eraId > prevEraId) {
@@ -482,7 +511,16 @@ export class SocietyEngine {
             lines.push(...archBrief);
         }
         if (s.emergencies && s.emergencies.length > 0) {
-            lines.push(`EMERGÊNCIA: ${s.emergencies.join(' | ')}`);
+            const selfEmerg = s.emergencies.find((e) => String(e).startsWith(`${this.name} `));
+            if (selfEmerg) {
+                lines.push(`EMERGÊNCIA PESSOAL: ${selfEmerg} -> VOCÊ está com HP/fome crítica: coma AGORA (!consume) ou suba (!goToSurface) e pegue comida nos Baús (-3,64,207)!`);
+            }
+            const rescuers = s.designated_rescuers || {};
+            for (const [allyName, helperName] of Object.entries(rescuers)) {
+                if (helperName === this.name) {
+                    lines.push(`SOCORRO DESIGNADO: Você é o único socorrista designado de ${allyName}: entregue comida real (!shareWithAlly) 1 vez e volte à obra!`);
+                }
+            }
         }
         return lines.join('\n');
     }

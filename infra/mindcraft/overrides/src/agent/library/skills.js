@@ -5360,28 +5360,67 @@ export async function buildYardFence(bot, xMin = -9, zMin = 213, xMax = 7, zMax 
     return true;
 }
 
+const EDIBLE_SHARE_ITEMS = new Set([
+    'cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'cooked_salmon', 'cooked_cod',
+    'bread', 'baked_potato', 'golden_carrot', 'apple', 'carrot', 'sweet_berries', 'melon_slice',
+    'beetroot', 'potato', 'porkchop', 'beef', 'mutton', 'chicken',
+]);
+
 export async function shareWithAlly(agent, allyName, itemName, count = 1) {
     /**
      * Encontra um companheiro da guilda (usando a coordenada em tempo real do GuildBoard caso esteja longe),
      * navega até ele e entrega `count` unidades de `itemName` para o bem comum da equipe.
      **/
     const bot = agent.bot;
-    const inv = world.getInventoryCounts(bot);
-    const have = inv[itemName] || 0;
-    if (have <= 0) {
-        log(bot, `You have 0 ${itemName} in inventory to share with ${allyName}.`);
-        return false;
-    }
-    const qty = Math.max(1, Math.min(count, have));
     const allies = agent.guild_board?.readActiveMembers(false) || [];
     const targetAlly = allies.find(a => a.name.toLowerCase() === String(allyName).toLowerCase());
     const resolvedName = targetAlly?.name || allyName;
 
-    if (!bot.players?.[resolvedName]?.entity && targetAlly?.pos) {
-        await goToPosition(bot, targetAlly.pos.x, targetAlly.pos.y, targetAlly.pos.z, 3);
+    // V12.1 Anti-Manada: recusa doar flores/tochas/pedras quando o aliado está em emergência alimentar!
+    const socEmergencies = bot.society_engine?.state?.emergencies || agent.bot?.society_engine?.state?.emergencies || [];
+    const allyInEmergency = socEmergencies.some((e) => String(e).toLowerCase().startsWith(`${String(resolvedName).toLowerCase()} `));
+    if (allyInEmergency && !EDIBLE_SHARE_ITEMS.has(itemName)) {
+        log(bot, `ShareWithAlly RECUSADO: ${resolvedName} precisa de COMIDA, nunca de ${itemName}! Continue sua construção!`);
+        return false;
+    }
+
+    bot._shareAllyCooldown = bot._shareAllyCooldown || {};
+    const cdKey = String(resolvedName).toLowerCase();
+    const elapsedCd = Date.now() - (bot._shareAllyCooldown[cdKey] || 0);
+    if (elapsedCd < 75000) {
+        log(bot, `ShareWithAlly em cooldown para ${resolvedName} (${Math.ceil((75000 - elapsedCd) / 1000)}s restantes) — foque na sua obra!`);
+        return false;
+    }
+
+    const inv = world.getInventoryCounts(bot);
+    const have = inv[itemName] || 0;
+    if (have <= 0) {
+        log(bot, `You have 0 ${itemName} in inventory to share with ${resolvedName}.`);
+        return false;
+    }
+
+    const targetEntity = bot.players?.[resolvedName]?.entity;
+    const targetY = targetEntity?.position?.y ?? targetAlly?.pos?.y;
+    if (Number.isFinite(targetY) && targetY < 55 && (bot.entity?.position?.y ?? 64) >= 60) {
+        agent.guild_board?.postRadio(`${resolvedName}, você está no subsolo (Y=${Math.round(targetY)}) — use !goToSurface() para receber suprimentos na vila!`, 'share');
+        log(bot, `ShareWithAlly: ${resolvedName} está no subsolo (Y=${Math.round(targetY)}) — avisado via rádio para usar !goToSurface(), sem mergulhar na caverna.`);
+        return false;
+    }
+
+    const qty = Math.max(1, Math.min(count, have));
+    if (!targetEntity && targetAlly?.pos) {
+        let navTimed = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, targetAlly.pos.x, targetAlly.pos.y, targetAlly.pos.z, 3),
+                new Promise((r) => setTimeout(() => { navTimed = true; r(); }, 11000)),
+            ]);
+        } catch {}
+        if (navTimed) getAdaptiveNav(bot)?.cancelActiveNav(bot);
     }
     const ok = await giveToPlayer(bot, itemName, resolvedName, qty);
     if (ok) {
+        bot._shareAllyCooldown[cdKey] = Date.now();
         agent.guild_board?.postRadio(`Entreguei ${qty}x ${itemName} para ${resolvedName}!`, 'share');
     }
     return ok;

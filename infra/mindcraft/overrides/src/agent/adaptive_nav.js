@@ -388,6 +388,7 @@ export class AdaptiveNavigator {
         this.worldId = process.env.MINDCRAFT_WORLD_ID || 'default_world';
         this.data = this._load();
         this._saveTimer = null;
+        this._activeNavId = 0;
         this.lastGroundedPos = null;
         this._lastPoiScan = 0;
         this._lastDecay = Date.now();
@@ -1192,7 +1193,23 @@ export class AdaptiveNavigator {
             st.ctx_bps = st.ctx_bps || {};
             st.ctx_bps[ctx] = Number((0.75 * prevCtx + 0.25 * bps).toFixed(3));
         }
+        if (ok && netDist >= 2.0 && this.bot?.entity?.position) {
+            const wm = this._worldMem();
+            const ck = cellKey(this.bot.entity.position);
+            if (wm?.hazards?.[ck]) {
+                wm.hazards[ck].penalty = Math.max(0, wm.hazards[ck].penalty - 25);
+                if (wm.hazards[ck].penalty <= 0) delete wm.hazards[ck];
+            }
+        }
         this.scheduleSave();
+    }
+
+    cancelActiveNav(bot = this.bot) {
+        this._activeNavId = (this._activeNavId || 0) + 1;
+        try {
+            bot?.pathfinder?.setGoal?.(null);
+            bot?.clearControlStates?.();
+        } catch {}
     }
 
     async executeGoalSmart(bot, goal, targetVec = null, hopTimeoutMs = 11500) {
@@ -1448,6 +1465,8 @@ export class AdaptiveNavigator {
     }
 
     async navigateWaypoints(bot, x, y, z, minDistance = 2, maxTotalMs = 42000) {
+        this._activeNavId = (this._activeNavId || 0) + 1;
+        const myNavId = this._activeNavId;
         const target = new Vec3(x, y, z);
         const navStart = Date.now();
         let hops = 0;
@@ -1455,7 +1474,7 @@ export class AdaptiveNavigator {
         let escapedEnclosure = false;
         const maxHops = Math.max(6, Math.ceil(bot.entity.position.distanceTo(target) / 12) + 4);
 
-        while (hops < maxHops && (Date.now() - navStart) < maxTotalMs && !bot.interrupt_code && !bot._isStaleAction?.()) {
+        while (hops < maxHops && (Date.now() - navStart) < maxTotalMs && !bot.interrupt_code && !bot._isStaleAction?.() && this._activeNavId === myNavId) {
             const pos = bot.entity.position;
             const dist = pos.distanceTo(target);
             if (dist <= minDistance + 1) return true;
@@ -1467,12 +1486,16 @@ export class AdaptiveNavigator {
             if (dist2D <= 22) {
                 try {
                     await this.executeGoalSmart(bot, new pf.goals.GoalNear(x, y, z, minDistance), target);
+                    if (this._activeNavId !== myNavId) return false;
                     if (bot.entity.position.distanceTo(target) <= minDistance + 1.5) return true;
                 } catch (err) {
-                    if (String(err?.message || err).includes('StaleActionEpoch')) return false;
-                    console.warn(`[AdaptiveNav] Falha no trecho final (${Math.round(dist2D)}m): ${err?.message || err}`);
+                    const msg = String(err?.message || err);
+                    if (this._activeNavId !== myNavId || msg.includes('StaleActionEpoch') || msg.includes('goal was changed') || msg.includes('Path was stopped')) {
+                        return false;
+                    }
+                    console.warn(`[AdaptiveNav] Falha no trecho final (${Math.round(dist2D)}m): ${msg}`);
                 }
-                if (bot._isStaleAction?.()) return false;
+                if (this._activeNavId !== myNavId || bot._isStaleAction?.()) return false;
                 if (bot.entity.position.distanceTo(target) <= minDistance + 1.5) return true;
                 // Se estiver preso num telhado/copa elevada (queda de 4-6 blocos), desce pela borda mais segura!
                 if (bot.entity.position.y - target.y >= 3.2) {
@@ -1536,10 +1559,16 @@ export class AdaptiveNavigator {
             const beforeHop = bot.entity.position.clone();
             try {
                 await this.executeGoalSmart(bot, new pf.goals.GoalNear(bestWp.x, bestWp.y, bestWp.z, 2), bestWp);
+                if (this._activeNavId !== myNavId) return false;
             } catch (err) {
-                console.warn(`[AdaptiveNav] Hop falhou em (${Math.round(bestWp.x)},${Math.round(bestWp.y)},${Math.round(bestWp.z)}): ${err?.message || err}`);
+                const msg = String(err?.message || err);
+                if (this._activeNavId !== myNavId || msg.includes('StaleActionEpoch') || msg.includes('goal was changed') || msg.includes('Path was stopped')) {
+                    return false;
+                }
+                console.warn(`[AdaptiveNav] Hop falhou em (${Math.round(bestWp.x)},${Math.round(bestWp.y)},${Math.round(bestWp.z)}): ${msg}`);
                 this.recordHazard(bestWp, 'hop_fail', 18);
             }
+            if (this._activeNavId !== myNavId || bot._isStaleAction?.()) return false;
             if (bot.entity.position.distanceTo(beforeHop) < 1.2) {
                 this.recordHazard(bestWp, 'hop_stalled', 20);
                 stalledHops++;

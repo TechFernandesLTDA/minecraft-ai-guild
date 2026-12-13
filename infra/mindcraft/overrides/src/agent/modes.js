@@ -144,6 +144,27 @@ const modes_list = [
                     }
                 });
             }
+            else if (nav && !bot.isSleeping && !bot._autoEatingNow && (Date.now() - (bot._lastAutoEatMs || 0) > 12000) && ((bot.food ?? 20) <= 14 || ((bot.health ?? 20) <= 15 && (bot.food ?? 20) < 20))) {
+                const closeThreat = world.getNearestEntityWhere(bot, e => mc.isHostile(e) && e.position.distanceTo(bot.entity.position) < 4.5, 5);
+                if (!closeThreat) {
+                    const safeFoods = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'cooked_salmon', 'cooked_cod', 'bread', 'baked_potato', 'golden_carrot', 'apple', 'carrot', 'sweet_berries', 'melon_slice'];
+                    const foodItem = safeFoods.map(nm => bot.inventory.items().find(it => it.name === nm)).find(Boolean);
+                    if (foodItem) {
+                        bot._autoEatingNow = true;
+                        bot._lastAutoEatMs = Date.now();
+                        execute(this, agent, async () => {
+                            try {
+                                await bot.equip(foodItem, 'hand');
+                                await bot.consume();
+                                say(agent, `Comi ${foodItem.name} preventivamente para recuperar energia!`);
+                            } catch {} finally {
+                                bot._autoEatingNow = false;
+                            }
+                        });
+                        return;
+                    }
+                }
+            }
             else if (agent.isIdle()) {
                 bot.clearControlStates(); // clear jump if not in danger or doing anything else
             }
