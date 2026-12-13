@@ -9256,10 +9256,11 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
     };
 
     let placed = 0;
-    const MAX_PER_TURN = 16;
+    const MAX_PER_TURN = 26;
     const dx = Math.sign(ex - sx);
     const dz = Math.sign(ez - sz);
     const steps = Math.min(36, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
+    const isAlreadyPavedName = (nm) => Boolean(nm && (nm === 'stone_bricks' || nm === 'cobblestone' || nm === 'andesite' || nm === 'gravel' || nm === 'coarse_dirt' || nm === 'polished_andesite'));
 
     for (let i = 0; i <= steps && placed < MAX_PER_TURN && !timeUp(); i++) {
         const cx = sx + dx * Math.min(i, Math.abs(ex - sx));
@@ -9268,24 +9269,34 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         const offsets = alongX
             ? [[0, -2, true], [0, -1, false], [0, 0, false], [0, 1, false], [0, 2, true]]
             : [[-2, 0, true], [-1, 0, false], [0, 0, false], [1, 0, false], [2, 0, true]];
-        for (const [ox, oz, isCurb] of offsets) {
-            if (placed >= MAX_PER_TURN || timeUp()) break;
+        // V12.4: Pula instantaneamente fatias já pavimentadas sem disparar navegação à toa
+        const sliceAllPaved = offsets.every(([ox, oz]) => {
             const bx = cx + ox;
             const bz = cz + oz;
-            if (_isMainHouseProtected(bx, bz)) continue;
-            let surfY = py - 1;
-            for (let ty = py; ty >= py - 3; ty--) {
-                const tb = bot.blockAt(new Vec3(bx, ty, bz));
-                if (tb && tb.boundingBox === 'block' && !tb.name.includes('leaves')) {
-                    surfY = ty;
-                    break;
+            if (_isMainHouseProtected(bx, bz)) return true;
+            const b = bot.blockAt(new Vec3(bx, py - 1, bz));
+            return b && (isAlreadyPavedName(b.name) || b.name === 'water');
+        });
+        if (!sliceAllPaved) {
+            for (const [ox, oz, isCurb] of offsets) {
+                if (placed >= MAX_PER_TURN || timeUp()) break;
+                const bx = cx + ox;
+                const bz = cz + oz;
+                if (_isMainHouseProtected(bx, bz)) continue;
+                let surfY = py - 1;
+                for (let ty = py; ty >= py - 3; ty--) {
+                    const tb = bot.blockAt(new Vec3(bx, ty, bz));
+                    if (tb && tb.boundingBox === 'block' && !tb.name.includes('leaves')) {
+                        surfY = ty;
+                        break;
+                    }
                 }
-            }
-            const cur = bot.blockAt(new Vec3(bx, surfY, bz));
-            const mat = isCurb ? curb : pickTexturedRoadMat(bx, bz);
-            const alreadyRoad = cur && (cur.name === 'stone_bricks' || cur.name === 'cobblestone' || cur.name === 'andesite' || cur.name === 'gravel' || cur.name === 'polished_andesite');
-            if (cur && cur.name !== mat && cur.name !== 'water' && (!alreadyRoad || (isCurb && mat === 'stone_bricks' && cur.name !== 'stone_bricks'))) {
-                if (await _replaceGroundAt(bot, mat, bx, surfY, bz, isCurb && mat === 'stone_bricks')) placed++;
+                const cur = bot.blockAt(new Vec3(bx, surfY, bz));
+                const mat = isCurb ? curb : pickTexturedRoadMat(bx, bz);
+                const alreadyRoad = cur && isAlreadyPavedName(cur.name);
+                if (cur && cur.name !== mat && cur.name !== 'water' && (!alreadyRoad || (isCurb && mat === 'stone_bricks' && cur.name !== 'stone_bricks'))) {
+                    if (await _replaceGroundAt(bot, mat, bx, surfY, bz, isCurb && mat === 'stone_bricks')) placed++;
+                }
             }
         }
         // Postes medievais espaçados (2 cercas de altura + lanterna/tocha no topo) a cada 7 blocos + flores na margem oposta!
@@ -10271,9 +10282,9 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
     }
 
     let ops = 0;
-    const MAX_OPS = 22;
+    const MAX_OPS = 28;
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 32000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 44000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     // 1. Passarela de acesso do Sítio Grande (z=cz+7..cz+3, x=cx-1..cx+1) + Pórtico de entrada com lanternas e placa!
     for (let z = cz + 7; z >= cz + 3 && ops < MAX_OPS && !timeUp(); z--) {
@@ -10341,7 +10352,28 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
     const isSolidBuilt = (n) => Boolean(n && (n.endsWith('_stairs') || n.endsWith('_slab') || n === 'stone_bricks' || n === 'cobblestone' || n.endsWith('_planks') || n.endsWith('_log')));
 
     // Constrói de CIMA PARA BAIXO (y = yTop-1 até yBot) ancorando a coluna central pela face `top` (bloco acima)
-    // para que o bot consiga descer no vazio da ravina passo a passo sem ficar travado em Y=62!
+    // V12.4: Escaneia a ponta da obra (`resumeY`) e faz o agente DESCE-LA caminhando pela espiral até lá antes de construir!
+    let resumeY = yBot;
+    for (let y = yTop - 1; y >= yBot; y--) {
+        const ptChk = RING16[(yTop - 1 - y) % RING16.length];
+        const cB = bot.blockAt(new Vec3(cx, y, cz));
+        const inB = bot.blockAt(new Vec3(cx + ptChk.in[0], y, cz + ptChk.in[1]));
+        const outB = bot.blockAt(new Vec3(cx + ptChk.out[0], y, cz + ptChk.out[1]));
+        const railCurb = bot.blockAt(new Vec3(cx + ptChk.rail[0], y, cz + ptChk.rail[1]));
+        if (!cB || !isSolidBuilt(cB.name) || !inB || !isSolidBuilt(inB.name) || !outB || !isSolidBuilt(outB.name) || !railCurb || railCurb.boundingBox !== 'block') {
+            resumeY = y;
+            break;
+        }
+    }
+    if (yTop - resumeY >= 6 && !timeUp()) {
+        for (let wy = yTop - 6; wy >= resumeY + 1 && !timeUp(); wy -= 8) {
+            const ptW = RING16[(yTop - 1 - wy) % RING16.length];
+            await ravNavSafe(cx + ptW.in[0], wy + 1, cz + ptW.in[1], 1.8, 5000);
+        }
+        const ptResume = RING16[(yTop - 1 - Math.min(yTop - 1, resumeY + 1)) % RING16.length];
+        await ravNavSafe(cx + ptResume.in[0], Math.min(yTop, resumeY + 2), cz + ptResume.in[1], 1.8, 5000);
+    }
+
     let deepestBuilt = yTop;
     if (pillarMat && ops < MAX_OPS) {
         const capB = bot.blockAt(new Vec3(cx, yTop, cz));
@@ -11331,7 +11363,10 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                     const b = bot.blockAt(t.pos);
                     if (!b || b.name === 'air' || b.name === 'cave_air') continue;
                     if (bot.entity.position.distanceTo(t.pos) > 4.4) {
-                        await navSafe(t.pos.x, 64, t.pos.z, 2.5, 5000);
+                        const navY = (sec.roof && bot.entity.position.y >= 68)
+                            ? Math.min(73, Math.max(69, Math.floor(bot.entity.position.y) - 1))
+                            : 64;
+                        await navSafe(t.pos.x, navY, t.pos.z, 2.5, 5000);
                     }
                     if (bot.entity.position.distanceTo(t.pos) > 4.8 && t.pos.y >= 67) {
                         const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
@@ -11534,7 +11569,7 @@ export async function buildLandmark(bot, kind = 'windmill', cx = 24, cy = 64, cz
     }
 
     let placed = 0;
-    const MAX_OPS = 22;
+    const MAX_OPS = 30;
     const scafBlocks = [];
     const wantLanternUp = light === 'lantern';
     const lightAcc = (n) => wantLanternUp ? n === 'lantern' : (n === 'lantern' || n === 'torch');
@@ -11660,9 +11695,25 @@ export async function buildLandmark(bot, kind = 'windmill', cx = 24, cy = 64, cz
                 }
             }
             // F4: Eixo & 4 Pás do Moinho na fachada Norte (z = z0 - 3, centro em y = y0 + 5)!
+            // V12.4: Sobe em andaime EXTERNO em (x0, y0, z0 - 4) para alcançar todas as 20 posições das 4 pás sem bater na parede!
             if (placed < MAX_OPS && !timeUp() && (logMat || sailMat)) {
                 phaseTag = 'F4-F5(4 Pás do Moinho e Detalhes)';
-                await climbSafeInside(y0 + 3, x0, z0 - 3);
+                await navSafeLm(x0, y0, z0 - 4, 1.0, 5500);
+                const sailBaseY = Math.floor(bot.entity.position.y);
+                const sailColX = Math.floor(bot.entity.position.x);
+                const sailColZ = Math.floor(bot.entity.position.z);
+                if (sailBaseY < y0 + 3 && !timeUp()) {
+                    try {
+                        await Promise.race([
+                            adaptivePillarUp(bot, Math.min(4, (y0 + 3) - sailBaseY)),
+                            new Promise((r) => setTimeout(r, 6500)),
+                        ]);
+                    } catch {}
+                    const sailTopY = Math.floor(bot.entity.position.y);
+                    for (let py = sailBaseY; py < sailTopY; py++) {
+                        scafBlocks.push(new Vec3(sailColX, py, sailColZ));
+                    }
+                }
                 const standSailY = Math.max(y0, Math.floor(bot.entity.position.y));
                 if (logMat && await _architectPlaceAt(bot, logMat, x0, y0 + 5, z0 - 3, standSailY, 'side', {
                     acceptPred: (n) => Boolean(n && n.endsWith('_log')),
