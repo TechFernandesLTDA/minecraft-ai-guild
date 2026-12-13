@@ -1794,11 +1794,13 @@ async function _craftBedWithMixedWoolSurvival(bot) {
         orange_tulip: 'orange',
         pink_tulip: 'pink', peony: 'pink', pink_petals: 'pink',
     };
+    const whiteHave = invCounts.white_wool || 0;
     const dyePriority = ['white', 'blue', 'red', 'yellow', 'light_gray', 'magenta', 'orange', 'pink'];
     let targetColor = null;
     for (const col of dyePriority) {
         const haveWool = invCounts[`${col}_wool`] || 0;
         const needDye = Math.max(0, 3 - haveWool);
+        if (col !== 'white' && whiteHave < needDye) continue; // Em Minecraft só white_wool aceita tingimento!
         const haveDye = invCounts[`${col}_dye`] || 0;
         const availFlowers = Object.entries(FLOWER_TO_COLOR)
             .filter(([, c]) => c === col)
@@ -9597,7 +9599,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
 export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz = 216) {
     // V10.1 Anti-Watchdog Total: orçamento mais folgado abaixo de 120s e pula kit duplicado na Biblioteca (buildVillageHouse já o executa!)
     const tStart = Date.now();
-    const maxCivicMs = kind === 'library' ? 54000 : 38000;
+    const maxCivicMs = kind === 'library' ? 38000 : 35000;
     const timeUp = () => Date.now() - tStart > maxCivicMs || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     const x0 = Math.floor(Number(cx));
@@ -9826,18 +9828,43 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         }
 
         const flowerSpots = [[-3, -2], [3, -2], [-3, 2], [3, 2], [-2, -3], [2, -3], [-2, 3], [2, 3]];
-        // V12.3: Mesmo sem chamar prepareBuildMaterials antes, colhe até 5 flores silvestres se tiver < 4 na mochila!
+        // V12.3/V13.2: Colhe flores silvestres em até 64m OU aplica bone_meal no gramado externo se faltar flor!
         const bagFlowerCnt = (bot.inventory?.items?.() || []).reduce((s, it) => s + (DECORATIVE_FLOWERS.includes(it.name) ? it.count : 0), 0);
-        if (bagFlowerCnt < 4 && Date.now() - tStart < 12000 && !timeUp()) {
-            const wildFl = world.getNearestBlocksWhere(
+        if (bagFlowerCnt < 6 && Date.now() - tStart < 14000 && !timeUp()) {
+            let wildFl = world.getNearestBlocksWhere(
                 bot,
                 (b) => Boolean(b && DECORATIVE_FLOWERS.includes(b.name) && b.position
                     && !_isMainHouseProtected(b.position.x, b.position.z)
                     && !(b.position.x >= 36 && b.position.x <= 48 && b.position.z >= 210 && b.position.z <= 222)),
-                42,
+                64,
                 6
             );
-            const fDead = Date.now() + 5000;
+            if (wildFl.length === 0) {
+                if ((world.getInventoryCounts(bot).bone || 0) > 0 && (world.getInventoryCounts(bot).bone_meal || 0) < 2) {
+                    try { await craftRecipe(bot, 'bone_meal', 1); } catch {}
+                }
+                if ((world.getInventoryCounts(bot).bone_meal || 0) > 0) {
+                    try {
+                        const grassPatch = bot.blockAt(new Vec3(x0 + 6, y0 - 1, z0));
+                        if (grassPatch && grassPatch.name === 'grass_block') {
+                            await Promise.race([goToPosition(bot, x0 + 6, y0, z0, 2.5), new Promise((r) => setTimeout(r, 3000))]);
+                            await equip(bot, 'bone_meal');
+                            for (let bm = 0; bm < 2; bm++) {
+                                await bot.activateBlock(grassPatch);
+                                await new Promise((r) => setTimeout(r, 140));
+                            }
+                            wildFl = world.getNearestBlocksWhere(
+                                bot,
+                                (b) => Boolean(b && DECORATIVE_FLOWERS.includes(b.name) && b.position
+                                    && !(b.position.x >= 36 && b.position.x <= 48 && b.position.z >= 210 && b.position.z <= 222)),
+                                12,
+                                6
+                            );
+                        }
+                    } catch {}
+                }
+            }
+            const fDead = Date.now() + 5500;
             for (const fl of wildFl) {
                 if (Date.now() > fDead || timeUp()) break;
                 try {
@@ -10239,12 +10266,39 @@ export async function buildFootbridge(bot, x1, z1, x2, z2, y = 64) {
  *      para o Norte (-Z) com degraus de escada de pedra e iluminação a cada 4 degraus — fim dos túneis de rato 1x2!
  */
 export async function buildOrganizedMine(bot, originX = -32, originY = 64, originZ = 206) {
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 44000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const ox = Math.floor(Number(originX));
     const oy = Math.floor(Number(originY));
     const oz = Math.floor(Number(originZ));
     if (_isMainHouseProtected(ox, oz)) {
         log(bot, 'BuildOrganizedMine RECUSADO dentro do Sítio Grande! Use o Pórtico Oficial Oeste (-32, 64, 206).');
         return false;
+    }
+
+    // V13.2: Se falta placa ou material de degrau e está perto da Pérgola, abastece rápido antes de descer!
+    const needSignPre = !_pickInventoryBlock(bot, ['*_sign']);
+    const needStairPre = (world.getInventoryCounts(bot).cobblestone_stairs || 0) < 4 && (world.getInventoryCounts(bot).cobblestone || 0) < 12;
+    if ((needSignPre || needStairPre) && bot.entity?.position && bot.entity.position.distanceTo(new Vec3(-3, 64, 207)) <= 45) {
+        try {
+            await Promise.race([goToPosition(bot, -3, 64, 207, 3), new Promise((r) => setTimeout(r, 8000))]);
+            for (const chest of _findNearbyChests(bot, 14, 4)) {
+                if (timeUp()) break;
+                const cont = await openContainerSafe(bot, chest, 2500);
+                if (!cont) continue;
+                try {
+                    await _restockPersonalRationsAndTools(bot, cont, 16);
+                    for (const cname of ['oak_sign', 'acacia_sign', 'oak_planks', 'cobblestone_stairs', 'cobblestone', 'torch', 'lantern']) {
+                        const hit = cont.containerItems().find((it) => it.name === cname && it.count > 0);
+                        if (hit) {
+                            const wantQ = cname.endsWith('_sign') ? 1 : (cname === 'cobblestone' ? 24 : 8);
+                            try { await cont.withdraw(hit.type, null, Math.min(wantQ, hit.count)); } catch {}
+                        }
+                    }
+                } finally { try { await cont.close(); } catch {} }
+                if (_pickInventoryBlock(bot, ['*_sign'])) break;
+            }
+        } catch {}
     }
 
     await _ensurePlanksFromLogs(bot, 8);
@@ -10256,7 +10310,7 @@ export async function buildOrganizedMine(bot, originX = -32, originY = 64, origi
         try { await craftRecipe(bot, 'cobblestone_stairs', Math.min(3, Math.floor(cobbleCnt / 6))); } catch {}
     }
 
-    try { await goToPosition(bot, ox, oy, oz + 2, 3); } catch {}
+    try { await Promise.race([goToPosition(bot, ox, oy, oz + 2, 3), new Promise((r) => setTimeout(r, 9000))]); } catch {}
     if (bot.entity.position.distanceTo(new Vec3(ox, oy, oz)) > 16) {
         log(bot, `BuildOrganizedMine: ainda longe do Pórtico (${ox},${oy},${oz}) — aproxime-se com !goToCoordinates(${ox}, ${oy}, ${oz + 2}, 2)!`);
         return false;
@@ -10309,25 +10363,37 @@ export async function buildOrganizedMine(bot, originX = -32, originY = 64, origi
             })) ops++;
         }
     }
-    if (signItem && ops < MAX_OPS) {
-        const placedSideSign = await _architectPlaceAt(bot, signItem, ox - 2, oy + 1, oz + 1, oy, 'side', {
-            acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+    if (signItem && ops < MAX_OPS && !timeUp()) {
+        const signCandidates = [
+            [ox - 2, oy + 1, oz + 1, 'side'],
+            [ox + 2, oy + 1, oz + 1, 'side'],
+            [ox - 2, oy, oz + 2, 'bottom'],
+            [ox + 2, oy, oz + 2, 'bottom'],
+        ];
+        const hasAnyMineSign = signCandidates.some(([sx, sy, sz]) => {
+            const b = bot.blockAt(new Vec3(sx, sy, sz));
+            return Boolean(b && b.name.endsWith('_sign'));
         });
-        if (placedSideSign) {
-            ops++;
-        } else {
-            const sg = bot.blockAt(new Vec3(ox - 2, oy - 1, oz + 1));
-            if ((!sg || sg.boundingBox !== 'block') && (floorMat || beamMat)) {
-                await _safePlaceAt(bot, floorMat || beamMat, ox - 2, oy - 1, oz + 1, oy, 'bottom');
+        if (!hasAnyMineSign) {
+            for (const [sx, sy, sz, sface] of signCandidates) {
+                if (sface === 'bottom') {
+                    const sg = bot.blockAt(new Vec3(sx, sy - 1, sz));
+                    if ((!sg || sg.boundingBox !== 'block') && (floorMat || beamMat)) {
+                        await _safePlaceAt(bot, floorMat || beamMat, sx, sy - 1, sz, oy, 'bottom');
+                    }
+                }
+                if (await _architectPlaceAt(bot, signItem, sx, sy, sz, oy, sface, {
+                    acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+                })) {
+                    ops++;
+                    break;
+                }
             }
-            if (await _architectPlaceAt(bot, signItem, ox - 2, oy, oz + 1, oy, 'bottom', {
-                acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
-            })) ops++;
         }
     }
 
     // 2. Escadaria larga 3x3 descendo para o Norte (dz = -step, dy = -step) com degraus cobblestone_stairs e luz a cada 4 degraus!
-    for (let step = 1; step <= 14 && ops < MAX_OPS && !bot.interrupt_code; step++) {
+    for (let step = 1; step <= 14 && ops < MAX_OPS && !timeUp(); step++) {
         const sy = oy - step;
         const sz = oz - step;
         if (sy <= 12) break;
@@ -11688,10 +11754,10 @@ export async function clearVillageDebris(bot, sector = 'auto') {
             }
             const eastDeepCluster = roofTargets.filter((t) => t.pos.x >= -6 && t.pos.z >= 219);
             const eastNorthCluster = roofTargets.filter((t) => t.pos.x >= -8 && t.pos.z < 219);
-            // V11.2: Para o bloco Leste-Centro (z=219..222, x=-6..-1), sobe pela face LESTE (6, 64, 220) colada aos 34 blocos finais!
+            // V11.2 / V13.2: Âncora externa a céu aberto (1 bloco fora do beiral da Casa Grande para NÃO bater a cabeça ao subir até Y=72!)
             const climbAnchor = eastDeepCluster.length > 0
-                ? [6, 64, 220]
-                : (eastNorthCluster.length > 0 ? [-3, 64, 213] : [-12, 64, 213]);
+                ? [7, 64, 220]
+                : (eastNorthCluster.length > 0 ? [-3, 64, 212] : [-12, 64, 212]);
             const highestNeedY = roofTargets.reduce((mx, t) => Math.max(mx, t.y), 71);
             const targetStandY = Math.min(74, Math.max(71, highestNeedY - 1));
 
@@ -11704,7 +11770,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                 try {
                     await Promise.race([
                         adaptivePillarUp(bot, needH),
-                        new Promise((r) => setTimeout(r, 10500)),
+                        new Promise((r) => setTimeout(r, 15000)),
                     ]);
                 } catch {}
                 const topY = Math.floor(bot.entity.position.y);
