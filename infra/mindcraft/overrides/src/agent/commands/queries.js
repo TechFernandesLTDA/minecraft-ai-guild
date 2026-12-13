@@ -13,6 +13,9 @@ import {
     searchAllRecipes,
 } from '../crafting_encyclopedia.js';
 import { getSharedKnowledgeLedger } from '../ecology_codex.js';
+import { queryMasterPlan } from '../urban_master_plan.js';
+import { existsSync, readFileSync } from 'fs';
+import path from 'path';
 
 const pad = (str) => {
     return '\n' + str + '\n';
@@ -397,6 +400,21 @@ export const queryList = [
                 const ledger = getSharedKnowledgeLedger();
                 if (!ledger) return 'Codex available only in adaptive mode.';
                 return pad(ledger.queryCodex(topic, agent.name));
+            }
+        },
+        {
+            name: '!consultMasterPlan',
+            description: 'Consult the 300m City Master Plan & Municipal Secretariats (prefeito, distritos, eixos, topografia, codigo_obras, diagnostico, or any district/agent name).',
+            params: {
+                'topic': { type: 'string', description: 'Topic: "diagnostico", "prefeito", "distritos", "eixos", "topografia", "codigo_obras", or a district/citizen name.' }
+            },
+            perform: function (agent, topic) {
+                let auditData = {};
+                try {
+                    const ap = path.resolve(process.cwd(), '..', 'runs', 'v2_society_live', 'latest_audit.json');
+                    if (existsSync(ap)) auditData = JSON.parse(readFileSync(ap, 'utf8'));
+                } catch {}
+                return pad(queryMasterPlan(topic, agent.name, auditData, agent.society?.state?.ledger || {}));
             }
         }
     ] : []),

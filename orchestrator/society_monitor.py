@@ -154,6 +154,8 @@ def collect_snapshot(
             "bottlenecks": society.get("bottlenecks") or [],
             "emergencies": society.get("emergencies") or [],
             "teamwork": society.get("teamwork") or {},
+            "mayor": society.get("mayor") or {},
+            "civic_indices": society.get("civic_indices") or {},
         },
         "agents": agents_report,
         "offline_agents": offline_agents,
@@ -178,6 +180,13 @@ def format_summary(snap: dict[str, Any]) -> str:
             f"Teamwork: synergy={tw.get('synergy_score', 0)}% scaffolds={tw.get('active_scaffolds_count', 0)} "
             f"leases={list((tw.get('active_leases') or {}).keys())} pillar_saves={tw.get('total_pillar_saves', 0)} "
             f"coop_slices={tw.get('total_coop_slices', 0)} supply_ok={tw.get('total_supply_fulfilled', 0)}"
+        )
+    myr = soc.get("mayor") or {}
+    ci = soc.get("civic_indices") or {}
+    if myr or ci:
+        lines.append(
+            f"Prefeitura ({myr.get('name', 'Antigravity')}): PlanoDiretor={myr.get('master_plan_score', '?')}/10 | "
+            f"BemEstar={ci.get('bem_estar', '?')} Harmonia={ci.get('harmonia_social', '?')} Ordem={ci.get('ordem_urbana', '?')} Cultura={ci.get('vitalidade_cultural', '?')}"
         )
     for name in GUILD_NAMES:
         a = snap["agents"][name]

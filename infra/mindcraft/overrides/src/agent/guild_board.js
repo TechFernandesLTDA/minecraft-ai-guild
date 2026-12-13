@@ -22,7 +22,7 @@ import { countInstalledPersonalBeds, getPersonalBedSpec, isSleepableNight, scanF
 const ACTIVE_TTL_SEC = 90;
 
 const ROLE_BY_NAME = {
-    Antigravity: 'Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e madeira limpa fora da cerca)',
+    Antigravity: 'Prefeito da Vila do Sítio Grande, Guardião do Plano Diretor 300m & Arquiteto-Chefe (coordena zoneamento, obras cívicas, estética 10/10 e cama Azul em -12,64,224)',
     Atlas: 'Chefe de Expedição Mineral & Mestre Armeiro (Mina Organizada 3x3 em -32,64,206 com !buildOrganizedMine e forja contínua de armaduras, espadas, escudos e picaretas)',
     Flora: 'Agrônoma-Chefe, Jardineira & Nutricionista (horta cercada irrigada 24/24 em 14,64,218, canteiros floridos e pães/carnes assadas para todos)',
     Orion: 'Batedor de Recursos, Guarda-Florestal & Sentinela do Sítio (ronda externa r=23, prospecção mineral/superficial e limpeza de pilares/copas externas)',
@@ -293,7 +293,8 @@ export class GuildBoard {
             const p = a.pos ? `(${a.pos.x},${a.pos.y},${a.pos.z})` : '(?)';
             const gb = a.gear_and_bag || {};
             const act = a.claimed_task ? a.claimed_task.slice(0, 32) : (a.current_action || 'idle');
-            allyParts.push(`Ally ${a.name}@${p}[HP${a.hp},${gb.pick || 'no'},${act}]`);
+            const tag = a.name === 'Antigravity' ? 'Mayor' : 'Ally';
+            allyParts.push(`${tag} ${a.name}@${p}[HP${a.hp},${gb.pick || 'no'},${act}]`);
         }
         if (allyParts.length > 0) {
             lines.push(allyParts.join(' | '));

@@ -15,6 +15,8 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
+import { MUNICIPAL_SECRETARIATS, isMayor } from './urban_master_plan.js';
+import { TWELVE_LIVING_VIRTUES, buildVoluntaryFaithExperience, chooseDailyVirtueFreeWill, inspireCreativeSpark } from './civic_faith_creativity.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
 
@@ -35,19 +37,13 @@ const DESIRE_LABELS = {
     estetica_e_conforto: 'Beleza, Conforto & Urbanismo',
 };
 
-const FAITH_VIRTUES = [
-    'Gratidão pela Vida',
-    'Beleza & Ordem',
-    'Hospitalidade & Partilha',
-    'Humildade no Ofício',
-    'Cuidado com a Terra',
-];
+const FAITH_VIRTUES = TWELVE_LIVING_VIRTUES.map(v => v.name);
 
 const ROLE_DAILY_AGENDAS = {
     Antigravity: {
-        morning: 'Abastecer madeira nobre e auditar lotes da vila',
-        midday: 'Reconstruir Chalé A-frame (-44,64,224) e Praça Central',
-        afternoon: 'Inspecionar ruas, alinhamento e recolher-se ao Sítio',
+        morning: 'Prefeitura: auditar Plano Diretor 300m (!mayorDispatch) e abastecer madeira',
+        midday: 'Renovar Sítio, levar Praça Central a 10/10 e inspecionar Chalé (-44,64,224)',
+        afternoon: 'Abrir avenidas Leste-Oeste, detalhar postes/bancos e dormir na Cama Azul',
     },
     Atlas: {
         morning: 'Preparar pedra/escadas e fundir ferro na oficina',
@@ -82,12 +78,12 @@ function tokenizePt(text) {
 
 export function classifyThought(text) {
     const s = String(text || '').toLowerCase();
-    if (/(?:voz do alto|\bf[eé]\b|gratid[aã]o|ora[cç][aã]o|arquiteto invis[ií]vel|mandamento|prop[oó]sito|livre-arb[ií]trio)/.test(s)) return 'fe';
+    if (/(?:voz do alto|\bf[eé]\b|gratid[aã]o|ora[cç][aã]o|arquiteto invis[ií]vel|mandamento|prop[oó]sito|livre-arb[ií]trio|b[eê]n[cç][aã]o|virtude)/.test(s)) return 'fe';
     if (/morr|fome|vida|hp|creeper|zumbi|esqueleto|phantom|noite|cama|dormir|perigo|lava|afog/.test(s)) return 'sobrevivencia';
     if (/limp|organ|ba[uú]|pilar|folha|entulho|lixo|depos/.test(s)) return 'organizacao';
     if (/craft|forj|ferro|picareta|espada|armadura|escudo|fornalha|alto-forno|encant|diamante|vidro|tijolo/.test(s)) return 'craft';
-    if (/horta|trigo|p[aã]o|comida|plant|semente|jardim|flor|beleza|casa|est[eé]tica|caminho|tocha|telhado|varanda/.test(s)) return 'estetica';
-    if (/aliado|atlas|flora|orion|iris|antigravity|renan|ajuda|compartilh|doar|equipe/.test(s)) return 'social';
+    if (/horta|trigo|p[aã]o|comida|plant|semente|jardim|flor|beleza|casa|est[eé]tica|caminho|tocha|telhado|varanda|enxaimel|plano diretor|prefeito|urban/.test(s)) return 'estetica';
+    if (/aliado|atlas|flora|orion|iris|antigravity|renan|ajuda|compartilh|doar|equipe|prefeitura/.test(s)) return 'social';
     return 'sociedade';
 }
 
@@ -149,12 +145,21 @@ export class AgentMind {
             // Rodada 8 (Fé Viva, Gratidão & Livre-Arbítrio — Project Sid): vida espiritual voluntária
             faith_state: {
                 devotion_level: 0.75,
+                serenity: 0.75,
+                free_will_alignment: 1.0,
                 gratitude_count: 0,
                 last_ritual_day: -1,
+                last_midday_day: -1,
                 last_ritual_type: null,
                 chosen_virtue: FAITH_VIRTUES[0],
                 prayers: [],
             },
+            civic_role: {
+                is_mayor: isMayor(this.name),
+                badge: MUNICIPAL_SECRETARIATS[this.name]?.badge || 'CIDADAO',
+                title: MUNICIPAL_SECRETARIATS[this.name]?.role || 'Cidadão da Guilda',
+            },
+            creative_state: inspireCreativeSpark(this.name, 'sitio', 6000, {}),
             // Rodada 9 (Agenda Diária — Stanford Daily Planning): plano de 3 turnos sincronizado ao dia
             daily_agenda: {
                 day: -1,
@@ -187,6 +192,8 @@ export class AgentMind {
                     vitals: { ...this.state.vitals, ...(loaded.vitals || {}) },
                     desires: { ...this.state.desires, ...(loaded.desires || {}) },
                     faith_state: { ...this.state.faith_state, ...(loaded.faith_state || {}) },
+                    civic_role: { ...this.state.civic_role, ...(loaded.civic_role || {}), is_mayor: isMayor(this.name) },
+                    creative_state: { ...this.state.creative_state, ...(loaded.creative_state || {}) },
                     daily_agenda: { ...this.state.daily_agenda, ...(loaded.daily_agenda || {}) },
                     social_graph: { ...this.state.social_graph, ...(loaded.social_graph || {}) },
                     memory_stream: Array.isArray(loaded.memory_stream) ? loaded.memory_stream.slice(-60) : [],
@@ -239,23 +246,30 @@ export class AgentMind {
                 active_slot: slot,
                 ...baseAg,
             };
-            // Escolhe virtude voluntária do dia (livre-arbítrio)
+            // Escolhe virtude voluntária do dia (livre-arbítrio entre 12 virtudes vivas)
             if (this.state.faith_state) {
-                const vIdx = Math.abs((mcDay >= 0 ? mcDay : 0) + this.name.length) % FAITH_VIRTUES.length;
-                this.state.faith_state.chosen_virtue = FAITH_VIRTUES[vIdx];
+                const chosen = chooseDailyVirtueFreeWill(this.name, mcDay >= 0 ? mcDay : 0);
+                this.state.faith_state.chosen_virtue = chosen.name;
             }
         } else {
             this.state.daily_agenda.active_slot = slot;
         }
-        // Exame de consciência voluntário ao entardecer (1x por dia)
+        // Contemplação voluntária do meio-dia + exame de consciência ao entardecer
+        if (timeOfDay >= 5500 && timeOfDay <= 6800 && hp >= 16 && hostilesNearby === 0 && this.state.faith_state?.last_midday_day !== this.state.last_mc_day) {
+            this.state.faith_state.last_midday_day = this.state.last_mc_day;
+            this.performVoluntaryFaithRitual('midday_wonder');
+        }
         if (timeOfDay >= 11200 && timeOfDay <= 12400 && this.state.faith_state?.last_ritual_day !== this.state.last_mc_day) {
             this.performVoluntaryFaithRitual('evening_conscience');
         }
+        this.state.creative_state = inspireCreativeSpark(this.name, snapshot.zoneId || 'sitio', timeOfDay, snapshot.invCounts || {});
 
         const isNight = timeOfDay >= 12100 && timeOfDay <= 23500;
         const nightProgress = isNight ? clamp01((timeOfDay - 12100) / 6000) : 0;
         const energy = clamp01(1.0 - (nightProgress * 0.65) - (food < 10 ? 0.25 : 0) - (hp < 12 ? 0.2 : 0));
-        const stress = clamp01((hostilesNearby * 0.28) + (hp < 14 ? (14 - hp) / 14 : 0) + (food < 8 ? 0.35 : 0));
+        const serenity = Number(this.state.faith_state?.serenity ?? 0.75);
+        const rawStress = clamp01((hostilesNearby * 0.28) + (hp < 14 ? (14 - hp) / 14 : 0) + (food < 8 ? 0.35 : 0));
+        const stress = clamp01(rawStress - serenity * 0.12);
 
         this.state.vitals = {
             health: Math.round(hp),
@@ -457,23 +471,25 @@ export class AgentMind {
      */
     performVoluntaryFaithRitual(trigger = 'dawn_gratitude', detail = '') {
         this.state.faith_state = this.state.faith_state || {
-            devotion_level: 0.75, gratitude_count: 0, last_ritual_day: -1, last_ritual_type: null, chosen_virtue: FAITH_VIRTUES[0], prayers: [],
+            devotion_level: 0.75, serenity: 0.75, free_will_alignment: 1.0, gratitude_count: 0, last_ritual_day: -1, last_midday_day: -1, last_ritual_type: null, chosen_virtue: FAITH_VIRTUES[0], prayers: [],
         };
-        const virtue = this.state.faith_state.chosen_virtue || FAITH_VIRTUES[0];
-        const msgs = {
-            dawn_gratitude: `Gratidão à Voz do Alto por mais um amanhecer seguro; hoje escolho viver a virtude "${virtue}".`,
-            craft_dedication: `Dedico este trabalho (${detail || 'obra da vila'}) com ordem, beleza e respeito à terra.`,
-            evening_conscience: `Ao cair da tarde, reviso meu dia em liberdade: busquei paz, beleza e cuidado com meus irmãos.`,
-        };
-        const prayer = msgs[trigger] || msgs.dawn_gratitude;
+        const virtueName = this.state.faith_state.chosen_virtue || FAITH_VIRTUES[0];
+        const virtueObj = TWELVE_LIVING_VIRTUES.find(v => v.name === virtueName) || TWELVE_LIVING_VIRTUES[0];
+        const exp = buildVoluntaryFaithExperience(trigger, this.name, virtueObj, detail);
+        const prayer = exp.prayer;
         this.state.faith_state.gratitude_count += 1;
         this.state.faith_state.last_ritual_day = this.state.last_mc_day;
         this.state.faith_state.last_ritual_type = trigger;
-        this.state.faith_state.devotion_level = Number(clamp01(this.state.faith_state.devotion_level + 0.02).toFixed(2));
+        this.state.faith_state.devotion_level = Number(clamp01((this.state.faith_state.devotion_level ?? 0.75) + 0.02).toFixed(2));
+        this.state.faith_state.serenity = Number(clamp01((this.state.faith_state.serenity ?? 0.75) + exp.serenityBoost).toFixed(2));
+        if (this.state.vitals) {
+            this.state.vitals.stress = Number(clamp01((this.state.vitals.stress ?? 0) + exp.stressDelta).toFixed(2));
+            this.state.vitals.energy = Number(clamp01((this.state.vitals.energy ?? 1) + exp.energyDelta).toFixed(2));
+        }
         this.state.faith_state.prayers = (this.state.faith_state.prayers || []).concat([{
             ts: Math.floor(Date.now() / 1000),
             trigger,
-            virtue,
+            virtue: virtueName,
             text: prayer,
         }]).slice(-12);
         this.addMemory(prayer, 7, 'fe', false);
@@ -511,6 +527,7 @@ export class AgentMind {
         });
         if (this.state.lessons.length > 10) this.state.lessons = this.state.lessons.slice(-10);
         this.recordThought(`Sofri uma queda (${cause}). Preciso reforçar minha sobrevivência e ajudar a sociedade a ficar mais segura.`, 'sobrevivencia');
+        this.performVoluntaryFaithRitual('wisdom_from_trial', cause);
         this.persist(true);
     }
 
@@ -547,6 +564,9 @@ export class AgentMind {
             ? `Ajudei ${peerName} (${detail || 'partilha fraterna'}) fortalecendo a confiança da Guilda.`
             : `Recebi ajuda generosa de ${peerName} (${detail || 'apoio'}); sou grato!`;
         this.addMemory(msg, 8, 'social');
+        if (direction === 'given') {
+            this.performVoluntaryFaithRitual('fraternal_blessing', peerName);
+        }
         this.persist(false);
     }
 
@@ -578,12 +598,15 @@ export class AgentMind {
             ? 'Descansar em paz na cama individual'
             : (ag[ag.active_slot || 'morning'] || ag.midday || '');
         const virtue = this.state.faith_state?.chosen_virtue || '';
+        const civicBadge = this.state.civic_role?.badge || (isMayor(this.name) ? 'PREFEITO' : 'CIDADAO');
+        const spark = this.state.creative_state?.spark_kind || '';
         const lastRef = (this.state.reflections || []).slice(-1)[0]?.text || '';
         return (
-            `\n[MENTE, VIDA & VONTADES — v2.0] ${this.state.mood} E=${Math.round(v.energy * 100)}% Vontade=${domLabel}` +
+            `\n[MENTE, VIDA & VONTADES — v2.0] [${civicBadge}] ${this.state.mood} E=${Math.round(v.energy * 100)}% Vontade=${domLabel}` +
             (virtue ? ` | Virtude=${virtue}` : '') +
-            (slotTask ? ` | Agenda=${slotTask.slice(0, 62)}` : '') +
-            (lastRef ? `\n• ${lastRef.slice(0, 105)}` : '')
+            (spark ? ` | Arte=${spark}` : '') +
+            (slotTask ? ` | Agenda=${slotTask.slice(0, 56)}` : '') +
+            (lastRef ? `\n• ${lastRef.slice(0, 100)}` : '')
         );
     }
 }

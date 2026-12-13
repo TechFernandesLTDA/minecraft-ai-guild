@@ -937,11 +937,23 @@ def run_full_audit() -> dict[str, Any]:
     landmarks = audit_landmarks(r)
     chronicle_exists = (ROOT / "mindcraft" / "bots" / "city_chronicle.md").exists()
     gdmc_scores = compute_gdmc_scores(defects, buildings, roads, chronicle_exists=chronicle_exists)
+    road_avg = round(sum(float(rd.get("paved_pct", 0)) for rd in roads) / max(1, len(roads)), 1)
+    sitio_iss = int(defects.get("sitio_pillars_and_spills", 0) or 0) + int(defects.get("sitio_roof_debris", 0) or 0)
+    mp_score = round(max(0.0, min(10.0, avg_score * 0.45 + float(gdmc_scores.get("overall", 0)) * 0.35 + min(10.0, road_avg / 10.0) * 0.20 - min(2.0, sitio_iss * 0.015))), 2)
+    priority_districts = [b["name"] for b in buildings if float(b.get("score", 10)) < 8.0][:4]
+    master_plan = {
+        "mayor": "Antigravity",
+        "score": mp_score,
+        "axes": 4,
+        "road_avg_pct": road_avg,
+        "priority_districts": priority_districts,
+    }
     report = {
         "ts": int(time.time()),
         "landscape_defects": defects,
         "avg_city_score": avg_score,
         "gdmc_scores": gdmc_scores,
+        "master_plan": master_plan,
         "tree_farms": tree_farms,
         "landmarks": landmarks,
         "buildings": buildings,
@@ -963,6 +975,13 @@ def main() -> int:
         f"GDMC 4-PILARES: Adaptabilidade={g.get('adaptability', 0)} | Funcionalidade={g.get('functionality', 0)} | "
         f"Estética={g.get('aesthetics', 0)} | Narrativa={g.get('narrative', 0)}"
     )
+    mp = rep.get("master_plan", {})
+    if mp:
+        print(
+            f"PLANO DIRETOR (Prefeito {mp.get('mayor', 'Antigravity')}): Nota={mp.get('score', 0)}/10 | "
+            f"Eixos={mp.get('axes', 4)} (Vias={mp.get('road_avg_pct', 0)}%) | "
+            f"Prioridades={mp.get('priority_districts', [])}"
+        )
     print(
         f"DEFEITOS NA PAISAGEM: sitio_pilares_aguas={d.get('sitio_pillars_and_spills', 0)} | "
         f"ruina_antiga={d.get('old_library_ruin_blocks', 0)} | entulho_fora_lotes={d.get('unauthorized_debris', 0)} blocos ({d.get('floating_debris', 0)} flutuando!) | "

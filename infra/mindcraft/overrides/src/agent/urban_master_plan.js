@@ -1,0 +1,574 @@
+/**
+ * UrbanMasterPlan — Prefeitura Municipal, Plano Diretor Urbano (300m) & Catálogo AU-001..AU-100.
+ *
+ * Módulo folha (zero imports de skills/adaptive_nav/guild_board/agent_mind) para evitar ciclos ESM.
+ * Consolidando:
+ *   - Designação do Prefeito (`Antigravity`) e 5 Secretarias Municipais;
+ *   - Levantamento Topográfico Real de 300 blocos ao redor do Sítio Grande (-5, 64, 218);
+ *   - 4 Eixos Estruturantes, 15 Distritos de Zoneamento e Código de Obras v18.0;
+ *   - Catálogo completo AU-001..AU-100 de Arquitetura e Urbanismo (100 regras operacionais).
+ */
+
+export const MAYOR_AGENT_NAME = 'Antigravity';
+export const MAYOR_TITLE = 'Prefeito da Vila do Sítio Grande & Guardião do Plano Diretor 300m';
+
+export const MUNICIPAL_SECRETARIATS = {
+    Antigravity: {
+        role: 'Prefeito & Arquiteto-Chefe do Plano Diretor',
+        badge: 'PREFEITO',
+        focus: 'Zoneamento 300m, Praça Central, Avenidas e Inspeção Arquitetônica',
+    },
+    Atlas: {
+        role: 'Secretário de Obras Subterrâneas, Engenharia & Metalurgia',
+        badge: 'SEC-OBRAS',
+        focus: 'Mina 3x3, Escadaria Espiral da Ravina e Arsenal de Ferro',
+    },
+    Flora: {
+        role: 'Secretária de Agricultura, Parques, Jardins & Abastecimento',
+        badge: 'SEC-VERDE',
+        focus: 'Horta Irrigada, Fornos Alimentares, Floricultura e Pecuária',
+    },
+    Orion: {
+        role: 'Secretário de Defesa Civil, Silvicultura & Zeladoria Urbana',
+        badge: 'SEC-DEFESA',
+        focus: 'Bosques Sustentáveis, Cura de Crateras, Guarda-Corpos e Segurança',
+    },
+    Iris: {
+        role: 'Secretária de Cultura, Patrimônio, Grande Biblioteca & Tesouro',
+        badge: 'SEC-CULTURA',
+        focus: 'Grande Biblioteca, 5 Baús Duplos, Mercado e Vidraçaria',
+    },
+};
+
+export function isMayor(agentName) {
+    return String(agentName || '').trim().toLowerCase() === 'antigravity';
+}
+
+export const TOPOGRAPHIC_SURVEY_300M = {
+    center: { x: -5, y: 64, z: 218 },
+    radiusBlocks: 300,
+    chunksMapped: 1101,
+    zones: {
+        planalto_leste: {
+            minX: 28, maxX: 140, minZ: 200, maxZ: 248, baseY: 64,
+            soil: 'Planície + Savana seca (desnível 0-1 bloco)',
+            use: 'Distrito Cívico Leste (Praça, Mercado), Chalés Flora & Iris e Bosque Leste',
+        },
+        planalto_oeste: {
+            minX: -95, maxX: -28, minZ: 204, maxZ: 268, baseY: 64,
+            soil: 'Savana plana contínua',
+            use: 'Bairro Residencial Oeste, Mina 3x3, Torre de Vigia e Bosque Oeste',
+        },
+        grande_ravina_norte: {
+            minX: -8, maxX: 24, minZ: 168, maxZ: 190, topY: 64, bottomY: 7,
+            soil: 'Cânion profundo de 66 blocos com veios minerais expostos',
+            use: 'PROIBIDA moradia; uso exclusivo de Escadaria Espiral, Mirante e guarda-corpos',
+        },
+        rio_e_baia_sul: {
+            minX: -30, maxX: 70, minZ: 246, maxZ: 280, waterY: 62,
+            soil: 'Margem fluvial e várzea de areia/argila',
+            use: 'Faixa ripária preservada, Portinho & Píer Sul, cana-de-açúcar e captação hídrica',
+        },
+        cordilheiras_externas: {
+            eastPeakX: [232, 280], westPeakX: [-296, -240], peakY: 115,
+            soil: 'Anel montanhoso periférico (103 chunks)',
+            use: 'Moldura paisagística natural e horizonte protegido',
+        },
+    },
+};
+
+export const URBAN_STRUCTURAL_AXES = [
+    {
+        id: 'eixo_historico_central',
+        label: 'Eixo Histórico Sítio-Biblioteca',
+        bounds: 'x=-22..22, z=198..245',
+        width: 5,
+        purpose: 'Preservar Casa Grande, Pérgola, 5 Baús Duplos, Horta Leste e Grande Biblioteca (-6,64,240)',
+    },
+    {
+        id: 'eixo_monumental_leste',
+        label: 'Avenida Leste & Eixo Cívico',
+        bounds: 'z=214..218 (x=5..62) e x=40..44 (z=210..238)',
+        width: 5,
+        purpose: 'Ligar Sítio Grande à Praça Central (42,64,216), Mercado (42,64,236) e Chalés Leste',
+    },
+    {
+        id: 'eixo_industrial_mineiro_oeste',
+        label: 'Avenida Oeste & Circuito Mineiro',
+        bounds: 'z=214..218 (x=-62..-15) e x=-58..-54 (z=206..240)',
+        width: 5,
+        purpose: 'Conectar Sítio Grande ao Portal da Mina 3x3 (-32,64,206) e Bairro Oeste',
+    },
+    {
+        id: 'eixo_panoramico_norte',
+        label: 'Alameda Panorâmica Ravina-Colina',
+        bounds: 'x=-26..18, z=176..208',
+        width: 3,
+        purpose: 'Integrar Colina Norte, Torre de Vigia (-26,67,195), Mirante e Escadaria Espiral (6,64->8,185)',
+    },
+];
+
+const BANNED_NOBLE_MATS = ['acacia_planks', 'acacia_stairs', 'acacia_door', 'acacia_slab', 'acacia_log', 'dirt_pillar'];
+
+export const MASTER_PLAN_DISTRICTS = [
+    {
+        id: 'residencial_casa', minX: -15, maxX: 5, minZ: 215, maxZ: 231, label: 'Sítio Grande (Casa Principal & 6 Camas)',
+        protected: true, maxHeight: 74, minSetback: 4, roadHierarchy: 'nucleo_historico',
+        allowedPalette: ['oak_log', 'oak_planks', 'stone_bricks', 'cobblestone', 'glass_pane'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!renovateSitioGrande()',
+    },
+    {
+        id: 'industrial_baus', minX: -12, maxX: 4, minZ: 204, maxZ: 214, label: 'Pérgola Industrial & 5 Baús Duplos',
+        protected: true, maxHeight: 72, minSetback: 2, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['oak_log', 'oak_slab', 'cobblestone', 'stone_bricks', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Iris', recommendedCmd: '!organizeGuildDoubleChests()',
+    },
+    {
+        id: 'agricola_horta', minX: 6, maxX: 22, minZ: 210, maxZ: 226, label: 'Horta Comunitária Irrigada',
+        protected: true, maxHeight: 68, minSetback: 3, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['oak_fence', 'farmland', 'oak_log', 'composter', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Flora', recommendedCmd: '!buildCommunityFarm(14, 64, 218)',
+    },
+    {
+        id: 'paisagismo_colina', minX: -22, maxX: -8, minZ: 192, maxZ: 208, label: 'Colina Norte & Canteiros',
+        protected: true, maxHeight: 75, minSetback: 4, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['grass_block', 'oak_fence', 'lantern', 'poppy', 'cornflower'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!cleanFloatingCanopiesAndTerrain(40)',
+    },
+    {
+        id: 'mirante_ravina_norte', minX: -6, maxX: 18, minZ: 176, maxZ: 192, label: 'Ravina Norte, Escadaria Circular & Mirante',
+        protected: false, maxHeight: 72, minSetback: 4, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['oak_log', 'cobblestone_stairs', 'stone_bricks', 'oak_fence', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Atlas', recommendedCmd: '!buildRavineSpiralStaircase(6, 64, 185, 8)',
+    },
+    {
+        id: 'grande_biblioteca_sitio', minX: -13, maxX: 1, minZ: 235, maxZ: 245, label: 'Grande Biblioteca do Sítio (-6,64,240)',
+        protected: false, maxHeight: 73, minSetback: 4, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['oak_log', 'oak_planks', 'stone_bricks', 'oak_stairs', 'bookshelf', 'glass_pane', 'oak_door'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Iris', recommendedCmd: '!buildGrandLibrary(-6, 64, 240)',
+    },
+    {
+        id: 'distrito_civico_leste', minX: 34, maxX: 50, minZ: 190, maxZ: 244, label: 'Distrito Cívico Leste (Praça & Mercado)',
+        protected: false, maxHeight: 72, minSetback: 4, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['stone_bricks', 'polished_andesite', 'oak_planks', 'oak_stairs', 'lantern', 'oak_sign'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!buildCivicSpace("plaza", 42, 64, 216)',
+    },
+    {
+        id: 'bairro_residencial_leste', minX: 53, maxX: 70, minZ: 204, maxZ: 240, label: 'Bairro Residencial Leste (Flora & Iris)',
+        protected: false, maxHeight: 72, minSetback: 4, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['oak_log', 'birch_log', 'oak_planks', 'birch_planks', 'stone_bricks', 'oak_stairs'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Flora', recommendedCmd: '!buildVillageHouse(58, 64, 210, "Flora")',
+    },
+    {
+        id: 'bairro_residencial_oeste', minX: -66, maxX: -36, minZ: 204, maxZ: 244, label: 'Bairro Residencial Oeste (Antigravity, Atlas & Orion)',
+        protected: false, maxHeight: 72, minSetback: 4, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['oak_log', 'spruce_log', 'oak_planks', 'spruce_planks', 'stone_bricks', 'cobblestone'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!buildVillageHouse(-58, 64, 210, "Atlas")',
+    },
+    {
+        id: 'distrito_mineiro_oeste', minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Distrito Mineiro Oeste (Mina 3x3)',
+        protected: false, maxHeight: 72, minSetback: 3, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['oak_log', 'stone_bricks', 'cobblestone', 'cobblestone_stairs', 'lantern'],
+        bannedMaterials: ['acacia_planks', 'acacia_door'], steward: 'Atlas', recommendedCmd: '!buildOrganizedMine(-32, 64, 206)',
+    },
+    {
+        id: 'bosque_leste', minX: 72, maxX: 90, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Leste',
+        protected: false, maxHeight: 78, minSetback: 4, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['oak_sapling', 'birch_sapling', 'spruce_sapling', 'torch', 'grass_block'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!tendTreeFarm("east")',
+    },
+    {
+        id: 'bosque_oeste', minX: -90, maxX: -72, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Oeste',
+        protected: false, maxHeight: 78, minSetback: 4, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['oak_sapling', 'birch_sapling', 'spruce_sapling', 'torch', 'grass_block'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!tendTreeFarm("west")',
+    },
+    {
+        id: 'moinho_agricola', minX: 21, maxX: 27, minZ: 221, maxZ: 227, label: 'Marco Craft Games: Moinho Agrícola (24,64,224)',
+        protected: false, maxHeight: 78, minSetback: 4, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['oak_log', 'oak_planks', 'white_wool', 'oak_fence', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Flora', recommendedCmd: '!buildLandmark("windmill", 24, 64, 224)',
+    },
+    {
+        id: 'torre_vigia_oeste', minX: -29, maxX: -23, minZ: 192, maxZ: 198, label: 'Marco Craft Games: Torre de Vigia (-26,67,195)',
+        protected: false, maxHeight: 82, minSetback: 4, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['stone_bricks', 'cobblestone_wall', 'oak_log', 'oak_planks', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!buildLandmark("watchtower", -26, 67, 195)',
+    },
+    {
+        id: 'portinho_rio_sul', minX: 6, maxX: 14, minZ: 243, maxZ: 254, label: 'Marco Craft Games: Portinho do Rio Sul (10,64,246)',
+        protected: false, maxHeight: 72, minSetback: 4, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['oak_log', 'oak_planks', 'oak_slab', 'oak_fence', 'barrel', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Iris', recommendedCmd: '!buildLandmark("port", 10, 64, 246)',
+    },
+];
+
+export const ARCHITECTURAL_CODE_V18 = {
+    plinthFoundation: 'Todo edifício assenta sobre alicerce sólido de stone_bricks/cobblestone (y=63..64) sem blocos flutuantes.',
+    cornerColumns: 'Pilares estruturais de tora nobre (*_log) salientes nos 4 cantos, nunca misturando acácia.',
+    recessedFacade: 'Paredes enxaimel recuadas em tábuas uniformes com janelas envidraçadas (glass_pane) e venezianas (*_trapdoor).',
+    pitchedRoof: 'Telhado A-frame em duas águas com escadas (*_stairs), cumeeira em lajes (*_slab) e beiral +1.',
+    roadHierarchy: 'Avenidas principais de 5 blocos (bordas stone_bricks, faixas dirt_path/gravel) e alamedas cívicas de 3 blocos.',
+    lanternSpacing: 'Postes medievais (2 cercas + lanterna no topo) a cada 7 blocos; zero spam aleatório de tochas no gramado.',
+    hydraulicSealing: 'Fontes e espelhos d\'água só podem ser preenchidos após vedação 100% da bacia (bordas + sub-base y-1).',
+    cliffSetback: 'Qualquer obra próxima à Grande Ravina Norte (z<=192) exige guarda-corpo contínuo e recuo mínimo de 3 blocos.',
+};
+
+// 100 Melhorias Concretas de Arquitetura & Urbanismo (AU-001..AU-100, 25 por categoria)
+const AU_TEMPLATES = {
+    plano_diretor: [
+        ['Carta Topográfica 300m', 'Mapear os 1.101 chunks reais separando planaltos secos (Y=64), ravina (minY=7), rio Sul (Y=62) e montanhas.'],
+        ['Chefia Executiva do Prefeito', 'Investir Antigravity como Prefeito com visão consolidada de auditoria 3D e estoque da cidade.'],
+        ['Secretarias Municipais Temáticas', 'Dividir atribuições entre Gabinete do Prefeito, Obras, Agricultura, Defesa Civil e Cultura.'],
+        ['Reserva de Planalto Leste', 'Destinar o patamar x=28..140, z=200..248 para expansão cívica, residencial leste e bosque.'],
+        ['Reserva de Planalto Oeste', 'Destinar o patamar x=-95..-28, z=204..268 para casas oeste, mina oficial e bosque.'],
+        ['Faixa Non-Aedificandi da Ravina', 'Proibir edificações residenciais na calha da Ravina Norte (x=-8..24, z=168..190).'],
+        ['Buffer Ripário do Rio Sul', 'Preservar margem de 4 blocos ao longo de z=246..280 para Portinho, cana-de-açúcar e argila.'],
+        ['Tombo Histórico do Sítio Grande', 'Bloquear caixotes e empilhamentos invasivos dentro do perímetro -15..5, z=215..231.'],
+        ['Alvará Automático Pré-Bloco', 'Validar cada colocação avulsa via validateUrbanPermit antes de tocar blocos urbanos.'],
+        ['Recuo Mínimo Entre Lotes', 'Exigir pelo menos 4 blocos livres ou rua entre casas vizinhas para ventilação e fachada visível.'],
+        ['Gabarito Máximo Horizontal', 'Restringir residências a Y<=74 e marcos verticais (Torre/Moinho) ao teto de Y=86.'],
+        ['Zonas de Uso Misto Controlado', 'Separar zona industrial de Baús/Fornalhas da ala de dormitórios e camas individuais.'],
+        ['Distrito Cívico Centralizado', 'Alinhar Praça Central (42,64,216) e Mercado (42,64,236) ao longo do eixo x=42.'],
+        ['Eixo Acadêmico Sul do Sítio', 'Posicionar Grande Biblioteca (-6,64,240) alinhada ao portão traseiro do Sítio Grande.'],
+        ['Portão Único de Mineração', 'Concentrar descida mineral no pórtico estruturado 3x3 em (-32,64,206).'],
+        ['Cinturão Verde Periférico', 'Posicionar Viveiros Leste (x=74..86) e Oeste (x=-86..-74) fora do miolo construído.'],
+        ['Corredores de Segurança Visual', 'Manter linhas de visada abertas entre a Casa Grande, a Praça e o Mirante Norte.'],
+        ['Saneamento de Ruínas Antigas', 'Priorizar demolição total da ruína norte da Praça (x=36..48, z=190..202) para reciclagem.'],
+        ['Selo Anti-Buraco de Superfície', 'Zerar crateras 1x1 e escavações rasas dentro de todos os distritos urbanos.'],
+        ['Abolição de Túneis de Rato 1x2', 'Fechar túneis estreitos irregulares e substituí-los por escadarias iluminadas >= 3x3.'],
+        ['Índice de Conformidade do Plano', 'Medir pontuação agregada (0..10) por eixos viários, edificações, bosques e paisagem.'],
+        ['Despachos Não-Colidentes do Prefeito', 'Atribuir frentes distintas aos 5 secretários evitando superposição de obras.'],
+        ['Proibição de Acácia Remendada', 'Vetar acácia avulsa em bairros de carvalho/bétula/pinheiro mantendo unidade cromática.'],
+        ['Banco de Lotes Futuros', 'Prever extensão ordenada para norte (z=192..204 Leste) apenas após notas >= 9.0 no núcleo.'],
+        ['Prestação de Contas em Crônica', 'Registrar decretos e boletins da Prefeitura em city_chronicle.md e HUD ao vivo.'],
+    ],
+    arquitetura: [
+        ['Alicerce em Pedra Nobre', 'Executar rodapé de stone_bricks ou cobblestone em todo o perímetro dy=0 das casas e biblioteca.'],
+        ['Esqueleto Saliente em Toras', 'Erguer pilares contínuos *_log nos 4 cantos e módulos estruturais antes de fechar paredes.'],
+        ['Monocultura de Madeira por Casa', 'Travar 1 família coerente (oak, spruce ou birch) por residência eliminando mistura de tábuas.'],
+        ['Rejeição Cirúrgica de Acácia', 'Substituir automaticamente acacia_stairs, acacia_door e acacia_planks por blocos nobres sem abrir vácuo.'],
+        ['Troca Atômica 1-por-1 em Paredes', 'Demolir bloco dissonante apenas quando o bloco substituto estiver disponível no inventário.'],
+        ['Telhado A-Frame em Duas Águas', 'Construir caimento progressivo dy=3..5 com escadas orientadas por lookDir e cumeeira de lajes.'],
+        ['Beiral Saliente (+1 Bloco)', 'Estender o telhado em dz=-1 e dz=+7 nas empenas para sombra arquitetônica e proteção da chuva.'],
+        ['Chaminé de Pedra e Mureta', 'Incluir duto em stone_bricks coroado com cobblestone_wall em cada residência completa.'],
+        ['Varanda Frontal Acolhedora', 'Garantir degrau de acesso, banco e cobertura leve na entrada principal das moradias.'],
+        ['Divisória Interna Funcional', 'Organizar o interior 5x5 em sala-oficina frontal e dormitório reservado nos fundos.'],
+        ['Venezianas e Jardineiras de Janela', 'Aplicar trapdoors laterais e flores sob aberturas envidraçadas com glass_pane.'],
+        ['Portas Duplas e Simples Alinhadas', 'Assentar portas sobre piso sólido com abertura coerente e livre de obstáculos à frente.'],
+        ['Grande Biblioteca em 10 Pilares', 'Estruturar o salão 13x9 com colunata de carvalho, 8 janelões e piso de madeira nobre.'],
+        ['Auto-Craft de Porta da Biblioteca', 'Produzir porta de madeira nobre automaticamente quando faltar no inventário da construtora.'],
+        ['Acervo Interno de Leitura', 'Dispor até 12 estantes (bookshelf/chiseled_bookshelf), atril central e bancos laterais.'],
+        ['Escadaria Espiral 16 Pontos na Ravina', 'Descer da cota Y=64 a Y=8 com núcleo em tora/pedra, degraus de 2 blocos e guarda-corpo.'],
+        ['Portal Monumental da Mina 3x3', 'Enquadrar a entrada de mineração com arco em pedra, degraus limpos, placa e iluminação rítmica.'],
+        ['Barracas Modulares do Mercado', 'Cobrir postos gêmeos (-3 e +3) com toldos em lajes, baús de troca e lanternas frontais.'],
+        ['Torre de Vigia Escalonada DaviGamer', 'Adaptar fundação à topografia da colina oeste com ameias e farol superior.'],
+        ['Moinho Agrícola com Pás de Lã', 'Integrar celeiro à Horta Leste com pás em cruz de cerca/lã e barris decorativos.'],
+        ['Píer Fluvial sobre Pilares Submersos', 'Apoiar o Portinho do Rio Sul em estacas firmes até o leito do rio com trapiches iluminados.'],
+        ['Pérgola Aberta Anti-Congestionamento', 'Substituir salas fechadas de baús por pérgola coberta que permite fluxo paralelo dos 5 agentes.'],
+        ['Altura de Pé-Direito Confortável', 'Garantir mínimo de 3 blocos livres internos entre piso e forro/telhado nas oficinas e bibliotecas.'],
+        ['Preservação de Mobília Útil', 'Blindar baús, fornalhas, camas individuais, estantes e composteiras durante reformas.'],
+        ['Andaimes Zero-Poluição', 'Montar colunas externas temporárias apenas quando necessário e desmontar 100% na descida.'],
+    ],
+    desenho_urbano: [
+        ['Avenidas Principais de 5 Blocos', 'Traçar espinha central em stone_bricks, faixas em gravel/dirt_path e meios-fios laterais.'],
+        ['Alamedas Secundárias de 3 Blocos', 'Padronizar ligações de bairros e distrito cívico com largura transitável mínima de 3 blocos.'],
+        ['Texturização Orgânica DaviGamer', 'Alternar deterministicamente stone_bricks, cobble, andesite, coarse_dirt e dirt_path nas vias.'],
+        ['Continuidade Viária Leste-Oeste', 'Conectar do portão oeste ao bairro -62 e do portão leste até +62 sem descontinuidade.'],
+        ['Ramal Sul da Grande Biblioteca', 'Consolidar a Alameda (-8..-4, z=231..245) ligando o portão traseiro do Sítio ao salão de leitura.'],
+        ['Drenagem Completa da Praça Central', 'Varrer raio ±9 blocos de cima para baixo (Y=67..63) eliminando alagamentos antes de pavimentar.'],
+        ['Vedação Hidráulica de Sub-Base', 'Selar os 8 blocos da borda E suas sub-bases y-1 antes de despejar a água da fonte central.'],
+        ['Piso Desenhado em Cruzeta na Praça', 'Combinar anel externo de stone_bricks e miolo geométrico de tábuas nobres no piso 11x11.'],
+        ['Bancos Sociais Orientados à Fonte', 'Instalar assentos de escadas (*_stairs) nas 4 faces cardeais voltados ao centro da Praça.'],
+        ['Postes de Lanterna com Espaçamento 7m', 'Instalar postes de 2 cercas + lanterna a cada 7 blocos nas avenidas evitando poluição luminosa.'],
+        ['Transição Segura em Desníveis', 'Criar degraus suaves onde o terreno varia +-1..2 blocos ao longo de passeios e praças.'],
+        ['Rotatória / Contorno da Fonte', 'Orientar navegação entre distritos contornando a bacia da fonte central sem pisar dentro d\'água.'],
+        ['Alinhamento Ortogonal de Portões', 'Abrir os 4 portões do Sítio Grande diretamente sobre os eixos das avenidas correspondentes.'],
+        ['Sinalização Urbana por Placas Reais', 'Instalar placas de madeira identificando Praça, Grande Biblioteca, Mercado, Mina, Estradas e Casas.'],
+        ['Micro-Urbanismo de Calçada (!beautifyCivicDetail)', 'Permitir que os agentes instalem bancos de rua, postes e floreiras ao longo das vias livres.'],
+        ['Zonas Livres de Andaimes nas Esquinas', 'Desimpedir cruzamentos entre x=40..44 e z=214..218 para trânsito simultâneo dos bots.'],
+        ['Saneamento de Pedras Soltas em Vias', 'Remover cobblestone, granito ou diorito intrusos sobre o leito pavimentado y=64..65.'],
+        ['Calçadas Perimetrais em Lotes', 'Envolver casas com saia limpa nivelada que elimina degraus abruptos e buracos junto às paredes.'],
+        ['Iluminação de Mercado nas Barracas', 'Posicionar lanternas em postes frontais (Y=66) garantindo visibilidade noturna das bancas.'],
+        ['Faróis Cênicos no Mirante Norte', 'Marcar a borda do Mirante da Ravina com lanternas sobre postes de cerca e banco panorâmico.'],
+        ['Reaproveitamento de Entulho em Vias', 'Reutilizar pedra e terra removidas de ruínas para pavimentar estradas e fechar crateras.'],
+        ['Conexão Porta-Estrada sem Obstáculos', 'Garantir espaço plano de 2 blocos diante de todas as portas e portões de cerca dupla.'],
+        ['Separação Clara entre Passeio e Pasto', 'Delimitar horta e currais com cercas contínuas fora do alinhamento das avenidas principais.'],
+        ['Prevenção de Congestionamento de Baús', 'Distribuir pontos de entrega entre Pérgola e Mercado Leste (42,64,236).'],
+        ['Auditoria Geométrica Pós-Obra', 'Mensurar porcentagem pavimentada, luzes e buracos remanescentes em cada avenida nomeada.'],
+    ],
+    paisagismo_patrimonio: [
+        ['Quatro Árvores Ornamentais na Praça', 'Plantar mudas nos cantos internos da Praça Central em terra fértil devidamente iluminada.'],
+        ['Canteiros Floridos Diversificados', 'Alternar poppy, dandelion, cornflower, oxeye_daisy e rose_bush em bordas de praça, casas e vias.'],
+        ['Bosques Sustentáveis Grade 4x4', 'Cultivar carvalho, bétula e pinheiro em espaçamento fixo nos Bosques Leste e Oeste.'],
+        ['Iluminação Botânica 24h', 'Inserir tochas estratégicas nos viveiros para permitir crescimento contínuo dia e noite.'],
+        ['Poda Integral de Troncos Aéreos', 'Detectar troncos órfãos desconectados do solo em toda a árvore (inclusive galhos diagonais de acácia).'],
+        ['Desaparecimento Natural de Copas', 'Eliminar pontas aéreas para extinguir blocos de folhas flutuando sobre o Sítio e estradas.'],
+        ['Cura de Terreno de Camada Dupla', 'Tampar não apenas o nível y=63 mas o suporte y=62 para evitar reabertura de crateras.'],
+        ['Guarda-Corpo Anti-Abismo na Ravina', 'Erguer barreira contínua de cerca/pedra nas bordas externas norte (z=198..199) onde há queda livre.'],
+        ['Preservação da Árvore Cerejeira e Jardim', 'Proteger elementos ornamentais históricos do Sítio Grande contra corte indiscriminado.'],
+        ['Horta Comunitária em Fileiras Alternadas', 'Combinar trigo, cenoura e batata ao redor de fonte hídrica central para máxima taxa de crescimento.'],
+        ['Composteira Orgânica Anexa à Horta', 'Transformar excedente de sementes/plantas em bone_meal para adubar mudas nobres e flores.'],
+        ['Cultivo Sustentável de Cana no Rio Sul', 'Colher apenas os segmentos y>=65 preservando as raízes originais à beira d\'água.'],
+        ['Descarte Ecológico Fora de Áreas Nobres', 'Nunca despejar blocos feios sobre gramados cívicos, praças ou margens de rio.'],
+        ['Floreiras de Fachada e Varanda', 'Embelezar entradas da Biblioteca, Mercado e Chalés com pares simétricos de flores.'],
+        ['Banco Panorâmico da Ravina Norte', 'Posicionar escadas orientadas ao abismo no Mirante contemplando a escadaria espiral.'],
+        ['Jardins de Bolso (!beautifyCivicDetail)', 'Criar pequenos recantos verdes com muda, lanterna e 3 flores em vãos livres da vila.'],
+        ['Harmonia de Materiais Naturais e Minerais', 'Casar troncos descascados/inteiros e pedra lavrada com vegetação nativa sem artificialidade.'],
+        ['Replantio Imediato Pós-Colheita', 'Repor 1 muda nobre para cada árvore madura colhida mantendo saldo arbóreo positivo.'],
+        ['Proteção de Abelhas e Fauna Polinizadora', 'Respeitar colmeias, flores e pastos produtivos mantendo ecossistema vivo ao redor do Sítio.'],
+        ['Borda Limpa do Jardim Leste do Sítio', 'Drenar qualquer poça derramada entre x=6..13, z=217..225 restaurando gramado nivelado.'],
+        ['Limpeza Total do Telhado Histórico', 'Manter o telhado original da Casa Grande livre de caixotes antigos e blocos soltos.'],
+        ['Drenagem e Recuperação de Barrancos', 'Recompor barrancos naturais próximos a estradas sem escavar paredões retos artificiais.'],
+        ['Balanço Visual Noturno por Lanternas', 'Preferir lanternas em pontos nobres (praça, biblioteca, mercado, mirante) a tochas no chão.'],
+        ['Legibilidade do Patrimônio para Visitantes', 'Permitir que o parceiro humano navegue intuitivamente entre Sítio, Praça, Biblioteca e Mina.'],
+        ['Sustentabilidade Geracional da Vila', 'Planejar cada intervenção pensando em beleza duradoura, manutenção simples e estoque renovável.'],
+    ],
+};
+
+export const URBAN_IMPROVEMENTS_CATALOG_100 = Object.entries(AU_TEMPLATES).flatMap(([category, entries]) =>
+    entries.map(([title, rule]) => ({ category, title, rule }))
+).map((item, idx) => ({
+    id: `AU-${String(idx + 1).padStart(3, '0')}`,
+    ...item,
+}));
+
+export function getDistrictMasterPlanAt(x, z) {
+    const nx = Number(x);
+    const nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(nz)) return null;
+    for (const d of MASTER_PLAN_DISTRICTS) {
+        if (nx >= d.minX && nx <= d.maxX && nz >= d.minZ && nz <= d.maxZ) {
+            return d;
+        }
+    }
+    return null;
+}
+
+/**
+ * AU-009: Valida alvará urbano para colocação de blocos individuais avulsos (!placeBlockAt).
+ */
+export function validateUrbanPermit(x, y, z, blockName, actorName = '') {
+    const bx = Math.floor(Number(x));
+    const by = Math.floor(Number(y));
+    const bz = Math.floor(Number(z));
+    const blk = String(blockName || '').toLowerCase();
+
+    // Preserva telhado/fachada da Casa Principal contra empilhamento avulso
+    if (bx >= -15 && bx <= 5 && bz >= 215 && bz <= 231 && by >= 64) {
+        const utilityOk = /(?:torch|lantern|_bed|chest|barrel|furnace|crafting_table|_sign|_door|bookshelf|flower|poppy|dandelion)/i.test(blk);
+        if (!utilityOk) {
+            return {
+                permitted: false,
+                districtId: 'residencial_casa',
+                reason: `Alvará negado pelo Plano Diretor: proibido colocar ${blk} dentro da Casa Grande (${bx},${by},${bz}). Use os lotes oficiais ou !renovateSitioGrande().`,
+            };
+        }
+    }
+
+    // Proíbe moradias/tábuas na calha da Ravina Norte
+    if (bx >= -8 && bx <= 22 && bz >= 168 && bz <= 187 && /(?:_bed|_door|bookshelf|acacia_planks)/i.test(blk)) {
+        return {
+            permitted: false,
+            districtId: 'mirante_ravina_norte',
+            reason: `Alvará negado: Faixa da Grande Ravina Norte (${bx},${by},${bz}) reservada apenas para escadaria espiral e guarda-corpos!`,
+        };
+    }
+
+    const district = getDistrictMasterPlanAt(bx, bz);
+    if (district && district.bannedMaterials?.includes(blk)) {
+        return {
+            permitted: false,
+            districtId: district.id,
+            reason: `Alvará negado em ${district.label}: material "${blk}" banido pela paleta arquitetônica de ${actorName || 'Prefeitura'}. Prefira carvalho/bétula/pinheiro ou stone_bricks.`,
+        };
+    }
+    return { permitted: true, districtId: district?.id || 'externa' };
+}
+
+/**
+ * Painel executivo consolidado do Prefeito Antigravity sobre o Plano Diretor 300m.
+ */
+export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembers = []) {
+    const d = auditData?.landscape_defects || {};
+    const buildings = Array.isArray(auditData?.buildings) ? auditData.buildings : [];
+    const roads = Array.isArray(auditData?.roads) ? auditData.roads : [];
+    const findB = (prefix) => buildings.find(b => String(b?.name || '').toLowerCase().includes(prefix.toLowerCase()));
+
+    const plaza = findB('Praça Central');
+    const lib = findB('Biblioteca');
+    const mkt = findB('Mercado');
+    const ravine = findB('Escadaria Ravina');
+    const atlasHouse = findB('Casa Atlas');
+    const floraHouse = findB('Casa Flora');
+    const irisHouse = findB('Casa Iris');
+    const antHouse = findB('Casa Antigravity');
+    const orionHouse = findB('Casa Orion');
+
+    const sitioIssues = Number(d.sitio_pillars_and_spills || 0) + Number(d.sitio_roof_debris || 0);
+    const ruinLeft = Number(d.old_library_ruin_blocks || 0);
+    const craters = Number(d.surface_craters || 0);
+    const roadAvg = roads.length > 0
+        ? roads.reduce((s, r) => s + Number(r.paved_pct || 0), 0) / roads.length
+        : 0;
+    const avgCity = Number(auditData?.avg_city_score || 0);
+    const avgGdmc = Number(auditData?.gdmc_scores?.overall || 0);
+
+    const priority_deficits = [];
+    if ((ledger?.total_cooked_food || 0) < 8 && (ledger?.total_smeltable_food || 0) >= 8) {
+        priority_deficits.push(`Assar ${ledger.total_smeltable_food} alimentos crus (comida assada=${ledger.total_cooked_food || 0})`);
+    }
+    if (plaza && ((plaza.water || 0) > 6 || Number(plaza.score || 0) < 9.5)) {
+        priority_deficits.push(`Praça Central (${plaza.score}/10, água=${plaza.water || 0})`);
+    }
+    if (lib && Number(lib.score || 0) < 9.5) {
+        priority_deficits.push(`Grande Biblioteca (${lib.score}/10: estantes/telhado/porta)`);
+    }
+    if (mkt && Number(mkt.score || 0) < 9.0) {
+        priority_deficits.push(`Mercado (${mkt.score}/10: lanternas/placa)`);
+    }
+    if (sitioIssues > 0) {
+        priority_deficits.push(`Sítio Grande (${sitioIssues} pilares/águas/telhado)`);
+    }
+    if (ravine && Number(ravine.score || 0) < 8.5) {
+        priority_deficits.push(`Escadaria Ravina (${ravine.score}/10, prof=${ravine.depth_pct || 0}%)`);
+    }
+    if (craters > 25) {
+        priority_deficits.push(`Curar crateras urbanas (${craters} restantes)`);
+    }
+    if (roadAvg < 85) {
+        priority_deficits.push(`Pavimentar eixos viários (média ${roadAvg.toFixed(1)}%)`);
+    }
+
+    const baseScore = avgCity > 0 || avgGdmc > 0
+        ? ((avgCity * 0.45) + (avgGdmc * 0.35) + (Math.min(10, roadAvg / 10) * 0.20))
+        : 5.0;
+    const penalty = Math.min(2.0, (sitioIssues * 0.015) + (ruinLeft * 0.02));
+    const master_plan_score = Number(Math.max(0, Math.min(10, baseScore - penalty)).toFixed(2));
+
+    const unfinishedRoad = roads.find(r => Number(r.paved_pct || 0) < 95.0);
+    const dispatches_by_citizen = {
+        Antigravity: sitioIssues > 0
+            ? { cmd: '!renovateSitioGrande()', mission: 'Sítio Grande + Alvará Urbano', district: 'residencial_casa' }
+            : (plaza && ((plaza.water || 0) > 6 || Number(plaza.score || 0) < 9.5))
+                ? { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Praça Central 10/10', district: 'distrito_civico_leste' }
+                : (unfinishedRoad
+                    ? { cmd: '!buildPavedRoad(5,216,62,216,64)', mission: 'Eixo Leste-Oeste 5m', district: 'distrito_civico_leste' }
+                    : { cmd: '!beautifyCivicDetail("auto")', mission: 'Micro-Urbanismo & Monumentos', district: 'distrito_civico_leste' }),
+        Atlas: (atlasHouse && Number(atlasHouse.score || 10) < 9.9)
+            ? { cmd: '!buildVillageHouse(-58,64,210,"Atlas")', mission: 'Concluir Casa-Oficina Atlas', district: 'bairro_residencial_oeste' }
+            : ((ledger?.total_iron_ingot || 0) < 8
+                ? { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração 3x3 de Ferro/Carvão', district: 'distrito_mineiro_oeste' }
+                : { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Escadaria Espiral Ravina Norte', district: 'mirante_ravina_norte' }),
+        Flora: ((ledger?.total_cooked_food || 0) < 8 && (ledger?.total_smeltable_food || 0) >= 8)
+            ? { cmd: '!smartSmelt()', mission: 'Assar estoque alimentar da Guilda', district: 'industrial_baus' }
+            : (floraHouse && Number(floraHouse.score || 10) < 9.9
+                ? { cmd: '!buildVillageHouse(58,64,210,"Flora")', mission: 'Reconstruir Chalé Jardim sem acácia', district: 'bairro_residencial_leste' }
+                : { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Paisagismo e Flores da Praça', district: 'distrito_civico_leste' }),
+        Orion: ruinLeft > 0
+            ? { cmd: '!clearVillageDebris("old_library_ruin")', mission: 'Demolição da Ruína Antiga Norte', district: 'distrito_civico_leste' }
+            : (craters > 25
+                ? { cmd: '!clearVillageDebris("craters")', mission: 'Operação Zero Crateras Urbanas', district: 'externa' }
+                : (orionHouse && Number(orionHouse.score || 10) < 9.9
+                    ? { cmd: '!buildVillageHouse(-58,64,234,"Orion")', mission: 'Acabamento Cabana Florestal', district: 'bairro_residencial_oeste' }
+                    : { cmd: '!tendTreeFarm("west")', mission: 'Silvicultura Sustentável', district: 'bosque_oeste' })),
+        Iris: (lib && Number(lib.score || 10) < 9.5)
+            ? { cmd: '!buildGrandLibrary(-6,64,240)', mission: 'Grande Biblioteca 13x9 & Estantes', district: 'grande_biblioteca_sitio' }
+            : (irisHouse && Number(irisHouse.score || 10) < 9.9
+                ? { cmd: '!buildVillageHouse(58,64,228,"Iris")', mission: 'Ateliê Envidraçado sem acácia', district: 'bairro_residencial_leste' }
+                : { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário & Lanternas', district: 'distrito_civico_leste' }),
+    };
+
+    const district_status = {
+        casa_antigravity: antHouse?.score ?? null,
+        casa_atlas: atlasHouse?.score ?? null,
+        casa_flora: floraHouse?.score ?? null,
+        casa_orion: orionHouse?.score ?? null,
+        casa_iris: irisHouse?.score ?? null,
+        plaza: plaza?.score ?? null,
+        library: lib?.score ?? null,
+        market: mkt?.score ?? null,
+        ravine: ravine?.score ?? null,
+        road_avg_pct: Number(roadAvg.toFixed(1)),
+    };
+
+    return {
+        mayor: MAYOR_AGENT_NAME,
+        master_plan_score,
+        priority_deficits,
+        district_status,
+        dispatches_by_citizen,
+        active_citizens: activeMembers.length,
+    };
+}
+
+/**
+ * Consulta estruturada em PT-BR para o comando `!consultMasterPlan(topic)`.
+ */
+export function queryMasterPlan(topic = 'geral', requesterName = 'Antigravity', auditData = null, ledger = null) {
+    const q = String(topic || 'geral').toLowerCase().trim();
+    const lines = [];
+
+    if (/(?:prefeito|secretaria|govern|gabinete)/i.test(q)) {
+        lines.push(`[PREFEITURA MUNICIPAL] ${MAYOR_TITLE} (${MAYOR_AGENT_NAME}):`);
+        for (const [nm, info] of Object.entries(MUNICIPAL_SECRETARIATS)) {
+            lines.push(`• [${info.badge}] ${nm}: ${info.role} — ${info.focus}.`);
+        }
+        return lines.join('\n');
+    }
+
+    if (/(?:topograf|ravina|rio|montanha|planalto|300)/i.test(q)) {
+        const z = TOPOGRAPHIC_SURVEY_300M.zones;
+        lines.push(`[LEVANTAMENTO TOPOGRÁFICO 300m — ${TOPOGRAPHIC_SURVEY_300M.chunksMapped} chunks]:`);
+        lines.push(`• Planalto Leste: x=${z.planalto_leste.minX}..${z.planalto_leste.maxX}, z=${z.planalto_leste.minZ}..${z.planalto_leste.maxZ} (${z.planalto_leste.use})`);
+        lines.push(`• Planalto Oeste: x=${z.planalto_oeste.minX}..${z.planalto_oeste.maxX}, z=${z.planalto_oeste.minZ}..${z.planalto_oeste.maxZ} (${z.planalto_oeste.use})`);
+        lines.push(`• Ravina Norte: x=${z.grande_ravina_norte.minX}..${z.grande_ravina_norte.maxX}, z=${z.grande_ravina_norte.minZ}..${z.grande_ravina_norte.maxZ}, fundo Y=${z.grande_ravina_norte.bottomY} (${z.grande_ravina_norte.use})`);
+        lines.push(`• Rio & Baía Sul: z=${z.rio_e_baia_sul.minZ}..${z.rio_e_baia_sul.maxZ} Y=${z.rio_e_baia_sul.waterY} (${z.rio_e_baia_sul.use})`);
+        return lines.join('\n');
+    }
+
+    if (/(?:eixo|rua|avenida|alameda|via)/i.test(q)) {
+        lines.push('[EIXOS ESTRUTURANTES DO PLANO DIRETOR]:');
+        for (const ax of URBAN_STRUCTURAL_AXES) {
+            lines.push(`• ${ax.label} (${ax.bounds}, largura=${ax.width}m): ${ax.purpose}`);
+        }
+        return lines.join('\n');
+    }
+
+    if (/(?:codigo|arquitetura|obra|regra|paleta)/i.test(q)) {
+        lines.push('[CÓDIGO DE OBRAS & ARQUITETURA v18.0]:');
+        for (const [k, rule] of Object.entries(ARCHITECTURAL_CODE_V18)) {
+            lines.push(`• ${k}: ${rule}`);
+        }
+        return lines.join('\n');
+    }
+
+    if (/(?:distrito|zoneamento|zona|lote)/i.test(q)) {
+        lines.push('[ZONEAMENTO DOS 15 DISTRITOS]:');
+        for (const d of MASTER_PLAN_DISTRICTS) {
+            lines.push(`• ${d.label} [x=${d.minX}..${d.maxX}, z=${d.minZ}..${d.maxZ}] | Resp=${d.steward} | ${d.recommendedCmd}`);
+        }
+        return lines.join('\n');
+    }
+
+    const report = computeMasterPlanReport(auditData || {}, ledger || {}, []);
+    const matchedDistrict = MASTER_PLAN_DISTRICTS.find(d =>
+        d.id.includes(q) || d.label.toLowerCase().includes(q) || d.steward.toLowerCase() === q
+    );
+    if (matchedDistrict) {
+        return [
+            `[DISTRITO DO PLANO DIRETOR: ${matchedDistrict.label}]`,
+            `• Limites: x=${matchedDistrict.minX}..${matchedDistrict.maxX}, z=${matchedDistrict.minZ}..${matchedDistrict.maxZ} | Gabarito max Y=${matchedDistrict.maxHeight}`,
+            `• Responsável: ${matchedDistrict.steward} | Hierarquia viária: ${matchedDistrict.roadHierarchy}`,
+            `• Paleta permitida: ${matchedDistrict.allowedPalette.join(', ')}`,
+            `• Comando oficial: ${matchedDistrict.recommendedCmd}`,
+        ].join('\n');
+    }
+
+    const myDispatch = report.dispatches_by_citizen[requesterName] || report.dispatches_by_citizen.Antigravity;
+    lines.push(`[PLANO DIRETOR 300m — Prefeito ${MAYOR_AGENT_NAME}] Conformidade=${report.master_plan_score}/10`);
+    lines.push(`• Déficits prioritários: ${report.priority_deficits.slice(0, 4).join(' | ') || 'Todos os distritos em conformidade!'}`);
+    lines.push(`• Ordem para ${requesterName}: ${myDispatch.mission} -> ${myDispatch.cmd}`);
+    lines.push('• Tópicos disponíveis: prefeito | topografia | eixos | distritos | codigo_obras | <distrito/nome>');
+    return lines.join('\n');
+}

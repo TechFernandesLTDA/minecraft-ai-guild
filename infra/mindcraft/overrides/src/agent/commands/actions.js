@@ -1071,6 +1071,24 @@ export const actionsList = [
                 agent.society?.completeWorkOrder('husbandry');
             }, false, 10)
         },
+        {
+            name: '!mayorDispatch',
+            description: 'Mayor executive Master Plan dispatch v18.0 (100% Survival): broadcast consolidated 300m Master Plan compliance score, top priorities, and place civic signs if nearby.',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.mayorDispatch(agent);
+            }, false, 8)
+        },
+        {
+            name: '!beautifyCivicDetail',
+            description: 'Creative micro-urbanism v18.0 (100% Survival): place a lantern post, park bench, or pocket flower/sapling garden at an approved spot nearby.',
+            params: {
+                'style': { type: 'string', description: 'Style: "auto", "lantern_post", "civic_bench", or "pocket_garden".' },
+            },
+            perform: runAsAction(async (agent, style) => {
+                await skills.beautifyCivicDetail(agent.bot, style || 'auto');
+            }, false, 8)
+        },
     ] : []),
     {
         name: '!useOn',

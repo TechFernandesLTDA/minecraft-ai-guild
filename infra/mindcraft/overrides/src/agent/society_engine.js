@@ -14,6 +14,8 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
+import { MAYOR_AGENT_NAME, MAYOR_TITLE, MUNICIPAL_SECRETARIATS, isMayor, computeMasterPlanReport } from './urban_master_plan.js';
+import { computeCivicIndices, evaluateCitizenHonors, formatMayorProclamation } from './civic_faith_creativity.js';
 
 export const TEN_COMMANDMENTS = [
     '1. Honra a tua vida e o teu descanso (come antes de enfraquecer e dorme na tua cama ao anoitecer).',
@@ -442,22 +444,49 @@ export class SocietyEngine {
             total_supply_fulfilled: totalSupplyFulfilled,
             synergy_score: synergyBase,
         };
+
+        // v18.0 Prefeitura Municipal, Plano Diretor 300m, Índices Cívicos & Honras
+        let auditRaw = {};
+        try {
+            for (const cand of [
+                path.resolve(process.cwd(), '..', 'runs', 'v2_society_live', 'latest_audit.json'),
+                path.resolve(process.cwd(), 'runs', 'v2_society_live', 'latest_audit.json'),
+            ]) {
+                if (existsSync(cand)) {
+                    auditRaw = JSON.parse(readFileSync(cand, 'utf8'));
+                    break;
+                }
+            }
+        } catch {}
+        const mpReport = computeMasterPlanReport(auditRaw, ledger, members);
+        const civicIndices = computeCivicIndices({ ledger, auditData: auditRaw, activeMembers: members, teamwork: this.state.teamwork });
+        const honors = evaluateCitizenHonors(members, this.state.teamwork);
+        this.state.mayor = {
+            name: MAYOR_AGENT_NAME,
+            title: MAYOR_TITLE,
+            master_plan_score: mpReport.master_plan_score,
+            priority_deficits: mpReport.priority_deficits.slice(0, 4),
+            dispatches: mpReport.dispatches_by_citizen,
+        };
+        this.state.civic_indices = civicIndices;
+        this.state.citizen_honors = honors;
         this.state.updated_at = Math.floor(now / 1000);
 
         if (eraId > prevEraId) {
             this.appendChronicle(`Avanço de Era: ${eraObj.name}`, `A Guilda alcançou ${score}% (Dia ${this.state.day}) com ${ledger.active_agents} agentes ativos.`, 'era');
         }
 
-        // V2-#16 & Rodada 10: Assembleia de Alvorada + Crônica Viva da Civilização (GDMC Chronicle Challenge)
-        if (this.name === 'Antigravity' && currentDay > this._lastDawnDay && timeOfDay >= 0 && timeOfDay < 1500) {
+        // V2-#16 & v18.0: Assembleia de Alvorada + Boletim do Prefeito na Crônica Viva
+        if (isMayor(this.name) && currentDay > this._lastDawnDay && timeOfDay >= 0 && timeOfDay < 1500) {
             this._lastDawnDay = currentDay;
             const bn = bottlenecks.length ? `Foco: ${bottlenecks.slice(0, 2).join(', ')}.` : 'Estoques saudáveis — avançar urbanismo e escala!';
             const cmdt = TEN_COMMANDMENTS[Math.max(0, currentDay) % TEN_COMMANDMENTS.length];
+            const mayorProclaim = formatMayorProclamation(currentDay, eraObj.name, mpReport);
             const councilMsg = `[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}`;
             if (typeof radioCallback === 'function') {
-                radioCallback(councilMsg, 'council');
+                radioCallback(mayorProclaim, 'council');
             }
-            this.appendChronicle(`Assembleia de Alvorada — Dia ${currentDay}`, `${councilMsg} Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
+            this.appendChronicle(`Assembleia de Alvorada — Dia ${currentDay}`, `${councilMsg} | ${mayorProclaim} | Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
         }
 
         if (this.name === 'Antigravity' && !this.state.divine_decree_v14_proclaimed) {
@@ -551,6 +580,13 @@ export class SocietyEngine {
             const sitioIssues = (d.sitio_pillars_and_spills ?? 0) + (d.sitio_roof_debris ?? 0);
             const oldLibRuin = d.old_library_ruin_blocks ?? 0;
             const lines = [];
+            const secRole = MUNICIPAL_SECRETARIATS[this.name];
+            if (isMayor(this.name)) {
+                const mpRep = computeMasterPlanReport(raw, this.state?.ledger || {}, []);
+                lines.push(`[PREFEITURA & PLANO DIRETOR 300m] Score=${mpRep.master_plan_score}/10 | Prioridades: ${mpRep.priority_deficits.slice(0, 2).join('; ') || 'Expansão & Beleza 10/10'}`);
+            } else if (secRole) {
+                lines.push(`[Secretaria ${secRole.badge}] ${secRole.focus}`);
+            }
             lines.push(`RAIO-X: Cidade=${raw.avg_city_score}/10 GDMC=${raw.gdmc_scores?.overall ?? '?'}/10 SitioEntulho=${sitioIssues} RuinaNorte=${oldLibRuin} Entulho=${d.unauthorized_debris ?? 0}`);
             if (myHouse) {
                 lines.push(`CASA(${myHouse.score}/10): ${(myHouse.issues || []).slice(0, 3).join('; ') || '10/10 ok!'}`);

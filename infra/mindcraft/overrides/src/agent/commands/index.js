@@ -125,6 +125,8 @@ export function parseCommandMessage(message) {
         '!searchRecipes': ['categorias'],
         '!getCraftingPlan': ['lantern', '1'],
         '!assistAlly': ['auto'],
+        '!consultMasterPlan': ['diagnostico'],
+        '!beautifyCivicDetail': ['auto'],
     };
     if (args.length === 0 && isAdaptiveMoveEnabled() && command.name === '!runPlan') {
         args = ['__AUTO_WORK_ORDER__'];
@@ -320,6 +322,9 @@ const COMPACT_GUILD_DOCS = [
     ['!buildCommunityFarm', '(x:int,y:int,z:int)', 'horta 2x fileiras alternadas, composteira bone_meal & cana (14,64,218)'],
     ['!husbandryAndBreed', '()', 'tosquiar ovelhas s/ matar e reproduzir vacas/porcos/ovelhas/galinhas'],
     ['!consultCodex', '(topic:str)', 'consultar sabedoria e aprendizado (biomas|materiais|animais|plantacoes|crescimento|aprendizado)'],
+    ['!consultMasterPlan', '(topic:str)', 'consultar Plano Diretor 300m e secretarias (diagnostico|prefeito|distritos|eixos|topografia|codigo_obras)'],
+    ['!mayorDispatch', '()', 'boletim executivo do Prefeito & placas cívicas'],
+    ['!beautifyCivicDetail', '(style:str)', 'micro-urbanismo criativo: poste de lanterna, banco ou jardim (auto|lantern_post|civic_bench|pocket_garden)'],
     ['!huntFoodDaytime', '(meat:int)', 'caçar e assar comida de dia preservando casais reprodutores'],
     ['!gatherWoolAndSand', '(beds:int,sand:int)', 'coletar areia/lã externa'],
     ['!craftGuildComfortAndBeds', '(beds:int)', 'garantir 6 camas e vidro/livros'],

@@ -9,6 +9,8 @@ import { AgentMind, classifyThought } from '../mindcraft/src/agent/agent_mind.js
 import { SocietyEngine, TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES, DAVI_CRAFT_GAMES_PHASES, getZoneAt, isProtectedZone } from '../mindcraft/src/agent/society_engine.js';
 import { TeamCoordinator } from '../mindcraft/src/agent/team_coordinator.js';
 import { GuildBoard } from '../mindcraft/src/agent/guild_board.js';
+import { MAYOR_AGENT_NAME, MASTER_PLAN_DISTRICTS, URBAN_IMPROVEMENTS_CATALOG_100, URBAN_STRUCTURAL_AXES, computeMasterPlanReport, isMayor, queryMasterPlan, validateUrbanPermit } from '../mindcraft/src/agent/urban_master_plan.js';
+import { SFC_IMPROVEMENTS_CATALOG_100, TWELVE_LIVING_VIRTUES, computeCivicIndices, inspireCreativeSpark } from '../mindcraft/src/agent/civic_faith_creativity.js';
 
 // 1. Test V2-#02 & V2-#03: thought extraction + slash-command sanitization
 {
@@ -333,6 +335,32 @@ try {
         assert.ok(twState.teamwork.underground_miners.includes('Orion'));
         assert.strictEqual(twState.teamwork.total_pillar_saves, 1);
         assert.ok(twState.teamwork.synergy_score >= 30);
+
+        // 12. v18.0 Mayor Antigravity, Plano Diretor 300m & 200 Cataloged Improvements
+        assert.strictEqual(URBAN_IMPROVEMENTS_CATALOG_100.length, 100);
+        assert.strictEqual(SFC_IMPROVEMENTS_CATALOG_100.length, 100);
+        assert.strictEqual(MASTER_PLAN_DISTRICTS.length, 15);
+        assert.strictEqual(URBAN_STRUCTURAL_AXES.length, 4);
+        assert.strictEqual(TWELVE_LIVING_VIRTUES.length, 12);
+        assert.strictEqual(isMayor(MAYOR_AGENT_NAME), true);
+        assert.strictEqual(isMayor('Orion'), false);
+        assert.strictEqual(twState.mayor.name, 'Antigravity');
+        assert.ok(twState.civic_indices && typeof twState.civic_indices.ordem_urbana === 'number');
+        const permitBad = validateUrbanPermit(-58, 64, 210, 'acacia_planks', 'Atlas');
+        const permitOk = validateUrbanPermit(-58, 64, 210, 'oak_planks', 'Atlas');
+        assert.strictEqual(permitBad.permitted, false);
+        assert.strictEqual(permitOk.permitted, true);
+        const mpQ = queryMasterPlan('prefeito', 'Antigravity');
+        assert.ok(mpQ.includes('PREFEITURA MUNICIPAL') && mpQ.includes('Antigravity'));
+        const rep = computeMasterPlanReport({ avg_city_score: 7.62, gdmc_scores: { overall: 7.29 }, landscape_defects: { surface_craters: 80 } }, twState.ledger, []);
+        assert.ok(rep.dispatches_by_citizen.Antigravity && rep.dispatches_by_citizen.Iris);
+        const spark = inspireCreativeSpark('Iris', 'biblioteca', 10000, { lantern: 2 });
+        assert.strictEqual(spark.spark_kind, 'lantern_post');
+        const mayorMind = new AgentMind({ name: 'Antigravity' }, tmpTw);
+        const faithBefore = mayorMind.state.vitals.stress = 0.5;
+        mayorMind.performVoluntaryFaithRitual('dawn_gratitude');
+        assert.ok(mayorMind.state.vitals.stress < faithBefore, 'Faith ritual must lower stress');
+        assert.ok(mayorMind.formatMindHUD().includes('[PREFEITO]'), 'Mayor Mind HUD must display [PREFEITO]');
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;

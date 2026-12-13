@@ -8,6 +8,8 @@ import { autoResolveCraftPrerequisites, getDecisionEngine } from "../decision_en
 import { formatDetailedGuildCraftingPlan, resolveItemAlias } from "../crafting_encyclopedia.js";
 import { chooseAlternatingRowSeed, getBreedingFoodsForAnimal, getSharedKnowledgeLedger, shouldPreserveBreedingPair } from "../ecology_codex.js";
 import { getTeamCoordinator } from "../team_coordinator.js";
+import { MAYOR_AGENT_NAME, computeMasterPlanReport, isMayor, queryMasterPlan, validateUrbanPermit } from "../urban_master_plan.js";
+import { CIVIC_SIGN_INSCRIPTIONS, inspireCreativeSpark } from "../civic_faith_creativity.js";
 
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
@@ -1193,6 +1195,13 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         const ALLOWED_IN_SITIO = /(?:torch|lantern|_bed|chest|barrel|furnace|crafting_table|_sign|_seeds|carrot|potato|_sapling|dandelion|poppy|flower|sweet_berries|_door|_fence_gate|water_bucket|composter|bookshelf)/i;
         if (!ALLOWED_IN_SITIO.test(String(blockType || ''))) {
             log(bot, `BLOQUEADO (Sítio Grande protegido): proibido empilhar ${blockType} em (${target_dest.x},${target_dest.y},${target_dest.z}) colado na Casa Principal! Construa FORA da cerca (Leste x>=34 ou Oeste x<=-34) usando !buildVillageHouse / !buildPavedRoad / !buildCivicSpace.`);
+            return false;
+        }
+    }
+    if (isAdaptiveMoveEnabled() && !bot._allowSitioRenovation && !bot._inStructuredBuild && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3') {
+        const permit = validateUrbanPermit(target_dest.x, target_dest.y, target_dest.z, blockType, bot.username);
+        if (!permit.permitted) {
+            log(bot, permit.reason);
             return false;
         }
     }
@@ -10288,6 +10297,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         return false;
     }
 
+    bot._inStructuredBuild = (bot._inStructuredBuild || 0) + 1;
     try {
     for (
         let i = roadDir.forward ? 0 : steps;
@@ -10393,6 +10403,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         }
     }
     } finally {
+        bot._inStructuredBuild = Math.max(0, (bot._inStructuredBuild || 1) - 1);
         tcRoad?.releaseLease('road:');
     }
     log(bot, `BuildPavedRoad v11.0 (Caminho Orgânico Texturizado DaviGamer) (${sx},${sz})->(${ex},${ez}) Y=${py}: ${placed} blocos/postes/flores instalados!`);
@@ -10513,18 +10524,18 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         : (n === 'lantern' || n === 'torch' || n === 'soul_lantern');
     const lightReplacePred = wantLanternUpgrade ? ((n) => n === 'torch' || n === 'wall_torch') : null;
 
+    bot._inStructuredBuild = (bot._inStructuredBuild || 0) + 1;
     try {
     if (kind === 'plaza') {
-        // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V14.0 DRENAGEM TOTAL Y=67..63!
+        // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V18.0 DRENAGEM TOTAL ±9x±9!
         const fountainRimMat = nobleStone || plank;
         const rimOffsets = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
-        // 1a. Varre de cima para baixo (dy=3 -> -1 = Y=67..63) em ±8x±8 extinguindo fontes altas Y=65..66 e alagamentos (máx 12 drenagens e 4 falhas/turno!)
         const sealMat = nobleStone || plank || dirtMat;
         if (sealMat) {
             const waterList = [];
             for (let dy = 3; dy >= -1; dy--) {
-                for (let dx = -8; dx <= 8; dx++) {
-                    for (let dz = -8; dz <= 8; dz++) {
+                for (let dx = -9; dx <= 9; dx++) {
+                    for (let dz = -9; dz <= 9; dz++) {
                         if (dy === 0 && dx === 0 && dz === 0) continue;
                         if (dy === -1 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1) continue;
                         const wb = bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz));
@@ -10538,7 +10549,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             let drainedNow = 0;
             let drainFails = 0;
             for (const w of waterList) {
-                if (drainedNow >= 12 || drainFails >= 4 || placed >= MAX_PER_TURN || timeUp()) break;
+                if (drainedNow >= 16 || drainFails >= 4 || placed >= MAX_PER_TURN || timeUp()) break;
                 const wx = x0 + w.dx;
                 const wy = y0 + w.dy;
                 const wz = z0 + w.dz;
@@ -11039,6 +11050,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         }
     }
     } finally {
+        bot._inStructuredBuild = Math.max(0, (bot._inStructuredBuild || 1) - 1);
         tcCivic?.releaseLease('build:');
     }
 
@@ -12826,11 +12838,17 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
     const stairRoof = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs', '*_stairs']);
     const slabRidge = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'cobblestone_slab', '*_slab']) || stairRoof;
     const glass = _pickInventoryBlock(bot, ['glass_pane', 'glass']);
-    const doorItem = _pickInventoryBlock(bot, ['oak_door', 'spruce_door', 'birch_door', '*_door']);
-    const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
-    const signItem = _pickInventoryBlock(bot, ['oak_sign', 'spruce_sign', '*_sign']);
+    let doorItem = _pickInventoryBlock(bot, ['oak_door', 'spruce_door', 'birch_door', '*_door']);
+    let light = _pickInventoryBlock(bot, ['lantern', 'torch']);
+    let signItem = _pickInventoryBlock(bot, ['oak_sign', 'spruce_sign', '*_sign']);
     const flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
     const lecternItem = _pickInventoryBlock(bot, ['lectern', 'oak_slab', 'crafting_table']);
+    if (!doorItem && plank && (world.getInventoryCounts(bot)[plank] || 0) >= 6 && !timeUp()) {
+        try {
+            await craftRecipe(bot, `${plank.replace(/_planks$/, '')}_door`, 1);
+            doorItem = _pickInventoryBlock(bot, ['oak_door', 'spruce_door', 'birch_door', '*_door']);
+        } catch {}
+    }
 
     if (!plank && !stone && !logMat) {
         log(bot, 'BuildGrandLibrary: sem madeira nem pedra na mochila — rode !prepareBuildMaterials("library") primeiro!');
@@ -12864,6 +12882,7 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
     const isSlab = (n) => Boolean(n && n.endsWith('_slab'));
     const isGlass = (n) => Boolean(n && (n === 'glass_pane' || n === 'glass'));
 
+    bot._inStructuredBuild = (bot._inStructuredBuild || 0) + 1;
     try {
     // FASE 1: Fundação 13x9 (dx=-6..6, dz=-4..4) + Passarela conectando ao Sítio Grande (z=231..235)
     for (const dx of dxListLib) {
@@ -13035,6 +13054,7 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
     }
 
     } finally {
+        bot._inStructuredBuild = Math.max(0, (bot._inStructuredBuild || 1) - 1);
         tcLib?.releaseLease('build:library');
         tcLib?.releaseScaffold();
     }
@@ -13829,5 +13849,122 @@ export async function assistAlly(agent, allyName = 'auto') {
     }
 
     log(bot, `AssistAlly(${targetAlly.name}): ${targetAlly.name} está estável no momento — continue sua própria obra!`);
+    return false;
+}
+
+/**
+ * v18.0: Despacho Executivo do Prefeito (`!mayorDispatch`):
+ *   - Consolida auditoria 3D + estoque da sociedade via `computeMasterPlanReport`;
+ *   - Emite boletim oficial `[Prefeitura]` no rádio e registra na Crônica Viva;
+ *   - Instala placa cívica real caso esteja próximo a Praça/Biblioteca/Mercado carregando `*_sign`.
+ */
+export async function mayorDispatch(agent) {
+    const bot = agent?.bot;
+    if (!bot) return false;
+    const allies = agent.guild_board?.readActiveMembers?.(false) || [];
+    const ledger = agent.society?.state?.ledger || {};
+    let auditData = {};
+    try {
+        auditData = JSON.parse(
+            (await import('fs')).readFileSync(
+                (await import('path')).resolve(process.cwd(), '..', 'runs', 'v2_society_live', 'latest_audit.json'),
+                'utf8'
+            )
+        );
+    } catch {}
+    const report = computeMasterPlanReport(auditData, ledger, allies);
+    const topPriority = report.priority_deficits.slice(0, 3).join(' | ') || 'Embelezamento e expansão contínua';
+    const briefMsg = `Prefeito ${MAYOR_AGENT_NAME}: Plano=${report.master_plan_score}/10 | Prioridades: ${topPriority}`;
+    agent.guild_board?.postRadio?.(briefMsg, 'mayor');
+    if (isMayor(agent.name)) {
+        agent.society?.appendChronicle?.('Despacho Municipal do Plano Diretor', briefMsg, 'prefeitura');
+        agent.mind?.recordMilestone?.(`Emitiu despacho do Plano Diretor (${report.master_plan_score}/10)`);
+    }
+    const signName = _pickInventoryBlock(bot, ['oak_sign', 'spruce_sign', 'birch_sign', '*_sign']);
+    if (signName) {
+        const curPos = bot.entity?.position;
+        const signCandidates = [
+            [42, 64, 210, CIVIC_SIGN_INSCRIPTIONS.plaza[0]],
+            [-6, 64, 235, CIVIC_SIGN_INSCRIPTIONS.library[0]],
+            [42, 64, 234, CIVIC_SIGN_INSCRIPTIONS.market[0]],
+        ];
+        for (const [sx, sy, sz] of signCandidates) {
+            if (curPos && Math.hypot(curPos.x - sx, curPos.z - sz) <= 10) {
+                const sb = bot.blockAt(new Vec3(sx, sy, sz));
+                const g = bot.blockAt(new Vec3(sx, sy - 1, sz));
+                if (sb?.name === 'air' && g?.boundingBox === 'block') {
+                    await _safePlaceAt(bot, signName, sx, sy, sz, sy, 'bottom');
+                    break;
+                }
+            }
+        }
+    }
+    log(bot, `MayorDispatch v18.0: ${briefMsg}`);
+    return true;
+}
+
+/**
+ * v18.0: Micro-Urbanismo Criativo 100% Survival (`!beautifyCivicDetail(style="auto")`):
+ *   - Instala poste com lanterna, banco em escadas com flor ao lado, ou jardim de bolso em área livre válida!
+ */
+export async function beautifyCivicDetail(bot, style = 'auto') {
+    const tStart = Date.now();
+    const bp = bot.entity?.position?.floored?.();
+    if (!bp) return false;
+    const inv = world.getInventoryCounts(bot);
+    const spark = inspireCreativeSpark(bot.username, 'vila', bot.time?.timeOfDay ?? 6000, inv);
+    const mode = style === 'auto' ? spark.spark_kind : String(style || 'auto').toLowerCase();
+
+    const flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
+    const fence = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'birch_fence', 'cobblestone_wall']);
+    const stair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs']);
+    const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
+    const sapling = _pickInventoryBlock(bot, ORNAMENTAL_SAPLINGS);
+
+    let ops = 0;
+    bot._inStructuredBuild = (bot._inStructuredBuild || 0) + 1;
+    try {
+        for (const [ox, oz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 2], [-3, -2]]) {
+            if (Date.now() - tStart > 22000 || ops >= 4) break;
+            const tx = bp.x + ox;
+            const tz = bp.z + oz;
+            const ty = bp.y;
+            if (_isMainHouseProtected(tx, tz)) continue;
+            const ground = bot.blockAt(new Vec3(tx, ty - 1, tz));
+            const spot0 = bot.blockAt(new Vec3(tx, ty, tz));
+            if (!ground || ground.boundingBox !== 'block' || !spot0 || spot0.name !== 'air') continue;
+            if (!validateUrbanPermit(tx, ty, tz, fence || stair || flower || 'oak_fence', bot.username).permitted) continue;
+
+            if ((mode === 'lantern_post' || mode === 'post') && fence && light) {
+                if (await _safePlaceAt(bot, fence, tx, ty, tz, ty, 'bottom')) {
+                    ops++;
+                    await _safePlaceAt(bot, fence, tx, ty + 1, tz, ty, 'bottom');
+                    if (await _safePlaceAt(bot, light, tx, ty + 2, tz, ty, 'bottom')) ops++;
+                    break;
+                }
+            } else if ((mode === 'civic_bench' || mode === 'bench') && stair) {
+                if (await _safePlaceAt(bot, stair, tx, ty, tz, ty, 'bottom')) {
+                    ops++;
+                    if (flower) await _safePlaceAt(bot, flower, tx + 1, ty, tz, ty, 'bottom');
+                    break;
+                }
+            } else if (flower || sapling) {
+                if (flower && ['grass_block', 'dirt'].includes(ground.name)) {
+                    if (await _safePlaceAt(bot, flower, tx, ty, tz, ty, 'bottom')) ops++;
+                } else if (sapling && ['grass_block', 'dirt'].includes(ground.name)) {
+                    if (await _safePlaceAt(bot, sapling, tx, ty, tz, ty, 'bottom')) ops++;
+                }
+            }
+        }
+    } finally {
+        bot._inStructuredBuild = Math.max(0, (bot._inStructuredBuild || 1) - 1);
+    }
+
+    if (ops > 0) {
+        bot._agent?.mind?.recordMilestone?.(`Embelezou a vila (${mode}) com ${ops} detalhe(s) criativo(s)`);
+        log(bot, `BeautifyCivicDetail(${mode}) v18.0 COMPLETE: ${ops} elemento(s) instalado(s) (${spark.archetype})!`);
+        return true;
+    }
+    log(bot, `BeautifyCivicDetail(${mode}): faltam flores, escadas, cerca ou lanterna na mochila — use !prepareBuildMaterials("plaza")!`);
     return false;
 }
