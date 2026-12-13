@@ -1353,9 +1353,85 @@ export class AdaptiveNavigator {
         }
     }
 
+    /**
+     * V4.5 Escape Survival Anti-Encarceramento:
+     * Quando `canDig=false` deixa o agente preso dentro de uma obra inacabada sem porta
+     * (ex.: Orion e Iris presos por 2h na Biblioteca 41..43,64..65,198..199), abre 1 passagem 1x2
+     * quebrando apenas blocos comuns (terra/pedra/tábuas/cerca — JAMAIS baú, cama, fornalha,
+     * vidro, estante, tora estrutural ou Casa Grande histórica) e sai para campo aberto!
+     */
+    async tryEscapeSelfEnclosure(bot, target = null) {
+        if (!bot?.entity?.position || !bot.dig) return false;
+        const fp = bot.entity.position.floored();
+        // Nunca cava paredes da Casa Grande histórica (-15..6, z=215..232)
+        if (fp.x >= -15 && fp.x <= 6 && fp.z >= 215 && fp.z <= 232 && fp.y >= 63 && fp.y <= 73) {
+            return false;
+        }
+        const BREAKABLE_WALLS = new Set([
+            'dirt', 'grass_block', 'coarse_dirt', 'cobblestone', 'stone',
+            'granite', 'diorite', 'andesite', 'sand', 'gravel',
+            'acacia_planks', 'oak_planks', 'birch_planks', 'spruce_planks', 'jungle_planks',
+            'oak_fence', 'acacia_fence', 'spruce_fence', 'birch_fence', 'cobblestone_wall',
+        ]);
+        const isSafeBreakable = (blk) => {
+            if (!blk || blk.boundingBox === 'empty') return false;
+            const n = String(blk.name || '');
+            if (BREAKABLE_WALLS.has(n) || n.endsWith('_leaves')) return true;
+            return false;
+        };
+
+        const dirs = [
+            { dx: 1, dz: 0 },
+            { dx: -1, dz: 0 },
+            { dx: 0, dz: 1 },
+            { dx: 0, dz: -1 },
+        ];
+        if (target) {
+            dirs.sort((a, b) => {
+                const da = Math.hypot((fp.x + a.dx * 2) - target.x, (fp.z + a.dz * 2) - target.z);
+                const db = Math.hypot((fp.x + b.dx * 2) - target.x, (fp.z + b.dz * 2) - target.z);
+                return da - db;
+            });
+        }
+
+        for (const { dx, dz } of dirs) {
+            const b0 = bot.blockAt(fp.offset(dx, 0, dz));
+            const b1 = bot.blockAt(fp.offset(dx, 1, dz));
+            // Precisa haver pelo menos 1 bloco bloqueando e todos os blocos bloqueando nessa direção serem seguros
+            const blockers = [b1, b0].filter((b) => b && b.boundingBox !== 'empty');
+            if (blockers.length === 0) continue;
+            if (!blockers.every(isSafeBreakable)) continue;
+            // Prefere direção que dá para espaço aberto 2 blocos adiante (nunca cava para dentro de morro sólido)
+            const beyond0 = bot.blockAt(fp.offset(dx * 2, 0, dz * 2));
+            const beyond1 = bot.blockAt(fp.offset(dx * 2, 1, dz * 2));
+            const beyondOpen = (!beyond1 || beyond1.boundingBox === 'empty') && (!beyond0 || beyond0.boundingBox === 'empty' || isSafeBreakable(beyond0));
+            if (!beyondOpen) continue;
+
+            try {
+                for (const blk of blockers) {
+                    if (bot.interrupt_code || bot._isStaleAction?.()) return false;
+                    await bot.dig(blk);
+                }
+                await bot.lookAt(fp.offset(dx * 2 + 0.5, 1.0, dz * 2 + 0.5), true);
+                bot.setControlState('forward', true);
+                bot.setControlState('jump', true);
+                await new Promise((r) => setTimeout(r, 950));
+                bot.clearControlStates();
+                console.log(`[AdaptiveNav] Self-enclosure escape abriu passagem 1x2 em (${fp.x + dx},${fp.y},${fp.z + dz})!`);
+                return bot.entity.position.distanceTo(fp) >= 1.2;
+            } catch (err) {
+                try { bot.clearControlStates(); } catch {}
+                console.warn(`[AdaptiveNav] Falha no self-enclosure escape: ${err?.message || err}`);
+            }
+        }
+        return false;
+    }
+
     async navigateWaypoints(bot, x, y, z, minDistance = 2) {
         const target = new Vec3(x, y, z);
         let hops = 0;
+        let stalledHops = 0;
+        let escapedEnclosure = false;
         const maxHops = Math.max(6, Math.ceil(bot.entity.position.distanceTo(target) / 12) + 4);
 
         while (hops < maxHops && !bot.interrupt_code && !bot._isStaleAction?.()) {
@@ -1439,6 +1515,17 @@ export class AdaptiveNavigator {
             }
             if (bot.entity.position.distanceTo(beforeHop) < 1.2) {
                 this.recordHazard(bestWp, 'hop_stalled', 20);
+                stalledHops++;
+                if (stalledHops >= 2 && !escapedEnclosure) {
+                    escapedEnclosure = true;
+                    const freed = await this.tryEscapeSelfEnclosure(bot, target);
+                    if (freed) {
+                        stalledHops = 0;
+                        continue;
+                    }
+                }
+            } else {
+                stalledHops = 0;
             }
         }
         return bot.entity.position.distanceTo(target) <= minDistance + 1.5;
@@ -1499,6 +1586,9 @@ export class AdaptiveNavigator {
             }
         } catch {
             try { bot.clearControlStates(); } catch {}
+        }
+        if (bot.entity.position.distanceTo(pos) < 1.5) {
+            await this.tryEscapeSelfEnclosure(bot, null);
         }
         return bot.entity.position.distanceTo(pos) >= 1.5;
     }

@@ -98,6 +98,11 @@ export class SelfPrompter {
                         await new Promise(r => setTimeout(r, 5000));
                         continue;
                     }
+                    const lastTurns = this.agent?.history?.turns || [];
+                    const lastOut = String(lastTurns[lastTurns.length - 1]?.content || '');
+                    if (nightNow && /resting quietly in my personal bed/i.test(lastOut)) {
+                        await new Promise(r => setTimeout(r, 14000));
+                    }
                 }
 
                 const inboxNote = isAdaptiveMoveEnabled() && this.agent?.drainGuildInbox

@@ -2989,10 +2989,13 @@ export async function sleepInPersonalBed(bot) {
         await new Promise(resolve => setTimeout(resolve, 150));
     }
     const wakeStart = Date.now();
-    // Permanece deitado até amanhecer (cap de 48s para nunca estourar o ActionWatchdog de 65s)!
-    while (bot.isSleeping && Date.now() - wakeStart < 48000) {
+    // Permanece deitado até amanhecer (cap de 52s para nunca estourar o ActionWatchdog de 65s).
+    // Fallback ViaProxy: mesmo se `bot.isSleeping` oscilar por pacote 26.4, aguarda em paz junto à cama por até 25s!
+    while (Date.now() - wakeStart < 52000 && !bot.interrupt_code && !bot._isStaleAction?.()) {
         if (!isSleepableNight(bot)) break;
-        await new Promise(resolve => setTimeout(resolve, 500));
+        const nearOwnBed = bot.entity?.position ? bot.entity.position.distanceTo(spec.head) <= 3.0 : false;
+        if (!bot.isSleeping && (!nearOwnBed || Date.now() - wakeStart > 25000)) break;
+        await new Promise(resolve => setTimeout(resolve, 600));
     }
     if (!isSleepableNight(bot)) {
         log(bot, `Bom dia! Woke up refreshed from my personal bed (${spec.label}).`);
