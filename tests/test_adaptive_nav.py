@@ -662,6 +662,8 @@ class AdaptiveNavTests(unittest.TestCase):
                 catIron: classifyStorageCategory('iron_ingot'),
                 catArmor: classifyStorageCategory('iron_chestplate'),
                 catFood: classifyStorageCategory('cooked_mutton'),
+                catPoppy: classifyStorageCategory('poppy'),
+                catDandelion: classifyStorageCategory('dandelion'),
                 catWood: classifyStorageCategory('acacia_planks'),
                 catJunk: classifyStorageCategory('rotten_flesh'),
                 stationGear: getCanonicalStationCategoryForPos({{ x: -2, y: 64, z: 209 }}),
@@ -685,6 +687,8 @@ class AdaptiveNavTests(unittest.TestCase):
         self.assertEqual(res["catIron"], "ORES_AND_STONE")
         self.assertEqual(res["catArmor"], "GEAR_AND_DEFENSE")
         self.assertEqual(res["catFood"], "FOOD_AND_FARM")
+        self.assertEqual(res["catPoppy"], "FOOD_AND_FARM")
+        self.assertEqual(res["catDandelion"], "FOOD_AND_FARM")
         self.assertEqual(res["catWood"], "WOOD_AND_BUILD")
         self.assertEqual(res["catJunk"], "JUNK")
         self.assertEqual(res["stationGear"], "GEAR_AND_DEFENSE")

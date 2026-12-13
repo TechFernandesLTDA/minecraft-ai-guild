@@ -240,6 +240,32 @@ try {
     assert.ok(socIris.formatSocietyHUD().includes('EMERGÊNCIA PESSOAL'), 'Injured agent must see personal emergency');
     assert.ok(!socOrion.formatSocietyHUD().includes('SOCORRO DESIGNADO') && !socOrion.formatSocietyHUD().includes('EMERGÊNCIA'), 'Non-designated builder must NOT be distracted by herd alert');
 
+    // 10. V13.0 Double-Chest Pair Deduplication + Raw Produce & East Market Ledger Tracking
+    const tmpDedup = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-v13-dedup-'));
+    try {
+        fs.writeFileSync(path.join(tmpDedup, 'guild_member_Iris.json'), JSON.stringify({
+            name: 'Iris', updated_ts: nowSec, hp: 20, food: 20, pos: { x: 42, y: 64, z: 236 },
+            gear_and_bag: { cooked_food: 0 },
+            chests_by_pos: {
+                '-6,64,209': { ts: nowSec - 5, items: { carrot: 100, potato: 50, bread: 4 } },
+                '-6,64,210': { ts: nowSec, items: { carrot: 100, potato: 50, bread: 4 } },
+                '39,64,236': { ts: nowSec, items: { baked_potato: 12, torch: 8 } },
+            },
+        }));
+        fs.writeFileSync(path.join(tmpDedup, 'guild_member_Flora.json'), JSON.stringify({
+            name: 'Flora', updated_ts: nowSec, hp: 20, food: 20, pos: { x: 40, y: 64, z: 215 }, gear_and_bag: { cooked_food: 2 },
+        }));
+        const socDedup = new SocietyEngine({ name: 'Flora' }, tmpDedup);
+        socDedup._lastSyncMs = 0;
+        const dedupState = socDedup.sync(6, 6000);
+        assert.strictEqual(dedupState.ledger.total_raw_edible, 100, 'Double chest halves (-6,64,209 & -6,64,210) must NOT double-count carrots');
+        assert.strictEqual(dedupState.ledger.total_smeltable_food, 50, 'Double chest halves must NOT double-count raw potatoes');
+        assert.strictEqual(dedupState.ledger.total_market_stock, 20, 'East Market outpost chest stock must be tracked in ledger');
+        assert.strictEqual(dedupState.ledger.total_cooked_food, 18, 'Cooked food must count Flora(2)+DoubleChestBread(4)+MarketBakedPotato(12)');
+    } finally {
+        fs.rmSync(tmpDedup, { recursive: true, force: true });
+    }
+
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
     fs.rmSync(tmpBots, { recursive: true, force: true });

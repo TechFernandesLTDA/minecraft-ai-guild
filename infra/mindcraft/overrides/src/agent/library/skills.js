@@ -6549,8 +6549,7 @@ export const GUILD_DOUBLE_CHEST_STATIONS = [
 
 const JUNK_ITEMS_SET = new Set([
     'rotten_flesh', 'poisonous_potato', 'spider_eye', 'dead_bush',
-    'dandelion', 'poppy', 'azure_bluet', 'oxeye_daisy', 'cornflower',
-    'lily_of_the_valley', 'kelp', 'seagrass', 'fern', 'short_grass', 'tall_grass',
+    'kelp', 'seagrass', 'fern', 'short_grass', 'tall_grass',
 ]);
 
 const ORES_AND_STONE_SET = new Set([
@@ -6575,6 +6574,9 @@ const FOOD_AND_FARM_SET = new Set([
     'beef', 'porkchop', 'mutton', 'chicken', 'rabbit', 'cod', 'salmon',
     'wheat', 'wheat_seeds', 'beetroot_seeds', 'pumpkin_seeds', 'melon_seeds',
     'bone', 'bone_meal', 'sugar_cane', 'sugar', 'egg', 'leather', 'feather', 'string', 'milk_bucket',
+    'dandelion', 'poppy', 'azure_bluet', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley',
+    'allium', 'blue_orchid', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip',
+    'lilac', 'rose_bush', 'peony', 'sunflower', 'pink_petals',
 ]);
 
 export function classifyStorageCategory(itemName) {
@@ -6595,7 +6597,7 @@ export function classifyStorageCategory(itemName) {
     ) {
         return 'GEAR_AND_DEFENSE';
     }
-    if (n.startsWith('cooked_') || FOOD_AND_FARM_SET.has(n) || n.endsWith('_wool')) {
+    if (n.startsWith('cooked_') || FOOD_AND_FARM_SET.has(n) || n.endsWith('_wool') || n.endsWith('_dye')) {
         return 'FOOD_AND_FARM';
     }
     return 'WOOD_AND_BUILD';
@@ -7216,19 +7218,25 @@ export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
 
 export async function organizeGuildDoubleChests(bot) {
     /**
-     * Engenharia Logística & Arquivística de Armazém (`!organizeGuildDoubleChests`, vocação de `Iris`):
+     * Engenharia Logística & Arquivística de Armazém (`!organizeGuildDoubleChests`, vocação de `Iris` — v13.0):
      *   1. Converte baús solteiros/tortos da Praça e da Mansão nos 5 Baús Duplos Canônicos de 54 slots
      *      (`type=left` + `type=right` com o mesmo `facing`, sem perder nenhum item!);
-     *   2. Expurga lixo (`rotten_flesh`, flores soltas, excesso de `dirt`) liberando slots preciosos;
+     *   2. Expurga lixo real (`rotten_flesh`, excesso extremo de `dirt`/`cobblestone` e superprodução de
+     *      portas/mesas/baús/fornalhas/placas), preservando FLORES decorativas para o paisagismo e tingimento!;
      *   3. Reorganiza todos os itens por categoria temática (Minerais/Pedras, Arsenal/Armaduras,
-     *      Alimentos/Agricultura e Madeiras/Construção), consolidando stacks parciais no mesmo Baú Duplo!
+     *      Alimentos/Agricultura/Flores e Madeiras/Construção), consolidando stacks parciais e
+     *      mantendo o Hub Comunitário da Pérgola equipado (smoker, composter e placas).
      **/
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 46000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const dec = getDecisionEngine(bot);
     await goToPosition(bot, -4, 64, 209, 2);
 
-    // 1. Fabrica 2 baús extras se tiver madeira na mochila/baús para facilitar a montagem dos pares duplos
+    // 1. Só fabrica baús se ainda faltar tanto nos baús conhecidos quanto na mochila (< 4)
     let inv = world.getInventoryCounts(bot);
-    if ((inv.chest || 0) < 2) {
+    const knownChestItemTotal = Object.values(dec?.state?.chests_by_pos || {})
+        .reduce((s, c) => s + Number(c?.items?.chest || 0), 0);
+    if ((inv.chest || 0) < 2 && knownChestItemTotal < 4) {
         const logKey = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] >= 2);
         if (logKey) {
             try { await craftRecipe(bot, logKey.replace(/_log$/, '_planks'), 2); } catch {}
@@ -7352,15 +7360,23 @@ export async function organizeGuildDoubleChests(bot) {
 
     await installMissingCanonicalHalves();
 
-    // 3. Triagem Temática + Teto Anti-Lotação (cobblestone/dirt/andesite) + Desfragmentação de Stacks Parciais!
+    // 3. Triagem Temática + Teto Anti-Lotação Global (superprodução de portas/mesas/baús/pedras) + Desfragmentação!
     let sortedStacks = 0;
     let junkPurged = 0;
     let dirtSeenTotal = 0;
     let cobbleSeenTotal = 0;
     let fillerStoneSeenTotal = 0;
+    let doorsSeenTotal = 0;
+    let tablesSeenTotal = 0;
+    let chestsItemSeenTotal = 0;
+    let furnacesSeenTotal = 0;
+    let signsSeenTotal = 0;
+    let acaciaSlabSeenTotal = 0;
+    let flowersSeenTotal = 0;
+    let seedsSeenTotal = 0;
 
     for (const st of GUILD_DOUBLE_CHEST_STATIONS) {
-        if (bot.interrupt_code) break;
+        if (timeUp()) break;
         const h0 = st.halves[0];
         const chestBlk = bot.blockAt(new Vec3(h0.x, h0.y, h0.z));
         if (!chestBlk || chestBlk.name !== 'chest') continue;
@@ -7386,6 +7402,7 @@ export async function organizeGuildDoubleChests(bot) {
                 }
             }
             for (const [typeStr, pSlots] of Object.entries(partialCountsByType)) {
+                if (timeUp()) break;
                 if (pSlots >= 2 && bot.inventory.emptySlotCount() >= 3) {
                     const typeId = Number(typeStr);
                     const totalPartial = cItems.filter(x => x.type === typeId && x.count < 64).reduce((s, x) => s + x.count, 0);
@@ -7401,37 +7418,51 @@ export async function organizeGuildDoubleChests(bot) {
 
             const refreshedItems = cont.containerItems();
             for (const it of refreshedItems) {
-                if (bot.inventory.emptySlotCount() < 2) break;
+                if (timeUp() || bot.inventory.emptySlotCount() < 2) break;
                 const cat = classifyStorageCategory(it.name);
+                let overCap = false;
                 if (it.name === 'dirt' || it.name === 'coarse_dirt') {
                     dirtSeenTotal += it.count;
-                    if (dirtSeenTotal > 128) {
-                        try {
-                            await cont.withdraw(it.type, null, it.count);
-                            toRelocate.push({ name: it.name, count: it.count, junk: true });
-                        } catch {}
-                        continue;
-                    }
+                    overCap = dirtSeenTotal > 128;
                 } else if (it.name === 'cobblestone') {
                     cobbleSeenTotal += it.count;
-                    if (cobbleSeenTotal > 576) {
-                        try {
-                            await cont.withdraw(it.type, null, it.count);
-                            toRelocate.push({ name: it.name, count: it.count, junk: true });
-                        } catch {}
-                        continue;
-                    }
+                    overCap = cobbleSeenTotal > 576;
                 } else if (it.name === 'andesite' || it.name === 'diorite' || it.name === 'granite' || it.name === 'gravel') {
                     fillerStoneSeenTotal += it.count;
-                    if (fillerStoneSeenTotal > 192) {
-                        try {
-                            await cont.withdraw(it.type, null, it.count);
-                            toRelocate.push({ name: it.name, count: it.count, junk: true });
-                        } catch {}
-                        continue;
-                    }
+                    overCap = fillerStoneSeenTotal > 192;
+                } else if (it.name.endsWith('_door')) {
+                    doorsSeenTotal += it.count;
+                    overCap = doorsSeenTotal > 16;
+                } else if (it.name === 'crafting_table') {
+                    tablesSeenTotal += it.count;
+                    overCap = tablesSeenTotal > 8;
+                } else if (it.name === 'chest') {
+                    chestsItemSeenTotal += it.count;
+                    overCap = chestsItemSeenTotal > 16;
+                } else if (it.name === 'furnace') {
+                    furnacesSeenTotal += it.count;
+                    overCap = furnacesSeenTotal > 8;
+                } else if (it.name.endsWith('_sign')) {
+                    signsSeenTotal += it.count;
+                    overCap = signsSeenTotal > 16;
+                } else if (it.name === 'acacia_slab') {
+                    acaciaSlabSeenTotal += it.count;
+                    overCap = acaciaSlabSeenTotal > 64;
+                } else if (DECORATIVE_FLOWERS.includes(it.name)) {
+                    flowersSeenTotal += it.count;
+                    overCap = flowersSeenTotal > 64;
+                } else if (it.name === 'wheat_seeds' || it.name === 'beetroot_seeds') {
+                    seedsSeenTotal += it.count;
+                    overCap = seedsSeenTotal > 48;
                 }
-                if (cat === 'JUNK' || it.name === 'wooden_pickaxe' || it.name === 'wooden_sword' || (it.name === 'wheat_seeds' && it.count > 32)) {
+                if (overCap) {
+                    try {
+                        await cont.withdraw(it.type, null, it.count);
+                        toRelocate.push({ name: it.name, count: it.count, junk: true });
+                    } catch {}
+                    continue;
+                }
+                if (cat === 'JUNK' || it.name === 'wooden_pickaxe' || it.name === 'wooden_sword') {
                     try {
                         await cont.withdraw(it.type, null, it.count);
                         toRelocate.push({ name: it.name, count: it.count, junk: true });
@@ -7449,6 +7480,7 @@ export async function organizeGuildDoubleChests(bot) {
         }
 
         for (const rel of toRelocate) {
+            if (timeUp()) break;
             if (rel.junk) {
                 try {
                     await discard(bot, rel.name, rel.count);
@@ -7460,6 +7492,55 @@ export async function organizeGuildDoubleChests(bot) {
                 }
             }
         }
+    }
+
+    // 4. Infraestrutura do Hub Comunitário da Pérgola (-7..-2, 64, 206..210): Composter, Smoker e Placas!
+    if (!timeUp()) {
+        try {
+            const hasComposter = Boolean(world.getNearestBlock(bot, 'composter', 8));
+            if (!hasComposter) {
+                const slabPick = _pickInventoryBlock(bot, ['oak_slab', 'acacia_slab', 'spruce_slab', '*_slab']);
+                if (slabPick && (world.getInventoryCounts(bot)[slabPick] || 0) >= 7) {
+                    try { await craftRecipe(bot, 'composter', 1); } catch {}
+                }
+                if ((world.getInventoryCounts(bot).composter || 0) > 0) {
+                    await _safePlaceAt(bot, 'composter', -7, 64, 209, 64, 'bottom');
+                }
+            }
+            const nearComp = world.getNearestBlock(bot, 'composter', 8);
+            const seedHave = world.getInventoryCounts(bot).wheat_seeds || 0;
+            if (nearComp && seedHave > 16) {
+                const toComp = Math.min(8, seedHave - 12);
+                try {
+                    await goToPosition(bot, nearComp.position.x, nearComp.position.y, nearComp.position.z, 2);
+                    await equip(bot, 'wheat_seeds');
+                    for (let c = 0; c < toComp; c++) {
+                        await bot.activateBlock(nearComp);
+                        await new Promise((r) => setTimeout(r, 90));
+                    }
+                } catch {}
+            }
+            const hasSmoker = Boolean(world.getNearestBlock(bot, 'smoker', 8));
+            if (!hasSmoker && !timeUp()) {
+                const bagC = world.getInventoryCounts(bot);
+                if ((bagC.furnace || 0) >= 1 && Object.entries(bagC).some(([k, v]) => k.endsWith('_log') && v >= 4)) {
+                    try { await craftRecipe(bot, 'smoker', 1); } catch {}
+                }
+                if ((world.getInventoryCounts(bot).smoker || 0) > 0) {
+                    await _safePlaceAt(bot, 'smoker', -5, 64, 208, 64, 'bottom');
+                }
+            }
+            const hubSign = _pickInventoryBlock(bot, ['oak_sign', 'acacia_sign', '*_sign']);
+            if (hubSign && !timeUp()) {
+                for (const [sx, sy, sz] of [[-6, 65, 208], [-2, 65, 208]]) {
+                    const sb = bot.blockAt(new Vec3(sx, sy, sz));
+                    const sup = bot.blockAt(new Vec3(sx, sy - 1, sz));
+                    if (sb && sb.name === 'air' && sup && sup.boundingBox === 'block') {
+                        if (await _safePlaceAt(bot, hubSign, sx, sy, sz, 64, 'bottom')) break;
+                    }
+                }
+            }
+        } catch {}
     }
 
     // Guarda também qualquer excedente de recursos brutos na mochila de Iris nos Baús Duplos certos
@@ -7475,9 +7556,10 @@ export async function organizeGuildDoubleChests(bot) {
         }
     }
     for (const bagIt of bot.inventory.items()) {
-        if (bot.interrupt_code || bot._isStaleAction?.()) break;
+        if (timeUp()) break;
         const keepTools = bagIt.name.endsWith('_pickaxe') || bagIt.name.endsWith('_sword') || bagIt.name.endsWith('_axe') ||
-            bagIt.name === 'shield' || bagIt.name === 'shears' || bagIt.name === 'torch' || bagIt.name.startsWith('cooked_') || bagIt.name === 'bread';
+            bagIt.name === 'shield' || bagIt.name === 'shears' || bagIt.name === 'torch' || bagIt.name.startsWith('cooked_') ||
+            bagIt.name === 'bread' || bagIt.name === 'baked_potato' || bagIt.name === 'carrot';
         if (keepTools) continue;
         const cat = classifyStorageCategory(bagIt.name);
         if (cat === 'JUNK') {
@@ -7492,9 +7574,109 @@ export async function organizeGuildDoubleChests(bot) {
     dec?.scheduleSave();
     log(
         bot,
-        `Guild Double-Chest Warehouse Organization COMPLETE: ${doubleChestsFormed} active Double Chest(s) (54 slots each), realigned ${realignedCount} chest(s), sorted & consolidated ${sortedStacks} item stack(s) by category [Ores/Gear/Food/Wood], and purged ${junkPurged} junk item(s)!`
+        `Guild Double-Chest Warehouse Organization COMPLETE: ${doubleChestsFormed} active Double Chest(s) (54 slots each), realigned ${realignedCount} chest(s), sorted & consolidated ${sortedStacks} item stack(s) by category [Ores/Gear/Food/Wood], and purged ${junkPurged} junk/surplus item(s)!`
     );
     return doubleChestsFormed > 0 || realignedCount > 0 || sortedStacks > 0;
+}
+
+const EDIBLE_RATIONS_PRIORITY = [
+    'baked_potato', 'cooked_beef', 'cooked_porkchop', 'cooked_mutton',
+    'cooked_chicken', 'cooked_salmon', 'cooked_cod', 'bread',
+    'golden_carrot', 'carrot', 'sweet_berries', 'apple', 'melon_slice', 'beetroot',
+];
+
+function _countEdibleRations(bot) {
+    return (bot.inventory?.items?.() || []).reduce(
+        (s, it) => s + (EDIBLE_RATIONS_PRIORITY.includes(it.name) ? it.count : 0),
+        0
+    );
+}
+
+async function _restockPersonalRationsAndTools(bot, cont, targetFood = 16) {
+    if (!cont || !bot?.inventory) return [];
+    const took = [];
+    let cItems = [];
+    try { cItems = cont.containerItems(); } catch { return took; }
+    const dec = getDecisionEngine(bot);
+    let bagFood = _countEdibleRations(bot);
+    if (bagFood < targetFood && bot.inventory.emptySlotCount() >= 1) {
+        for (const fname of EDIBLE_RATIONS_PRIORITY) {
+            if (bagFood >= targetFood) break;
+            const hit = cItems.find((it) => it.name === fname && it.count > 0);
+            if (!hit) continue;
+            const wantQty = Math.min(targetFood - bagFood, hit.count);
+            if (wantQty <= 0) continue;
+            try {
+                await cont.withdraw(hit.type, null, wantQty);
+                bagFood += wantQty;
+                took.push(`${wantQty}x ${fname}`);
+            } catch {}
+        }
+    }
+    const tierScore = (n) => !n ? 0
+        : n.startsWith('netherite_') ? 5
+        : n.startsWith('diamond_') ? 4
+        : n.startsWith('iron_') ? 3
+        : n.startsWith('chainmail_') ? 2.5
+        : n.startsWith('stone_') ? 2
+        : n.startsWith('golden_') ? 1.8
+        : (n.startsWith('leather_') || n.startsWith('wooden_')) ? 1 : 0;
+    const myItems = bot.inventory.items();
+    for (const suf of ['_pickaxe', '_sword', '_axe']) {
+        if (bot.inventory.emptySlotCount() < 1) break;
+        const curBest = Math.max(0, ...myItems.filter((i) => i.name?.endsWith(suf)).map((i) => tierScore(i.name)));
+        const better = cItems
+            .filter((i) => i.name?.endsWith(suf) && tierScore(i.name) > curBest)
+            .sort((a, b) => tierScore(b.name) - tierScore(a.name))[0];
+        if (better) {
+            try {
+                await cont.withdraw(better.type, null, 1);
+                took.push(better.name);
+            } catch {}
+        }
+    }
+    const hasShield = Boolean(bot.inventory.slots?.[45] || myItems.some((i) => i.name === 'shield'));
+    if (!hasShield && bot.inventory.emptySlotCount() >= 1) {
+        const sh = cItems.find((i) => i.name === 'shield');
+        if (sh) {
+            try {
+                await cont.withdraw(sh.type, null, 1);
+                await bot.equip(bot.inventory.items().find((i) => i.name === 'shield'), 'off-hand');
+                took.push('shield');
+            } catch {}
+        }
+    }
+    try { dec?.recordChestSnapshot(cont.containerItems(), cont.position || undefined); } catch {}
+    return took;
+}
+
+async function _ensureBasicSurvivalTools(bot) {
+    try {
+        let inv = world.getInventoryCounts(bot);
+        const hasPick = Object.keys(inv).some((k) => k.endsWith('_pickaxe') && inv[k] > 0);
+        const hasSword = Object.keys(inv).some((k) => k.endsWith('_sword') && inv[k] > 0);
+        if (hasPick && hasSword) return false;
+        const cobble = inv.cobblestone || 0;
+        const sticks = inv.stick || 0;
+        const planks = Object.entries(inv).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
+        if (cobble < 3 || (sticks < 2 && planks < 2)) return false;
+        if (!world.getNearestBlock(bot, 'crafting_table', 14)) return false;
+        if ((world.getInventoryCounts(bot).stick || 0) < 4 && planks >= 2) {
+            try { await craftRecipe(bot, 'stick', 1); } catch {}
+        }
+        inv = world.getInventoryCounts(bot);
+        let crafted = false;
+        if (!hasPick && (inv.cobblestone || 0) >= 3 && (inv.stick || 0) >= 2) {
+            try { crafted = (await craftRecipe(bot, 'stone_pickaxe', 1)) || crafted; } catch {}
+        }
+        inv = world.getInventoryCounts(bot);
+        if (!hasSword && (inv.cobblestone || 0) >= 2 && (inv.stick || 0) >= 1) {
+            try { crafted = (await craftRecipe(bot, 'stone_sword', 1)) || crafted; } catch {}
+        }
+        return crafted;
+    } catch {
+        return false;
+    }
 }
 
 export async function equipBestFromGuildChests(bot) {
@@ -7592,18 +7774,21 @@ export async function equipBestFromGuildChests(bot) {
                 }
             }
 
-            // 4. Ração de campanha assada se estiver com menos de 4 unidades
-            const myCooked = myItems
-                .filter(i => i.name?.startsWith('cooked_') || i.name === 'bread' || i.name === 'baked_potato')
-                .reduce((s, i) => s + i.count, 0);
-            if (myCooked < 4) {
-                const foodInChest = cItems.find(i => (i.name?.startsWith('cooked_') || i.name === 'bread') && i.count >= 2);
-                if (foodInChest) {
-                    const takeQty = Math.min(4, foodInChest.count);
-                    try {
-                        await cont.withdraw(foodInChest.type, null, takeQty);
-                        upgradesTaken.push(`${takeQty}x ${foodInChest.name}`);
-                    } catch {}
+            // 4. Ração de campanha completa (até 16 unidades: assados, cenoura, bagas ou maçã!)
+            const myFoodTotal = _countEdibleRations(bot);
+            if (myFoodTotal < 16) {
+                let needFood = 16 - myFoodTotal;
+                for (const fname of EDIBLE_RATIONS_PRIORITY) {
+                    if (needFood <= 0) break;
+                    const foodInChest = cItems.find(i => i.name === fname && i.count > 0);
+                    if (foodInChest) {
+                        const takeQty = Math.min(needFood, foodInChest.count);
+                        try {
+                            await cont.withdraw(foodInChest.type, null, takeQty);
+                            upgradesTaken.push(`${takeQty}x ${foodInChest.name}`);
+                            needFood -= takeQty;
+                        } catch {}
+                    }
                 }
             }
 
@@ -7612,6 +7797,8 @@ export async function equipBestFromGuildChests(bot) {
             try { await cont.close(); } catch {}
         }
     }
+
+    await _ensureBasicSurvivalTools(bot);
 
     // Se não for o ferreiro Atlas e estiver carregando lingotes de ferro, ferro bruto ou diamantes soltos na mochila,
     // deposita automaticamente no Baú Duplo de Minerais para concentrar a forja de armaduras 4/4 do Atlas!
@@ -7846,11 +8033,12 @@ export async function organizeAndDeposit(bot) {
     let container = null;
     try {
         container = await bot.openContainer(chestBlock);
+        try { await _restockPersonalRationsAndTools(bot, container, 16); } catch {}
         const curItems = bot.inventory.items();
         for (const it of curItems) {
             if (!it?.name || isEssential(it.name)) continue;
             if (JUNK_ITEMS.has(it.name) && it.name !== 'wheat_seeds') continue;
-            const keep = KEEP_MIN[it.name] || 0;
+            const keep = KEEP_MIN[it.name] || (EDIBLE_RATIONS_PRIORITY.includes(it.name) ? 8 : 0);
             const toDeposit = it.count - keep;
             if (toDeposit <= 0) continue;
             try {
@@ -7862,6 +8050,7 @@ export async function organizeAndDeposit(bot) {
                 break;
             }
         }
+        try { getDecisionEngine(bot)?.recordChestSnapshot(container.containerItems(), targetPos); } catch {}
     } catch (err) {
         log(bot, `OrganizeAndDeposit warning: ${err?.message || err}`);
     } finally {
@@ -7873,17 +8062,21 @@ export async function organizeAndDeposit(bot) {
 }
 
 /**
- * V2-#22: Fundição industrial em lote (`smartSmelt`) — prioriza minérios e alimentos crus
- * usando combustível eficiente (`coal`/`charcoal` antes de `planks`) sem desperdiçar.
+ * V2-#22 & V13.0: Fundição industrial em lote (`smartSmelt`) — produz carvão vegetal (`acacia_log -> charcoal`)
+ * quando faltar `coal`, assa `potato -> baked_potato` e carnes para o refeitório, além de fundir `raw_iron`!
  */
 export async function smartSmelt(bot) {
     const SMELT_PRIORITY = [
         'raw_iron', 'raw_copper', 'raw_gold',
         'porkchop', 'beef', 'mutton', 'chicken', 'cod', 'salmon', 'potato',
-        'sand', 'cobblestone', 'clay_ball',
+        'acacia_log', 'sand', 'cobblestone', 'clay_ball',
     ];
     const tStart = Date.now();
     const pickSmeltCandidate = (cnts) => {
+        const coalHave = (cnts.coal || 0) + (cnts.charcoal || 0);
+        if (coalHave < 4 && (cnts.acacia_log || 0) >= 4) {
+            return { item: 'acacia_log', count: Math.min(cnts.acacia_log, 6) };
+        }
         for (const candidate of SMELT_PRIORITY) {
             const qty = cnts[candidate] || 0;
             if (qty > 0) return { item: candidate, count: Math.min(qty, 8) };
@@ -7897,8 +8090,8 @@ export async function smartSmelt(bot) {
     let picked = pickSmeltCandidate(counts);
     let hasFuel = countFuel(counts);
 
-    // V12.2: Se falta minério/carne crua ou combustível na mochila, puxa dos Baús Duplos da Pérgola (-3, 64, 207)!
-    if (!picked || hasFuel <= 0) {
+    // V12.2 / V13.0: Se falta minério/carne/batata/tora ou combustível na mochila, puxa dos Baús Duplos da Pérgola (-3, 64, 207)!
+    if (!picked || hasFuel <= 0 || (counts.coal || 0) + (counts.charcoal || 0) < 4) {
         let navTo = false;
         try {
             await Promise.race([
@@ -7913,10 +8106,15 @@ export async function smartSmelt(bot) {
             const cont = await openContainerSafe(bot, chest, 3500);
             if (!cont) continue;
             try {
-                await _freeInventorySlotsForChest(bot, cont, (n) => SMELT_PRIORITY.includes(n) || n === 'coal' || n === 'charcoal', 4);
+                await _freeInventorySlotsForChest(bot, cont, (n) => SMELT_PRIORITY.includes(n) || n === 'coal' || n === 'charcoal' || n.endsWith('_planks'), 4);
+                await _restockPersonalRationsAndTools(bot, cont, 16);
                 const cItems = cont.containerItems();
-                if (!picked) {
-                    for (const cand of SMELT_PRIORITY) {
+                const needMoreCharcoal = ((world.getInventoryCounts(bot).coal || 0) + (world.getInventoryCounts(bot).charcoal || 0)) < 4;
+                if (!picked || (needMoreCharcoal && !(world.getInventoryCounts(bot).acacia_log >= 4))) {
+                    const orderList = needMoreCharcoal
+                        ? ['raw_iron', 'potato', 'porkchop', 'beef', 'mutton', 'chicken', 'acacia_log', 'raw_copper', 'sand']
+                        : SMELT_PRIORITY;
+                    for (const cand of orderList) {
                         const hit = cItems.find((it) => it.name === cand && it.count > 0);
                         if (hit) {
                             try { await cont.withdraw(hit.type, null, Math.min(8, hit.count)); break; } catch {}
@@ -7924,10 +8122,10 @@ export async function smartSmelt(bot) {
                     }
                 }
                 if (countFuel(world.getInventoryCounts(bot)) <= 0) {
-                    for (const fnm of ['coal', 'charcoal', 'oak_planks', 'spruce_planks']) {
+                    for (const fnm of ['coal', 'charcoal', 'acacia_planks', 'oak_planks', 'spruce_planks', 'birch_planks']) {
                         const fHit = cItems.find((it) => it.name === fnm && it.count > 0);
                         if (fHit) {
-                            try { await cont.withdraw(fHit.type, null, Math.min(4, fHit.count)); break; } catch {}
+                            try { await cont.withdraw(fHit.type, null, Math.min(6, fHit.count)); break; } catch {}
                         }
                     }
                 }
@@ -7943,7 +8141,7 @@ export async function smartSmelt(bot) {
     }
 
     if (!picked) {
-        log(bot, 'SmartSmelt: nenhum minério bruto, carne crua ou areia na mochila nem nos Baús Duplos para fundir agora.');
+        log(bot, 'SmartSmelt: nenhum minério bruto, carne crua, batata ou tora na mochila nem nos Baús Duplos para fundir agora.');
         return false;
     }
     if (hasFuel <= 0) {
@@ -7969,12 +8167,13 @@ export async function smartSmelt(bot) {
             new Promise((r) => setTimeout(() => r(false), 36000)),
         ]);
     } catch {}
-    if (ok && picked.count >= 4) {
+    if (ok && picked.count >= 2) {
         const outName = picked.item === 'raw_iron' ? 'iron_ingot'
             : picked.item === 'raw_copper' ? 'copper_ingot'
             : picked.item === 'raw_gold' ? 'gold_ingot'
             : picked.item === 'sand' ? 'glass'
             : picked.item === 'potato' ? 'baked_potato'
+            : picked.item.endsWith('_log') ? 'charcoal'
             : ['porkchop', 'beef', 'mutton', 'chicken', 'cod', 'salmon'].includes(picked.item) ? `cooked_${picked.item}` : null;
         if (outName) {
             const outCnt = world.getInventoryCounts(bot)[outName] || 0;
@@ -9423,7 +9622,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     }
 
     let placed = 0;
-    const MAX_PER_TURN = 14;
+    const MAX_PER_TURN = (kind === 'plaza' || kind === 'market') ? 18 : 14;
     const wantLanternUpgrade = (light === 'lantern' || light === 'soul_lantern');
     const lightAcceptPred = (n) => wantLanternUpgrade
         ? (n === 'lantern' || n === 'soul_lantern')
@@ -9431,18 +9630,23 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     const lightReplacePred = wantLanternUpgrade ? ((n) => n === 'torch' || n === 'wall_torch') : null;
 
     if (kind === 'plaza') {
-        // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V5.0 VEDADA ANTI-VAZAMENTO!
+        // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V13.0 VEDAÇÃO PROFUNDA Y=63 & ±6!
         const fountainRimMat = nobleStone || plank;
         const rimOffsets = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
-        // 1a. Limpa qualquer água vazada para fora da borda 3x3 (plug temporário com dirt/stone)
-        if (fountainRimMat || dirtMat) {
-            for (let dx = -4; dx <= 4 && placed < MAX_PER_TURN && !timeUp(); dx++) {
-                for (let dz = -4; dz <= 4 && placed < MAX_PER_TURN && !timeUp(); dz++) {
+        // 1a. Limpa qualquer água vazada para fora da borda 3x3 em y0 E sela permanentemente poças em y0-1 (±6x±6)!
+        const sealMat = nobleStone || plank || dirtMat;
+        if (sealMat) {
+            for (let dx = -6; dx <= 6 && placed < MAX_PER_TURN && !timeUp(); dx++) {
+                for (let dz = -6; dz <= 6 && placed < MAX_PER_TURN && !timeUp(); dz++) {
+                    const bgSub = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+                    if (bgSub && bgSub.name === 'water') {
+                        if (await _safePlaceAt(bot, sealMat, x0 + dx, y0 - 1, z0 + dz, y0, 'bottom')) placed++;
+                    }
                     if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) continue;
                     const wb = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
                     if (wb && wb.name === 'water') {
                         const plug = dirtMat || fountainRimMat;
-                        if (await _safePlaceAt(bot, plug, x0 + dx, y0, z0 + dz, y0, 'bottom')) {
+                        if (plug && await _safePlaceAt(bot, plug, x0 + dx, y0, z0 + dz, y0, 'bottom')) {
                             const pb = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
                             if (pb && pb.name === plug) {
                                 try { await bot.tool.equipForBlock(pb); await bot.dig(pb, true); } catch {}
@@ -9608,10 +9812,20 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
         }
 
-        // 5. PLACA DE BOAS-VINDAS DA PRAÇA
+        // 5. PLACA DE BOAS-VINDAS DA PRAÇA + MARCO DE ENCONTRO COMUNITÁRIO (púlpito/mesa)
         if (signItem && placed < MAX_PER_TURN && !timeUp()) {
             if (await _architectPlaceAt(bot, signItem, x0, y0, z0 - 5, y0, 'bottom', {
                 acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+            })) placed++;
+        }
+        const lecternItem = _pickInventoryBlock(bot, ['lectern', 'bell', 'oak_slab', 'stone_slab']);
+        if (lecternItem && placed < MAX_PER_TURN && !timeUp()) {
+            const mp = bot.blockAt(new Vec3(x0 + 2, y0 - 1, z0 - 4));
+            if ((!mp || mp.boundingBox !== 'block') && (nobleStone || plank)) {
+                await _safePlaceAt(bot, nobleStone || plank, x0 + 2, y0 - 1, z0 - 4, y0, 'bottom');
+            }
+            if (await _architectPlaceAt(bot, lecternItem, x0 + 2, y0, z0 - 4, y0, 'bottom', {
+                acceptPred: (n) => n === 'lectern' || n === 'bell' || Boolean(n && n.endsWith('_slab')),
             })) placed++;
         }
 
@@ -9649,7 +9863,45 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         log(bot, `BuildCivicSpace(plaza v3.0) em (${x0},${y0},${z0}): ${placed} elementos decorativos instalados (fonte, bancos, postes, flores, árvores, piso desenhado)!${hint}`);
         return placed > 0;
     } else if (kind === 'market') {
+        // V13.0: Poda árvore/folhas intrusas que cresceram dentro das barracas do Mercado + pavimenta corredor!
+        let prunedMkt = 0;
+        for (let dy = 5; dy >= 0 && prunedMkt < 14 && !timeUp(); dy--) {
+            for (let dx = -5; dx <= 5 && prunedMkt < 14 && !timeUp(); dx++) {
+                for (let dz = -3; dz <= 3 && prunedMkt < 14 && !timeUp(); dz++) {
+                    const mb = bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz));
+                    if (!mb) continue;
+                    const isTreeIntrustion = mb.name.endsWith('_leaves') || mb.name.endsWith('_sapling')
+                        || (mb.name === 'acacia_log' && Math.abs(dx) <= 4);
+                    if (!isTreeIntrustion) continue;
+                    try {
+                        if (bot.entity.position.distanceTo(mb.position) > 4.5) {
+                            await Promise.race([goToPosition(bot, mb.position.x, y0, mb.position.z, 2.5), new Promise((r) => setTimeout(r, 2500))]);
+                        }
+                        if (bot.entity.position.distanceTo(mb.position) <= 5.2) {
+                            await bot.tool.equipForBlock(mb);
+                            await bot.dig(mb, true);
+                            prunedMkt++;
+                            placed++;
+                        }
+                    } catch {}
+                }
+            }
+        }
+        // Pavimenta o corredor central do Mercado com pedra nobre/tábua
+        const mktFloor = nobleStone || plank;
+        if (mktFloor) {
+            for (let fx = -2; fx <= 2 && placed < MAX_PER_TURN && !timeUp(); fx++) {
+                for (let fz = -2; fz <= 2 && placed < MAX_PER_TURN && !timeUp(); fz++) {
+                    const fg = bot.blockAt(new Vec3(x0 + fx, y0 - 1, z0 + fz));
+                    if (fg && (fg.name === 'grass_block' || fg.name === 'dirt' || fg.name === 'air')) {
+                        if (await _replaceGroundAt(bot, mktFloor, x0 + fx, y0 - 1, z0 + fz, false)) placed++;
+                    }
+                }
+            }
+        }
+
         const stallPillar = lampPost || plank;
+        const canopyMat = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'oak_planks', 'spruce_planks', 'birch_planks']) || plank;
         for (const shiftX of [-3, 3]) {
             if (placed >= MAX_PER_TURN || timeUp()) break;
             for (const [px, pz] of [[-2, -1], [2, -1], [-2, 1], [2, 1]]) {
@@ -9659,7 +9911,10 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
             for (let rx = -2; rx <= 2 && placed < MAX_PER_TURN && !timeUp(); rx++) {
                 for (let rz = -1; rz <= 1 && placed < MAX_PER_TURN && !timeUp(); rz++) {
-                    if (plank && await _safePlaceAt(bot, plank, x0 + shiftX + rx, y0 + 2, z0 + rz, y0)) placed++;
+                    if (canopyMat && await _architectPlaceAt(bot, canopyMat, x0 + shiftX + rx, y0 + 2, z0 + rz, y0, 'bottom', {
+                        acceptPred: (n) => Boolean(n && (n.endsWith('_slab') || (n.endsWith('_planks') && n !== 'acacia_planks'))),
+                        replacePred: (n) => n === 'acacia_planks' || n.endsWith('_leaves'),
+                    })) placed++;
                 }
             }
             const chest = _pickInventoryBlock(bot, ['chest']);
@@ -9688,7 +9943,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 }
             }
         }
-        // V12.3 Placa assentada diretamente sobre chão firme em (x0, y0, z0 - 2) + 2 flores nos canteiros frontais!
+        // V12.3/V13.0 Placa assentada diretamente sobre chão firme em (x0, y0, z0 - 2) + 2 flores nos canteiros frontais!
         if (signItem && placed < MAX_PER_TURN && !timeUp()) {
             const signGround = bot.blockAt(new Vec3(x0, y0 - 1, z0 - 2));
             if ((!signGround || signGround.boundingBox !== 'block') && (nobleStone || plank)) {
@@ -9725,11 +9980,54 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             for (const fx of [-1, 1]) {
                 if (placed >= MAX_PER_TURN || timeUp()) break;
                 const fg = bot.blockAt(new Vec3(x0 + fx, y0 - 1, z0 - 2));
-                if (fg && (fg.name === 'grass_block' || fg.name === 'dirt')) {
+                if (fg && fg.name !== 'grass_block' && fg.name !== 'dirt' && dirtMat) {
+                    await _replaceGroundAt(bot, dirtMat, x0 + fx, y0 - 1, z0 - 2, true);
+                }
+                const fgAfter = bot.blockAt(new Vec3(x0 + fx, y0 - 1, z0 - 2));
+                if (fgAfter && (fgAfter.name === 'grass_block' || fgAfter.name === 'dirt')) {
                     if (await _architectPlaceAt(bot, flower, x0 + fx, y0, z0 - 2, y0, 'bottom', {
                         acceptPred: (n) => DECORATIVE_FLOWERS.includes(n),
                     })) placed++;
                 }
+            }
+        }
+        // V13.0 Entreposto Comunitário Leste: abastece os baús do Mercado com excedentes da mochila (ração + peças)
+        if (!timeUp()) {
+            const decMkt = getDecisionEngine(bot);
+            for (const shiftX of [-3, 3]) {
+                if (timeUp()) break;
+                const mChest = bot.blockAt(new Vec3(x0 + shiftX, y0, z0));
+                if (!mChest || mChest.name !== 'chest') continue;
+                try {
+                    await Promise.race([goToPosition(bot, mChest.position.x, mChest.position.y, mChest.position.z, 2.5), new Promise((r) => setTimeout(r, 4000))]);
+                } catch {}
+                const cont = await openContainerSafe(bot, mChest, 3000);
+                if (!cont) continue;
+                try {
+                    const keepSelfFood = 8;
+                    let totalFoodBag = _countEdibleRations(bot);
+                    for (const fnm of ['carrot', 'baked_potato', 'bread', 'sweet_berries']) {
+                        if (totalFoodBag <= keepSelfFood) break;
+                        const hit = bot.inventory.items().find((it) => it.name === fnm && it.count > 0);
+                        if (!hit) continue;
+                        const dep = Math.min(hit.count, totalFoodBag - keepSelfFood, 16);
+                        if (dep > 0) {
+                            try { await cont.deposit(hit.type, null, dep); totalFoodBag -= dep; placed++; } catch {}
+                        }
+                    }
+                    for (const matSpec of [['oak_stairs', 8], ['oak_slab', 8], ['torch', 8]]) {
+                        const [mName, minKeep] = matSpec;
+                        const hit = bot.inventory.items().find((it) => it.name === mName && it.count > minKeep + 4);
+                        if (hit) {
+                            const dep = Math.min(8, hit.count - minKeep);
+                            try { await cont.deposit(hit.type, null, dep); placed++; } catch {}
+                        }
+                    }
+                    decMkt?.recordChestSnapshot(cont.containerItems(), mChest.position);
+                } finally {
+                    try { await cont.close(); } catch {}
+                }
+                break;
             }
         }
     } else if (kind === 'library') {
@@ -10506,8 +10804,13 @@ export async function prepareBuildMaterials(bot, project = 'house') {
     const BOMS = {
         house: [
             { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log', 'oak_sapling', 'birch_sapling'] },
-            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log', 'birch_stairs', 'oak_stairs', 'cobblestone_stairs'] },
-            { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 24, chestNames: ['stone_bricks', 'cobblestone_stairs', 'cobblestone', 'stone'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'roof_stairs', match: (n) => ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'stone_brick_stairs', 'cobblestone_stairs'].includes(n), want: 32, chestNames: ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'stone_brick_stairs', 'cobblestone_stairs'] },
+            { key: 'roof_slabs', match: (n) => ['oak_slab', 'spruce_slab', 'birch_slab', 'cobblestone_slab', 'stone_slab'].includes(n), want: 14, chestNames: ['oak_slab', 'spruce_slab', 'birch_slab', 'cobblestone_slab', 'stone_slab'] },
+            { key: 'door_and_trim', match: (n) => n === 'oak_door' || n === 'spruce_door' || n === 'birch_door', want: 1, chestNames: ['oak_door', 'spruce_door', 'birch_door'] },
+            { key: 'trapdoor', match: (n) => n === 'oak_trapdoor' || n === 'spruce_trapdoor' || n === 'birch_trapdoor', want: 4, chestNames: ['oak_trapdoor', 'spruce_trapdoor', 'birch_trapdoor'] },
+            { key: 'sign', match: (n) => n.endsWith('_sign'), want: 1, chestNames: ['oak_sign', 'spruce_sign', 'birch_sign'] },
+            { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_wall', want: 24, chestNames: ['stone_bricks', 'cobblestone', 'cobblestone_wall', 'stone'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
             { key: 'bed', match: (n) => n.endsWith('_bed') || n.endsWith('_wool'), want: 3, chestNames: ['white_bed', 'orange_bed', 'red_bed', 'blue_bed', 'white_wool', 'light_gray_wool', 'gray_wool', 'brown_wool', 'black_wool', 'string'] },
             { key: 'coal', match: (n) => n === 'coal' || n === 'charcoal' || n === 'torch' || n === 'lantern', want: 6, chestNames: ['lantern', 'torch', 'coal', 'charcoal', 'bone', 'bone_meal'] },
@@ -10515,6 +10818,8 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         ],
         plaza: [
             { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'bench_stairs', match: (n) => ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'stone_brick_stairs'].includes(n), want: 8, chestNames: ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'stone_brick_stairs'] },
+            { key: 'fence_post', match: (n) => n === 'oak_fence' || n === 'spruce_fence' || n === 'cobblestone_wall', want: 10, chestNames: ['oak_fence', 'spruce_fence', 'cobblestone_wall', 'acacia_fence'] },
             { key: 'stone', match: (n) => n === 'stone_bricks' || n === 'stone' || n === 'cobblestone', want: 32, chestNames: ['stone_bricks', 'stone', 'cobblestone'] },
             { key: 'dirt', match: (n) => n === 'dirt', want: 12, chestNames: ['dirt'] },
             { key: 'water_bucket', match: (n) => n === 'water_bucket', want: 1, chestNames: ['water_bucket', 'bucket', 'iron_ingot'] },
@@ -10523,22 +10828,31 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             { key: 'iron', match: (n) => n === 'lantern' || n === 'iron_ingot' || n === 'raw_iron', want: 4, chestNames: ['lantern', 'iron_ingot', 'raw_iron', 'coal', 'torch'] },
         ],
         ravine_stairs: [
-            { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 64, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
+            { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 64, chestNames: ['stone_bricks', 'cobblestone_stairs', 'cobblestone', 'stone'] },
             { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 16, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
             { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n) || n.endsWith('_fence'), want: 24, chestNames: ['oak_fence', 'cobblestone_wall', 'oak_planks', 'spruce_planks', 'oak_log'] },
             { key: 'torch', match: (n) => n === 'lantern' || n === 'torch', want: 16, chestNames: ['lantern', 'torch', 'coal', 'charcoal'] },
         ],
         library: [
             { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 20, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
-            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'birch_planks', 'spruce_planks', 'oak_log', 'birch_log', 'oak_stairs', 'cobblestone_stairs', 'oak_door'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'birch_planks', 'spruce_planks', 'oak_log', 'birch_log'] },
+            { key: 'roof_stairs', match: (n) => ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs'].includes(n), want: 32, chestNames: ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs'] },
+            { key: 'roof_slabs', match: (n) => ['oak_slab', 'spruce_slab', 'birch_slab'].includes(n), want: 12, chestNames: ['oak_slab', 'spruce_slab', 'birch_slab'] },
+            { key: 'door', match: (n) => n === 'oak_door' || n === 'birch_door' || n === 'spruce_door', want: 1, chestNames: ['oak_door', 'birch_door', 'spruce_door'] },
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 20, chestNames: ['stone_bricks', 'cobblestone', 'cobblestone_stairs', 'stone'] },
             { key: 'bookshelf', match: (n) => n === 'bookshelf' || n === 'chiseled_bookshelf' || n === 'book', want: 6, chestNames: ['bookshelf', 'chiseled_bookshelf', 'book', 'paper', 'leather', 'sugar_cane'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
+            { key: 'light', match: (n) => n === 'lantern' || n === 'torch', want: 4, chestNames: ['lantern', 'torch', 'coal', 'charcoal'] },
         ],
         market: [
-            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 24, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'birch_log'] },
+            { key: 'roof_slabs', match: (n) => ['oak_slab', 'spruce_slab', 'birch_slab', 'stone_slab'].includes(n), want: 20, chestNames: ['oak_slab', 'spruce_slab', 'birch_slab', 'stone_slab'] },
+            { key: 'fence_post', match: (n) => n === 'oak_fence' || n === 'acacia_fence' || n === 'cobblestone_wall', want: 16, chestNames: ['oak_fence', 'acacia_fence', 'cobblestone_wall'] },
+            { key: 'sign', match: (n) => n.endsWith('_sign'), want: 1, chestNames: ['oak_sign', 'acacia_sign'] },
+            { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 2, chestNames: ['poppy', 'dandelion', 'cornflower', 'oxeye_daisy'] },
             { key: 'lantern', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'iron_ingot', 'raw_iron', 'coal', 'torch'] },
             { key: 'chest', match: (n) => n === 'chest', want: 2, chestNames: ['chest'] },
+            { key: 'ration', match: (n) => ['baked_potato', 'bread', 'carrot'].includes(n), want: 24, chestNames: ['baked_potato', 'bread', 'carrot'] },
         ],
         heal_terrain: [
             { key: 'dirt', match: (n) => n === 'dirt' || n === 'grass_block', want: 64, chestNames: ['dirt'] },
@@ -10570,61 +10884,78 @@ export async function prepareBuildMaterials(bot, project = 'house') {
     const pulled = [];
     const dec = getDecisionEngine(bot);
 
-    // 1. Vai aos Baús Duplos da Pérgola (-3, 64, 207) com timeout estrito (elimina ActionWatchdogTimeout 120s!)
-    try {
-        await Promise.race([
-            goToPosition(bot, -3, 64, 207, 3),
-            new Promise((r) => setTimeout(r, 10000)),
-        ]);
-    } catch {}
-    if (!timeUp() && bot.entity?.position && Math.hypot(bot.entity.position.x - (-3), bot.entity.position.z - 207) > 16) {
-        try { await moveAway(bot, 5); } catch {}
+    const withdrawBomFromChests = async (chestList) => {
+        for (const chest of chestList) {
+            if (timeUp()) break;
+            const needAny = bom.some((b) => countMatching(b.match) < b.want);
+            if (!needAny) break;
+            try {
+                await Promise.race([
+                    goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2),
+                    new Promise((r) => setTimeout(r, 6000)),
+                ]);
+            } catch {}
+            if (bot.entity.position.distanceTo(chest.position) > 4.5) continue;
+            const cont = await openContainerSafe(bot, chest, 3500);
+            if (!cont) continue;
+            try {
+                const cItems = cont.containerItems();
+                await _freeInventorySlotsForChest(bot, cont, (n) => bom.some((req) => req.match(n)), 6);
+                await _restockPersonalRationsAndTools(bot, cont, 16);
+                for (const req of bom) {
+                    if (timeUp()) break;
+                    const have = countMatching(req.match);
+                    let missing = req.want - have;
+                    if (missing <= 0) continue;
+                    for (const cname of req.chestNames) {
+                        if (missing <= 0) break;
+                        const hit = cItems.find((it) => it.name === cname && it.count > 0);
+                        if (!hit) continue;
+                        const takeQty = Math.min(missing, hit.count);
+                        try {
+                            await cont.withdraw(hit.type, null, takeQty);
+                            pulled.push(`${takeQty}x ${cname}`);
+                            missing -= takeQty;
+                        } catch {}
+                    }
+                }
+                dec?.recordChestSnapshot(cont.containerItems(), chest.position);
+            } finally {
+                try { await cont.close(); } catch {}
+            }
+        }
+    };
+
+    // 1a. V13.0 Entreposto Local Primeiro: se já está no Distrito Leste (x >= 20), consulta baús do Mercado (42,64,236) antes de ir à Pérgola!
+    if (kind !== 'market' && bot.entity?.position && bot.entity.position.x >= 20) {
+        const eastChests = _findNearbyChests(bot, 28, 2).filter((c) => c.position.x >= 35);
+        if (eastChests.length > 0) {
+            await withdrawBomFromChests(eastChests);
+        }
+    }
+
+    // 1b. Só caminha até os Baús Duplos da Pérgola (-3, 64, 207) se ainda faltar material do BOM!
+    const stillNeedsPergola = bom.some((b) => countMatching(b.match) < b.want);
+    if (stillNeedsPergola && !timeUp()) {
         try {
             await Promise.race([
                 goToPosition(bot, -3, 64, 207, 3),
-                new Promise((r) => setTimeout(r, 8000)),
+                new Promise((r) => setTimeout(r, 10000)),
             ]);
         } catch {}
-    }
-    const chests = _findNearbyChests(bot, 16, 5);
-    for (const chest of chests) {
-        if (timeUp()) break;
-        const needAny = bom.some((b) => countMatching(b.match) < b.want);
-        if (!needAny) break;
-        try {
-            await Promise.race([
-                goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2),
-                new Promise((r) => setTimeout(r, 6000)),
-            ]);
-        } catch {}
-        if (bot.entity.position.distanceTo(chest.position) > 4.5) continue;
-        const cont = await openContainerSafe(bot, chest, 3500);
-        if (!cont) continue;
-        try {
-            const cItems = cont.containerItems();
-            await _freeInventorySlotsForChest(bot, cont, (n) => bom.some((req) => req.match(n)), 6);
-            for (const req of bom) {
-                if (timeUp()) break;
-                const have = countMatching(req.match);
-                let missing = req.want - have;
-                if (missing <= 0) continue;
-                for (const cname of req.chestNames) {
-                    if (missing <= 0) break;
-                    const hit = cItems.find((it) => it.name === cname && it.count > 0);
-                    if (!hit) continue;
-                    const takeQty = Math.min(missing, hit.count);
-                    try {
-                        await cont.withdraw(hit.type, null, takeQty);
-                        pulled.push(`${takeQty}x ${cname}`);
-                        missing -= takeQty;
-                    } catch {}
-                }
-            }
-            dec?.recordChestSnapshot(cont.containerItems(), chest.position);
-        } finally {
-            try { await cont.close(); } catch {}
+        if (!timeUp() && bot.entity?.position && Math.hypot(bot.entity.position.x - (-3), bot.entity.position.z - 207) > 16) {
+            try { await moveAway(bot, 5); } catch {}
+            try {
+                await Promise.race([
+                    goToPosition(bot, -3, 64, 207, 3),
+                    new Promise((r) => setTimeout(r, 8000)),
+                ]);
+            } catch {}
         }
+        const chests = _findNearbyChests(bot, 16, 5);
+        await withdrawBomFromChests(chests);
     }
+    await _ensureBasicSurvivalTools(bot);
 
     // 2. Se for `plaza` ou `market` e houver `raw_iron` na mochila, funde até 4 em `iron_ingot` p/ lanternas (100% Survival)!
     if ((kind === 'plaza' || kind === 'market') && !timeUp() && countMatching((n) => n === 'lantern') < 4) {

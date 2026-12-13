@@ -253,6 +253,9 @@ export class SocietyEngine {
         const ledger = {
             active_agents: members.length,
             total_cooked_food: 0,
+            total_raw_edible: 0,
+            total_smeltable_food: 0,
+            total_market_stock: 0,
             total_iron_ingot: 0,
             total_raw_iron: 0,
             total_coal: 0,
@@ -261,6 +264,18 @@ export class SocietyEngine {
             iron_equipped_agents: 0,
             shield_equipped_agents: 0,
             chests_tracked: 0,
+        };
+        const CANONICAL_DOUBLE_CHEST_PAIR = {
+            '-3,64,207': 'dbl:PLAZA_NORTH_ORES',
+            '-2,64,207': 'dbl:PLAZA_NORTH_ORES',
+            '-2,64,209': 'dbl:PLAZA_EAST_GEAR',
+            '-2,64,210': 'dbl:PLAZA_EAST_GEAR',
+            '-6,64,209': 'dbl:PLAZA_WEST_FOOD',
+            '-6,64,210': 'dbl:PLAZA_WEST_FOOD',
+            '-9,64,218': 'dbl:HOUSE_WEST_WOOD',
+            '-8,64,218': 'dbl:HOUSE_WEST_WOOD',
+            '0,64,218': 'dbl:HOUSE_EAST_RESERVE',
+            '1,64,218': 'dbl:HOUSE_EAST_RESERVE',
         };
         const emergencies = [];
         const injuredList = [];
@@ -292,25 +307,33 @@ export class SocietyEngine {
             } else if (hpVal >= 14) {
                 helpersList.push(m);
             }
-            // V2.1: Deduplica visão dos Baús Duplos (chests_by_pos) pegando a leitura mais recente por coordenada
+            // V2.1 / V13.0: Deduplica visão dos Baús Duplos normalizando ambas as metades (54 slots = 1 único container!)
             const chests = m.chests_by_pos || {};
             for (const [posKey, cObj] of Object.entries(chests)) {
                 if (!cObj || !cObj.items) continue;
-                const prev = mergedChests.get(posKey);
+                const canonKey = CANONICAL_DOUBLE_CHEST_PAIR[posKey] || posKey;
+                const prev = mergedChests.get(canonKey);
                 if (!prev || Number(cObj.ts || 0) >= Number(prev.ts || 0)) {
-                    mergedChests.set(posKey, cObj);
+                    mergedChests.set(canonKey, { ...cObj, _posKey: posKey });
                 }
             }
         }
 
-        // Soma estoques dos Baús Duplos da sociedade ao SupplyLedger (evita penalizar a Era quando agentes depositam nos baús!)
-        const COOKED_SET = new Set(['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'golden_carrot']);
+        // Soma estoques dos Baús Duplos da sociedade ao SupplyLedger (sem contagem dupla das 2 metades!)
+        const COOKED_SET = new Set(['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'cooked_salmon', 'cooked_cod', 'bread', 'baked_potato', 'golden_carrot']);
+        const RAW_EDIBLE_SET = new Set(['carrot', 'sweet_berries', 'apple', 'melon_slice', 'beetroot']);
+        const SMELTABLE_FOOD_SET = new Set(['potato', 'beef', 'porkchop', 'mutton', 'chicken', 'cod', 'salmon']);
         ledger.chests_tracked = mergedChests.size;
         for (const cObj of mergedChests.values()) {
+            const parts = String(cObj._posKey || '').split(',').map(Number);
+            const isEastMarket = parts.length === 3 && parts[0] >= 37 && parts[0] <= 47 && parts[2] >= 233 && parts[2] <= 239;
             for (const [itemName, qtyRaw] of Object.entries(cObj.items || {})) {
                 const qty = Number(qtyRaw || 0);
                 if (qty <= 0) continue;
+                if (isEastMarket) ledger.total_market_stock += qty;
                 if (COOKED_SET.has(itemName)) ledger.total_cooked_food += qty;
+                else if (RAW_EDIBLE_SET.has(itemName)) ledger.total_raw_edible += qty;
+                else if (SMELTABLE_FOOD_SET.has(itemName)) ledger.total_smeltable_food += qty;
                 else if (itemName === 'iron_ingot') ledger.total_iron_ingot += qty;
                 else if (itemName === 'raw_iron') ledger.total_raw_iron += qty;
                 else if (itemName === 'coal' || itemName === 'charcoal') ledger.total_coal += qty;
@@ -322,10 +345,12 @@ export class SocietyEngine {
         // Gargalos reais da sociedade (SupplyLedger)
         const bottlenecks = [];
         if (ledger.total_cooked_food < 16) bottlenecks.push('comida_assada_baixa');
+        if (ledger.total_cooked_food < 24 && ledger.total_smeltable_food >= 12) bottlenecks.push('batatas_cruas_para_assar');
         if (ledger.total_coal < 12) bottlenecks.push('carvao_combustivel_baixo');
         if (ledger.total_iron_ingot + ledger.total_raw_iron < 12) bottlenecks.push('ferro_insuficiente');
         if (ledger.total_logs < 16) bottlenecks.push('madeira_baixa');
         if (ledger.shield_equipped_agents < Math.max(1, Math.min(3, members.length))) bottlenecks.push('escudos_pendentes');
+        if (ledger.total_market_stock < 8) bottlenecks.push('mercado_leste_vazio');
 
         // Cálculo de Era (1..5)
         let eraId = 1;
@@ -499,11 +524,15 @@ export class SocietyEngine {
                         : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`);
                 lines.push(`• FOCO AGORA: ${atFocus}`);
             } else if (this.name === 'Flora' && plaza) {
-                lines.push(`PRAÇA(${plaza.score}/10) | MOINHO(24,64,224): ${lm.windmill?.phase || 'F1'} (${lm.windmill?.pct ?? 0}%)`);
-                const flFocus = (led.total_cooked_food || 0) < 12
-                    ? `!buildCommunityFarm(14,64,218) ou !smartSmelt()`
-                    : (plaza.score < 9.8 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
-                        : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill",24,64,224)`);
+                lines.push(`PRAÇA(${plaza.score}/10) | MERC(${mkt?.score ?? '?'}/10) | MOINHO(24,64,224): ${lm.windmill?.phase || 'F1'} (${lm.windmill?.pct ?? 0}%)`);
+                const flFocus = ((led.total_cooked_food || 0) < 20 && (led.total_smeltable_food || 0) >= 8)
+                    ? `!smartSmelt()`
+                    : ((led.total_cooked_food || 0) < 12
+                        ? `!buildCommunityFarm(14,64,218) ou !smartSmelt()`
+                        : (plaza.score < 9.8 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                            : (((mkt?.score ?? 10) < 9.0 || (led.total_market_stock || 0) < 8)
+                                ? `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`
+                                : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill",24,64,224)`)));
                 lines.push(`• FOCO AGORA: ${flFocus}`);
             } else if (this.name === 'Orion') {
                 lines.push(`LIMPEZA: Entulho=${d.unauthorized_debris ?? 0} Telhado=${d.sitio_roof_debris ?? 0} Crateras=${d.surface_craters ?? 0} | MERC(${mkt?.score ?? '?'}/10) | TORRE(-26,67,195): ${lm.watchtower?.pct ?? 0}%`);
@@ -514,11 +543,13 @@ export class SocietyEngine {
                             : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`));
                 lines.push(`• FOCO AGORA: ${orFocus}`);
             } else if (this.name === 'Iris' && lib) {
-                lines.push(`LIB(${lib.score}/10): ${(lib.issues || []).slice(0, 2).join('; ')} | MERC(${mkt?.score ?? '?'}/10)`);
+                lines.push(`LIB(${lib.score}/10): ${(lib.issues || []).slice(0, 2).join('; ')} | MERC(${mkt?.score ?? '?'}/10 Estoque=${led.total_market_stock || 0})`);
                 const irFocus = (myHouse?.score ?? 10) < 9.8
                     ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,228,"Iris")`
                     : (lib.score < 9.5 ? `!prepareBuildMaterials("library") -> !buildCivicSpace("library",42,64,196)`
-                        : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`);
+                        : (((mkt?.score ?? 10) < 9.0 || (led.total_market_stock || 0) < 8)
+                            ? `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`
+                            : `!organizeGuildDoubleChests()`));
                 lines.push(`• FOCO AGORA: ${irFocus}`);
             }
             this._archCache = lines;
@@ -535,7 +566,7 @@ export class SocietyEngine {
         const daySeed = Math.max(0, Number(s.day || 0));
         const cmdt = String(TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length] || '').slice(0, 72);
         const lines = [
-            `\n[SOCIEDADE AUTÔNOMA v4.2] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0} Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0}`,
+            `\n[SOCIEDADE AUTÔNOMA v4.3] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
             `• Voz (livre-arbítrio): ${cmdt}`,
         ];
         const archBrief = this._readLiveArchitectBrief();
