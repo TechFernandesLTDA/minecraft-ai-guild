@@ -355,7 +355,7 @@ def audit_structure(
                     tables += 1
                 elif b in ("furnace", "blast_furnace", "smoker"):
                     furnaces += 1
-                elif b == "bookshelf":
+                elif b in ("bookshelf", "chiseled_bookshelf"):
                     bookshelves += 1
                 elif "lantern" in b:
                     lanterns += 1

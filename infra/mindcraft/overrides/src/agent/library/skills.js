@@ -1708,6 +1708,159 @@ export async function putInChest(bot, itemName, num=-1) {
     return true;
 }
 
+async function _freeInventorySlotsForChest(bot, cont, keepPred = null, minEmptySlots = 6) {
+    try {
+        for (const junk of ['rotten_flesh', 'poisonous_potato', 'spider_eye']) {
+            const it = bot.inventory?.items?.().find((x) => x.name === junk && x.count > 0);
+            if (it) {
+                try { await bot.toss(it.type, null, it.count); } catch {}
+            }
+        }
+        if (!cont || !bot.inventory || bot.inventory.emptySlotCount() >= minEmptySlots) return 0;
+        const PROTECT_ALWAYS = new Set(['shield', 'water_bucket', 'bucket', 'flint_and_steel', 'compass', 'clock', 'shears']);
+        const SAFE_KEEP_FOODS = new Set(['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'cooked_salmon', 'cooked_cod', 'bread', 'baked_potato', 'golden_carrot']);
+        const DISPOSABLE_PRIORITY = new Set(['wheat_seeds', 'bone', 'arrow', 'flint', 'gravel', 'diorite', 'granite', 'acacia_sapling', 'feather', 'ink_sac', 'rotten_flesh', 'string']);
+        const isProtected = (it) => {
+            const n = it?.name || '';
+            if (!n) return true;
+            if (PROTECT_ALWAYS.has(n) || SAFE_KEEP_FOODS.has(n)) return true;
+            if (n.endsWith('_pickaxe') || n.endsWith('_sword') || n.endsWith('_axe') || n.endsWith('_shovel') || n.endsWith('_hoe')) return true;
+            if (n.endsWith('_helmet') || n.endsWith('_chestplate') || n.endsWith('_leggings') || n.endsWith('_boots') || n.endsWith('_bed')) return true;
+            if (keepPred && keepPred(n)) return true;
+            return false;
+        };
+        const items = (bot.inventory.items() || []).slice().sort((a, b) => {
+            const pa = DISPOSABLE_PRIORITY.has(a.name) ? 0 : 1;
+            const pb = DISPOSABLE_PRIORITY.has(b.name) ? 0 : 1;
+            return pa - pb;
+        });
+        let moved = 0;
+        let sawDirtStack = false;
+        for (const it of items) {
+            if (bot.inventory.emptySlotCount() >= minEmptySlots) break;
+            if (it.name === 'dirt' && !sawDirtStack && keepPred && keepPred('dirt')) {
+                sawDirtStack = true;
+                continue;
+            }
+            if (isProtected(it)) continue;
+            try {
+                await cont.deposit(it.type, null, it.count);
+                moved += it.count;
+            } catch {
+                break;
+            }
+        }
+        return moved;
+    } catch {
+        return 0;
+    }
+}
+
+async function _craftBedWithMixedWoolSurvival(bot) {
+    const invCounts = world.getInventoryCounts(bot);
+    if (Object.entries(invCounts).some(([k, v]) => k.endsWith('_bed') && v > 0)) return true;
+    const planksTotal = Object.entries(invCounts).filter(([k]) => k.endsWith('_planks')).reduce((s, [, v]) => s + v, 0);
+    if (planksTotal < 3) return false;
+    const woolEntries = Object.entries(invCounts).filter(([k, v]) => k.endsWith('_wool') && v > 0);
+    const totalWool = woolEntries.reduce((s, [, v]) => s + v, 0);
+    if (totalWool < 3) return false;
+
+    const readyWool = woolEntries.find(([, v]) => v >= 3);
+    if (readyWool) {
+        const col = readyWool[0].replace(/_wool$/, '');
+        try { return Boolean(await craftRecipe(bot, `${col}_bed`, 1)); } catch { return false; }
+    }
+
+    const FLOWER_TO_COLOR = {
+        poppy: 'red', rose_bush: 'red', red_tulip: 'red',
+        dandelion: 'yellow', sunflower: 'yellow',
+        cornflower: 'blue', blue_orchid: 'blue',
+        oxeye_daisy: 'light_gray', azure_bluet: 'light_gray', white_tulip: 'light_gray',
+        lily_of_the_valley: 'white', bone_meal: 'white',
+        lilac: 'magenta', allium: 'magenta',
+        orange_tulip: 'orange',
+        pink_tulip: 'pink', peony: 'pink', pink_petals: 'pink',
+    };
+    const dyePriority = ['white', 'blue', 'red', 'yellow', 'light_gray', 'magenta', 'orange', 'pink'];
+    let targetColor = null;
+    for (const col of dyePriority) {
+        const haveWool = invCounts[`${col}_wool`] || 0;
+        const needDye = Math.max(0, 3 - haveWool);
+        const haveDye = invCounts[`${col}_dye`] || 0;
+        const availFlowers = Object.entries(FLOWER_TO_COLOR)
+            .filter(([, c]) => c === col)
+            .reduce((s, [fl]) => s + (invCounts[fl] || 0), 0);
+        if (haveDye + availFlowers >= needDye) {
+            targetColor = col;
+            break;
+        }
+    }
+    if (!targetColor) {
+        const pickFl = world.getNearestBlocksWhere(
+            bot,
+            (b) => Boolean(b && FLOWER_TO_COLOR[b.name] && b.position && !_isMainHouseProtected(b.position.x, b.position.z)),
+            32,
+            6
+        );
+        const deadline = Date.now() + 5000;
+        for (const fl of pickFl) {
+            if (Date.now() > deadline || bot.interrupt_code) break;
+            try {
+                if (bot.entity.position.distanceTo(fl.position) > 4.2) {
+                    await Promise.race([goToPosition(bot, fl.position.x, fl.position.y, fl.position.z, 2.2), new Promise((r) => setTimeout(r, 2500))]);
+                }
+                const lb = bot.blockAt(fl.position);
+                if (lb && FLOWER_TO_COLOR[lb.name] && bot.entity.position.distanceTo(lb.position) <= 4.8) {
+                    await bot.dig(lb, true);
+                }
+            } catch {}
+        }
+        try { await pickupNearbyItems(bot, 5); } catch {}
+        const afterInv = world.getInventoryCounts(bot);
+        for (const col of dyePriority) {
+            const needDye = Math.max(0, 3 - (afterInv[`${col}_wool`] || 0));
+            const availFl = Object.entries(FLOWER_TO_COLOR)
+                .filter(([, c]) => c === col)
+                .reduce((s, [fl]) => s + (afterInv[fl] || 0), 0);
+            if ((afterInv[`${col}_dye`] || 0) + availFl >= needDye) {
+                targetColor = col;
+                break;
+            }
+        }
+    }
+    if (!targetColor) return false;
+
+    const nowInv = world.getInventoryCounts(bot);
+    const needDye = Math.max(0, 3 - (nowInv[`${targetColor}_wool`] || 0));
+    if ((nowInv[`${targetColor}_dye`] || 0) < needDye) {
+        for (const [flName, col] of Object.entries(FLOWER_TO_COLOR)) {
+            if (col !== targetColor) continue;
+            const flHave = world.getInventoryCounts(bot)[flName] || 0;
+            if (flHave > 0) {
+                try { await craftRecipe(bot, `${targetColor}_dye`, Math.min(flHave, needDye)); } catch {}
+            }
+            if ((world.getInventoryCounts(bot)[`${targetColor}_dye`] || 0) >= needDye) break;
+        }
+    }
+    const dyeHave = world.getInventoryCounts(bot)[`${targetColor}_dye`] || 0;
+    const stillMissingWool = Math.max(0, 3 - (world.getInventoryCounts(bot)[`${targetColor}_wool`] || 0));
+    if (dyeHave >= stillMissingWool && stillMissingWool > 0) {
+        const targetWoolId = mc.getItemId(`${targetColor}_wool`);
+        for (let k = 0; k < stillMissingWool; k++) {
+            const curRecs = targetWoolId ? bot.recipesFor(targetWoolId, null, 1, null) : [];
+            if (curRecs && curRecs.length > 0) {
+                try { await bot.craft(curRecs[0], 1, null); } catch {}
+            } else {
+                try { await craftRecipe(bot, `${targetColor}_wool`, 1); } catch {}
+            }
+        }
+    }
+    if ((world.getInventoryCounts(bot)[`${targetColor}_wool`] || 0) >= 3) {
+        try { return Boolean(await craftRecipe(bot, `${targetColor}_bed`, 1)); } catch { return false; }
+    }
+    return false;
+}
+
 export async function takeFromChest(bot, itemName, num=-1) {
     /**
      * Take the given item from nearby chest(s), potentially across multiple slots or multiple chests.
@@ -1793,6 +1946,7 @@ export async function takeFromChest(bot, itemName, num=-1) {
         try {
             const matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
             if (matchingItems.length > 0) {
+                await _freeInventorySlotsForChest(bot, chestContainer, (n) => n === itemName, 4);
                 const availHere = matchingItems.reduce((sum, item) => sum + item.count, 0);
                 let wantHere = num === -1 ? availHere : Math.min(remaining, availHere);
                 for (const item of matchingItems) {
@@ -6115,12 +6269,15 @@ export async function craftGuildComfortAndBeds(bot, targetBeds = 6) {
 
     const missingBeds = Math.max(0, goalBeds - bedsNow);
     if (missingBeds > countBedsInBag()) {
+        await _craftBedWithMixedWoolSurvival(bot);
+        inv = world.getInventoryCounts(bot);
         const woolsCraftable = Object.entries(inv)
             .filter(([k, v]) => k.endsWith('_wool') && v >= 3)
             .reduce((s, [, v]) => s + Math.floor(v / 3), 0);
         const stillNeedBeds = missingBeds - countBedsInBag() - woolsCraftable;
         if (stillNeedBeds > 0) {
             try { await gatherWoolAndSand(bot, Math.min(2, stillNeedBeds), 4); } catch {}
+            await _craftBedWithMixedWoolSurvival(bot);
             await goToPosition(bot, -5, 64, 221, 2);
         }
     }
@@ -7725,31 +7882,109 @@ export async function smartSmelt(bot) {
         'porkchop', 'beef', 'mutton', 'chicken', 'cod', 'salmon', 'potato',
         'sand', 'cobblestone', 'clay_ball',
     ];
-    const counts = world.getInventoryCounts(bot);
-    let chosenItem = null;
-    let chosenCount = 0;
-    for (const candidate of SMELT_PRIORITY) {
-        const qty = counts[candidate] || 0;
-        if (qty > 0) {
-            chosenItem = candidate;
-            chosenCount = Math.min(qty, 8);
-            break;
+    const tStart = Date.now();
+    const pickSmeltCandidate = (cnts) => {
+        for (const candidate of SMELT_PRIORITY) {
+            const qty = cnts[candidate] || 0;
+            if (qty > 0) return { item: candidate, count: Math.min(qty, 8) };
+        }
+        return null;
+    };
+    const countFuel = (cnts) => (cnts.coal || 0) + (cnts.charcoal || 0) +
+        Object.entries(cnts).reduce((s, [k, v]) => s + (k.endsWith('_planks') || k.endsWith('_log') ? v : 0), 0);
+
+    let counts = world.getInventoryCounts(bot);
+    let picked = pickSmeltCandidate(counts);
+    let hasFuel = countFuel(counts);
+
+    // V12.2: Se falta minério/carne crua ou combustível na mochila, puxa dos Baús Duplos da Pérgola (-3, 64, 207)!
+    if (!picked || hasFuel <= 0) {
+        let navTo = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, -3, 64, 207, 3),
+                new Promise((r) => setTimeout(() => { navTo = true; r(); }, 8000)),
+            ]);
+        } catch {}
+        if (navTo) getAdaptiveNav(bot)?.cancelActiveNav(bot);
+        const chests = _findNearbyChests(bot, 18, 4);
+        for (const chest of chests) {
+            if (Date.now() - tStart > 18000) break;
+            const cont = await openContainerSafe(bot, chest, 3500);
+            if (!cont) continue;
+            try {
+                await _freeInventorySlotsForChest(bot, cont, (n) => SMELT_PRIORITY.includes(n) || n === 'coal' || n === 'charcoal', 4);
+                const cItems = cont.containerItems();
+                if (!picked) {
+                    for (const cand of SMELT_PRIORITY) {
+                        const hit = cItems.find((it) => it.name === cand && it.count > 0);
+                        if (hit) {
+                            try { await cont.withdraw(hit.type, null, Math.min(8, hit.count)); break; } catch {}
+                        }
+                    }
+                }
+                if (countFuel(world.getInventoryCounts(bot)) <= 0) {
+                    for (const fnm of ['coal', 'charcoal', 'oak_planks', 'spruce_planks']) {
+                        const fHit = cItems.find((it) => it.name === fnm && it.count > 0);
+                        if (fHit) {
+                            try { await cont.withdraw(fHit.type, null, Math.min(4, fHit.count)); break; } catch {}
+                        }
+                    }
+                }
+                getDecisionEngine(bot)?.recordChestSnapshot(cont.containerItems(), chest.position);
+            } finally {
+                try { await cont.close(); } catch {}
+            }
+            counts = world.getInventoryCounts(bot);
+            picked = pickSmeltCandidate(counts);
+            hasFuel = countFuel(counts);
+            if (picked && hasFuel > 0) break;
         }
     }
-    if (!chosenItem) {
-        log(bot, 'SmartSmelt: nenhum minério bruto, carne crua ou areia no inventário para fundir agora.');
+
+    if (!picked) {
+        log(bot, 'SmartSmelt: nenhum minério bruto, carne crua ou areia na mochila nem nos Baús Duplos para fundir agora.');
         return false;
     }
-
-    const hasFuel = (counts.coal || 0) + (counts.charcoal || 0) +
-        Object.entries(counts).reduce((s, [k, v]) => s + (k.endsWith('_planks') || k.endsWith('_log') ? v : 0), 0);
     if (hasFuel <= 0) {
-        log(bot, `SmartSmelt: tem ${chosenCount}x ${chosenItem}, mas falta combustível (carvão ou madeira).`);
+        log(bot, `SmartSmelt: tem ${picked.count}x ${picked.item}, mas falta combustível (carvão ou madeira).`);
         return false;
     }
 
-    const ok = await smeltItem(bot, chosenItem, chosenCount);
-    log(bot, `SmartSmelt ${ok ? 'COMPLETE' : 'PARTIAL'}: ${chosenCount}x ${chosenItem}.`);
+    let nearFurnace = world.getNearestBlock(bot, 'furnace', 18);
+    if (!nearFurnace && (counts.cobblestone || 0) >= 8) {
+        try {
+            if ((counts.furnace || 0) === 0) await craftRecipe(bot, 'furnace', 1);
+            if ((world.getInventoryCounts(bot).furnace || 0) > 0) {
+                await _safePlaceAt(bot, 'furnace', -2, 64, 208, 64, 'bottom');
+                nearFurnace = world.getNearestBlock(bot, 'furnace', 18);
+            }
+        } catch {}
+    }
+
+    let ok = false;
+    try {
+        ok = await Promise.race([
+            smeltItem(bot, picked.item, picked.count),
+            new Promise((r) => setTimeout(() => r(false), 36000)),
+        ]);
+    } catch {}
+    if (ok && picked.count >= 4) {
+        const outName = picked.item === 'raw_iron' ? 'iron_ingot'
+            : picked.item === 'raw_copper' ? 'copper_ingot'
+            : picked.item === 'raw_gold' ? 'gold_ingot'
+            : picked.item === 'sand' ? 'glass'
+            : picked.item === 'potato' ? 'baked_potato'
+            : ['porkchop', 'beef', 'mutton', 'chicken', 'cod', 'salmon'].includes(picked.item) ? `cooked_${picked.item}` : null;
+        if (outName) {
+            const outCnt = world.getInventoryCounts(bot)[outName] || 0;
+            const shareQty = Math.floor(outCnt / 2);
+            if (shareQty >= 2) {
+                try { await putInChest(bot, outName, shareQty); } catch {}
+            }
+        }
+    }
+    log(bot, `SmartSmelt ${ok ? 'COMPLETE' : 'PARTIAL'}: ${picked.count}x ${picked.item}.`);
     return ok;
 }
 
@@ -8052,16 +8287,12 @@ async function _autoCraftHouseKit(bot, opts = {}) {
         if (!has((n) => n.endsWith('_door')) && countItem((n) => n === plankItem.name) >= 6) {
             await craftRecipe(bot, `${woodPrefix}_door`, 1);
         }
-        // V7.1: Auto-craft de cama individual (white_bed) se tiver lã (ou 12 strings -> 3 white_wool) + tábuas!
+        // V7.1 / V12.2: Auto-craft de cama individual (inclui auto-tingimento 100% Survival de lãs mistas!)
         if (!has((n) => n.endsWith('_bed'))) {
             if (countItem((n) => n.endsWith('_wool')) < 3 && countItem((n) => n === 'string') >= 12) {
                 await craftRecipe(bot, 'white_wool', 3);
             }
-            const woolItem = (bot.inventory?.items?.() || []).find((it) => it.name.endsWith('_wool') && it.count >= 3);
-            if (woolItem && countItem((n) => n.endsWith('_planks')) >= 3) {
-                const bedColor = woolItem.name.replace(/_wool$/, '');
-                await craftRecipe(bot, `${bedColor}_bed`, 1);
-            }
+            await _craftBedWithMixedWoolSurvival(bot);
         }
         // V5.0/V6.0: Crafta até 32 escadas (*_stairs), lajes (*_slab), venezianas (*_trapdoor) e coroa de chaminé (cobblestone_wall)!
         if (wantStairs && countItem((n) => n === `${woodPrefix}_stairs`) < 28 && countItem((n) => n === plankItem.name) >= 18) {
@@ -8088,8 +8319,8 @@ async function _autoCraftHouseKit(bot, opts = {}) {
                 await craftRecipe(bot, 'torch', 4);
             }
         }
-        if (countItem((n) => n === 'lantern') < 2 && countItem((n) => n === 'torch') >= 1 && (countItem((n) => n === 'iron_nugget') >= 8 || countItem((n) => n === 'iron_ingot') >= 2)) {
-            if (countItem((n) => n === 'iron_nugget') < 8 && countItem((n) => n === 'iron_ingot') >= 2) {
+        if (countItem((n) => n === 'lantern') < 2 && countItem((n) => n === 'torch') >= 1 && (countItem((n) => n === 'iron_nugget') >= 8 || countItem((n) => n === 'iron_ingot') >= 1)) {
+            if (countItem((n) => n === 'iron_nugget') < 8 && countItem((n) => n === 'iron_ingot') >= 1) {
                 await craftRecipe(bot, 'iron_nugget', 1);
             }
             if (countItem((n) => n === 'iron_nugget') >= 8) {
@@ -8100,12 +8331,20 @@ async function _autoCraftHouseKit(bot, opts = {}) {
             if (countItem((n) => n === 'stick') < 1) await craftRecipe(bot, 'stick', 4);
             await craftRecipe(bot, `${woodPrefix}_sign`, 1);
         }
-        if (wantBookshelf && countItem((n) => n === 'bookshelf') < 6) {
+        if (wantBookshelf && countItem((n) => n === 'bookshelf' || n === 'chiseled_bookshelf') < 6) {
             if (countItem((n) => n === 'book') < 3 && countItem((n) => n === 'paper') >= 3 && countItem((n) => n === 'leather') >= 1) {
                 await craftRecipe(bot, 'book', Math.min(6, Math.floor(countItem((n) => n === 'paper') / 3)));
             }
             if (countItem((n) => n === 'book') >= 3 && countItem((n) => n.endsWith('_planks')) >= 6) {
                 await craftRecipe(bot, 'bookshelf', Math.min(3, Math.floor(countItem((n) => n === 'book') / 3)));
+            }
+            const stillShelves = 6 - countItem((n) => n === 'bookshelf' || n === 'chiseled_bookshelf');
+            if (stillShelves > 0 && countItem((n) => n === plankItem.name) >= 8) {
+                if (countItem((n) => n === `${woodPrefix}_slab`) < 3) {
+                    await craftRecipe(bot, `${woodPrefix}_slab`, 1);
+                }
+                const maxChis = Math.min(stillShelves, Math.floor(countItem((n) => n === plankItem.name) / 6), Math.floor(countItem((n) => n === `${woodPrefix}_slab`) / 3));
+                if (maxChis > 0) await craftRecipe(bot, 'chiseled_bookshelf', maxChis);
             }
         }
     } catch {}
@@ -9360,7 +9599,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         }
     } else if (kind === 'library') {
         const ok = !timeUp() ? await buildVillageHouse(bot, x0 - 3, y0, z0 - 3, 'Biblioteca') : false;
-        const shelf = _pickInventoryBlock(bot, ['bookshelf']);
+        const shelf = _pickInventoryBlock(bot, ['bookshelf', 'chiseled_bookshelf']);
         if (shelf && !timeUp()) {
             const shelfSpots = [
                 [-2, 0, 2], [-1, 0, 2], [0, 0, 2], [1, 0, 2], [2, 0, 2],
@@ -9368,10 +9607,10 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             ];
             for (const [dx, dy, dz] of shelfSpots) {
                 if (placed >= MAX_PER_TURN || timeUp()) break;
-                const curShelf = _pickInventoryBlock(bot, ['bookshelf']);
+                const curShelf = _pickInventoryBlock(bot, ['bookshelf', 'chiseled_bookshelf']);
                 if (!curShelf) break;
                 if (await _architectPlaceAt(bot, curShelf, x0 + dx, y0 + dy, z0 + dz, y0, 'bottom', {
-                    acceptPred: (n) => n === 'bookshelf',
+                    acceptPred: (n) => n === 'bookshelf' || n === 'chiseled_bookshelf',
                 })) placed++;
             }
         }
@@ -10114,8 +10353,9 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         ],
         library: [
             { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 20, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
-            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'birch_planks', 'spruce_planks', 'oak_log', 'birch_log'] },
-            { key: 'bookshelf', match: (n) => n === 'bookshelf' || n === 'book', want: 6, chestNames: ['bookshelf', 'book', 'paper', 'leather'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'birch_planks', 'spruce_planks', 'oak_log', 'birch_log', 'oak_stairs', 'cobblestone_stairs', 'oak_door'] },
+            { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 20, chestNames: ['stone_bricks', 'cobblestone', 'cobblestone_stairs', 'stone'] },
+            { key: 'bookshelf', match: (n) => n === 'bookshelf' || n === 'chiseled_bookshelf' || n === 'book', want: 6, chestNames: ['bookshelf', 'chiseled_bookshelf', 'book', 'paper', 'leather', 'sugar_cane'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
         ],
         market: [
@@ -10185,6 +10425,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         if (!cont) continue;
         try {
             const cItems = cont.containerItems();
+            await _freeInventorySlotsForChest(bot, cont, (n) => bom.some((req) => req.match(n)), 6);
             for (const req of bom) {
                 if (timeUp()) break;
                 const have = countMatching(req.match);
@@ -10286,6 +10527,58 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         if (fPicked > 0) {
             try { await pickupNearbyItems(bot, 8); } catch {}
             pulled.push(`flores_silvestres(+${fPicked})`);
+        }
+    }
+
+    // 2d. V12.2 Biblioteca 100% Survival: colhe cana no Rio Sul (só y>=65 p/ preservar raiz!) ou crafta `chiseled_bookshelf` até completar 6 estantes!
+    if (kind === 'library' && !timeUp() && countMatching((n) => n === 'bookshelf' || n === 'chiseled_bookshelf') < 6) {
+        if (countMatching((n) => n === 'paper') < 9 && countMatching((n) => n === 'sugar_cane') < 9) {
+            try {
+                await Promise.race([
+                    goToPosition(bot, 10, 64, 248, 4),
+                    new Promise((r) => setTimeout(r, 7000)),
+                ]);
+            } catch {}
+            const canes = world.getNearestBlocksWhere(
+                bot,
+                (b) => Boolean(b && b.name === 'sugar_cane' && b.position && b.position.y >= 65),
+                28,
+                12
+            );
+            const cDead = Date.now() + 9000;
+            for (const c of canes) {
+                if (Date.now() > cDead || timeUp()) break;
+                try {
+                    if (bot.entity.position.distanceTo(c.position) > 4.2) {
+                        await Promise.race([goToPosition(bot, c.position.x, c.position.y, c.position.z, 2.5), new Promise((r) => setTimeout(r, 3000))]);
+                    }
+                    const liveC = bot.blockAt(c.position);
+                    if (liveC && liveC.name === 'sugar_cane' && bot.entity.position.distanceTo(liveC.position) <= 4.8) {
+                        await bot.dig(liveC, true);
+                    }
+                } catch {}
+            }
+            try { await pickupNearbyItems(bot, 8); } catch {}
+            if (countMatching((n) => n === 'sugar_cane') >= 3) {
+                try { await craftRecipe(bot, 'paper', Math.floor(countMatching((n) => n === 'sugar_cane') / 3)); } catch {}
+            }
+        }
+        await _ensurePlanksFromLogs(bot, 8);
+        const plankForShelf = _pickInventoryBlock(bot, ['oak_planks', 'birch_planks', 'spruce_planks', '*_planks']);
+        if (plankForShelf && !timeUp()) {
+            const woodPre = plankForShelf.replace(/_planks$/, '');
+            const needChis = Math.max(0, 6 - countMatching((n) => n === 'bookshelf' || n === 'chiseled_bookshelf'));
+            if (needChis > 0 && countMatching((n) => n === plankForShelf) >= 8) {
+                try {
+                    if (countMatching((n) => n === `${woodPre}_slab`) < 3) {
+                        await craftRecipe(bot, `${woodPre}_slab`, 1);
+                    }
+                    const batches = Math.min(needChis, Math.floor(countMatching((n) => n === plankForShelf) / 6), Math.floor(countMatching((n) => n === `${woodPre}_slab`) / 3));
+                    if (batches > 0 && await craftRecipe(bot, 'chiseled_bookshelf', batches)) {
+                        pulled.push(`craft(${batches}x chiseled_bookshelf)`);
+                    }
+                } catch {}
+            }
         }
     }
 
