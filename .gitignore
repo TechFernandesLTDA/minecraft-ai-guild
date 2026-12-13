@@ -19,6 +19,7 @@ infra/worlds/seeds/
 infra/server/jars/
 infra/server/bundler_cache/
 infra/server/bundler_cache_26_3/
+infra/server/bundler_cache_26_4/
 infra/server/run_smoke/
 infra/server/worldgen/
 infra/server/world/
