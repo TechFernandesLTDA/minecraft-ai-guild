@@ -24,7 +24,11 @@ function logUsage(entry) {
 
 function stripReasoningBlocks(text) {
     if (typeof text !== 'string') return '';
-    let cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    let cleaned = text
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/<[|｜][^>\n]{1,48}[|｜]>/g, '')
+        .replace(/<\/?s>/gi, '')
+        .trim();
     // Caso o modelo tenha cortado antes de fechar </think>, preserva apenas o trecho após </think> se existir
     if (cleaned.startsWith('<think>')) {
         cleaned = cleaned.replace(/^<think>/i, '').trim();

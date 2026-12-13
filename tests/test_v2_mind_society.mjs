@@ -170,6 +170,10 @@ try {
     const chron = soc.appendChronicle('Reconstrução v6.0', 'Casas A-frame com beiral, varanda e fonte vedada na Praça', 'arquitetura');
     assert.ok(chron && fs.existsSync(path.join(tmpBots, 'city_chronicle.md')), 'Chronicle must persist to city_chronicle.md');
 
+    // 7. V7.0 DeepSeek leaked special token sanitizer (<｜end▁of▁sentence｜>)
+    const leaked = sanitizeLocalModelResponse('!buildVillageHouse(-44,64,224,"Antigravity")<｜end▁of▁sentence｜>');
+    assert.strictEqual(leaked.cleanText, '!buildVillageHouse(-44,64,224,"Antigravity")', 'Must strip DeepSeek special tokens');
+
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
     fs.rmSync(tmpBots, { recursive: true, force: true });

@@ -43,6 +43,12 @@ export function sanitizeLocalModelResponse(rawText) {
     let text = String(rawText || '').trim();
     let extractedThought = '';
 
+    // 0. Remove tokens especiais vazados de LLMs (ex.: DeepSeek `<｜end▁of▁sentence｜>`, `<|endoftext|>`, `<|im_end|>`, `</s>`)
+    text = text
+        .replace(/<[|｜][^>\n]{1,48}[|｜]>/g, '')
+        .replace(/<\/?s>/gi, '')
+        .trim();
+
     // 1. Extrai blocos <think>...</think> ou <|thought|>...
     const thinkMatches = [];
     text = text.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {

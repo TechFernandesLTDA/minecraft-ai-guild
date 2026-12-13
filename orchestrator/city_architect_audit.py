@@ -408,12 +408,49 @@ def audit_structure(
         }
 
     if kind == "house":
+        # V7.0 Rigor Real de Casa (piso 7x7 sem buracos, paredes sem furos, sem teto flutuante de acácia, 2 cômodos definidos)
+        min_x, max_x = min(x1, x2), max(x1, x2)
+        min_z, max_z = min(z1, z2), max(z1, z2)
+        ox = min_x + 2 if (max_x - min_x) >= 10 else min_x
+        oz = min_z + 2 if (max_z - min_z) >= 10 else min_z
+        wall_holes = 0
+        lot_floor_holes = 0
+        floating_old_roof = 0
+        room_partition = 0
+        if (max_x - min_x) >= 6 and (max_z - min_z) >= 6:
+            for dx in range(0, 7):
+                for dz in range(0, 7):
+                    fg = reader.get_block(ox + dx, y_floor - 1, oz + dz)
+                    if fg in AIR_LIKE or fg == "water":
+                        lot_floor_holes += 1
+                    is_edge = dx in (0, 6) or dz in (0, 6)
+                    if is_edge:
+                        is_door = dz == 0 and dx == 3
+                        is_win = (dz == 0 and dx in (1, 5)) or (dz == 6 and dx == 3) or (dx in (0, 6) and dz == 3)
+                        for dy in range(0, 3):
+                            if is_door and dy <= 1:
+                                continue
+                            if is_win and dy == 1:
+                                continue
+                            wb = reader.get_block(ox + dx, y_floor + dy, oz + dz)
+                            if wb in AIR_LIKE or wb in PASSABLE_PLANT or wb == "water":
+                                wall_holes += 1
+                    # Teto antigo flutuando / bloco feio em Y=68..69 (ex.: ..AAAAA.. ou cobble solto fora da chaminé)
+                    for dy in (4, 5):
+                        rb = reader.get_block(ox + dx, y_floor + dy, oz + dz)
+                        if rb == "acacia_planks" or (rb == "cobblestone" and not (dx == 5 and dz == 5)):
+                            floating_old_roof += 1
+            for dx, dy in ((1, 0), (5, 0), (1, 1), (5, 1), (1, 2), (2, 2), (3, 2), (4, 2), (5, 2)):
+                pb = reader.get_block(ox + dx, y_floor + dy, oz + 3)
+                if pb not in AIR_LIKE and pb not in PASSABLE_PLANT:
+                    room_partition += 1
+
         total_walls = wood_walls + cobble_walls + log_pillars
         cobble_ratio = cobble_walls / max(1, total_walls)
         if total_walls >= 36:
-            score += 2.0
+            score += 1.8
         elif total_walls >= 16:
-            score += 1.0
+            score += 0.9
             issues.append(f"paredes parciais ({total_walls} blocos)")
         else:
             issues.append(f"quase sem paredes ({total_walls} blocos)")
@@ -425,26 +462,26 @@ def audit_structure(
         else:
             issues.append(f"faltam pilares de tora nos cantos ({log_pillars}/12)")
         if stair_roof >= 16:
-            score += 2.0
+            score += 1.8
         elif flat_roof >= 16:
-            score += 0.8
+            score += 0.5
             issues.append("telhado reto simples — usar escadas (*_stairs) em duas águas")
         else:
             issues.append(f"telhado incompleto (escadas={stair_roof}, plano={flat_roof})")
         if doors >= 1:
-            score += 1.0
+            score += 0.8
         else:
             issues.append("sem porta")
         if windows >= 2:
-            score += 1.0
+            score += 0.8
         else:
             issues.append(f"sem janelas de vidro ({windows}/2)")
         if beds >= 1:
-            score += 0.8
+            score += 0.7
         else:
             issues.append("sem cama")
         if chests >= 1 and tables >= 1:
-            score += 0.8
+            score += 0.7
         else:
             issues.append(f"falta mobília (baú={chests}, bancada={tables}, fornalha={furnaces})")
         if lanterns >= 1 or torches >= 1:
@@ -452,14 +489,38 @@ def audit_structure(
         else:
             issues.append("sem iluminação interna")
         if flowers >= 1 or signs >= 1 or trapdoors >= 2:
-            score += 0.9
+            score += 0.7
         else:
             issues.append("sem jardim/flor, veneziana (*_trapdoor) nem placa na fachada")
         if trapdoors >= 2 or chimney_blocks >= 1 or porch_slabs >= 3:
             score += 0.4
-        if floor_holes > 3:
-            score = max(0.0, score - 1.0)
-            issues.append(f"{floor_holes} buracos no piso")
+        if room_partition >= 5:
+            score += 0.8
+        else:
+            issues.append(f"cômodos sem divisória interna ({room_partition}/9)")
+
+        # Penalidades estritas v7.0: nunca mascarar buracos nas paredes, no chão ou tetos flutuantes!
+        if wall_holes >= 20:
+            score = max(0.0, score - 2.5)
+            issues.append(f"CRÍTICO: {wall_holes} buracos nas paredes")
+        elif wall_holes >= 8:
+            score = max(0.0, score - 1.5)
+            issues.append(f"{wall_holes} buracos nas paredes")
+        elif wall_holes >= 2:
+            score = max(0.0, score - 0.5)
+            issues.append(f"{wall_holes} frestas nas paredes")
+        if lot_floor_holes >= 3:
+            score = max(0.0, score - 1.5)
+            issues.append(f"CRÍTICO: {lot_floor_holes} buracos no chão da casa")
+        elif lot_floor_holes >= 1:
+            score = max(0.0, score - 0.6)
+            issues.append(f"{lot_floor_holes} buraco(s) no chão da casa")
+        elif floor_holes > 4:
+            score = max(0.0, score - 0.6)
+            issues.append(f"{floor_holes} buracos no entorno imediato")
+        if floating_old_roof >= 4:
+            score = max(0.0, score - 1.2)
+            issues.append(f"teto antigo flutuando ({floating_old_roof} blocos em Y=68..69)")
     elif kind == "library":
         score += min(2.5, (wood_walls + log_pillars) / 14.0)
         score += 2.0 if stair_roof >= 12 else (0.8 if flat_roof >= 12 else 0.0)
@@ -519,6 +580,10 @@ def audit_structure(
         "signs": signs,
         "flowers": flowers,
         "floor_holes": floor_holes,
+        "wall_holes": locals().get("wall_holes", 0),
+        "lot_floor_holes": locals().get("lot_floor_holes", 0),
+        "floating_old_roof": locals().get("floating_old_roof", 0),
+        "room_partition": locals().get("room_partition", 0),
         "issues": issues,
     }
 
@@ -759,7 +824,7 @@ def main() -> int:
     rep = run_full_audit()
     d = rep["landscape_defects"]
     g = rep.get("gdmc_scores", {})
-    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v6.0 (Nota Média Real: {rep['avg_city_score']}/10 | Índice GDMC: {g.get('overall', 0)}/10) ===")
+    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v7.0 (Nota Média Real: {rep['avg_city_score']}/10 | Índice GDMC: {g.get('overall', 0)}/10) ===")
     print(
         f"GDMC 4-PILARES: Adaptabilidade={g.get('adaptability', 0)} | Funcionalidade={g.get('functionality', 0)} | "
         f"Estética={g.get('aesthetics', 0)} | Narrativa={g.get('narrative', 0)}"

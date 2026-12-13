@@ -95,6 +95,24 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         self.assertIn("adaptability", gdmc)
         self.assertIn("narrative", gdmc)
 
+        # V7.0 Strict House Audit: house with gaping wall holes, floor holes & floating acacia roof must score low
+        broken_house = {}
+        for dx in range(7):
+            for dz in range(7):
+                if not (dx == 2 and dz == 2) and not (dx == 3 and dz == 3) and not (dx == 4 and dz == 4):
+                    broken_house[(dx, 63, dz)] = "oak_planks"
+                if dx in (0, 6) or dz in (0, 6):
+                    broken_house[(dx, 64, dz)] = "stone_bricks"
+        for dx in range(1, 6):
+            for dz in range(1, 6):
+                broken_house[(dx, 68, dz)] = "acacia_planks"
+        broken_audit = audit_structure(_FakeWorld(broken_house), "Casa Quebrada", -2, 8, -2, 8, 64, 72, "house")
+        self.assertLess(broken_audit["score"], 3.0)
+        self.assertGreaterEqual(broken_audit["wall_holes"], 20)
+        self.assertGreaterEqual(broken_audit["lot_floor_holes"], 3)
+        self.assertGreaterEqual(broken_audit["floating_old_roof"], 10)
+        self.assertEqual(broken_audit["room_partition"], 0)
+
     def test_society_monitor_collects_and_detects_movement(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             bots = Path(td)
