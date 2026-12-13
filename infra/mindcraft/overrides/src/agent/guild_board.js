@@ -289,7 +289,7 @@ export class GuildBoard {
             if (nightNow) {
                 lines.push(`NOITE(t=${tod})! Durma AGORA na sua cama (${myBedSpec.label}) com !goToBed()!`);
             } else if (duskSoon) {
-                lines.push(`ENTARDECER(t=${tod}): volte ao Sítio para dormir em ${myBedSpec.label}!`);
+                lines.push(`ENTARDECER(t=${tod}, ainda DIA — NÃO use !goToBed antes de t=12545; apenas aproxime-se do Sítio!)`);
             }
         }
         return lines.join('\n');

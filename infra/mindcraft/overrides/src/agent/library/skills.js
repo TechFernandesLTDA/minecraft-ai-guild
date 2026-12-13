@@ -8129,11 +8129,13 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         return false;
     };
 
-    for (let dy = 0; dy <= 6 && demolished < 14 && !timeUp(); dy++) {
-        for (let dx = -2; dx <= 8 && demolished < 14 && !timeUp(); dx++) {
-            for (let dz = -2; dz <= 8 && demolished < 14 && !timeUp(); dz++) {
+    // V6.1: Limita Fase 0 (demolição do nível do chão) a 12s e `dy<=3` para sobrar >=23s no mesmo turno
+    // para fundação, pilares, paredes e telhado A-frame (blocos altos dy>=4 são demolidos em Fase 3 com andaime!).
+    const phase0Deadline = tStart + 12000;
+    for (let dy = 0; dy <= 3 && demolished < 10 && Date.now() < phase0Deadline && !timeUp(); dy++) {
+        for (let dx = -2; dx <= 8 && demolished < 10 && Date.now() < phase0Deadline && !timeUp(); dx++) {
+            for (let dz = -2; dz <= 8 && demolished < 10 && Date.now() < phase0Deadline && !timeUp(); dz++) {
                 const isOuterRing = (dx === -2 || dx === 8 || dz === -2 || dz === 8);
-                // Na faixa externa (2 blocos fora), só remove blocos flutuantes/entulho acima do solo (dy>=1) ou acácia intrusa
                 const cur = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
                 if (!cur || cur.name === 'air' || cur.name === 'cave_air' || cur.name === 'water' || cur.name === 'lava') continue;
                 if (KEEP_FURNITURE(cur.name)) continue;
@@ -9552,19 +9554,35 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         try { await smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))); } catch {}
     }
 
-    // 3b. V5.0 Auto-abastecimento de madeira: se os baús da Pérgola zeraram toras/tábuas nobres (oak/spruce/birch),
-    // coleta 8 toras reais de carvalho/pinheiro/bétula (nunca acácia!) para garantir casas A-frame uniformes!
+    // 3b. V6.1 Auto-abastecimento florestal externo: quando os baús zeraram madeira nobre (oak/spruce/birch),
+    // caminha até a Faixa Florestal Externa mais próxima (fora da área urbana) para colher 10 toras reais sem travar em pilares!
     if ((kind === 'house' || kind === 'library' || kind === 'plaza' || kind === 'market') && !timeUp()) {
         const nobleWoodEquiv = countMatching((n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n)) * 4
             + countMatching((n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n));
-        if (nobleWoodEquiv < 32) {
+        if (nobleWoodEquiv < 40) {
+            const forestSpots = [
+                new Vec3(-82, 64, 216),
+                new Vec3(82, 64, 216),
+                new Vec3(6, 64, 272),
+            ];
+            if (bot.entity?.position) {
+                forestSpots.sort((a, b) => bot.entity.position.distanceTo(a) - bot.entity.position.distanceTo(b));
+            }
+            const targetForest = forestSpots[0];
+            try { await goToPosition(bot, targetForest.x, targetForest.y, targetForest.z, 6); } catch {}
             for (const logType of ['oak_log', 'birch_log', 'spruce_log']) {
                 if (timeUp()) break;
-                const nearestTree = world.getNearestBlock(bot, logType, 48);
+                const nearestTree = world.getNearestBlock(bot, logType, 44);
                 if (nearestTree && !_isMainHouseProtected(nearestTree.position.x, nearestTree.position.z)) {
                     try {
-                        await collectBlock(bot, logType, 8);
-                        pulled.push(`coletou ${logType}`);
+                        await collectBlock(bot, logType, 10);
+                        pulled.push(`floresta(${logType})`);
+                        // Mandamento #6: replanta muda se tiver na mochila!
+                        const sap = _pickInventoryBlock(bot, ['oak_sapling', 'birch_sapling', 'spruce_sapling']);
+                        if (sap && bot.entity?.position) {
+                            const fp = bot.entity.position.floored();
+                            try { await _safePlaceAt(bot, sap, fp.x + 1, fp.y, fp.z, fp.y, 'bottom'); } catch {}
+                        }
                         break;
                     } catch {}
                 }
