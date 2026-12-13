@@ -5,6 +5,7 @@ import Vec3 from 'vec3';
 import settings from "../../../settings.js";
 import { getAdaptiveNav, isAdaptiveMoveEnabled, isDoorOrGateOpen, isWoodenDoorOrGate, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
 import { autoResolveCraftPrerequisites, getDecisionEngine } from "../decision_engine.js";
+import { formatDetailedGuildCraftingPlan, resolveItemAlias } from "../crafting_encyclopedia.js";
 
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
@@ -115,14 +116,43 @@ export async function craftRecipe(bot, itemName, num=1) {
     const nav = getAdaptiveNav(bot);
     let placedTable = false;
 
+    if (isAdaptiveMoveEnabled()) {
+        itemName = resolveItemAlias(itemName, bot.version || null);
+    }
+
     const allRecipes = mc.getItemCraftingRecipes(itemName);
     if (!allRecipes || allRecipes.length == 0) {
-        log(bot, `${itemName} is either not an item, or it does not have a crafting recipe!`);
+        if (isAdaptiveMoveEnabled()) {
+            const dec = getDecisionEngine(bot);
+            const planMsg = formatDetailedGuildCraftingPlan(
+                itemName,
+                num,
+                world.getInventoryCounts(bot),
+                dec?.state?.home_chest_contents || {},
+                { version: bot.version || null }
+            );
+            log(bot, planMsg);
+        } else {
+            log(bot, `${itemName} is either not an item, or it does not have a crafting recipe!`);
+        }
         return false;
     }
 
     if (isAdaptiveMoveEnabled()) {
         await autoResolveCraftPrerequisites(bot, itemName, num, world.getInventoryCounts, log);
+        // Se algum sub-passo 3x3 (ex.: paper -> book -> bookshelf) precisar de bancada próxima, aproxima-se e resolve!
+        const checkId = mc.getItemId(itemName);
+        const readyNow = (bot.recipesFor(checkId, null, 1, null)?.length || 0) > 0
+            || (bot.recipesFor(checkId, null, 1, true)?.length || 0) > 0;
+        if (!readyNow) {
+            const nearTbl = selectSmartStation(bot, 'crafting_table', 28);
+            if (nearTbl) {
+                if (bot.entity.position.distanceTo(nearTbl.position) > 3.5) {
+                    try { await goToPosition(bot, nearTbl.position.x, nearTbl.position.y, nearTbl.position.z, 3); } catch {}
+                }
+                await autoResolveCraftPrerequisites(bot, itemName, num, world.getInventoryCounts, log);
+            }
+        }
     }
 
     // get recipes that don't require a crafting table
@@ -171,7 +201,19 @@ export async function craftRecipe(bot, itemName, num=1) {
         }
     }
     if (!recipes || recipes.length === 0) {
-        log(bot, `You do not have the resources to craft a ${itemName}. It requires: ${Object.entries(allRecipes[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`);
+        if (isAdaptiveMoveEnabled()) {
+            const dec = getDecisionEngine(bot);
+            const planMsg = formatDetailedGuildCraftingPlan(
+                itemName,
+                num,
+                world.getInventoryCounts(bot),
+                dec?.state?.home_chest_contents || {},
+                { version: bot.version || null }
+            );
+            log(bot, planMsg);
+        } else {
+            log(bot, `You do not have the resources to craft a ${itemName}. It requires: ${Object.entries(allRecipes[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`);
+        }
         if (placedTable) {
             await collectBlock(bot, 'crafting_table', 1);
             nav?.removePoi('crafting_table');

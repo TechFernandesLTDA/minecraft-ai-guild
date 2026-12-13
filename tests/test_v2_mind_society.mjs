@@ -174,6 +174,33 @@ try {
     const leaked = sanitizeLocalModelResponse('!buildVillageHouse(-44,64,224,"Antigravity")<｜end▁of▁sentence｜>');
     assert.strictEqual(leaked.cleanText, '!buildVillageHouse(-44,64,224,"Antigravity")', 'Must strip DeepSeek special tokens');
 
+    // 8. V8.0 Universal Crafting Encyclopedia (ALL 800+ recipes + multi-step recursive DAG + PT-BR search)
+    const enc = await import('../mindcraft/src/agent/crafting_encyclopedia.js');
+    const cIdx = enc.getCraftingIndex('1.21.4');
+    assert.ok(cIdx.totalCraftable >= 750, `Expected >=750 craftable recipes, got ${cIdx.totalCraftable}`);
+    assert.ok(cIdx.totalVariants >= 1400, `Expected >=1400 recipe variants, got ${cIdx.totalVariants}`);
+    assert.strictEqual(enc.resolveItemAlias('lanterna', '1.21.4'), 'lantern');
+    assert.strictEqual(enc.resolveItemAlias('estante', '1.21.4'), 'bookshelf');
+    assert.strictEqual(enc.resolveItemAlias('bigorna', '1.21.4'), 'anvil');
+
+    const lanternPlan = enc.planRecursiveCraft('lantern', 2, { oak_log: 2, coal: 2, iron_ingot: 2 }, {}, { version: '1.21.4' });
+    assert.strictEqual(lanternPlan.ok, true, 'Must resolve multi-step lantern craft from raw log + coal + iron_ingot');
+    assert.ok(lanternPlan.steps.some((s) => s.item === 'iron_nugget'), 'Must include iron_nugget intermediate');
+    assert.ok(lanternPlan.steps.some((s) => s.item === 'torch'), 'Must include torch intermediate');
+
+    const shelfPlan = enc.planRecursiveCraft('bookshelf', 1, { oak_log: 2, sugar_cane: 9, leather: 3 }, {}, { version: '1.21.4' });
+    assert.strictEqual(shelfPlan.ok, true, 'Must resolve sugar_cane -> paper -> book -> bookshelf');
+    assert.ok(shelfPlan.steps.some((s) => s.item === 'paper') && shelfPlan.steps.some((s) => s.item === 'book'));
+
+    const craftableNow = enc.findCraftableNow({ oak_log: 2, coal: 2, iron_ingot: 2 }, {}, { version: '1.21.4', limit: 25 });
+    assert.ok(craftableNow.some((c) => c.name === 'lantern'), 'findCraftableNow must detect multi-step lantern');
+
+    const ptSearch = enc.searchAllRecipes('lanterna', { oak_log: 2, coal: 2, iron_ingot: 2 }, {}, { version: '1.21.4' });
+    assert.ok(ptSearch.includes('lantern') && ptSearch.includes('PRONTO'), 'PT-BR search must find lantern and show ready status');
+
+    const planText = enc.formatDetailedGuildCraftingPlan('estante', 1, { oak_log: 2 }, { sugar_cane: 9, leather: 3 }, { version: '1.21.4' });
+    assert.ok(planText.includes('BAÚ DA GUILDA TEM'), 'Detailed plan must surface missing materials available in guild chests');
+
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
     fs.rmSync(tmpBots, { recursive: true, force: true });

@@ -3,6 +3,7 @@ import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { getDecisionEngine } from '../decision_engine.js';
 import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
+import { resolveItemAlias } from '../crafting_encyclopedia.js';
 import settings from '../settings.js';
 import * as world from '../library/world.js';
 import * as skills from '../library/skills.js';
@@ -116,11 +117,15 @@ export function parseCommandMessage(message) {
         '!buildOrganizedMine': ['-32', '64', '206'],
         '!buildRavineSpiralStaircase': ['6', '64', '185', '8'],
         '!prepareBuildMaterials': ['house'],
+        '!searchRecipes': ['categorias'],
+        '!getCraftingPlan': ['lantern', '1'],
     };
     if (args.length === 0 && DEFAULT_FALLBACK_ARGS[command.name]) {
         args = DEFAULT_FALLBACK_ARGS[command.name].slice();
     } else if (command.name === '!goToCoordinates' && args.length === 3) {
         args = [...args, '2'];
+    } else if (command.name === '!getCraftingPlan' && args.length === 1) {
+        args = [...args, '1'];
     }
 
     if (args.length !== params.length)
@@ -146,6 +151,10 @@ export function parseCommandMessage(message) {
             case 'ItemName':
                 if (arg.endsWith('plank') || arg.endsWith('seed'))
                     arg += 's';
+                if (isAdaptiveMoveEnabled() && param.type === 'ItemName' && getItemId(arg) == null) {
+                    const aliased = resolveItemAlias(arg);
+                    if (aliased && getItemId(aliased) != null) arg = aliased;
+                }
             case 'string':
                 break;
             default:
@@ -266,7 +275,10 @@ const COMPACT_GUILD_DOCS = [
     ['!goToSurface', '()', 'subir à superfície'],
     ['!moveAway', '(dist:num)', 'explorar setor virgem'],
     ['!collectBlocks', '(type:str,num:int)', 'coletar blocos (nunca pedra/terra na vila)'],
-    ['!craftRecipe', '(name:str,num:int)', 'craftar receita'],
+    ['!craftRecipe', '(name:str,num:int)', 'crafta QUALQUER das 803+ receitas (AutoCraft DAG multi-etapas automático!)'],
+    ['!searchRecipes', '(query:str)', 'busca em TODAS as 803+ receitas + fundições (PT-BR/EN, categoria ou ingrediente)'],
+    ['!getCraftingPlan', '(item:str,qty:int)', 'plano completo passo-a-passo de qualquer receita (com estoque dos baús e fornalha)'],
+    ['!craftable', '()', 'lista todos os itens craftáveis agora (direto e multi-etapas)'],
     ['!smeltItem', '(item:str,num:int)', 'fundir na fornalha'],
     ['!smartSmelt', '()', 'fundição em lote (minério/carne/areia)'],
     ['!placeBlockAt', '(type:str,x:int,y:int,z:int)', 'colocar 1 bloco'],

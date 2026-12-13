@@ -27,6 +27,12 @@ import {
     evaluateAuditTruthTable,
 } from './jev_questions.js';
 import * as mc from '../utils/mcdata.js';
+import {
+    findCraftableNow,
+    getCraftingIndex,
+    planRecursiveCraft,
+    resolveItemAlias,
+} from './crafting_encyclopedia.js';
 
 const botToDecision = new WeakMap();
 
@@ -224,21 +230,24 @@ export function selectUpgradedToolTarget(itemName, invCounts) {
 }
 
 /**
- * Resolve recursivamente sub-receitas intermediárias (`log -> planks -> stick / crafting_table`)
- * para que `!craftRecipe("stone_pickaxe", 1)` funcione em 1 único turno a partir de toras brutas.
+ * V8.0 FULL RECURSIVE CRAFT DAG:
+ * Resolve recursivamente TODAS as sub-receitas intermediárias (até 6 níveis sobre as 803+ receitas
+ * do `minecraft-data` — ex.: `sugar_cane -> paper -> book -> bookshelf`, `iron_ingot -> iron_nugget`
+ * + `log -> planks -> stick -> torch` -> `lantern`, `string -> white_wool -> white_bed`, etc.),
+ * além de garantir `crafting_table` quando o alvo ou sub-etapa exigir bancada 3×3!
  */
 export async function autoResolveCraftPrerequisites(bot, itemName, num = 1, getInvCountsFn, logFn) {
     if (!bot || bot._inAutoPrereq) return [];
     bot._inAutoPrereq = true;
     const autoSteps = [];
 
-    const craftSimple2x2 = async (targetName, batches) => {
+    const craftViaBot = async (targetName, batches, tableBlock = null) => {
         if (batches <= 0) return false;
         const itemId = mc.getItemId(targetName);
         if (!itemId) return false;
-        const recs = bot.recipesFor(itemId, null, 1, null);
+        const recs = bot.recipesFor(itemId, null, 1, tableBlock);
         if (!recs || recs.length === 0) return false;
-        await bot.craft(recs[0], batches, null);
+        await bot.craft(recs[0], batches, tableBlock);
         if (typeof bot._syncWindow === 'function') {
             try { await bot._syncWindow(bot.inventory); } catch {}
         }
@@ -257,7 +266,7 @@ export async function autoResolveCraftPrerequisites(bot, itemName, num = 1, getI
             const haveLogs = inv[fam.log] || 0;
             if (haveLogs <= 0) continue;
             const batches = Math.min(haveLogs, Math.ceil((minPlanksNeeded - gained) / 4));
-            if (await craftSimple2x2(fam.planks, batches)) {
+            if (await craftViaBot(fam.planks, batches, null)) {
                 gained += batches * 4;
             }
         }
@@ -265,36 +274,63 @@ export async function autoResolveCraftPrerequisites(bot, itemName, num = 1, getI
     };
 
     try {
-        const allRecipes = mc.getItemCraftingRecipes(itemName);
+        const resolvedName = resolveItemAlias(itemName, bot.version || null);
+        const allRecipes = mc.getItemCraftingRecipes(resolvedName);
         if (!allRecipes || allRecipes.length === 0) return autoSteps;
 
         let inv = getInvCountsFn(bot);
+        const plan = planRecursiveCraft(resolvedName, num, inv, {}, { version: bot.version || null, maxDepth: 6 });
 
-        // Escolhe a variante da receita mais próxima do inventário atual
+        const findNearbyTable = () => {
+            try {
+                return bot.findBlock?.({
+                    matching: b => b && b.name === 'crafting_table',
+                    maxDistance: 16,
+                }) || null;
+            } catch {
+                return null;
+            }
+        };
+
+        // 1. Executa TODOS os passos intermediários (tudo exceto o item-alvo final) na ordem topológica!
+        const intermediateSteps = (plan.found && plan.steps.length > 1) ? plan.steps.slice(0, -1) : [];
+        for (const step of intermediateSteps) {
+            inv = getInvCountsFn(bot);
+            let ok = false;
+            if (!step.needsTable) {
+                ok = await craftViaBot(step.item, step.batches, null);
+            }
+            if (!ok) {
+                const tableBlk = findNearbyTable();
+                if (tableBlk && (!bot.entity?.position || bot.entity.position.distanceTo(tableBlk.position) <= 4.5)) {
+                    ok = await craftViaBot(step.item, step.batches, tableBlk);
+                }
+            }
+            if (!ok && step.item.endsWith('_planks')) {
+                await convertLogsToPlanks(step.produced, step.item);
+            }
+        }
+
+        // 2. Fallback rápido para `stick` / `_planks` caso alguma sub-receita tenha ficado parcial
         let chosenPlan = allRecipes[0][0];
-        for (const [plan] of allRecipes) {
-            const ok = Object.entries(plan).every(([ing, cnt]) => {
+        inv = getInvCountsFn(bot);
+        for (const [p] of allRecipes) {
+            const ok = Object.entries(p).every(([ing, cnt]) => {
                 if (ing === 'stick' || ing.endsWith('_planks')) return true;
                 return (inv[ing] || 0) >= cnt * num;
             });
             if (ok) {
-                chosenPlan = plan;
+                chosenPlan = p;
                 break;
             }
         }
-
-        // 1. Garante tábuas específicas se pedidas diretamente na receita (ex. oak_door, chest, crafting_table)
         for (const [ing, cnt] of Object.entries(chosenPlan)) {
             if (ing.endsWith('_planks')) {
                 inv = getInvCountsFn(bot);
                 const deficit = cnt * num - (inv[ing] || 0);
-                if (deficit > 0) {
-                    await convertLogsToPlanks(deficit, ing);
-                }
+                if (deficit > 0) await convertLogsToPlanks(deficit, ing);
             }
         }
-
-        // 2. Garante gravetos (`stick`) se exigidos pela receita
         if (chosenPlan.stick) {
             inv = getInvCountsFn(bot);
             const stickDeficit = chosenPlan.stick * num - (inv.stick || 0);
@@ -304,26 +340,18 @@ export async function autoResolveCraftPrerequisites(bot, itemName, num = 1, getI
                 const totalPlanks = Object.entries(inv)
                     .filter(([k]) => k.endsWith('_planks'))
                     .reduce((s, [, v]) => s + v, 0);
-                if (totalPlanks < planksNeeded) {
-                    await convertLogsToPlanks(planksNeeded - totalPlanks);
-                }
-                await craftSimple2x2('stick', stickBatches);
+                if (totalPlanks < planksNeeded) await convertLogsToPlanks(planksNeeded - totalPlanks);
+                await craftViaBot('stick', stickBatches, null);
             }
         }
 
-        // 3. Se a receita exige crafting_table (não é 2x2) e não há bancada no inventário nem por perto,
-        //    mas sobraram >= 4 tábuas (ou >= 1 tora), crafta a crafting_table automaticamente!
-        const itemId = mc.getItemId(itemName);
+        // 3. Se o alvo exige crafting_table (3x3) e não há bancada por perto nem na mochila, crafta crafting_table!
+        const itemId = mc.getItemId(resolvedName);
         const direct2x2 = bot.recipesFor(itemId, null, 1, null);
-        const tableRecipes = (!direct2x2 || direct2x2.length === 0) ? bot.recipesFor(itemId, null, 1, true) : [];
-        if ((!direct2x2 || direct2x2.length === 0) && itemName !== 'crafting_table') {
+        if ((!direct2x2 || direct2x2.length === 0) && resolvedName !== 'crafting_table') {
             inv = getInvCountsFn(bot);
-            const nearbyTable = bot.findBlock?.({
-                matching: b => b && b.name === 'crafting_table',
-                maxDistance: 16,
-            });
+            const nearbyTable = findNearbyTable();
             if (!nearbyTable && (inv.crafting_table || 0) === 0) {
-                // Calcula quantas tábuas a própria receita final ainda vai consumir
                 const reservedPlanks = Object.entries(chosenPlan)
                     .filter(([k]) => k.endsWith('_planks'))
                     .reduce((s, [, v]) => s + v * num, 0);
@@ -333,14 +361,12 @@ export async function autoResolveCraftPrerequisites(bot, itemName, num = 1, getI
                 if (totalPlanks - reservedPlanks < 4) {
                     await convertLogsToPlanks(4 - Math.max(0, totalPlanks - reservedPlanks));
                 }
-                await craftSimple2x2('crafting_table', 1);
-            } else if (tableRecipes && tableRecipes.length > 0) {
-                // Já tem bancada por perto ou na mochila
+                await craftViaBot('crafting_table', 1, null);
             }
         }
 
         if (autoSteps.length > 0 && logFn) {
-            logFn(bot, `[AutoCraft DAG] Prepared intermediates: ${autoSteps.join(' -> ')}.`);
+            logFn(bot, `[AutoCraft DAG v8.0] Prepared intermediates: ${autoSteps.join(' -> ')}.`);
         }
     } catch (err) {
         console.warn('[DecisionEngine] Aviso em autoResolveCraftPrerequisites:', err?.message || err);
@@ -1483,6 +1509,15 @@ export class DecisionEngine {
         if (chestEntries) {
             lines.push(`- Chests(${chestCount}): ${chestEntries}`);
         }
+        // V8.0 Enciclopédia Universal de Craftings no HUD dinâmico (0 impacto no KV-cache compartilhado!)
+        try {
+            const cIdx = getCraftingIndex(bot.version || null);
+            const readyCrafts = findCraftableNow(counts, this.state.home_chest_contents || {}, { limit: 10, version: bot.version || null });
+            if (cIdx.totalCraftable > 0) {
+                const sample = readyCrafts.length > 0 ? readyCrafts.map(c => c.name).join(', ') : 'consulte !searchRecipes("categorias")';
+                lines.push(`- CraftBook(${cIdx.totalCraftable} receitas): pronto=[${sample}] | !searchRecipes("tema|item") !getCraftingPlan("item",N)`);
+            }
+        } catch {}
         if (recommendations.length > 0) {
             lines.push(`- Tips: ${recommendations.slice(0, 2).join(' ; ')}`);
         }

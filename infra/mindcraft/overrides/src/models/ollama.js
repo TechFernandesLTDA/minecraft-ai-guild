@@ -32,7 +32,8 @@ const KNOWN_COMMANDS = new Set([
     'organizeAndDeposit', 'smartSmelt', 'societyStatus', 'recordThought',
     'buildVillageHouse', 'buildPavedRoad', 'buildCivicSpace', 'buildOrganizedMine',
     'buildRavineSpiralStaircase', 'prepareBuildMaterials', 'healSitioPerimeter',
-    'healTerrainAndCanopies', 'cleanRoofAndHoles',
+    'healTerrainAndCanopies', 'cleanRoofAndHoles', 'tendTreeFarm', 'buildFootbridge',
+    'searchRecipes', 'getCraftingPlan', 'craftable',
 ]);
 
 /**
