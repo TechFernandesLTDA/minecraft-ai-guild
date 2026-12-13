@@ -202,7 +202,7 @@ export function registerDecisionEngine(agent) {
  */
 export function selectUpgradedToolTarget(itemName, invCounts) {
     if (!itemName || !invCounts) return itemName;
-    const match = /^(wooden|stone)_(pickaxe|axe|shovel|sword|hoe)$/.exec(itemName);
+    const match = /^(wooden|stone|iron)_(pickaxe|axe|shovel|sword|hoe)$/.exec(itemName);
     if (!match) return itemName;
     const [, curTier, kind] = match;
     const needed = TOOL_UPGRADE_COSTS[kind] || 3;
@@ -216,8 +216,12 @@ export function selectUpgradedToolTarget(itemName, invCounts) {
     const sticksAvailable = (invCounts.stick || 0) + Math.floor((planksTotal + logsTotal * 4) / 2) * 4;
     if (sticksAvailable < 2) return itemName;
 
+    const diamondCount = invCounts.diamond || 0;
+    if (diamondCount >= needed) {
+        return `diamond_${kind}`;
+    }
     const ironCount = invCounts.iron_ingot || 0;
-    if (ironCount >= needed) {
+    if (ironCount >= needed && (curTier === 'wooden' || curTier === 'stone')) {
         return `iron_${kind}`;
     }
     if (curTier === 'wooden') {
@@ -1399,16 +1403,25 @@ export class DecisionEngine {
         const recommendations = [];
         const stoneCnt = (counts.cobblestone || 0) + (counts.cobbled_deepslate || 0);
         const ironCnt = counts.iron_ingot || 0;
-        if ((pick === 'none' || pick === 'wooden_pickaxe') && stoneCnt >= 3) {
+        const diamondCnt = counts.diamond || 0;
+        if (diamondCnt >= 3 && !pick.startsWith('diamond_')) {
+            recommendations.push('Diamond upgrade ready: !craftRecipe("diamond_pickaxe", 1)');
+        } else if ((pick === 'none' || pick === 'wooden_pickaxe') && stoneCnt >= 3) {
             recommendations.push('Upgrade ready: !craftRecipe("stone_pickaxe", 1)');
         } else if (pick !== 'iron_pickaxe' && pick !== 'diamond_pickaxe' && ironCnt >= 3) {
             recommendations.push('Upgrade ready: !craftRecipe("iron_pickaxe", 1)');
         }
-        if (axe === 'none' && stoneCnt >= 3) {
-            recommendations.push('Craft weapon/wood tool: !craftRecipe("stone_axe", 1)');
+        if ((axe === 'none' || axe === 'wooden_axe') && (ironCnt >= 3 || stoneCnt >= 3)) {
+            recommendations.push(`Upgrade axe: !craftRecipe("${ironCnt >= 3 ? 'iron_axe' : 'stone_axe'}", 1)`);
         }
-        if (shovel === 'none' && stoneCnt >= 1 && pick !== 'none') {
-            recommendations.push('Craft !craftRecipe("stone_shovel", 1) for 4x faster dirt/grass digging');
+        if ((shovel === 'none' || shovel === 'wooden_shovel') && (ironCnt >= 1 || stoneCnt >= 1)) {
+            recommendations.push(`Craft !craftRecipe("${ironCnt >= 1 ? 'iron_shovel' : 'stone_shovel'}", 1) for dirt/sand`);
+        }
+        if ((sword === 'none' || sword === 'wooden_sword') && (ironCnt >= 2 || stoneCnt >= 2)) {
+            recommendations.push(`Craft defense: !craftRecipe("${ironCnt >= 2 ? 'iron_sword' : 'stone_sword'}", 1)`);
+        }
+        if (armorEquipped < 4) {
+            recommendations.push(`Armadura ${armorEquipped}/4: use !equipBestFromGuildChests() ou ${bot.username === 'Atlas' ? '!forgeTeamGear()' : 'forje couro/ferro'}`);
         }
         if ((counts.raw_iron || 0) > 0 && ((counts.coal || 0) > 0 || (counts.charcoal || 0) > 0)) {
             recommendations.push(`Smelt ${counts.raw_iron} raw_iron -> iron_ingot via !smeltItem("raw_iron", ${counts.raw_iron})`);
@@ -1492,7 +1505,7 @@ export class DecisionEngine {
         }
 
         let lines = [
-            `\nTACTICAL HUD: ${phase} | Hostiles=${hostiles.length > 0 ? hostiles.slice(0, 3).join(',') : 'none'} | Gear=${pick}/${axe}/${sword} Arm=${armorEquipped}/4${hasShield ? '+sh' : ''} Bag=${freeSlots}/36 | IAUS=${utility.winner}`,
+            `\nTACTICAL HUD: ${phase} | Hostiles=${hostiles.length > 0 ? hostiles.slice(0, 3).join(',') : 'none'} | Gear=${pick}/${axe}/${shovel}/${sword} Arm=${armorEquipped}/4${hasShield ? '+sh' : ''} Bag=${freeSlots}/36 | IAUS=${utility.winner}`,
         ];
         if (recentGoals) {
             lines.push(`- Partner: ${recentGoals}`);

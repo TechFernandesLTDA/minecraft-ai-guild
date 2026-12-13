@@ -2,7 +2,7 @@ import { getBlockId, getItemId } from "../../utils/mcdata.js";
 import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { getDecisionEngine } from '../decision_engine.js';
-import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
+import { getAdaptiveNav, isAdaptiveMoveEnabled } from '../adaptive_nav.js';
 import { resolveItemAlias } from '../crafting_encyclopedia.js';
 import settings from '../settings.js';
 import * as world from '../library/world.js';
@@ -248,6 +248,10 @@ export async function executeCommand(agent, message) {
     const t0 = performance.now();
     const result = await command.perform(agent, ...finalArgs);
     const dtMs = performance.now() - t0;
+
+    if (getAdaptiveNav(agent.bot) && isAction(parsed.commandName)) {
+        try { await skills.purgeInferiorAndEquipBestGear(agent.bot); } catch {}
+    }
 
     if (engine && isAction(parsed.commandName) && parsed.commandName !== '!runPlan') {
         const post = engine.recordPostAction(parsed.commandName, finalArgs, result || '', dtMs, preSnapshot);

@@ -559,7 +559,7 @@ export const actionsList = [
             name: '!huntFoodDaytime',
             description: 'During daytime, patrol nearby meadows (96m radius + safe waypoints) to hunt pigs, cows, sheep, or chickens for raw meat, automatically returning inside the house before sunset.',
             params: {
-                'target_meat': { type: 'int', description: 'Number of raw meat items to gather (e.g. 6 to 10).', domain: [2, 17] },
+                'target_meat': { type: 'int', description: 'Number of raw meat items to gather (e.g. 6 to 10).', domain: [1, 32] },
             },
             perform: runAsAction(async (agent, target_meat) => {
                 await skills.huntFoodDaytime(agent.bot, target_meat, -4, 64, 219);

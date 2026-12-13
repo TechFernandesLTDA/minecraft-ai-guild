@@ -49,6 +49,65 @@ export function shouldSaveTool(item, threshold = 8) {
     return valuable && getRemainingDurability(item) <= threshold;
 }
 
+export function getGearTierScore(itemName) {
+    const n = String(itemName || '').toLowerCase();
+    if (!n) return 0;
+    if (n.startsWith('netherite_')) return 5;
+    if (n.startsWith('diamond_')) return 4;
+    if (n.startsWith('iron_')) return 3;
+    if (n.startsWith('chainmail_')) return 2.5;
+    if (n.startsWith('stone_')) return 2;
+    if (n.startsWith('golden_')) return 1.5;
+    if (n.startsWith('leather_') || n.startsWith('wooden_')) return 1;
+    if (n === 'shield' || n === 'shears' || n === 'bow' || n === 'crossbow' || n === 'water_bucket') return 2;
+    return 0;
+}
+
+const EDIBLE_FOOD_SET = new Set([
+    'carrot', 'golden_carrot', 'potato', 'baked_potato', 'poisonous_potato',
+    'bread', 'apple', 'golden_apple', 'enchanted_golden_apple',
+    'sweet_berries', 'glow_berries', 'melon_slice', 'beetroot',
+    'beetroot_soup', 'mushroom_stew', 'rabbit_stew', 'suspicious_stew',
+    'cooked_beef', 'cooked_porkchop', 'cooked_mutton', 'cooked_chicken',
+    'cooked_rabbit', 'cooked_cod', 'cooked_salmon',
+    'beef', 'porkchop', 'mutton', 'chicken', 'rabbit', 'cod', 'salmon',
+    'tropical_fish', 'pufferfish', 'rotten_flesh', 'spider_eye',
+    'cookie', 'pumpkin_pie', 'dried_kelp', 'chorus_fruit', 'honey_bottle',
+]);
+
+export function isEdibleFoodItem(itemName) {
+    if (!itemName) return false;
+    return EDIBLE_FOOD_SET.has(String(itemName).toLowerCase());
+}
+
+const INSTANT_BREAK_PLANT_RE = /^(?:short_grass|tall_grass|fern|large_fern|dead_bush|dandelion|poppy|cornflower|oxeye_daisy|azure_bluet|allium|blue_orchid|red_tulip|orange_tulip|white_tulip|pink_tulip|lily_of_the_valley|lilac|rose_bush|peony|sunflower|pink_petals|sugar_cane|wheat|carrots|potatoes|beetroots|fire|torch|wall_torch|soul_torch|soul_wall_torch|redstone_torch|redstone_wall_torch)$|_sapling$/;
+const PICKAXE_BLOCK_RE = /(?:stone|cobble|andesite|diorite|granite|deepslate|tuff|calcite|dripstone|basalt|blackstone|netherrack|obsidian|brick|terracotta|concrete(?!_powder)|sandstone|quartz|prismarine|furnace|smoker|blast_furnace|anvil|lantern|chain|hopper|cauldron|brewing_stand|amethyst|rail|_ore|^iron_|^gold_|^copper_|^diamond_|^emerald_|^lapis_|^redstone_|^coal_block)/;
+const SHOVEL_BLOCK_RE = /(?:^dirt$|^grass_block$|^podzol$|^mycelium$|^dirt_path$|^farmland$|^coarse_dirt$|^rooted_dirt$|^mud$|^muddy_|^sand$|^red_sand$|^gravel$|^clay$|^soul_sand$|^soul_soil$|^snow$|^snow_block$|_concrete_powder$)/;
+const AXE_BLOCK_RE = /(?:_log$|_wood$|_stem$|_hyphae$|_planks$|_fence$|_fence_gate$|_door$|_trapdoor$|_sign$|_hanging_sign$|^chest$|^trapped_chest$|^barrel$|^crafting_table$|^bookshelf$|^chiseled_bookshelf$|^lectern$|^composter$|^loom$|^cartography_table$|^fletching_table$|^smithing_table$|^ladder$|^pumpkin$|^carved_pumpkin$|^jack_o_lantern$|^melon$|^campfire$|^soul_campfire$|^note_block$|^jukebox$|_banner$|_stairs$|_slab$)/;
+const SHEARS_OR_HOE_BLOCK_RE = /_leaves$|vine$|glow_lichen$|_wool$|^hay_block$|^sponge$|^wet_sponge$|^target$|^sculk|^moss_block$|_wart_block$|^shroomlight$/;
+
+export function classifyRequiredToolForBlock(block) {
+    if (!block) return null;
+    const name = String(block.name || '').toLowerCase();
+    const mat = String(block.material || '').toLowerCase();
+    if (!name && !mat) return null;
+    if (name && INSTANT_BREAK_PLANT_RE.test(name)) return 'none';
+    if (mat.includes('pickaxe') || mat.includes('rock') || mat.includes('metal') || (name && PICKAXE_BLOCK_RE.test(name))) {
+        return 'pickaxe';
+    }
+    if (mat.includes('shovel') || mat.includes('dirt') || mat.includes('earth') || (name && SHOVEL_BLOCK_RE.test(name))) {
+        return 'shovel';
+    }
+    if (mat.includes('axe') || mat.includes('wood') || (name && AXE_BLOCK_RE.test(name))) {
+        return 'axe';
+    }
+    if (name === 'cobweb') return 'sword_or_shears';
+    if (mat.includes('hoe') || (name && SHEARS_OR_HOE_BLOCK_RE.test(name))) {
+        return 'shears_or_hoe';
+    }
+    return null;
+}
+
 export function isDoorOrGateOpen(block) {
     if (!block) return false;
     const props = block.getProperties?.() || block._properties || {};
@@ -598,56 +657,141 @@ export class AdaptiveNavigator {
             }
         });
 
-        // SmartToolManager: impede cavar terra/areia/folhas com picareta/machado/espada
-        // quando faltar a ferramenta própria daquele material (bug do mineflayer-tool onde
-        // digTime(dirt, hand) === digTime(dirt, pickaxe) mantinha a picareta equipada!).
+        // SmartToolManager v15.0: Classificador Universal de Bloco + Auto-Equip + Interceptador bot.dig + Anti-Comida na Mão!
         const patchToolPlugin = () => {
-            if (!bot.tool || bot.tool._adaptivePatched) return;
-            bot.tool._adaptivePatched = true;
-            const origEquip = bot.tool.equipForBlock.bind(bot.tool);
             const durableSuffixes = ['_pickaxe', '_axe', '_shovel', '_sword', '_hoe', 'shears'];
             const isDurableTool = (name) => name && durableSuffixes.some(s => name.endsWith(s) || name === s);
-            const matchesMaterial = (mat, name) => {
-                if (!mat || !name) return false;
-                if (mat.includes('pickaxe')) return name.endsWith('_pickaxe');
-                if (mat.includes('shovel')) return name.endsWith('_shovel');
-                if (mat.includes('axe')) return name.endsWith('_axe') && !name.endsWith('_pickaxe');
-                if (mat.includes('hoe')) return name.endsWith('_hoe');
+            const matchesToolClass = (reqClass, name) => {
+                if (!reqClass || !name || reqClass === 'none') return false;
+                if (reqClass === 'pickaxe') return name.endsWith('_pickaxe');
+                if (reqClass === 'shovel') return name.endsWith('_shovel');
+                if (reqClass === 'axe') return name.endsWith('_axe') && !name.endsWith('_pickaxe');
+                if (reqClass === 'hoe') return name.endsWith('_hoe');
+                if (reqClass === 'shears_or_hoe') return name === 'shears' || name.endsWith('_hoe');
+                if (reqClass === 'sword_or_shears') return name === 'shears' || name.endsWith('_sword');
                 return false;
             };
-            bot.tool.equipForBlock = async (block, options = {}, cb) => {
-                await origEquip(block, options, cb);
+            const pickBestForClass = (reqClass, blockName = '') => {
+                const items = bot.inventory?.items?.() || [];
+                const healthLow = (bot.health ?? 20) <= 8;
+                const byTierDesc = (a, b) =>
+                    (getGearTierScore(b.name) - getGearTierScore(a.name)) ||
+                    (getRemainingDurability(b) - getRemainingDurability(a));
+
+                let pool = [];
+                if (reqClass === 'pickaxe' || reqClass === 'shovel' || reqClass === 'hoe') {
+                    pool = items.filter(it => it.name?.endsWith(`_${reqClass}`)).sort(byTierDesc);
+                } else if (reqClass === 'axe') {
+                    pool = items.filter(it => it.name?.endsWith('_axe') && !it.name?.endsWith('_pickaxe')).sort(byTierDesc);
+                } else if (reqClass === 'shears_or_hoe') {
+                    const isLeafOrWool = /_leaves$|vine$|glow_lichen$|_wool$/.test(String(blockName).toLowerCase());
+                    const shearsList = items.filter(it => it.name === 'shears' && getRemainingDurability(it) > 4).sort(byTierDesc);
+                    const hoeList = items.filter(it => it.name?.endsWith('_hoe')).sort(byTierDesc);
+                    if (isLeafOrWool) {
+                        pool = shearsList.length > 0 ? shearsList : hoeList.filter(h => h.name !== 'wooden_hoe');
+                    } else {
+                        pool = hoeList.length > 0 ? hoeList : shearsList;
+                    }
+                } else if (reqClass === 'sword_or_shears') {
+                    const shearsList = items.filter(it => it.name === 'shears').sort(byTierDesc);
+                    const swordList = items.filter(it => it.name?.endsWith('_sword')).sort(byTierDesc);
+                    pool = [...shearsList, ...swordList];
+                }
+                if (pool.length === 0) return null;
+                const top = pool[0];
+                if (shouldSaveTool(top, 8) && !healthLow) {
+                    const safeAlt = pool.find(it => it !== top && !shouldSaveTool(it, 8) && getRemainingDurability(it) > 8);
+                    return safeAlt || null;
+                }
+                return top;
+            };
+
+            const origEquip = bot.tool && !bot.tool._adaptivePatched && typeof bot.tool.equipForBlock === 'function'
+                ? bot.tool.equipForBlock.bind(bot.tool)
+                : null;
+
+            const smartSelectAndEquipForBlock = async (block, options = {}, cb = undefined, allowAutoCraft = false) => {
+                if (!block || bot._inSmartToolEquip) return;
+                bot._inSmartToolEquip = true;
                 try {
-                    const held = bot.heldItem;
-                    const mat = block?.material || '';
-                    // Baritone ItemSaver: preserva ferramentas iron/diamond/netherite/encantadas com <= 8 de durabilidade
-                    if (held && shouldSaveTool(held, 8)) {
-                        const toolClass = durableSuffixes.find(s => held.name.endsWith(s));
-                        const alt = toolClass
-                            ? bot.inventory.items().find(it => it !== held && it.name.endsWith(toolClass) && getRemainingDurability(it) > 8)
-                            : null;
-                        if (alt) {
-                            await bot.equip(alt, 'hand');
-                        } else if ((bot.health ?? 20) > 8) {
-                            const filler = bot.inventory.items().find(it => !isDurableTool(it.name));
-                            if (filler) await bot.equip(filler, 'hand');
-                            else if (bot.inventory.emptySlotCount() >= 1) await bot.unequip('hand');
+                    const reqClass = classifyRequiredToolForBlock(block);
+                    let bestTool = reqClass && reqClass !== 'none' ? pickBestForClass(reqClass, block.name) : null;
+
+                    if (
+                        !bestTool &&
+                        allowAutoCraft &&
+                        (reqClass === 'pickaxe' || reqClass === 'axe' || reqClass === 'shovel') &&
+                        typeof bot._autoEnsureToolClass === 'function' &&
+                        !bot._inAutoEnsureTool
+                    ) {
+                        bot._lastAutoCraftAttempt = bot._lastAutoCraftAttempt || {};
+                        const nowMs = Date.now();
+                        if (nowMs - (bot._lastAutoCraftAttempt[reqClass] || 0) > 15000) {
+                            bot._lastAutoCraftAttempt[reqClass] = nowMs;
+                            try { await bot._autoEnsureToolClass(reqClass); } catch {}
+                            bestTool = pickBestForClass(reqClass, block.name);
                         }
-                    } else if (held && isDurableTool(held.name) && !matchesMaterial(mat, held.name)) {
-                        // Verifica se realmente não há ganho de velocidade sobre a mão vazia
-                        const tHeld = bot.tool.getDigTime(block, held);
-                        const tHand = bot.tool.getDigTime(block, null);
-                        if (tHeld >= tHand) {
-                            const filler = bot.inventory.items().find(it => !isDurableTool(it.name));
-                            if (filler) {
+                    }
+
+                    if (bestTool) {
+                        if (bot.heldItem !== bestTool && typeof bot.equip === 'function') {
+                            await bot.equip(bestTool, 'hand');
+                        }
+                        return;
+                    }
+
+                    if (reqClass === null && origEquip) {
+                        try { await origEquip(block, options, cb); } catch {}
+                    }
+
+                    const held = bot.heldItem;
+                    const heldIsFood = Boolean(held && isEdibleFoodItem(held.name));
+                    const heldIsWrongDurable = Boolean(
+                        held && isDurableTool(held.name) && (reqClass === 'none' || !matchesToolClass(reqClass, held.name))
+                    );
+                    if (heldIsFood || heldIsWrongDurable) {
+                        let fasterWithHeld = false;
+                        if (!heldIsFood && reqClass !== 'none' && typeof bot.tool?.getDigTime === 'function') {
+                            try {
+                                const tHeld = bot.tool.getDigTime(block, held);
+                                const tHand = bot.tool.getDigTime(block, null);
+                                if (typeof tHeld === 'number' && typeof tHand === 'number' && tHeld < tHand) {
+                                    fasterWithHeld = true;
+                                }
+                            } catch {}
+                        }
+                        if (!fasterWithHeld) {
+                            const items = bot.inventory?.items?.() || [];
+                            const filler = items.find(it => !isDurableTool(it.name) && !isEdibleFoodItem(it.name));
+                            if (filler && typeof bot.equip === 'function') {
                                 await bot.equip(filler, 'hand');
-                            } else if (bot.inventory.emptySlotCount() >= 1) {
+                            } else if ((bot.inventory?.emptySlotCount?.() ?? 0) >= 1 && typeof bot.unequip === 'function') {
                                 await bot.unequip('hand');
                             }
                         }
                     }
-                } catch {}
+                } catch {} finally {
+                    bot._inSmartToolEquip = false;
+                }
             };
+
+            if (bot.tool && !bot.tool._adaptivePatched) {
+                bot.tool._adaptivePatched = true;
+                bot.tool.equipForBlock = async (block, options = {}, cb) => {
+                    await smartSelectAndEquipForBlock(block, options, cb, false);
+                };
+            }
+
+            if (typeof bot.dig === 'function' && !bot._smartDigPatched) {
+                bot._smartDigPatched = true;
+                const origDig = bot.dig.bind(bot);
+                bot.dig = async (block, ...args) => {
+                    try {
+                        if (block) await smartSelectAndEquipForBlock(block, {}, undefined, true);
+                    } catch {}
+                    return await origDig(block, ...args);
+                };
+            }
         };
         patchToolPlugin();
         bot.once('spawn', patchToolPlugin);

@@ -700,6 +700,153 @@ class AdaptiveNavTests(unittest.TestCase):
         self.assertEqual(res["orphanLogX"], 8)
         self.assertEqual(res["floatingLeavesCount"], 1)
 
+    def test_universal_dig_tool_selection_no_food_and_purge_inferior_gear(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import {{ AdaptiveNavigator, classifyRequiredToolForBlock }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+            import {{ purgeInferiorAndEquipBestGear }} from '{(ROOT / "mindcraft/src/agent/library/skills.js").as_posix()}';
+            process.chdir({json.dumps(tmp)});
+
+            // 1. Classificador de blocos
+            const cPick = classifyRequiredToolForBlock({{ name: 'cobblestone_stairs', material: '' }});
+            const cGranite = classifyRequiredToolForBlock({{ name: 'granite', material: '' }});
+            const cAxe = classifyRequiredToolForBlock({{ name: 'oak_stairs', material: '' }});
+            const cShovel = classifyRequiredToolForBlock({{ name: 'dirt', material: '' }});
+            const cPlant = classifyRequiredToolForBlock({{ name: 'poppy', material: '' }});
+
+            // 2. Interceptador bot.dig: nunca cava com cenoura na mao + auto-equipa ferramenta certa / auto-craft
+            const carrot = {{ name: 'carrot', type: 391, count: 15 }};
+            const cobble = {{ name: 'cobblestone', type: 4, count: 16 }};
+            const ironPick = {{ name: 'iron_pickaxe', type: 257, maxDurability: 250, durabilityUsed: 5 }};
+            const ironAxe = {{ name: 'iron_axe', type: 258, maxDurability: 250, durabilityUsed: 5 }};
+            const ironShovel = {{ name: 'iron_shovel', type: 256, maxDurability: 250, durabilityUsed: 5 }};
+
+            const digHeldLog = [];
+            let bagA = [carrot, cobble];
+            const botNoPick = {{
+                username: 'Orion',
+                health: 20,
+                heldItem: carrot,
+                once() {{}},
+                on() {{}},
+                inventory: {{
+                    items: () => bagA,
+                    emptySlotCount: () => 5,
+                }},
+                async equip(it) {{ this.heldItem = it; }},
+                async unequip() {{ this.heldItem = null; }},
+                async dig(blk) {{ digHeldLog.push({{ blk: blk.name, held: this.heldItem?.name || 'empty' }}); }},
+                tool: {{
+                    async equipForBlock() {{}},
+                    getDigTime: () => 750,
+                }},
+            }};
+            const navA = new AdaptiveNavigator({{ name: 'OrionUnitA' }});
+            navA.attachBot(botNoPick);
+            await botNoPick.dig({{ name: 'cobblestone', material: 'mineable/pickaxe' }});
+            const heldWithoutPick = digHeldLog[0].held;
+
+            // Agora testa _autoEnsureToolClass durante bot.dig
+            botNoPick.heldItem = carrot;
+            botNoPick._autoEnsureToolClass = async (cls) => {{
+                if (cls === 'pickaxe') bagA.push({{ name: 'stone_pickaxe', type: 274, maxDurability: 131, durabilityUsed: 0 }});
+            }};
+            await botNoPick.dig({{ name: 'granite', material: '' }});
+            const heldAfterAutoCraft = digHeldLog[1].held;
+
+            // Bot com kit completo: bot.dig seleciona pick/axe/shovel automaticamente sem chamar equipForBlock antes
+            const fullBag = [carrot, ironPick, ironAxe, ironShovel];
+            const kitLog = [];
+            const botFull = {{
+                username: 'Orion',
+                health: 20,
+                heldItem: carrot,
+                once() {{}},
+                on() {{}},
+                inventory: {{ items: () => fullBag, emptySlotCount: () => 5 }},
+                async equip(it) {{ this.heldItem = it; }},
+                async unequip() {{ this.heldItem = null; }},
+                async dig(blk) {{ kitLog.push({{ blk: blk.name, held: this.heldItem?.name || 'empty' }}); }},
+                tool: {{ async equipForBlock() {{}}, getDigTime: () => 500 }},
+            }};
+            const navB = new AdaptiveNavigator({{ name: 'OrionUnitB' }});
+            navB.attachBot(botFull);
+            await botFull.dig({{ name: 'granite', material: '' }});
+            await botFull.dig({{ name: 'oak_planks', material: '' }});
+            await botFull.dig({{ name: 'dirt', material: '' }});
+
+            // 3. purgeInferiorAndEquipBestGear: veste armadura superior + descarta inferiores e duplicadas
+            const woodPick = {{ name: 'wooden_pickaxe', type: 270, maxDurability: 59, durabilityUsed: 1 }};
+            const stonePick = {{ name: 'stone_pickaxe', type: 274, maxDurability: 131, durabilityUsed: 10 }};
+            const sword1 = {{ name: 'stone_sword', type: 272, maxDurability: 131, durabilityUsed: 2 }};
+            const sword2 = {{ name: 'stone_sword', type: 272, maxDurability: 131, durabilityUsed: 40 }};
+            const woodHoe = {{ name: 'wooden_hoe', type: 290, maxDurability: 59, durabilityUsed: 5 }};
+            const leatherChest = {{ name: 'leather_chestplate', type: 299, maxDurability: 80, durabilityUsed: 2 }};
+            const ironChest = {{ name: 'iron_chestplate', type: 307, maxDurability: 240, durabilityUsed: 0 }};
+
+            const purgeBag = [woodPick, stonePick, ironPick, sword1, sword2, woodHoe, ironChest, carrot];
+            const slots = {{ 6: leatherChest }};
+            const tossed = [];
+            const botPurge = {{
+                username: 'Orion',
+                output: '',
+                inventory: {{
+                    slots,
+                    items: () => purgeBag,
+                }},
+                async equip(item, dest) {{
+                    if (dest === 'torso') {{
+                        const prev = slots[6];
+                        slots[6] = item;
+                        const idx = purgeBag.indexOf(item);
+                        if (idx >= 0) purgeBag.splice(idx, 1);
+                        if (prev) purgeBag.push(prev);
+                    }}
+                }},
+                async tossStack(item) {{
+                    tossed.push(item.name);
+                    const idx = purgeBag.indexOf(item);
+                    if (idx >= 0) purgeBag.splice(idx, 1);
+                }},
+            }};
+            const purgeRes = await purgeInferiorAndEquipBestGear(botPurge);
+
+            console.log(JSON.stringify({{
+                cPick, cGranite, cAxe, cShovel, cPlant,
+                heldWithoutPick, heldAfterAutoCraft,
+                kitHeld: kitLog.map(k => k.held),
+                wornChestAfter: slots[6]?.name,
+                tossed: tossed.sort(),
+                remainingNames: purgeBag.map(i => i.name).sort(),
+                purgeResDiscardedCount: purgeRes.discarded.length,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out.splitlines()[-1])
+
+        self.assertEqual(res["cPick"], "pickaxe")
+        self.assertEqual(res["cGranite"], "pickaxe")
+        self.assertEqual(res["cAxe"], "axe")
+        self.assertEqual(res["cShovel"], "shovel")
+        self.assertEqual(res["cPlant"], "none")
+        self.assertEqual(res["heldWithoutPick"], "cobblestone")
+        self.assertEqual(res["heldAfterAutoCraft"], "stone_pickaxe")
+        self.assertEqual(res["kitHeld"], ["iron_pickaxe", "iron_axe", "iron_shovel"])
+        self.assertEqual(res["wornChestAfter"], "iron_chestplate")
+        self.assertEqual(
+            res["tossed"],
+            ["leather_chestplate", "stone_pickaxe", "stone_sword", "wooden_hoe", "wooden_pickaxe"],
+        )
+        self.assertEqual(res["remainingNames"], ["carrot", "iron_pickaxe", "stone_sword"])
+        self.assertEqual(res["purgeResDiscardedCount"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()

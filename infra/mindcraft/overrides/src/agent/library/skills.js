@@ -3,7 +3,7 @@ import * as world from "./world.js";
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import settings from "../../../settings.js";
-import { getAdaptiveNav, isAdaptiveMoveEnabled, isDoorOrGateOpen, isWoodenDoorOrGate, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
+import { getAdaptiveNav, getGearTierScore, getRemainingDurability, isAdaptiveMoveEnabled, isDoorOrGateOpen, isEdibleFoodItem, isWoodenDoorOrGate, pillarUp as adaptivePillarUp, staircaseDown as adaptiveStaircaseDown } from "../adaptive_nav.js";
 import { autoResolveCraftPrerequisites, getDecisionEngine } from "../decision_engine.js";
 import { formatDetailedGuildCraftingPlan, resolveItemAlias } from "../crafting_encyclopedia.js";
 
@@ -80,22 +80,27 @@ async function autoLight(bot) {
 }
 
 async function equipHighestAttack(bot) {
+    if (isAdaptiveMoveEnabled() && !bot._inAutoEnsureTool) {
+        const hasSwordOrAxe = bot.inventory.items().some(item => item.name.includes('sword') || (item.name.includes('axe') && !item.name.includes('pickaxe')));
+        if (!hasSwordOrAxe) {
+            try { await ensureFullArsenalAndUpgrade(bot, { onlyClass: 'sword' }); } catch {}
+        }
+    }
     let weapons = bot.inventory.items().filter(item => item.name.includes('sword') || (item.name.includes('axe') && !item.name.includes('pickaxe')));
     if (weapons.length === 0)
         weapons = bot.inventory.items().filter(item => item.name.includes('pickaxe') || item.name.includes('shovel'));
     if (weapons.length === 0)
         return;
     const rankScore = (item) => {
+        const tier = getGearTierScore(item.name);
+        if (tier > 0) {
+            const kindBonus = item.name.includes('sword') ? 0.6 : item.name.includes('axe') ? 0.5 : 0;
+            return tier * 2 + kindBonus;
+        }
         if (typeof item.attackDamage === 'number' && !Number.isNaN(item.attackDamage)) {
             return item.attackDamage;
         }
-        const tier = item.name.startsWith('netherite_') ? 8
-            : item.name.startsWith('diamond_') ? 7
-            : item.name.startsWith('iron_') ? 6
-            : item.name.startsWith('stone_') ? 5
-            : item.name.startsWith('golden_') ? 4 : 3;
-        const kindBonus = item.name.includes('sword') ? 0.6 : item.name.includes('axe') ? 0.5 : 0;
-        return tier + kindBonus;
+        return 1;
     };
     weapons.sort((a, b) => rankScore(b) - rankScore(a));
     let weapon = weapons[0];
@@ -299,6 +304,11 @@ export async function craftRecipe(bot, itemName, num=1) {
     //Equip any armor the bot may have crafted.
     //There is probablly a more efficient method than checking the entire inventory but this is all mineflayer-armor-manager provides. :P
     bot.armorManager.equipAll(); 
+    if (isAdaptiveMoveEnabled() && /(_(?:pickaxe|axe|shovel|sword|hoe|helmet|chestplate|leggings|boots)|^shield$|^shears)$/.test(String(itemName))) {
+        try {
+            await purgeInferiorAndEquipBestGear(bot, { preserveTeamForgeSurplus: Boolean(bot._inForgeTeamGear) });
+        } catch {}
+    }
 
     return true;
 }
@@ -770,6 +780,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     }
     if (isAdaptiveMoveEnabled()) {
         await purgeLowValueJunk(bot, blockType, 2);
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
     }
     let blocktypes = [blockType];
     if (blockType === 'coal' || blockType === 'diamond' || blockType === 'emerald' || blockType === 'iron' || blockType === 'gold' || blockType === 'lapis_lazuli' || blockType === 'redstone')
@@ -5664,25 +5675,48 @@ export async function shareWithAlly(agent, allyName, itemName, count = 1) {
 
 export async function forgeTeamGear(agent) {
     /**
-     * Vocação Metalúrgica Cooperativa (Idade do Ferro para toda a Guilda):
-     *   1. Retira `raw_iron` / `iron_ingot` excedente do baú e funde todo `raw_iron` na fornalha;
+     * Vocação Metalúrgica Cooperativa (Idade do Ferro & Couro para toda a Guilda v15.0):
+     *   1. Retira `raw_iron` / `iron_ingot` / `diamond` / `leather` / `coal` dos Baús Duplos próximos e funde na fornalha;
      *   2. Verifica no GuildBoard quais membros da equipe ainda precisam de `iron_pickaxe`, `iron_sword`,
-     *      `shield` ou `iron_axe`;
-     *   3. Forja os equipamentos possíveis na `crafting_table`, equipa o próprio kit e deposita os kits
+     *      `iron_axe`, `iron_shovel`, `shield`, armadura de ferro/couro ou kits completos de pedra;
+     *   3. Forja os equipamentos na `crafting_table`, equipa e purga inferiores para si, e deposita os kits
      *      extras no baú comunitário anunciando no rádio `[Guilda]` para os aliados retirarem!
      **/
     const bot = agent.bot;
     const dec = getDecisionEngine(bot);
+    bot._inForgeTeamGear = true;
+    try {
     const chestMap = dec?.state?.home_chest_contents || {};
-    for (const k of ['diamond', 'raw_iron', 'iron_ingot', 'coal', 'charcoal', 'stick', 'acacia_planks', 'oak_planks']) {
+    for (const k of ['diamond', 'raw_iron', 'iron_ingot', 'leather', 'coal', 'charcoal', 'stick', 'oak_planks', 'acacia_planks', 'cobblestone']) {
         if ((chestMap[k] || 0) > 0) {
             try { await takeFromChest(bot, k, Math.min(chestMap[k], 28)); } catch {}
+        }
+    }
+    // Abre diretamente os Baús Duplos próximos (garante acesso a raw_iron/leather/iron mesmo logo após hot-reload)
+    const directChests = _findNearbyChests(bot, 24, 5);
+    const pullForgeKeys = new Set(['diamond', 'raw_iron', 'iron_ingot', 'leather', 'coal', 'charcoal', 'stick', 'oak_planks', 'cobblestone']);
+    for (const ch of directChests.slice(0, 4)) {
+        if (bot.interrupt_code) break;
+        const cont = await openContainerSafe(bot, ch, 3600);
+        if (!cont) continue;
+        try {
+            const cItems = cont.containerItems();
+            dec?.recordChestSnapshot(cItems, ch.position);
+            for (const ci of cItems) {
+                if (!ci?.name || !pullForgeKeys.has(ci.name) || ci.count <= 0) continue;
+                const already = world.getInventoryCounts(bot)[ci.name] || 0;
+                const cap = ci.name === 'cobblestone' ? 32 : 24;
+                if (already < cap) {
+                    try { await cont.withdraw(ci.type, null, Math.min(ci.count, cap - already)); } catch {}
+                }
+            }
+        } finally {
+            try { await cont.close(); } catch {}
         }
     }
 
     let inv = world.getInventoryCounts(bot);
     if ((inv.raw_iron || 0) > 0) {
-        // Garante combustível (carvão ou tábuas) antes de fundir
         if ((inv.coal || 0) + (inv.charcoal || 0) <= 0) {
             const logKey = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] > 0);
             if (logKey) {
@@ -5693,17 +5727,17 @@ export async function forgeTeamGear(agent) {
         inv = world.getInventoryCounts(bot);
     }
 
-    if ((inv.iron_ingot || 0) <= 0 && (inv.diamond || 0) < 2) {
-        log(bot, `No iron_ingot, raw_iron or diamond available yet to forge team gear. Run !mineResourcesExpedition(10) to extract iron_ore/diamond_ore and run !forgeTeamGear again!`);
+    if ((inv.iron_ingot || 0) <= 0 && (inv.diamond || 0) < 2 && (inv.leather || 0) < 4 && (inv.cobblestone || 0) < 12) {
+        log(bot, `No iron_ingot, raw_iron, diamond or leather available yet to forge team gear. Run !mineResourcesExpedition(10) to extract iron_ore/diamond_ore and run !forgeTeamGear again!`);
         return false;
     }
 
     // Garante madeira/gravetos mínimos para cabos e escudos
     const totalPlanks = Object.entries(inv).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
-    if (totalPlanks < 8) {
+    if (totalPlanks < 12) {
         const logKey = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] >= 2);
         if (logKey) {
-            try { await craftRecipe(bot, logKey.replace(/_log$/, '_planks'), 2); } catch {}
+            try { await craftRecipe(bot, logKey.replace(/_log$/, '_planks'), 3); } catch {}
         }
     }
 
@@ -5719,6 +5753,7 @@ export async function forgeTeamGear(agent) {
             if (itemKey === 'iron_pickaxe' && (gb.pick === 'iron_pickaxe' || gb.pick === 'diamond_pickaxe')) total++;
             if (itemKey === 'iron_sword' && (gb.sword === 'iron_sword' || gb.sword === 'diamond_sword')) total++;
             if (itemKey === 'iron_axe' && (gb.axe === 'iron_axe' || gb.axe === 'diamond_axe')) total++;
+            if (itemKey === 'iron_shovel' && (gb.shovel === 'iron_shovel' || gb.shovel === 'diamond_shovel')) total++;
             if (itemKey === 'shield' && gb.has_shield) total++;
             if (itemKey.startsWith('iron_') && ['helmet', 'chestplate', 'leggings', 'boots'].some(s => itemKey.endsWith(s))) {
                 const pcs = gb.armor_pieces || 0;
@@ -5730,10 +5765,11 @@ export async function forgeTeamGear(agent) {
     };
 
     const forged = [];
-    // Se já houver diamantes, evolui para a Era do Diamante!
     const diamondTargets = [
         { item: 'diamond_pickaxe', cost: 3, desired: teamSize },
         { item: 'diamond_sword', cost: 2, desired: teamSize },
+        { item: 'diamond_axe', cost: 3, desired: teamSize },
+        { item: 'diamond_shovel', cost: 1, desired: teamSize },
         { item: 'diamond_chestplate', cost: 8, desired: teamSize },
         { item: 'diamond_helmet', cost: 5, desired: teamSize },
         { item: 'diamond_leggings', cost: 7, desired: teamSize },
@@ -5751,13 +5787,14 @@ export async function forgeTeamGear(agent) {
         { item: 'shield', cost: 1, desired: teamSize },
         { item: 'iron_pickaxe', cost: 3, desired: teamSize },
         { item: 'iron_sword', cost: 2, desired: teamSize },
-        { item: 'iron_axe', cost: 3, desired: 4 },
+        { item: 'iron_axe', cost: 3, desired: teamSize },
+        { item: 'iron_shovel', cost: 1, desired: teamSize },
         { item: 'iron_boots', cost: 4, desired: teamSize },
         { item: 'iron_helmet', cost: 5, desired: teamSize },
         { item: 'iron_leggings', cost: 7, desired: teamSize },
         { item: 'iron_chestplate', cost: 8, desired: teamSize },
         { item: 'bucket', cost: 3, desired: 2 },
-        { item: 'shears', cost: 2, desired: 2 },
+        { item: 'shears', cost: 2, desired: 3 },
     ];
 
     for (const tgt of priorityTargets) {
@@ -5768,24 +5805,52 @@ export async function forgeTeamGear(agent) {
         }
     }
 
-    // Atlas veste seu próprio set recém-forjado imediatamente antes de guardar os kits dos colegas!
-    for (const [dest, suffix, slotIdx] of [['off-hand', 'shield', 45], ['head', '_helmet', 5], ['torso', '_chestplate', 6], ['legs', '_leggings', 7], ['feet', '_boots', 8]]) {
-        if (!bot.inventory.slots?.[slotIdx]) {
-            const it = bot.inventory.items().find(i => suffix === 'shield' ? i.name === 'shield' : i.name?.endsWith(suffix));
-            if (it) {
-                try { await bot.equip(it, dest); } catch {}
+    // Armadura de Couro quando houver couro e faltarem peças de armadura na Guilda
+    const leatherTargets = [
+        { item: 'leather_boots', cost: 4, desired: teamSize },
+        { item: 'leather_helmet', cost: 5, desired: teamSize },
+        { item: 'leather_leggings', cost: 7, desired: teamSize },
+        { item: 'leather_chestplate', cost: 8, desired: teamSize },
+    ];
+    for (const lt of leatherTargets) {
+        while ((world.getInventoryCounts(bot).leather || 0) >= lt.cost && ((world.getInventoryCounts(bot)[lt.item] || 0) + (chestNow[lt.item] || 0)) < lt.desired) {
+            const ok = await craftRecipe(bot, lt.item, 1);
+            if (!ok) break;
+            forged.push(lt.item);
+        }
+    }
+
+    // Kits de Pedra extras para colegas enquanto o ferro não cobrir toda a Guilda
+    if ((world.getInventoryCounts(bot).cobblestone || 0) >= 12) {
+        const stoneTargets = [
+            { item: 'stone_pickaxe', cost: 3, desired: 4 },
+            { item: 'stone_sword', cost: 2, desired: 4 },
+            { item: 'stone_axe', cost: 3, desired: 4 },
+            { item: 'stone_shovel', cost: 1, desired: 4 },
+        ];
+        for (const st of stoneTargets) {
+            while ((world.getInventoryCounts(bot).cobblestone || 0) >= st.cost && ((world.getInventoryCounts(bot)[st.item] || 0) + (chestNow[st.item] || 0)) < st.desired) {
+                const ok = await craftRecipe(bot, st.item, 1);
+                if (!ok) break;
+                forged.push(st.item);
             }
         }
     }
 
+    // Atlas veste seu próprio set mais forte imediatamente antes de guardar os kits dos colegas!
+    await purgeInferiorAndEquipBestGear(bot, { preserveTeamForgeSurplus: true });
+
     const depositedForAllies = [];
     const curBag = world.getInventoryCounts(bot);
     for (const gearKey of [
-        'diamond_pickaxe', 'diamond_sword', 'diamond_chestplate', 'diamond_helmet', 'diamond_leggings', 'diamond_boots',
-        'iron_pickaxe', 'iron_sword', 'iron_axe', 'shield', 'bucket', 'shears',
+        'diamond_pickaxe', 'diamond_sword', 'diamond_axe', 'diamond_shovel',
+        'diamond_chestplate', 'diamond_helmet', 'diamond_leggings', 'diamond_boots',
+        'iron_pickaxe', 'iron_sword', 'iron_axe', 'iron_shovel', 'shield', 'bucket', 'shears',
         'iron_chestplate', 'iron_leggings', 'iron_helmet', 'iron_boots',
+        'leather_chestplate', 'leather_leggings', 'leather_helmet', 'leather_boots',
+        'stone_pickaxe', 'stone_sword', 'stone_axe', 'stone_shovel',
     ]) {
-        const keepSelf = gearKey === 'shield' && bot.inventory.slots[45] ? 0 : 1;
+        const keepSelf = gearKey === 'shield' && bot.inventory.slots?.[45] ? 0 : (gearKey.startsWith('stone_') && ((curBag[`iron_${gearKey.split('_')[1]}`] || 0) > 0 || (curBag[`diamond_${gearKey.split('_')[1]}`] || 0) > 0) ? 0 : 1);
         const extra = (curBag[gearKey] || 0) - keepSelf;
         if (extra > 0) {
             if (await putInChest(bot, gearKey, extra)) {
@@ -5804,6 +5869,10 @@ export async function forgeTeamGear(agent) {
     agent.guild_board?.postRadio(msg, 'forge');
     log(bot, `Team forge complete: crafted [${forged.join(', ')}], deposited for allies: [${depositedForAllies.join(', ') || 'none'}].`);
     return true;
+    } finally {
+        bot._inForgeTeamGear = false;
+        try { await purgeInferiorAndEquipBestGear(bot); } catch {}
+    }
 }
 
 export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
@@ -6177,6 +6246,9 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
      *      Anel Anti-Spawn de 8 tochas perimetrais e mapeia recursos raros (`clay`, `sugar_cane`,
      *      `sand`, `coal_ore`) nos hotspots AMEP do GuildBoard para todos os 5 agentes!
      **/
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
     const r = Math.max(11, Math.min(28, Math.floor(radius)));
     const dec = getDecisionEngine(bot);
     const nav = getAdaptiveNav(bot);
@@ -7544,7 +7616,7 @@ export async function organizeGuildDoubleChests(bot) {
                     } catch {}
                     continue;
                 }
-                if (cat === 'JUNK' || it.name === 'wooden_pickaxe' || it.name === 'wooden_sword') {
+                if (cat === 'JUNK' || ['wooden_pickaxe', 'wooden_sword', 'wooden_axe', 'wooden_shovel', 'wooden_hoe'].includes(it.name)) {
                     try {
                         await cont.withdraw(it.type, null, it.count);
                         toRelocate.push({ name: it.name, count: it.count, junk: true });
@@ -7732,33 +7804,225 @@ async function _restockPersonalRationsAndTools(bot, cont, targetFood = 16) {
     return took;
 }
 
-async function _ensureBasicSurvivalTools(bot) {
-    try {
-        let inv = world.getInventoryCounts(bot);
-        const hasPick = Object.keys(inv).some((k) => k.endsWith('_pickaxe') && inv[k] > 0);
-        const hasSword = Object.keys(inv).some((k) => k.endsWith('_sword') && inv[k] > 0);
-        if (hasPick && hasSword) return false;
-        const cobble = inv.cobblestone || 0;
-        const sticks = inv.stick || 0;
-        const planks = Object.entries(inv).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
-        if (cobble < 3 || (sticks < 2 && planks < 2)) return false;
-        if (!world.getNearestBlock(bot, 'crafting_table', 14)) return false;
-        if ((world.getInventoryCounts(bot).stick || 0) < 4 && planks >= 2) {
-            try { await craftRecipe(bot, 'stick', 1); } catch {}
+const TOOL_FORGE_COSTS = { pickaxe: 3, axe: 3, sword: 2, shovel: 1, hoe: 2 };
+const ARMOR_FORGE_PIECES = [
+    ['boots', 4, 'feet', 8],
+    ['helmet', 5, 'head', 5],
+    ['leggings', 7, 'legs', 7],
+    ['chestplate', 8, 'torso', 6],
+];
+
+export async function purgeInferiorAndEquipBestGear(bot, opts = {}) {
+    if (!isAdaptiveMoveEnabled() || !bot?.inventory) return { equipped: [], discarded: [] };
+    const equipped = [];
+    const discarded = [];
+    const byBestItem = (a, b) =>
+        (getGearTierScore(b.name) - getGearTierScore(a.name)) ||
+        (getRemainingDurability(b) - getRemainingDurability(a));
+
+    // A. Auto-equipa imediatamente a melhor armadura 4/4 e escudo disponíveis na mochila
+    const equipSlots = [
+        ['off-hand', 'shield', 45],
+        ['head', '_helmet', 5],
+        ['torso', '_chestplate', 6],
+        ['legs', '_leggings', 7],
+        ['feet', '_boots', 8],
+    ];
+    for (const [dest, suffix, slotIdx] of equipSlots) {
+        const worn = bot.inventory.slots?.[slotIdx] || null;
+        const wornScore = worn && (suffix === 'shield' ? worn.name === 'shield' : worn.name?.endsWith(suffix))
+            ? getGearTierScore(worn.name)
+            : 0;
+        const cands = (bot.inventory.items?.() || [])
+            .filter(i => i?.name && (suffix === 'shield' ? i.name === 'shield' : i.name.endsWith(suffix)))
+            .sort(byBestItem);
+        const best = cands[0];
+        if (best && (getGearTierScore(best.name) > wornScore || !worn)) {
+            if (typeof bot.equip === 'function') {
+                try {
+                    await bot.equip(best, dest);
+                    equipped.push(best.name);
+                } catch {}
+            }
         }
-        inv = world.getInventoryCounts(bot);
-        let crafted = false;
-        if (!hasPick && (inv.cobblestone || 0) >= 3 && (inv.stick || 0) >= 2) {
-            try { crafted = (await craftRecipe(bot, 'stone_pickaxe', 1)) || crafted; } catch {}
-        }
-        inv = world.getInventoryCounts(bot);
-        if (!hasSword && (inv.cobblestone || 0) >= 2 && (inv.stick || 0) >= 1) {
-            try { crafted = (await craftRecipe(bot, 'stone_sword', 1)) || crafted; } catch {}
-        }
-        return crafted;
-    } catch {
-        return false;
     }
+
+    // B. Descarta imediatamente ferramentas/armaduras inferiores ou duplicadas obsoletas
+    if (!opts.preserveTeamForgeSurplus) {
+        const itemsNow = bot.inventory.items?.() || [];
+        const hasCoreTool = itemsNow.some(i => i?.name && (i.name.endsWith('_pickaxe') || i.name.endsWith('_shovel') || (i.name.endsWith('_axe') && !i.name.endsWith('_pickaxe'))));
+        const toDiscard = [];
+
+        for (const suffix of ['_pickaxe', '_axe', '_shovel', '_sword', '_hoe']) {
+            const group = itemsNow
+                .filter(i => i?.name && i.name.endsWith(suffix) && !(suffix === '_axe' && i.name.endsWith('_pickaxe')))
+                .sort(byBestItem);
+            if (group.length === 0) continue;
+            if (suffix === '_hoe' && bot.username !== 'Flora' && hasCoreTool) {
+                for (const h of group) {
+                    if (h.name === 'wooden_hoe') toDiscard.push(h);
+                }
+                const keptNonWood = group.filter(h => h.name !== 'wooden_hoe');
+                for (let idx = 1; idx < keptNonWood.length; idx++) toDiscard.push(keptNonWood[idx]);
+                continue;
+            }
+            const keepSecond = getRemainingDurability(group[0]) <= 12 && group[1] ? 2 : 1;
+            for (let idx = keepSecond; idx < group.length; idx++) {
+                toDiscard.push(group[idx]);
+            }
+        }
+
+        for (const [dest, suffix, slotIdx] of equipSlots) {
+            void dest;
+            const worn = bot.inventory.slots?.[slotIdx] || null;
+            const wornScore = worn && (suffix === 'shield' ? worn.name === 'shield' : worn.name?.endsWith(suffix))
+                ? getGearTierScore(worn.name)
+                : 0;
+            const bagGear = itemsNow
+                .filter(i => i !== worn && i?.name && (suffix === 'shield' ? i.name === 'shield' : i.name.endsWith(suffix)))
+                .sort(byBestItem);
+            if (wornScore > 0) {
+                for (const piece of bagGear) {
+                    if (getGearTierScore(piece.name) <= wornScore) toDiscard.push(piece);
+                }
+            } else if (bagGear.length > 1) {
+                for (let idx = 1; idx < bagGear.length; idx++) toDiscard.push(bagGear[idx]);
+            }
+        }
+
+        const shearsList = itemsNow.filter(i => i?.name === 'shears').sort(byBestItem);
+        for (let idx = 1; idx < shearsList.length; idx++) toDiscard.push(shearsList[idx]);
+
+        if (toDiscard.length > 0) {
+            const nowMs = Date.now();
+            bot._ignorePickupUntil = nowMs + 10000;
+            bot._discardedInferiorUntil = bot._discardedInferiorUntil || {};
+            for (const item of toDiscard) {
+                if (item?.name) bot._discardedInferiorUntil[item.name] = nowMs + 60000;
+            }
+            if (typeof bot.look === 'function' && bot.entity?.yaw !== undefined) {
+                try { await bot.look(bot.entity.yaw + Math.PI, -0.15, true); } catch {}
+            }
+            for (const item of toDiscard) {
+                try {
+                    if (typeof bot.tossStack === 'function') {
+                        await bot.tossStack(item);
+                    } else if (typeof bot.toss === 'function') {
+                        await bot.toss(item.type, item.metadata ?? null, item.count ?? 1);
+                    }
+                    discarded.push(item.name);
+                } catch {}
+            }
+            if (discarded.length > 0) {
+                log(bot, `Purged inferior/duplicate gear: [${discarded.join(', ')}]`);
+            }
+        }
+    }
+
+    return { equipped, discarded };
+}
+
+export async function ensureFullArsenalAndUpgrade(bot, opts = {}) {
+    if (!isAdaptiveMoveEnabled() || !bot?.inventory) return false;
+    bot._autoEnsureToolClass = (cls) => ensureFullArsenalAndUpgrade(bot, { onlyClass: cls });
+    if (bot._inAutoEnsureTool) return false;
+    bot._inAutoEnsureTool = true;
+    const tStart = Date.now();
+    const maxMs = opts.onlyClass ? 7500 : 18000;
+    const timeUp = () => Date.now() - tStart > maxMs || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    let changed = false;
+
+    try {
+        const preRes = await purgeInferiorAndEquipBestGear(bot, opts);
+        if (preRes.equipped.length > 0 || preRes.discarded.length > 0) changed = true;
+
+        const bestTierFor = (cls) => {
+            let best = 0;
+            for (const it of (bot.inventory.items?.() || [])) {
+                if (!it?.name || !it.name.endsWith(`_${cls}`)) continue;
+                if (cls === 'axe' && it.name.endsWith('_pickaxe')) continue;
+                const sc = getGearTierScore(it.name);
+                if (sc > best) best = sc;
+            }
+            return best;
+        };
+
+        const toolOrder = opts.onlyClass
+            ? [opts.onlyClass]
+            : ['pickaxe', 'sword', 'axe', 'shovel', ...(bot.username === 'Flora' ? ['hoe'] : [])];
+
+        for (const cls of toolOrder) {
+            if (timeUp()) break;
+            const cost = TOOL_FORGE_COSTS[cls] || 3;
+            const inv = world.getInventoryCounts(bot);
+            const curTier = bestTierFor(cls);
+            const planks = Object.entries(inv).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
+            const logs = Object.entries(inv).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v : 0), 0);
+            const woodUnits = (inv.stick || 0) + planks + logs * 4;
+            if (woodUnits < 2) continue;
+
+            const stonePool = (inv.cobblestone || 0) + (inv.cobbled_deepslate || 0) + (inv.blackstone || 0);
+            let targetItem = null;
+            if ((inv.diamond || 0) >= cost && curTier < 4) {
+                targetItem = `diamond_${cls}`;
+            } else if ((inv.iron_ingot || 0) >= cost && curTier < 3) {
+                targetItem = `iron_${cls}`;
+            } else if (stonePool >= cost && curTier < 2) {
+                targetItem = `stone_${cls}`;
+            } else if (curTier === 0 && (planks + logs * 4) >= cost + 2) {
+                targetItem = `wooden_${cls}`;
+            }
+            if (!targetItem) continue;
+
+            try {
+                const ok = await craftRecipe(bot, targetItem, 1);
+                if (ok) {
+                    changed = true;
+                    await purgeInferiorAndEquipBestGear(bot, opts);
+                }
+            } catch {}
+        }
+
+        if (!opts.onlyClass && !timeUp()) {
+            const invNow = world.getInventoryCounts(bot);
+            const planksNow = Object.entries(invNow).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
+            const logsNow = Object.entries(invNow).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v : 0), 0);
+            const hasShield = Boolean(bot.inventory.slots?.[45]?.name === 'shield' || (invNow.shield || 0) > 0);
+            if (!hasShield && (invNow.iron_ingot || 0) >= 1 && (planksNow + logsNow * 4) >= 6) {
+                try {
+                    if (await craftRecipe(bot, 'shield', 1)) changed = true;
+                } catch {}
+            }
+
+            for (const [piece, cost, _dest, slotIdx] of ARMOR_FORGE_PIECES) {
+                if (timeUp()) break;
+                const bagNow = world.getInventoryCounts(bot);
+                const wornTier = getGearTierScore(bot.inventory.slots?.[slotIdx]?.name);
+                const armorTarget =
+                    (bagNow.diamond || 0) >= cost && wornTier < 4 ? `diamond_${piece}`
+                    : (bagNow.iron_ingot || 0) >= cost && wornTier < 3 ? `iron_${piece}`
+                    : (bagNow.leather || 0) >= cost && wornTier < 1 ? `leather_${piece}`
+                    : null;
+                if (armorTarget) {
+                    try {
+                        if (await craftRecipe(bot, armorTarget, 1)) changed = true;
+                    } catch {}
+                }
+            }
+        }
+
+        const postRes = await purgeInferiorAndEquipBestGear(bot, opts);
+        if (postRes.equipped.length > 0 || postRes.discarded.length > 0) changed = true;
+        return changed;
+    } catch {
+        return changed;
+    } finally {
+        bot._inAutoEnsureTool = false;
+    }
+}
+
+async function _ensureBasicSurvivalTools(bot) {
+    return await ensureFullArsenalAndUpgrade(bot);
 }
 
 export async function equipBestFromGuildChests(bot) {
@@ -7808,17 +8072,31 @@ export async function equipBestFromGuildChests(bot) {
             const myItems = bot.inventory.items();
             const bestInBag = (suffix) => Math.max(0, ...myItems.filter(i => i.name?.endsWith(suffix)).map(i => tierScore(i.name)));
 
-            // 1. Upgrade de Picareta, Espada e Machado
-            for (const toolSuffix of ['_pickaxe', '_sword', '_axe']) {
+            // 1. Upgrade de Picareta, Espada, Machado, Pá (e Enxada para Flora) + Tesoura / Balde
+            const wantSuffixes = ['_pickaxe', '_sword', '_axe', '_shovel', ...(bot.username === 'Flora' ? ['_hoe'] : [])];
+            for (const toolSuffix of wantSuffixes) {
                 const curBest = bestInBag(toolSuffix);
                 const better = cItems
-                    .filter(i => i.name?.endsWith(toolSuffix) && tierScore(i.name) > curBest)
+                    .filter(i => i.name?.endsWith(toolSuffix) && !(toolSuffix === '_axe' && i.name.endsWith('_pickaxe')) && tierScore(i.name) > curBest)
                     .sort((a, b) => tierScore(b.name) - tierScore(a.name))[0];
                 if (better) {
                     try {
                         await cont.withdraw(better.type, null, 1);
                         upgradesTaken.push(better.name);
                     } catch {}
+                }
+            }
+            for (const utilityName of ['shears', 'water_bucket']) {
+                const hasUtility = myItems.some(i => i.name === utilityName);
+                const chestCount = cItems.filter(i => i.name === utilityName).reduce((s, i) => s + (i.count || 0), 0);
+                if (!hasUtility && chestCount >= 2) {
+                    const ut = cItems.find(i => i.name === utilityName);
+                    if (ut) {
+                        try {
+                            await cont.withdraw(ut.type, null, 1);
+                            upgradesTaken.push(utilityName);
+                        } catch {}
+                    }
                 }
             }
 
@@ -7853,6 +8131,38 @@ export async function equipBestFromGuildChests(bot) {
                         await cont.withdraw(betterArmor.type, null, 1);
                         upgradesTaken.push(betterArmor.name);
                     } catch {}
+                }
+            }
+
+            // 3b. Se ainda faltar qualquer ferramenta core/upgrade ou armadura 4/4, retira insumos básicos para forjar agora
+            const bagNow = world.getInventoryCounts(bot);
+            const missingOrWoodTool = ['pickaxe', 'axe', 'shovel', 'sword'].some(cls => {
+                const t = Math.max(0, ...(bot.inventory.items() || [])
+                    .filter(i => i.name?.endsWith(`_${cls}`) && !(cls === 'axe' && i.name.endsWith('_pickaxe')))
+                    .map(i => tierScore(i.name)));
+                return t < 2;
+            });
+            const wornArmorCount = [5, 6, 7, 8].filter(idx => Boolean(bot.inventory.slots?.[idx])).length;
+            if (missingOrWoodTool || wornArmorCount < 4) {
+                const matCaps = [
+                    ['iron_ingot', 12],
+                    ['cobblestone', 16],
+                    ['cobbled_deepslate', 16],
+                    ['stick', 10],
+                    ['oak_planks', 8],
+                    ...(wornArmorCount < 4 ? [['leather', 24]] : []),
+                ];
+                for (const [matName, cap] of matCaps) {
+                    const have = bagNow[matName] || 0;
+                    if (have >= cap) continue;
+                    const cMat = cItems.find(i => i.name === matName && i.count > 0);
+                    if (cMat) {
+                        const qty = Math.min(cap - have, cMat.count);
+                        try {
+                            await cont.withdraw(cMat.type, null, qty);
+                            upgradesTaken.push(`${qty}x ${matName}`);
+                        } catch {}
+                    }
                 }
             }
 
@@ -7899,15 +8209,8 @@ export async function equipBestFromGuildChests(bot) {
         }
     }
 
-    // Veste imediatamente armaduras e escudo recém-retirados!
-    for (const [dest, suffix] of [['off-hand', 'shield'], ['head', '_helmet'], ['torso', '_chestplate'], ['legs', '_leggings'], ['feet', '_boots']]) {
-        const candidates = bot.inventory.items()
-            .filter(i => suffix === 'shield' ? i.name === 'shield' : i.name?.endsWith(suffix))
-            .sort((a, b) => tierScore(b.name) - tierScore(a.name));
-        if (candidates[0]) {
-            try { await bot.equip(candidates[0], dest); } catch {}
-        }
-    }
+    // Veste imediatamente armaduras e escudo recém-retirados e descarta ferramentas/peças inferiores!
+    await purgeInferiorAndEquipBestGear(bot);
 
     log(
         bot,
@@ -8067,6 +8370,10 @@ export async function organizeAndDeposit(bot) {
 
     const isEssential = (name) => ESSENTIAL_SUFFIXES.some((s) => name === s || name.endsWith(s));
 
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
+
     // 1. Limpeza de lixo óbvio (mantém até 8 wheat_seeds p/ Flora)
     const itemsNow = bot.inventory?.items?.() || [];
     let tossed = 0;
@@ -8114,7 +8421,8 @@ export async function organizeAndDeposit(bot) {
     let depositedTotal = 0;
     let container = null;
     try {
-        container = await bot.openContainer(chestBlock);
+        container = await openContainerSafe(bot, chestBlock, 4500);
+        if (!container) throw new Error('Chest busy or unreachable');
         try { await _restockPersonalRationsAndTools(bot, container, 16); } catch {}
         const curItems = bot.inventory.items();
         for (const it of curItems) {
@@ -8771,6 +9079,9 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     }
 
     // V5.0/V8.1: Converte troncos e pré-crafta kit com guarda de tempo (nunca trava 120s!)
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
     await _ensurePlanksFromLogs(bot, 12);
     await Promise.race([
         _autoCraftHouseKit(bot, {
@@ -9500,6 +9811,9 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
  * com meio-fio nobre, postes medievais de 2 cercas + lanterna a cada 7 blocos e flores salpicadas nas margens!
  */
 export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
     const tStart = Date.now();
     const timeUp = () => Date.now() - tStart > 36000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const sx = Math.floor(Number(x1));
@@ -9675,6 +9989,9 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         return false;
     }
 
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
     await _ensurePlanksFromLogs(bot, 8);
     if (!timeUp() && kind !== 'library') {
         await Promise.race([
@@ -11463,6 +11780,9 @@ export async function prepareBuildMaterials(bot, project = 'house') {
  * derruba folhas baixas para dropar mudas -> replanta imediatamente -> ilumina com tochas -> aduba com bone_meal!
  */
 export async function tendTreeFarm(bot, side = 'auto') {
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
     const tStart = Date.now();
     const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const countMatching = (pred) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (pred(it.name) ? it.count : 0), 0);
@@ -11721,6 +12041,9 @@ export async function tendTreeFarm(bot, side = 'auto') {
  *   4. Troca cercas de acácia por carvalho, abre passagens de estrada nos 4 portões e embeleza com flores e luzes!
  */
 export async function renovateSitioGrande(bot) {
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
     const tStart = Date.now();
     const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const navSafeRen = async (tx, ty, tz, rad = 2.8, ms = 8500) => {
@@ -11920,6 +12243,9 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
         return false;
     }
 
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
     await _ensurePlanksFromLogs(bot, 10);
     if (!timeUp()) {
         await Promise.race([
@@ -12141,6 +12467,9 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const reqPre = String(sector || 'auto').toLowerCase().trim();
     if (reqPre === 'sitio_roof') {
         return await renovateSitioGrande(bot);
+    }
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
     }
     const tStart = Date.now();
     // V9.2: Orçamento ampliado para 46s (seguro sob watchdog 120s) + escalada pela face Norte plana (-4, 64, 213) junto aos 72 blocos de lixo!

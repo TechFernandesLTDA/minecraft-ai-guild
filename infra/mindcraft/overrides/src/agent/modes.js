@@ -3,7 +3,7 @@ import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
-import { getAdaptiveNav, swimShoreEscape } from './adaptive_nav.js';
+import { getAdaptiveNav, getGearTierScore, swimShoreEscape } from './adaptive_nav.js';
 import { getDecisionEngine } from './decision_engine.js';
 
 async function say(agent, message) {
@@ -428,6 +428,29 @@ const modes_list = [
                         e => e.type === 'player' && e.username !== agent.bot.username && e.position.distanceTo(entity.position) < 2.3
                     );
                     if (nearPartner) return false;
+                    // Nunca coleta do chão ferramentas/armaduras inferiores às já equipadas/guardadas ou descartadas recentemente!
+                    try {
+                        const dropped = typeof entity.getDroppedItem === 'function' ? entity.getDroppedItem() : null;
+                        const dName = dropped?.name || '';
+                        if (dName) {
+                            if ((agent.bot._discardedInferiorUntil?.[dName] || 0) > Date.now()) return false;
+                            const gearMatch = /_(pickaxe|axe|shovel|sword|hoe|helmet|chestplate|leggings|boots)$/.exec(dName);
+                            if (gearMatch) {
+                                const suffix = `_${gearMatch[1]}`;
+                                const dScore = getGearTierScore(dName);
+                                const slotMap = { _helmet: 5, _chestplate: 6, _leggings: 7, _boots: 8 };
+                                let maxHeld = slotMap[suffix]
+                                    ? getGearTierScore(agent.bot.inventory?.slots?.[slotMap[suffix]]?.name)
+                                    : 0;
+                                for (const it of (agent.bot.inventory?.items?.() || [])) {
+                                    if (it?.name?.endsWith(suffix) && !(suffix === '_axe' && it.name.endsWith('_pickaxe'))) {
+                                        maxHeld = Math.max(maxHeld, getGearTierScore(it.name));
+                                    }
+                                }
+                                if (maxHeld > 0 && dScore <= maxHeld) return false;
+                            }
+                        }
+                    } catch {}
                 }
                 return true;
             }, 8);

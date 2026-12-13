@@ -12,6 +12,7 @@ import { NPCContoller } from './npc/controller.js';
 import { MemoryBank } from './memory_bank.js';
 import { isAdaptiveMoveEnabled, registerAdaptiveNav } from './adaptive_nav.js';
 import { registerDecisionEngine } from './decision_engine.js';
+import * as skills from './library/skills.js';
 import { GuildBoard } from './guild_board.js';
 import { AgentMind } from './agent_mind.js';
 import { SocietyEngine } from './society_engine.js';
@@ -88,6 +89,18 @@ export class Agent {
         }
         if (this.decision_engine) {
             this.decision_engine.attachBot(this.bot);
+        }
+        if (isAdaptiveMoveEnabled()) {
+            this.bot._autoEnsureToolClass = (cls) => skills.ensureFullArsenalAndUpgrade(this.bot, { onlyClass: cls });
+            this.bot.on('playerCollect', (collector) => {
+                if (collector && this.bot?.entity && collector !== this.bot.entity) return;
+                if (this._purgeCollectTimer) clearTimeout(this._purgeCollectTimer);
+                this._purgeCollectTimer = setTimeout(() => {
+                    if (this.isIdle() && !this.decision_engine?._turnBusy) {
+                        skills.purgeInferiorAndEquipBestGear(this.bot).catch(() => {});
+                    }
+                }, 1200);
+            });
         }
         
         // Connection Handler
@@ -677,6 +690,10 @@ export class Agent {
                 const invItems = this.bot.inventory?.items?.() || [];
                 const invFill = Math.min(1, invItems.length / 36);
                 const hasIron = invItems.some(it => String(it?.name || '').startsWith('iron_') || String(it?.name || '').startsWith('diamond_'));
+                const missingToolsOrArmor = ['_pickaxe', '_axe', '_shovel', '_sword'].some((sfx) => {
+                    const match = invItems.filter(it => it?.name?.endsWith(sfx) && !(sfx === '_axe' && it.name.endsWith('_pickaxe')));
+                    return match.length === 0 || match.every(it => it.name.startsWith('wooden_'));
+                }) || [5, 6, 7, 8].some(idx => !this.bot.inventory?.slots?.[idx]);
                 const curDay = Math.floor((this.bot.time?.age || 0) / 24000);
                 const tod = this.bot.time?.timeOfDay ?? 6000;
                 const socState = this.society.sync(curDay, tod, (msg, kind) => this.guild_board?.postRadio(msg, kind));
@@ -687,6 +704,7 @@ export class Agent {
                     day: curDay,
                     inventoryFill: invFill,
                     hasIronGear: hasIron,
+                    missingToolsOrArmor,
                     societyEra: socState?.era_id || 1,
                     allyNeedsCount: (socState?.emergencies || []).length,
                 });

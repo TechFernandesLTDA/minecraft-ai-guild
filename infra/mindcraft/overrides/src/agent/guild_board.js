@@ -113,7 +113,7 @@ export class GuildBoard {
         const planks = Object.entries(counts).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
         const seeds = SEED_KEYS.reduce((s, k) => s + (counts[k] || 0), 0);
         const bestTierOf = (suffix) => {
-            for (const t of ['diamond', 'iron', 'stone', 'wooden']) {
+            for (const t of ['netherite', 'diamond', 'iron', 'stone', 'golden', 'wooden']) {
                 if (counts[`${t}_${suffix}`]) return `${t}_${suffix}`;
             }
             return 'none';
@@ -121,6 +121,8 @@ export class GuildBoard {
         const pick = bestTierOf('pickaxe');
         const sword = bestTierOf('sword');
         const axe = bestTierOf('axe');
+        const shovel = bestTierOf('shovel');
+        const hoe = bestTierOf('hoe');
         const hasShield = Boolean(bot?.inventory?.slots?.[45] || counts.shield);
         const armorPieces = [5, 6, 7, 8].filter(idx => Boolean(bot?.inventory?.slots?.[idx])).length;
 
@@ -128,8 +130,11 @@ export class GuildBoard {
         if (cookedFood < 3 && (bot?.food ?? 20) <= 16) needs.push('cooked_food');
         if (pick === 'none' || pick === 'wooden_pickaxe') needs.push('stone_or_iron_pickaxe');
         else if (pick === 'stone_pickaxe') needs.push('iron_pickaxe');
-        if (sword === 'none' && axe === 'none') needs.push('weapon');
+        if (axe === 'none' || axe === 'wooden_axe') needs.push('stone_or_iron_axe');
+        if (shovel === 'none' || shovel === 'wooden_shovel') needs.push('stone_or_iron_shovel');
+        if (sword === 'none' || sword === 'wooden_sword') needs.push('stone_or_iron_sword');
         if (!hasShield) needs.push('shield');
+        if (armorPieces < 4) needs.push(`armor(${armorPieces}/4)`);
 
         const surplus = [];
         if ((counts.iron_ingot || 0) >= 4) surplus.push(`iron_ingot:${counts.iron_ingot}`);
@@ -143,6 +148,8 @@ export class GuildBoard {
             pick,
             sword,
             axe,
+            shovel,
+            hoe,
             has_shield: hasShield,
             armor_pieces: armorPieces,
             cooked_food: cookedFood,

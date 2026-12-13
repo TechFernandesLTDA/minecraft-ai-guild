@@ -222,6 +222,7 @@ export class AgentMind {
         const inventoryFill = clamp01(Number(snapshot.inventoryFill ?? 0));
         const allyNeedsCount = Number(snapshot.allyNeedsCount ?? 0);
         const hasIronGear = Boolean(snapshot.hasIronGear);
+        const missingToolsOrArmor = Boolean(snapshot.missingToolsOrArmor);
         const societyEra = Number(snapshot.societyEra ?? 1);
 
         if (mcDay >= 0 && this.state.last_mc_day >= 0 && mcDay > this.state.last_mc_day) {
@@ -277,8 +278,8 @@ export class AgentMind {
             Math.min(0.45, clutterCount * 0.12)
         );
         const dCraft = clamp01(
-            (hasIronGear ? 0.42 : 0.78) +
-            (societyEra >= 3 ? 0.15 : 0)
+            (missingToolsOrArmor ? 0.90 : hasIronGear ? 0.42 : 0.78) +
+            (societyEra >= 3 ? 0.12 : 0)
         );
         const dCooperate = clamp01(
             0.35 + Math.min(0.55, allyNeedsCount * 0.22)
