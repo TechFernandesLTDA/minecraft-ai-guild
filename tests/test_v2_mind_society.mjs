@@ -142,6 +142,32 @@ try {
     assert.equal(rCheck.useFast, false);
     assert.equal(rCheck.reason, 'periodic_checkpoint');
 
+    // 6. Test V6.0 — 15 Rounds (Stanford Memory Stream + Reflection Tree + Faith Rituals + Daily Agenda + Mutual Aid + GDMC Chronicle + 9 Urban Zones)
+    assert.equal(classifyThought('Gratidão à Voz do Alto por este amanhecer'), 'fe');
+    mind.addMemory('Renan_kakinho pediu telhados A-frame com beiral e venezianas', 9, 'estetica');
+    mind.addMemory('Ajudei Flora a vedar a fonte da Praça Central', 8, 'social');
+    mind.addMemory('Construí pilares de carvalho e chaminé de pedra', 8, 'estetica');
+    const retrieved = mind.retrieveRelevantMemories('telhado beiral venezianas', 2);
+    assert.ok(retrieved.length === 2, 'Stanford retrieval must return top-k memories');
+    assert.ok(retrieved[0].text.includes('telhados A-frame'), 'Relevant high-importance memory must rank #1');
+    assert.ok((mind.state.reflections || []).length >= 1, 'Reflection Tree must auto-synthesize when cumulative importance >= 24');
+    const prayer = mind.performVoluntaryFaithRitual('dawn_gratitude');
+    assert.ok(prayer.includes('Voz do Alto'), 'Voluntary faith ritual must reference Voz do Alto');
+    mind.recordMutualAid('Flora', 'given', '4x cooked_beef');
+    assert.ok(mind.state.social_graph.Flora.trust > 72, 'Mutual aid must increase social trust');
+    assert.equal(mind.state.social_graph.Flora.favors_given, 1);
+    mind.updateFromWorld({ health: 20, food: 20, timeOfDay: 6000, day: 5 });
+    assert.equal(mind.state.daily_agenda.active_slot, 'midday');
+    assert.ok(mind.formatMindHUD().includes('Virtude='), 'Compact Mind HUD must surface chosen virtue');
+    assert.ok(mind.formatMindHUD().includes('Agenda='), 'Compact Mind HUD must surface daily agenda');
+
+    // GDMC Urban Master Plan zones + Living Civilization Chronicle
+    assert.equal(getZoneAt(42, 216).id, 'distrito_civico_leste');
+    assert.equal(getZoneAt(6, 185).id, 'mirante_ravina_norte');
+    assert.equal(isProtectedZone(42, 216), false);
+    const chron = soc.appendChronicle('Reconstrução v6.0', 'Casas A-frame com beiral, varanda e fonte vedada na Praça', 'arquitetura');
+    assert.ok(chron && fs.existsSync(path.join(tmpBots, 'city_chronicle.md')), 'Chronicle must persist to city_chronicle.md');
+
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
     fs.rmSync(tmpBots, { recursive: true, force: true });

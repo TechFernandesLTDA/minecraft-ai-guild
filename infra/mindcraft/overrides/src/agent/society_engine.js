@@ -89,12 +89,18 @@ export const SOCIETY_ERAS = [
     },
 ];
 
-// V2-#18: Zoneamento Espacial do Sítio Grande
+// V2-#18 & Rodada 15 (Plano Diretor Urbano GDMC Completo):
+// Zonas históricas do Sítio Grande (`protected: true`) + Distritos Urbanos edificáveis (`protected: false`)!
 export const ZONING_MAP = {
     residencial_casa: { minX: -15, maxX: 5, minZ: 215, maxZ: 231, label: 'Zona Residencial (Casa Grande & 6 Camas)', protected: true },
     industrial_baus: { minX: -12, maxX: 4, minZ: 204, maxZ: 214, label: 'Zona Industrial (Pérgola, Oficinas & 5 Baús Duplos)', protected: true },
     agricola_horta: { minX: 6, maxX: 22, minZ: 210, maxZ: 226, label: 'Zona Agrícola (Horta Cercada & Pomar)', protected: true },
     paisagismo_colina: { minX: -22, maxX: -8, minZ: 192, maxZ: 208, label: 'Zona Panorâmica (Colina Norte & Canteiros)', protected: true },
+    mirante_ravina_norte: { minX: -6, maxX: 18, minZ: 176, maxZ: 192, label: 'Eixo Norte (Ravina, Escadaria Circular & Mirante)', protected: false },
+    distrito_civico_leste: { minX: 34, maxX: 50, minZ: 190, maxZ: 244, label: 'Distrito Cívico Leste (Praça, Biblioteca & Mercado)', protected: false },
+    bairro_residencial_leste: { minX: 53, maxX: 70, minZ: 204, maxZ: 240, label: 'Bairro Residencial Leste (Chalés Flora & Iris)', protected: false },
+    bairro_residencial_oeste: { minX: -66, maxX: -36, minZ: 204, maxZ: 244, label: 'Bairro Residencial Oeste (Chalés Antigravity, Atlas & Orion)', protected: false },
+    distrito_mineiro_oeste: { minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Distrito Mineiro Oeste (Mina 3x3 Oficial)', protected: false },
 };
 
 export function getZoneAt(x, z) {
@@ -317,6 +323,7 @@ export class SocietyEngine {
         else if (score >= 25) eraId = 2;
         else eraId = 1;
 
+        const prevEraId = this.state.era_id || 1;
         const eraObj = SOCIETY_ERAS[eraId - 1] || SOCIETY_ERAS[0];
         this.state.era_id = eraId;
         this.state.era_name = eraObj.name;
@@ -327,17 +334,55 @@ export class SocietyEngine {
         this.state.emergencies = emergencies;
         this.state.updated_at = Math.floor(now / 1000);
 
-        // V2-#16: Assembleia de Alvorada (somente Antigravity publica no início do dia para evitar spam)
+        if (eraId > prevEraId) {
+            this.appendChronicle(`Avanço de Era: ${eraObj.name}`, `A Guilda alcançou ${score}% (Dia ${this.state.day}) com ${ledger.active_agents} agentes ativos.`, 'era');
+        }
+
+        // V2-#16 & Rodada 10: Assembleia de Alvorada + Crônica Viva da Civilização (GDMC Chronicle Challenge)
         if (this.name === 'Antigravity' && currentDay > this._lastDawnDay && timeOfDay >= 0 && timeOfDay < 1500) {
             this._lastDawnDay = currentDay;
+            const bn = bottlenecks.length ? `Foco: ${bottlenecks.slice(0, 2).join(', ')}.` : 'Estoques saudáveis — avançar urbanismo e escala!';
+            const cmdt = TEN_COMMANDMENTS[Math.max(0, currentDay) % TEN_COMMANDMENTS.length];
+            const councilMsg = `[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}`;
             if (typeof radioCallback === 'function') {
-                const bn = bottlenecks.length ? `Foco: ${bottlenecks.slice(0, 2).join(', ')}.` : 'Estoques saudáveis — avançar urbanismo e escala!';
-                radioCallback(`[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}`, 'council');
+                radioCallback(councilMsg, 'council');
             }
+            this.appendChronicle(`Assembleia de Alvorada — Dia ${currentDay}`, `${councilMsg} Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
         }
 
         this._persist();
         return this.state;
+    }
+
+    /**
+     * Rodada 10 (Crônica Viva da Civilização — GDMC Chronicle Challenge + Project Sid):
+     * Registra capítulos históricos da vila em `society_state.json` e `runs/v2_society_live/city_chronicle.md`.
+     */
+    appendChronicle(title, text, category = 'sociedade') {
+        const cleanTitle = String(title || '').trim().slice(0, 100);
+        const cleanText = String(text || '').trim().slice(0, 260);
+        if (!cleanTitle || !cleanText) return null;
+        this.state.chronicle = Array.isArray(this.state.chronicle) ? this.state.chronicle : [];
+        const last = this.state.chronicle[this.state.chronicle.length - 1];
+        if (last && last.title === cleanTitle && last.text === cleanText) return last;
+        const entry = {
+            ts: Math.floor(Date.now() / 1000),
+            day: this.state.day || 0,
+            author: this.name,
+            category,
+            title: cleanTitle,
+            text: cleanText,
+        };
+        this.state.chronicle.push(entry);
+        if (this.state.chronicle.length > 40) this.state.chronicle = this.state.chronicle.slice(-40);
+        try {
+            const mdPath = path.join(this.botsRoot, 'city_chronicle.md');
+            const exists = existsSync(mdPath);
+            const header = exists ? '' : '# Crônica Viva da Vila do Sítio Grande\n\n> Registro vivo das obras, assembleias, atos de fraternidade e reflexões da Guilda (100% Survival).\n\n';
+            const line = `- **Dia ${entry.day} [${entry.author} · ${entry.category}] — ${entry.title}:** ${entry.text}\n`;
+            writeFileSync(mdPath, (exists ? readFileSync(mdPath, 'utf-8') : header) + line, 'utf-8');
+        } catch {}
+        return entry;
     }
 
     /**

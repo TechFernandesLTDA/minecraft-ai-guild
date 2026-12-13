@@ -7,7 +7,12 @@ import time
 import unittest
 from pathlib import Path
 
-from orchestrator.city_architect_audit import _extract_block_name, audit_ravine_spiral_staircase, audit_structure
+from orchestrator.city_architect_audit import (
+    _extract_block_name,
+    audit_ravine_spiral_staircase,
+    audit_structure,
+    compute_gdmc_scores,
+)
 from orchestrator.model_catalog import CURATED_MODELS, PROVIDERS
 from orchestrator.society_monitor import collect_snapshot, format_summary
 
@@ -73,6 +78,22 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         ravine_audit = audit_ravine_spiral_staircase(_FakeWorld(spiral_blocks))
         self.assertGreaterEqual(ravine_audit["score"], 9.5)
         self.assertEqual(ravine_audit["depth_pct"], 100.0)
+
+        # Rodada 15: GDMC 4-pillar city master plan scoring
+        gdmc = compute_gdmc_scores(
+            {"sitio_perimeter_holes": 10, "acacia_box_in_sitio": 0},
+            [
+                {"name": "Praça Central", "score": 8.0},
+                {"name": "Casa Antigravity", "score": 8.5},
+                {"name": "Mina Organizada Oeste", "score": 7.5},
+                {"name": "Escadaria Ravina Norte", "score": 9.5},
+            ],
+            [{"paved_pct": 95.0, "lights": 12}],
+            chronicle_exists=True,
+        )
+        self.assertGreaterEqual(gdmc["overall"], 8.0)
+        self.assertIn("adaptability", gdmc)
+        self.assertIn("narrative", gdmc)
 
     def test_society_monitor_collects_and_detects_movement(self) -> None:
         with tempfile.TemporaryDirectory() as td:

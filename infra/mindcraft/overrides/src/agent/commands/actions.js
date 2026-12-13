@@ -890,6 +890,22 @@ export const actionsList = [
             }, false, 14)
         },
         {
+            name: '!buildFootbridge',
+            description: 'Civil Engineering Pedestrian Bridge (GDMC v6.0): build a 3-wide wooden footbridge with support piers down to solid ground, fence handrails, and lanterns between (x1,z1) and (x2,z2) at elevation y.',
+            params: {
+                'x1': { type: 'int', description: 'Start X coordinate.' },
+                'z1': { type: 'int', description: 'Start Z coordinate.' },
+                'x2': { type: 'int', description: 'End X coordinate.' },
+                'z2': { type: 'int', description: 'End Z coordinate.' },
+                'y': { type: 'int', description: 'Bridge surface elevation Y (default 64).' },
+            },
+            perform: runAsAction(async (agent, x1, z1, x2, z2, y) => {
+                await skills.buildFootbridge(agent.bot, x1, z1, x2, z2, y);
+                agent.mind?.recordMilestone(`Construiu ponte peatonal (${x1},${z1})->(${x2},${z2})`);
+                agent.society?.completeWorkOrder('footbridge');
+            }, false, 14)
+        },
+        {
             name: '!prepareBuildMaterials',
             description: 'Smart Autonomous Supply Chain v4.0: inspect the exact Bill of Materials for your project ("house", "plaza", "ravine_stairs", "library", "market", or "heal_terrain"), withdraw only missing items from Guild Double Chests (-3,64,207) in one trip, scoop water from South River if plaza needs a fountain, smelt sand->glass if needed, and pre-craft oriented stairs, slabs, fences, lanterns, doors & signs!',
             params: {

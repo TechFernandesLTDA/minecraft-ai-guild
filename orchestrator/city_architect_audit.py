@@ -280,6 +280,9 @@ def audit_structure(
     floor_holes = 0
     paved_noble = 0
     paved_cobble = 0
+    trapdoors = 0
+    chimney_blocks = 0
+    porch_slabs = 0
 
     for x in range(min(x1, x2), max(x1, x2) + 1):
         for z in range(min(z1, z2), max(z1, z2) + 1):
@@ -326,6 +329,12 @@ def audit_structure(
                         benches += 1
                     else:
                         stair_roof += 1
+                elif b.endswith("_trapdoor"):
+                    trapdoors += 1
+                elif b.endswith("_wall") and y >= y_floor + 4:
+                    chimney_blocks += 1
+                elif b.endswith("_slab") and y == y_floor + 2:
+                    porch_slabs += 1
                 elif b.endswith("_slab") and y >= y_floor + 3:
                     stair_roof += 1
                 elif b.endswith("_log") or b.endswith("_wood"):
@@ -442,10 +451,12 @@ def audit_structure(
             score += 0.5
         else:
             issues.append("sem iluminação interna")
-        if flowers >= 1 or signs >= 1:
+        if flowers >= 1 or signs >= 1 or trapdoors >= 2:
             score += 0.9
         else:
-            issues.append("sem jardim/flor nem placa na fachada")
+            issues.append("sem jardim/flor, veneziana (*_trapdoor) nem placa na fachada")
+        if trapdoors >= 2 or chimney_blocks >= 1 or porch_slabs >= 3:
+            score += 0.4
         if floor_holes > 3:
             score = max(0.0, score - 1.0)
             issues.append(f"{floor_holes} buracos no piso")
@@ -639,6 +650,46 @@ def audit_ravine_spiral_staircase(
     }
 
 
+def compute_gdmc_scores(
+    defects: dict[str, Any],
+    buildings: list[dict[str, Any]],
+    roads: list[dict[str, Any]],
+    chronicle_exists: bool = False,
+) -> dict[str, float]:
+    """Rodada 15: Calcula o Índice Oficial GDMC (0–10) nos 4 pilares do Plano Diretor 3D."""
+    # 1. Adaptabilidade (integração ao relevo: buracos fechados, acácia ilegal removida, ravina)
+    holes = int(defects.get("sitio_perimeter_holes", defects.get("surface_craters", 0)) or 0)
+    acacia = int(defects.get("acacia_box_in_sitio", 0) or 0)
+    ravine = next((b for b in buildings if "Ravina" in str(b.get("name", ""))), None)
+    ravine_score = float(ravine.get("score", 0.0)) if ravine else 0.0
+    adaptability = max(0.0, min(10.0, 7.0 - min(4.5, holes / 40.0) - min(2.5, acacia / 60.0) + (ravine_score * 0.30)))
+
+    # 2. Funcionalidade (malha viária, iluminação, mina organizada e edifícios habitáveis)
+    avg_road = sum(float(rd.get("paved_pct", 0.0)) for rd in roads) / max(1, len(roads))
+    road_lights = sum(int(rd.get("lights", 0)) for rd in roads)
+    mine = next((b for b in buildings if "Mina" in str(b.get("name", ""))), None)
+    mine_score = float(mine.get("score", 0.0)) if mine else 0.0
+    functionality = max(0.0, min(10.0, (avg_road / 100.0) * 5.0 + min(2.0, road_lights / 10.0) + (mine_score * 0.30)))
+
+    # 3. Estética (média arquitetônica de casas + praça + biblioteca + mercado)
+    aesthetic_targets = [b for b in buildings if any(k in str(b.get("name", "")) for k in ("Casa", "Praça", "Biblioteca", "Mercado"))]
+    aesthetics = sum(float(b.get("score", 0.0)) for b in aesthetic_targets) / max(1, len(aesthetic_targets))
+
+    # 4. Narrativa Evocativa (eixo cívico ativo + Sítio preservado + Crônica Viva da Civilização)
+    civic_scores = [float(b.get("score", 0.0)) for b in buildings if any(k in str(b.get("name", "")) for k in ("Praça", "Biblioteca", "Mercado"))]
+    civic_avg = sum(civic_scores) / max(1, len(civic_scores))
+    narrative = max(0.0, min(10.0, civic_avg * 0.70 + (2.0 if chronicle_exists else 0.8) + (1.0 if acacia < 50 else 0.0)))
+
+    overall = (adaptability + functionality + aesthetics + narrative) / 4.0
+    return {
+        "adaptability": round(adaptability, 2),
+        "functionality": round(functionality, 2),
+        "aesthetics": round(aesthetics, 2),
+        "narrative": round(narrative, 2),
+        "overall": round(overall, 2),
+    }
+
+
 def run_full_audit() -> dict[str, Any]:
     flush_world_via_rcon()
     r = WorldBlockReader()
@@ -646,11 +697,11 @@ def run_full_audit() -> dict[str, Any]:
 
     buildings = [
         audit_structure(r, "Praça Central (42,64,216)", 36, 48, 210, 222, 64, 72, "plaza"),
-        audit_structure(r, "Casa Antigravity (-44,64,224)", -45, -37, 223, 231, 64, 72, "house"),
-        audit_structure(r, "Casa Atlas (-58,64,210)", -59, -51, 209, 217, 64, 72, "house"),
-        audit_structure(r, "Casa Orion (-58,64,234)", -59, -51, 233, 241, 64, 72, "house"),
-        audit_structure(r, "Casa Flora (58,64,210)", 57, 65, 209, 217, 64, 72, "house"),
-        audit_structure(r, "Casa Iris (58,64,228)", 57, 65, 227, 235, 64, 72, "house"),
+        audit_structure(r, "Casa Antigravity (-44,64,224)", -46, -36, 222, 232, 64, 72, "house"),
+        audit_structure(r, "Casa Atlas (-58,64,210)", -60, -50, 208, 218, 64, 72, "house"),
+        audit_structure(r, "Casa Orion (-58,64,234)", -60, -50, 232, 242, 64, 72, "house"),
+        audit_structure(r, "Casa Flora (58,64,210)", 56, 66, 208, 218, 64, 72, "house"),
+        audit_structure(r, "Casa Iris (58,64,228)", 56, 66, 226, 236, 64, 72, "house"),
         audit_structure(r, "Biblioteca (42,64,196)", 38, 46, 192, 200, 64, 72, "library"),
         audit_structure(r, "Mercado (42,64,236)", 37, 47, 233, 239, 64, 71, "market"),
         audit_structure(r, "Mina Organizada Oeste (-32,64,206)", -35, -29, 202, 210, 60, 69, "mine"),
@@ -664,10 +715,13 @@ def run_full_audit() -> dict[str, Any]:
     ]
 
     avg_score = round(sum(b["score"] for b in buildings) / max(1, len(buildings)), 2)
+    chronicle_exists = (ROOT / "mindcraft" / "bots" / "city_chronicle.md").exists()
+    gdmc_scores = compute_gdmc_scores(defects, buildings, roads, chronicle_exists=chronicle_exists)
     report = {
         "ts": int(time.time()),
         "landscape_defects": defects,
         "avg_city_score": avg_score,
+        "gdmc_scores": gdmc_scores,
         "buildings": buildings,
         "roads": roads,
     }
@@ -681,7 +735,12 @@ def run_full_audit() -> dict[str, Any]:
 def main() -> int:
     rep = run_full_audit()
     d = rep["landscape_defects"]
-    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v4.0 (Nota Média Real: {rep['avg_city_score']}/10) ===")
+    g = rep.get("gdmc_scores", {})
+    print(f"=== AUDITORIA ARQUITETÔNICA 3D RAIO-X v6.0 (Nota Média Real: {rep['avg_city_score']}/10 | Índice GDMC: {g.get('overall', 0)}/10) ===")
+    print(
+        f"GDMC 4-PILARES: Adaptabilidade={g.get('adaptability', 0)} | Funcionalidade={g.get('functionality', 0)} | "
+        f"Estética={g.get('aesthetics', 0)} | Narrativa={g.get('narrative', 0)}"
+    )
     print(
         f"DEFEITOS NA PAISAGEM: caixa_acacia_sitio={d['acacia_box_in_sitio']} blocos {d['acacia_sample'][:2]} | "
         f"buracos_entorno_sitio={d.get('sitio_perimeter_holes', 0)} | lixo_telhado={d['roof_junk']} | "

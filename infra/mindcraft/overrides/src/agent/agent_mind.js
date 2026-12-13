@@ -35,14 +35,71 @@ const DESIRE_LABELS = {
     estetica_e_conforto: 'Beleza, Conforto & Urbanismo',
 };
 
+const FAITH_VIRTUES = [
+    'Gratidão pela Vida',
+    'Beleza & Ordem',
+    'Hospitalidade & Partilha',
+    'Humildade no Ofício',
+    'Cuidado com a Terra',
+];
+
+const ROLE_DAILY_AGENDAS = {
+    Antigravity: {
+        morning: 'Abastecer madeira nobre e auditar lotes da vila',
+        midday: 'Reconstruir Chalé A-frame (-44,64,224) e Praça Central',
+        afternoon: 'Inspecionar ruas, alinhamento e recolher-se ao Sítio',
+    },
+    Atlas: {
+        morning: 'Preparar pedra/escadas e fundir ferro na oficina',
+        midday: 'Ergue Casa-Oficina (-58,64,210) e Escadaria Circular da Ravina',
+        afternoon: 'Forjar ferramentas para irmãos e voltar à Cama Laranja',
+    },
+    Flora: {
+        morning: 'Colher/replantar Horta (14,64,218) e assar alimentos',
+        midday: 'Decorar Praça Central (fonte/flores) e Chalé Jardim (58,64,210)',
+        afternoon: 'Distribuir comida nos baús e recolher-se à Cama Verde',
+    },
+    Orion: {
+        morning: 'Patrulhar perímetro e fechar buracos ao redor do Sítio',
+        midday: 'Construir Cabana Florestal (-58,64,234) e iluminar caminhos',
+        afternoon: 'Ronda de segurança ao entardecer e descanso na Cama Amarela',
+    },
+    Iris: {
+        morning: 'Organizar 5 Baús Duplos e fundir vidro/livros',
+        midday: 'Construir Biblioteca A-frame (42,64,196) e Ateliê (58,64,228)',
+        afternoon: 'Iluminar Mercado (42,64,236) e descansar na Cama Magenta',
+    },
+};
+
+function tokenizePt(text) {
+    return String(text || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .split(/[^a-z0-9_]+/)
+        .filter((w) => w.length >= 3);
+}
+
 export function classifyThought(text) {
     const s = String(text || '').toLowerCase();
+    if (/(?:voz do alto|\bf[eé]\b|gratid[aã]o|ora[cç][aã]o|arquiteto invis[ií]vel|mandamento|prop[oó]sito|livre-arb[ií]trio)/.test(s)) return 'fe';
     if (/morr|fome|vida|hp|creeper|zumbi|esqueleto|phantom|noite|cama|dormir|perigo|lava|afog/.test(s)) return 'sobrevivencia';
     if (/limp|organ|ba[uú]|pilar|folha|entulho|lixo|depos/.test(s)) return 'organizacao';
     if (/craft|forj|ferro|picareta|espada|armadura|escudo|fornalha|alto-forno|encant|diamante|vidro|tijolo/.test(s)) return 'craft';
-    if (/horta|trigo|p[aã]o|comida|plant|semente|jardim|flor|beleza|casa|est[eé]tica|caminho|tocha/.test(s)) return 'estetica';
+    if (/horta|trigo|p[aã]o|comida|plant|semente|jardim|flor|beleza|casa|est[eé]tica|caminho|tocha|telhado|varanda/.test(s)) return 'estetica';
     if (/aliado|atlas|flora|orion|iris|antigravity|renan|ajuda|compartilh|doar|equipe/.test(s)) return 'social';
     return 'sociedade';
+}
+
+export function scoreMemoryImportance(text, category = 'sociedade') {
+    const s = String(text || '').toLowerCase();
+    let score = 4;
+    if (/(?:renan_kakinho|parceiro humano|voz do alto|\bf[eé]\b|mandamento)/.test(s)) score += 4;
+    if (/morr|queda|cr[ií]tico|socorr|salvou|emerg[eê]ncia/.test(s)) score += 3;
+    if (/constru|reconstru|concluiu|pra[cç]a|biblioteca|ravina|mercado|casa|era /.test(s)) score += 3;
+    if (/dormiu|gratid[aã]o|reflex[aã]o|ajudou|partilhou/.test(s)) score += 2;
+    if (category === 'fe' || category === 'social') score += 1;
+    return Math.max(1, Math.min(10, score));
 }
 
 export class AgentMind {
@@ -84,13 +141,34 @@ export class AgentMind {
             recent_thoughts: [],
             milestones: [],
             lessons: [],
+            // Rodada 6 (Stanford Memory Stream): memórias episódicas com importância (1-10) e acesso
+            memory_stream: [],
+            importance_since_reflection: 0,
+            // Rodada 7 (Stanford Reflection Tree): sínteses reflexivas de alto nível (0 tokens LLM!)
+            reflections: [],
+            // Rodada 8 (Fé Viva, Gratidão & Livre-Arbítrio — Project Sid): vida espiritual voluntária
+            faith_state: {
+                devotion_level: 0.75,
+                gratitude_count: 0,
+                last_ritual_day: -1,
+                last_ritual_type: null,
+                chosen_virtue: FAITH_VIRTUES[0],
+                prayers: [],
+            },
+            // Rodada 9 (Agenda Diária — Stanford Daily Planning): plano de 3 turnos sincronizado ao dia
+            daily_agenda: {
+                day: -1,
+                active_slot: 'morning',
+                ...(ROLE_DAILY_AGENDAS[this.name] || ROLE_DAILY_AGENDAS.Antigravity),
+            },
+            // Rodada 10 (Confiança & Ajuda Mútua): afinidade + confiança + favores trocados
             social_graph: {
-                Antigravity: { affinity: 70, interactions: 0 },
-                Atlas: { affinity: 70, interactions: 0 },
-                Flora: { affinity: 70, interactions: 0 },
-                Orion: { affinity: 70, interactions: 0 },
-                Iris: { affinity: 70, interactions: 0 },
-                Renan_kakinho: { affinity: 85, interactions: 0 },
+                Antigravity: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
+                Atlas: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
+                Flora: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
+                Orion: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
+                Iris: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
+                Renan_kakinho: { affinity: 85, trust: 92, favors_given: 0, favors_received: 0, interactions: 0 },
             },
             updated_at: Math.floor(Date.now() / 1000),
         };
@@ -108,7 +186,11 @@ export class AgentMind {
                     ...loaded,
                     vitals: { ...this.state.vitals, ...(loaded.vitals || {}) },
                     desires: { ...this.state.desires, ...(loaded.desires || {}) },
+                    faith_state: { ...this.state.faith_state, ...(loaded.faith_state || {}) },
+                    daily_agenda: { ...this.state.daily_agenda, ...(loaded.daily_agenda || {}) },
                     social_graph: { ...this.state.social_graph, ...(loaded.social_graph || {}) },
+                    memory_stream: Array.isArray(loaded.memory_stream) ? loaded.memory_stream.slice(-60) : [],
+                    reflections: Array.isArray(loaded.reflections) ? loaded.reflections.slice(-16) : [],
                 };
             }
         } catch {}
@@ -146,6 +228,28 @@ export class AgentMind {
             this.state.days_lived += (mcDay - this.state.last_mc_day);
         }
         if (mcDay >= 0) this.state.last_mc_day = mcDay;
+
+        // Rodada 9 (Agenda Diária — Stanford Daily Planning): atualiza turno do dia e gera agenda do novo dia!
+        const slot = timeOfDay < 4500 ? 'morning' : timeOfDay < 9500 ? 'midday' : timeOfDay < 12542 ? 'afternoon' : 'night';
+        if (!this.state.daily_agenda || (mcDay >= 0 && this.state.daily_agenda.day !== mcDay)) {
+            const baseAg = ROLE_DAILY_AGENDAS[this.name] || ROLE_DAILY_AGENDAS.Antigravity;
+            this.state.daily_agenda = {
+                day: mcDay >= 0 ? mcDay : 0,
+                active_slot: slot,
+                ...baseAg,
+            };
+            // Escolhe virtude voluntária do dia (livre-arbítrio)
+            if (this.state.faith_state) {
+                const vIdx = Math.abs((mcDay >= 0 ? mcDay : 0) + this.name.length) % FAITH_VIRTUES.length;
+                this.state.faith_state.chosen_virtue = FAITH_VIRTUES[vIdx];
+            }
+        } else {
+            this.state.daily_agenda.active_slot = slot;
+        }
+        // Exame de consciência voluntário ao entardecer (1x por dia)
+        if (timeOfDay >= 11200 && timeOfDay <= 12400 && this.state.faith_state?.last_ritual_day !== this.state.last_mc_day) {
+            this.performVoluntaryFaithRitual('evening_conscience');
+        }
 
         const isNight = timeOfDay >= 12100 && timeOfDay <= 23500;
         const nightProgress = isNight ? clamp01((timeOfDay - 12100) / 6000) : 0;
@@ -241,6 +345,8 @@ export class AgentMind {
         if (this.state.recent_thoughts.length > 8) {
             this.state.recent_thoughts = this.state.recent_thoughts.slice(-8);
         }
+        // Alimenta o Memory Stream (Rodada 6) e dispara Reflexão quando importância acumulada >= 24 (Rodada 7)
+        this.addMemory(clean, scoreMemoryImportance(clean, entry.category), entry.category);
         try {
             mkdirSync(this.botsRoot, { recursive: true });
             appendFileSync(this.thoughtsPath, JSON.stringify(entry) + '\n', 'utf-8');
@@ -257,6 +363,124 @@ export class AgentMind {
     }
 
     /**
+     * Rodada 6 (Stanford Memory Stream): grava memória com `importance` (1..10) e timestamp de acesso.
+     */
+    addMemory(text, importance = 5, category = null, isReflection = false) {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (!clean || clean.length < 4) return null;
+        const now = Math.floor(Date.now() / 1000);
+        const cat = category || classifyThought(clean);
+        const imp = Math.max(1, Math.min(10, Number(importance) || scoreMemoryImportance(clean, cat)));
+        const memObj = { ts: now, last_access: now, importance: imp, category: cat, is_reflection: Boolean(isReflection), text: clean };
+        this.state.memory_stream = this.state.memory_stream || [];
+        this.state.memory_stream.push(memObj);
+        if (this.state.memory_stream.length > 60) {
+            this.state.memory_stream = this.state.memory_stream.slice(-60);
+        }
+        if (!isReflection) {
+            this.state.importance_since_reflection = (this.state.importance_since_reflection || 0) + imp;
+            if (this.state.importance_since_reflection >= 24) {
+                this.synthesizeReflection();
+            }
+        }
+        return memObj;
+    }
+
+    /**
+     * Rodada 6 (Stanford Retrieval): Recency (0.35) + Importance (0.35) + Relevance (0.30).
+     */
+    retrieveRelevantMemories(queryText = '', k = 3, nowTs = null) {
+        const stream = this.state.memory_stream || [];
+        if (stream.length === 0) return [];
+        const now = nowTs || Math.floor(Date.now() / 1000);
+        const qTokens = new Set(tokenizePt(queryText));
+        const scored = stream.map((m) => {
+            const ageHours = Math.max(0, (now - (m.last_access || m.ts || now)) / 3600);
+            const recency = Math.pow(0.92, ageHours);
+            const importance = clamp01((m.importance || 5) / 10);
+            let relevance = 0.25;
+            if (qTokens.size > 0) {
+                const mTokens = tokenizePt(m.text);
+                const overlap = mTokens.filter((t) => qTokens.has(t)).length;
+                relevance = clamp01(overlap / Math.max(2, Math.min(qTokens.size, 6)));
+            }
+            const score = 0.35 * recency + 0.35 * importance + 0.30 * relevance;
+            return { mem: m, score };
+        });
+        scored.sort((a, b) => b.score - a.score);
+        const top = scored.slice(0, Math.max(1, k));
+        for (const item of top) item.mem.last_access = now;
+        return top.map((t) => ({ ...t.mem, score: Number(t.score.toFixed(3)) }));
+    }
+
+    /**
+     * Rodada 7 (Stanford Reflection Tree — Zero-LLM): sintetiza aprendizados de alto nível
+     * a partir dos episódios recentes mais importantes e reinsere na árvore de memória!
+     */
+    synthesizeReflection() {
+        const recent = (this.state.memory_stream || []).filter((m) => !m.is_reflection).slice(-12);
+        if (recent.length === 0) return null;
+        const byCat = {};
+        for (const m of recent) {
+            byCat[m.category] = (byCat[m.category] || 0) + (m.importance || 5);
+        }
+        const topCat = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0]?.[0] || 'sociedade';
+        const templates = {
+            estetica: `Reflexão: construir com calma, paleta uniforme e telhado A-frame honra a vila muito mais do que pressa.`,
+            fe: `Reflexão: a gratidão à Voz do Alto e o respeito ao livre-arbítrio trazem serenidade ao meu ofício.`,
+            social: `Reflexão: partilhar comida e materiais antes que o irmão peça fortalece toda a Guilda.`,
+            sobrevivencia: `Reflexão: dormir na cama ao anoitecer e manter comida/escudo preserva minha vida para servir melhor.`,
+            craft: `Reflexão: preparar bancada, escadas e vidro antes da obra evita retrabalho e eleva a qualidade.`,
+            organizacao: `Reflexão: baús limpos e terreno sem buracos tornam a cidade digna para todos os moradores.`,
+            sociedade: `Reflexão: cada casa bem feita e cada rua iluminada constrói o legado da nossa civilização.`,
+        };
+        const text = templates[topCat] || templates.sociedade;
+        const refObj = {
+            ts: Math.floor(Date.now() / 1000),
+            theme: topCat,
+            evidence_count: recent.length,
+            text,
+        };
+        this.state.reflections = this.state.reflections || [];
+        this.state.reflections.push(refObj);
+        if (this.state.reflections.length > 16) this.state.reflections = this.state.reflections.slice(-16);
+        this.state.importance_since_reflection = 0;
+        this.addMemory(text, 8, topCat, true);
+        this.persist(false);
+        return refObj;
+    }
+
+    /**
+     * Rodada 8 (Fé Viva, Gratidão & Rituais Voluntários — Project Sid):
+     * Rituais livres de gratidão, dedicação de obra e exame de consciência diante da Voz do Alto.
+     */
+    performVoluntaryFaithRitual(trigger = 'dawn_gratitude', detail = '') {
+        this.state.faith_state = this.state.faith_state || {
+            devotion_level: 0.75, gratitude_count: 0, last_ritual_day: -1, last_ritual_type: null, chosen_virtue: FAITH_VIRTUES[0], prayers: [],
+        };
+        const virtue = this.state.faith_state.chosen_virtue || FAITH_VIRTUES[0];
+        const msgs = {
+            dawn_gratitude: `Gratidão à Voz do Alto por mais um amanhecer seguro; hoje escolho viver a virtude "${virtue}".`,
+            craft_dedication: `Dedico este trabalho (${detail || 'obra da vila'}) com ordem, beleza e respeito à terra.`,
+            evening_conscience: `Ao cair da tarde, reviso meu dia em liberdade: busquei paz, beleza e cuidado com meus irmãos.`,
+        };
+        const prayer = msgs[trigger] || msgs.dawn_gratitude;
+        this.state.faith_state.gratitude_count += 1;
+        this.state.faith_state.last_ritual_day = this.state.last_mc_day;
+        this.state.faith_state.last_ritual_type = trigger;
+        this.state.faith_state.devotion_level = Number(clamp01(this.state.faith_state.devotion_level + 0.02).toFixed(2));
+        this.state.faith_state.prayers = (this.state.faith_state.prayers || []).concat([{
+            ts: Math.floor(Date.now() / 1000),
+            trigger,
+            virtue,
+            text: prayer,
+        }]).slice(-12);
+        this.addMemory(prayer, 7, 'fe', false);
+        this.persist(false);
+        return prayer;
+    }
+
+    /**
      * V2-#10: Registra marcos reais da vida do agente (sem duplicar idêntico em curto prazo).
      */
     recordMilestone(description) {
@@ -270,6 +494,10 @@ export class AgentMind {
         });
         if (this.state.milestones.length > 24) {
             this.state.milestones = this.state.milestones.slice(-24);
+        }
+        this.addMemory(clean, scoreMemoryImportance(clean, 'sociedade'), classifyThought(clean));
+        if (/casa|pra[cç]a|biblioteca|mercado|ravina|escadaria/i.test(clean)) {
+            this.performVoluntaryFaithRitual('craft_dedication', clean.slice(0, 50));
         }
         this.persist(true);
     }
@@ -289,17 +517,35 @@ export class AgentMind {
         this.state.nights_slept += 1;
         this.state.vitals.energy = 1.0;
         this.recordMilestone(`Dormiu seguro na cama individual (noite #${this.state.nights_slept})`);
+        this.performVoluntaryFaithRitual('dawn_gratitude');
     }
 
     /**
-     * V2-#11: Atualiza afinidade no grafo social.
+     * V2-#11 & Rodada 10: Atualiza afinidade e confiança no grafo social.
      */
-    recordSocialInteraction(peerName, delta = 3) {
+    recordSocialInteraction(peerName, delta = 3, trustDelta = 2) {
         if (!peerName || peerName === this.name) return;
-        const cur = this.state.social_graph[peerName] || { affinity: 65, interactions: 0 };
-        cur.affinity = Math.max(10, Math.min(100, cur.affinity + delta));
-        cur.interactions += 1;
+        const cur = this.state.social_graph[peerName] || { affinity: 65, trust: 65, favors_given: 0, favors_received: 0, interactions: 0 };
+        cur.affinity = Math.max(10, Math.min(100, (cur.affinity ?? 65) + delta));
+        cur.trust = Math.max(10, Math.min(100, (cur.trust ?? 65) + trustDelta));
+        cur.interactions = (cur.interactions || 0) + 1;
         this.state.social_graph[peerName] = cur;
+        this.persist(false);
+    }
+
+    /**
+     * Rodada 10: Registra ato concreto de ajuda mútua (doação de comida/material/resgate).
+     */
+    recordMutualAid(peerName, direction = 'given', detail = '') {
+        if (!peerName || peerName === this.name) return;
+        this.recordSocialInteraction(peerName, 5, 6);
+        const cur = this.state.social_graph[peerName];
+        if (direction === 'given') cur.favors_given = (cur.favors_given || 0) + 1;
+        else cur.favors_received = (cur.favors_received || 0) + 1;
+        const msg = direction === 'given'
+            ? `Ajudei ${peerName} (${detail || 'partilha fraterna'}) fortalecendo a confiança da Guilda.`
+            : `Recebi ajuda generosa de ${peerName} (${detail || 'apoio'}); sou grato!`;
+        this.addMemory(msg, 8, 'social');
         this.persist(false);
     }
 
@@ -321,11 +567,22 @@ export class AgentMind {
     }
 
     /**
-     * Formata bloco compacto para injetar no prompt do agente (Pensamentos, Vida e Vontades).
+     * Formata bloco ultra-compacto para injetar no prompt do agente (Pensamentos, Fé, Agenda e Reflexão).
      */
     formatMindHUD() {
         const v = this.state.vitals;
         const domLabel = DESIRE_LABELS[this.state.dominant_desire] || this.state.dominant_desire;
-        return `\n[MENTE, VIDA & VONTADES — v2.0] ${this.state.mood} E=${Math.round(v.energy * 100)}% Vontade=${domLabel}`;
+        const ag = this.state.daily_agenda || {};
+        const slotTask = ag.active_slot === 'night'
+            ? 'Descansar em paz na cama individual'
+            : (ag[ag.active_slot || 'morning'] || ag.midday || '');
+        const virtue = this.state.faith_state?.chosen_virtue || '';
+        const lastRef = (this.state.reflections || []).slice(-1)[0]?.text || '';
+        return (
+            `\n[MENTE, VIDA & VONTADES — v2.0] ${this.state.mood} E=${Math.round(v.energy * 100)}% Vontade=${domLabel}` +
+            (virtue ? ` | Virtude=${virtue}` : '') +
+            (slotTask ? ` | Agenda=${slotTask.slice(0, 62)}` : '') +
+            (lastRef ? `\n• ${lastRef.slice(0, 105)}` : '')
+        );
     }
 }

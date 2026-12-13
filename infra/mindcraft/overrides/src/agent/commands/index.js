@@ -253,9 +253,10 @@ export async function executeCommand(agent, message) {
 
 const COMPACT_GUILD_DOCS = [
     ['!prepareBuildMaterials', '(project:str)', 'retira materiais nos baús e pré-crafta (house|plaza|ravine_stairs|library|market|heal_terrain)'],
-    ['!buildVillageHouse', '(x:int,y:int,z:int,owner:str)', 'casa A-frame orientada v4.0'],
-    ['!buildCivicSpace', '(kind:str,x:int,y:int,z:int)', 'plaza|market|library v4.0'],
+    ['!buildVillageHouse', '(x:int,y:int,z:int,owner:str)', 'casa A-frame v6.0 c/ demolição, beiral, varanda, venezianas e chaminé'],
+    ['!buildCivicSpace', '(kind:str,x:int,y:int,z:int)', 'plaza|market|library|mirante v6.0'],
     ['!buildRavineSpiralStaircase', '(x:int,topY:int,z:int,botY:int)', 'escadaria circular na Ravina Norte (6,64,185,8)'],
+    ['!buildFootbridge', '(x1:int,z1:int,x2:int,z2:int,y:int)', 'ponte peatonal 3 blocos c/ pilares, guarda-corpo e lanternas'],
     ['!buildOrganizedMine', '(x:int,y:int,z:int)', 'mina larga 3x3 oficial (-32,64,206)'],
     ['!buildPavedRoad', '(x1:int,z1:int,x2:int,z2:int,y:int)', 'rua pavimentada c/ luz'],
     ['!healSitioPerimeter', '()', 'demole acácia ilegal, fecha buracos do Sítio e limpa folhas'],
