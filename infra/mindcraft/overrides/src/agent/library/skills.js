@@ -148,7 +148,12 @@ export async function craftRecipe(bot, itemName, num=1) {
             const nearTbl = selectSmartStation(bot, 'crafting_table', 28);
             if (nearTbl) {
                 if (bot.entity.position.distanceTo(nearTbl.position) > 3.5) {
-                    try { await goToPosition(bot, nearTbl.position.x, nearTbl.position.y, nearTbl.position.z, 3); } catch {}
+                    try {
+                        await Promise.race([
+                            goToPosition(bot, nearTbl.position.x, nearTbl.position.y, nearTbl.position.z, 3),
+                            new Promise((r) => setTimeout(r, 8000)),
+                        ]);
+                    } catch {}
                 }
                 await autoResolveCraftPrerequisites(bot, itemName, num, world.getInventoryCounts, log);
             }
@@ -224,7 +229,16 @@ export async function craftRecipe(bot, itemName, num=1) {
     const tableDist = smartCraft ? 3 : 4;
     if (craftingTable && bot.entity.position.distanceTo(craftingTable.position) > tableDist) {
         if (smartCraft) {
-            await goToPosition(bot, craftingTable.position.x, craftingTable.position.y, craftingTable.position.z, tableDist);
+            try {
+                await Promise.race([
+                    goToPosition(bot, craftingTable.position.x, craftingTable.position.y, craftingTable.position.z, tableDist),
+                    new Promise((r) => setTimeout(r, 9000)),
+                ]);
+            } catch {}
+            if (bot.entity.position.distanceTo(craftingTable.position) > 5.2) {
+                log(bot, `Crafting table at (${craftingTable.position.x},${craftingTable.position.y},${craftingTable.position.z}) unreachable right now — aborting cleanly.`);
+                return false;
+            }
         } else {
             await goToNearestBlock(bot, 'crafting_table', tableDist, craftingTableRange);
         }
@@ -7974,13 +7988,24 @@ async function _autoCraftHouseKit(bot, opts = {}) {
  */
 async function _replaceGroundAt(bot, blockName, x, y, z, allowReplaceCobble = false) {
     if (!blockName || _isMainHouseProtected(x, z)) return false;
+    // V8.1 Anti-Buraco: só toca no solo se realmente tiver o bloco na mochila!
+    const hasBlock = (bot.inventory?.items?.() || []).some((it) => it.name === blockName && it.count > 0);
+    if (!hasBlock) return false;
     const pos = new Vec3(x, y, z);
     const cur = bot.blockAt(pos);
     if (!cur || cur.name === blockName || cur.name === 'water' || cur.name === 'lava') return false;
     try {
-        if (bot.entity.position.distanceTo(pos) > 4.2) {
-            await goToPosition(bot, x, y + 1, z, 3);
+        if (bot.entity.position.distanceTo(pos) > 3.8) {
+            try {
+                await Promise.race([
+                    goToPosition(bot, x, y + 1, z, 2.5),
+                    new Promise((r) => setTimeout(r, 6000)),
+                ]);
+            } catch {}
         }
+        // Nunca cava o piso se continuou fora de alcance (evita abrir buracos no chão da casa!)
+        if (bot.entity.position.distanceTo(pos) > 4.3) return false;
+        let dug = false;
         if (cur.name !== 'air' && cur.name !== 'cave_air') {
             const replaceable = ['grass_block', 'dirt', 'coarse_dirt', 'sand', 'podzol', 'short_grass', 'tall_grass'];
             if (allowReplaceCobble) replaceable.push('cobblestone', 'andesite', 'diorite', 'granite', 'stone', 'acacia_planks');
@@ -7989,11 +8014,19 @@ async function _replaceGroundAt(bot, blockName, x, y, z, allowReplaceCobble = fa
             }
             await bot.tool.equipForBlock(cur);
             await bot.dig(cur, true);
+            dug = true;
         }
-        const ok = await placeBlock(bot, blockName, x, y, z, 'bottom', true);
-        if (ok) return true;
-        // V2.8: Fallback lateral para fechar depressões de 1 bloco nas Avenidas/Alamedas
-        return await placeBlock(bot, blockName, x, y, z, 'side', true);
+        if (await placeBlock(bot, blockName, x, y, z, 'bottom', true)) return true;
+        if (await placeBlock(bot, blockName, x, y, z, 'side', true)) return true;
+        if (await placeBlock(bot, blockName, x, y, z, 'top', true)) return true;
+        // Se cavou e falhou colocar o piso nobre, fecha imediatamente com terra/pedra para JAMÁIS deixar buraco!
+        if (dug) {
+            const patch = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'oak_planks']);
+            if (patch) {
+                try { await placeBlock(bot, patch, x, y, z, 'side', true); } catch {}
+            }
+        }
+        return false;
     } catch {
         return false;
     }
@@ -8041,23 +8074,31 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     const styleKey = String(ownerName || bot.username || 'antigravity').toLowerCase();
     const style = HOUSE_STYLES[styleKey] || HOUSE_STYLES.antigravity;
 
-    try { await goToPosition(bot, ox + 3, oy, oz - 2, 3); } catch {}
+    try {
+        await Promise.race([
+            goToPosition(bot, ox + 3, oy, oz - 2, 3),
+            new Promise((r) => setTimeout(r, 10000)),
+        ]);
+    } catch {}
     const lotDist = bot.entity.position.distanceTo(new Vec3(ox + 3, oy, oz + 3));
     if (lotDist > 16) {
         log(bot, `BuildVillageHouse (${ownerName || bot.username}): ainda longe do lote (${lotDist.toFixed(0)}m de ${ox},${oy},${oz}) — aproxime-se primeiro com !goToCoordinates(${ox + 3}, ${oy}, ${oz - 2}, 2)!`);
         return false;
     }
 
-    // V5.0: Converte troncos preservando 12 para os 4 pilares e garante `crafting_table` no lote para craftar escadas/porta/vidro!
+    // V5.0/V8.1: Converte troncos e pré-crafta kit com guarda de tempo (nunca trava 120s!)
     await _ensurePlanksFromLogs(bot, 12);
-    await _autoCraftHouseKit(bot, {
-        wantStairs: true,
-        wantFurnace: true,
-        wantFence: true,
-        wantStoneBricks: true,
-        preferredWood: style.wood || 'oak',
-        tableSpot: new Vec3(ox + 5, oy, oz + 1),
-    });
+    await Promise.race([
+        _autoCraftHouseKit(bot, {
+            wantStairs: true,
+            wantFurnace: true,
+            wantFence: true,
+            wantStoneBricks: true,
+            preferredWood: style.wood || 'oak',
+            tableSpot: new Vec3(ox + 5, oy, oz + 1),
+        }),
+        new Promise((r) => setTimeout(r, 14000)),
+    ]);
 
     // V5.0 PALETA TRAVADA: escolhe 1 ÚNICA família de madeira coerente (nunca mais mistura acácia + carvalho + bétula!)
     const woodChoices = ['oak', 'spruce', 'birch'];
@@ -9685,18 +9726,34 @@ export async function prepareBuildMaterials(bot, project = 'house') {
     const pulled = [];
     const dec = getDecisionEngine(bot);
 
-    // 1. Vai aos Baús Duplos da Pérgola (-3, 64, 207) (com 1 tentativa de destravamento se estiver encurralado!)
-    try { await goToPosition(bot, -3, 64, 207, 3); } catch {}
+    // 1. Vai aos Baús Duplos da Pérgola (-3, 64, 207) com timeout estrito (elimina ActionWatchdogTimeout 120s!)
+    try {
+        await Promise.race([
+            goToPosition(bot, -3, 64, 207, 3),
+            new Promise((r) => setTimeout(r, 10000)),
+        ]);
+    } catch {}
     if (!timeUp() && bot.entity?.position && Math.hypot(bot.entity.position.x - (-3), bot.entity.position.z - 207) > 16) {
         try { await moveAway(bot, 5); } catch {}
-        try { await goToPosition(bot, -3, 64, 207, 3); } catch {}
+        try {
+            await Promise.race([
+                goToPosition(bot, -3, 64, 207, 3),
+                new Promise((r) => setTimeout(r, 8000)),
+            ]);
+        } catch {}
     }
     const chests = _findNearbyChests(bot, 16, 5);
     for (const chest of chests) {
         if (timeUp()) break;
         const needAny = bom.some((b) => countMatching(b.match) < b.want);
         if (!needAny) break;
-        await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+        try {
+            await Promise.race([
+                goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2),
+                new Promise((r) => setTimeout(r, 6000)),
+            ]);
+        } catch {}
+        if (bot.entity.position.distanceTo(chest.position) > 4.5) continue;
         const cont = await openContainerSafe(bot, chest, 3500);
         if (!cont) continue;
         try {
@@ -9737,22 +9794,36 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         }
     }
 
-    // 3. V7.1 Vidro garantido: se faltar vidro e sand, coleta sand próxima (r=24) e funde `sand -> glass` rapidamente!
+    // 3. V8.1 Vidro garantido: se faltar vidro e sand, busca areia natural na Praia do Rio Sul (10, 63, 250 — a 37m do Sítio!) e funde `sand -> glass`!
     if ((kind === 'house' || kind === 'library') && !timeUp() && countMatching((n) => n === 'glass' || n === 'glass_pane') < 6) {
-        if (countMatching((n) => n === 'sand') < 4 && Date.now() - tStart < 14000) {
-            const nearSand = world.getNearestBlock(bot, 'sand', 24);
-            if (nearSand && !_isMainHouseProtected(nearSand.position.x, nearSand.position.z)) {
+        if (countMatching((n) => n === 'sand') < 4 && Date.now() - tStart < 15000) {
+            let nearSand = world.getNearestBlock(bot, 'sand', 24);
+            if (!nearSand && !timeUp()) {
                 try {
                     await Promise.race([
-                        collectBlock(bot, 'sand', 6),
+                        goToPosition(bot, 10, 63, 250, 4),
+                        new Promise((r) => setTimeout(r, 10000)),
+                    ]);
+                } catch {}
+                nearSand = world.getNearestBlock(bot, 'sand', 20);
+            }
+            if (nearSand && !_isMainHouseProtected(nearSand.position.x, nearSand.position.z) && !timeUp()) {
+                try {
+                    await Promise.race([
+                        collectBlock(bot, 'sand', 8),
                         new Promise((r) => setTimeout(r, 9000)),
                     ]);
-                    if (countMatching((n) => n === 'sand') >= 4) pulled.push('coletou(sand)');
+                    if (countMatching((n) => n === 'sand') >= 4) pulled.push('praia_sul(sand)');
                 } catch {}
             }
         }
         if (!timeUp() && countMatching((n) => n === 'sand') >= 4) {
-            try { await smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))); } catch {}
+            try {
+                await Promise.race([
+                    smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))),
+                    new Promise((r) => setTimeout(r, 12000)),
+                ]);
+            } catch {}
         }
     }
 
