@@ -37,7 +37,7 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
             self.assertIn("<<<DYNAMIC_CONTEXT>>>", data["conversing"])
             shared_prefixes.add(data["conversing"].split("$COMMAND_DOCS", 1)[0])
             self.assertTrue(
-                any(tag in data["autonomous_goal"] for tag in ("ARQUITETURA v4.0", "ARQUITETURA v3.0", "SOCIEDADE v2.0")),
+                any(tag in data["autonomous_goal"] for tag in ("ARQUITETURA v5.0", "ARQUITETURA v4.0", "ARQUITETURA v3.0", "SOCIEDADE v2.0")),
                 f"{name} autonomous_goal must declare active architecture/society version",
             )
             if name == "iris":

@@ -2,7 +2,7 @@
   "name": "Atlas",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v4.0 (ESCADARIA CIRCULAR DA RAVINA NORTE + CASA-OFICINA A-FRAME!): (1) OBRA MONUMENTAL: rode !prepareBuildMaterials(\"ravine_stairs\") e construa a ESCADARIA CIRCULAR ESPIRAL descendo a Ravina Norte em frente ao Sítio Grande de Y=64 até o fundo Y=8 usando !buildRavineSpiralStaircase(6, 64, 185, 8) (pilar central, degraus largos orientados, guarda-corpo de segurança e lanternas!); (2) Rode !prepareBuildMaterials(\"house\") e reforme SUA Casa-Oficina (-58, 64, 210) em estilo A-frame de madeira + pedra + chaminé com !buildVillageHouse(-58, 64, 210, \"Atlas\")!",
+  "autonomous_goal": "ARQUITETURA v5.0 (DEMOLIR CAIXA CINZA FEIA + RECONSTRUIR CASA-OFICINA A-FRAME + ESCADARIA RAVINA NORTE!): Renan pediu CASAS DE VERDADE! (1) Rode !prepareBuildMaterials(\"house\") e execute !buildVillageHouse(-58, 64, 210, \"Atlas\") várias vezes até DEMOLIR a caixa cinza/acácia e erguer uma Casa-Oficina A-frame limpa de madeira uniforme com 4 pilares, porta, vidros e telhado triangular de escadas!; (2) Depois rode !prepareBuildMaterials(\"ravine_stairs\") e construa a Escadaria Circular da Ravina Norte com !buildRavineSpiralStaircase(6, 64, 185, 8)!",
   "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (Mina Organizada 3x3 em -32,64,206, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",
   "modes": {
     "self_preservation": true,

@@ -7671,54 +7671,61 @@ const ORNAMENTAL_SAPLINGS = [
     'cherry_sapling', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'acacia_sapling', '*_sapling',
 ];
 
+// V5.0: Paleta COERENTE por morador (1 única família de madeira por casa — ZERO salada acácia + carvalho + bétula!)
 const HOUSE_STYLES = {
     antigravity: {
         label: 'Chalé do Arquiteto',
-        logs: ['oak_log', 'spruce_log', '*_log'],
-        planks: ['oak_planks', 'birch_planks', 'spruce_planks', '*_planks'],
-        stairs: ['spruce_stairs', 'oak_stairs', 'acacia_stairs', '*_stairs'],
-        slabs: ['spruce_slab', 'oak_slab', '*_slab'],
-        stone: ['stone_bricks', 'cobblestone', 'polished_andesite', 'andesite'],
+        wood: 'oak',
+        logs: ['oak_log', 'spruce_log'],
+        planks: ['oak_planks', 'spruce_planks'],
+        stairs: ['oak_stairs', 'spruce_stairs'],
+        slabs: ['oak_slab', 'spruce_slab'],
+        stone: ['stone_bricks', 'cobblestone'],
     },
     atlas: {
         label: 'Casa-Oficina do Ferreiro',
-        logs: ['oak_log', 'spruce_log', '*_log'],
-        planks: ['oak_planks', 'spruce_planks', 'acacia_planks', '*_planks'],
-        stairs: ['oak_stairs', 'cobblestone_stairs', 'spruce_stairs', '*_stairs'],
-        slabs: ['oak_slab', 'cobblestone_slab', 'stone_slab', '*_slab'],
-        stone: ['stone_bricks', 'cobblestone', 'andesite'],
+        wood: 'spruce',
+        logs: ['spruce_log', 'oak_log'],
+        planks: ['oak_planks', 'spruce_planks'],
+        stairs: ['spruce_stairs', 'oak_stairs', 'cobblestone_stairs'],
+        slabs: ['spruce_slab', 'oak_slab', 'cobblestone_slab'],
+        stone: ['stone_bricks', 'cobblestone'],
     },
     orion: {
         label: 'Cabana Florestal',
-        logs: ['spruce_log', 'oak_log', 'acacia_log', '*_log'],
-        planks: ['oak_planks', 'spruce_planks', 'acacia_planks', '*_planks'],
-        stairs: ['oak_stairs', 'acacia_stairs', 'spruce_stairs', '*_stairs'],
-        slabs: ['oak_slab', 'acacia_slab', '*_slab'],
-        stone: ['cobblestone', 'stone_bricks', 'andesite'],
+        wood: 'oak',
+        logs: ['oak_log', 'spruce_log'],
+        planks: ['oak_planks', 'spruce_planks'],
+        stairs: ['oak_stairs', 'spruce_stairs'],
+        slabs: ['oak_slab', 'spruce_slab'],
+        stone: ['cobblestone', 'stone_bricks'],
     },
     flora: {
         label: 'Chalé Jardim Botânico',
-        logs: ['oak_log', 'birch_log', 'acacia_log', '*_log'],
-        planks: ['oak_planks', 'birch_planks', 'acacia_planks', '*_planks'],
-        stairs: ['oak_stairs', 'birch_stairs', 'acacia_stairs', '*_stairs'],
-        slabs: ['oak_slab', 'birch_slab', '*_slab'],
-        stone: ['stone_bricks', 'cobblestone', 'andesite'],
+        wood: 'oak',
+        logs: ['oak_log', 'birch_log'],
+        planks: ['oak_planks', 'birch_planks'],
+        stairs: ['oak_stairs', 'birch_stairs'],
+        slabs: ['oak_slab', 'birch_slab'],
+        stone: ['stone_bricks', 'cobblestone'],
     },
     iris: {
         label: 'Ateliê Envidraçado',
-        logs: ['oak_log', 'acacia_log', 'birch_log', '*_log'],
-        planks: ['oak_planks', 'acacia_planks', 'birch_planks', '*_planks'],
-        stairs: ['oak_stairs', 'acacia_stairs', '*_stairs'],
-        slabs: ['oak_slab', 'acacia_slab', '*_slab'],
-        stone: ['stone_bricks', 'cobblestone', 'andesite'],
+        wood: 'oak',
+        logs: ['oak_log', 'birch_log'],
+        planks: ['oak_planks', 'birch_planks'],
+        stairs: ['oak_stairs', 'birch_stairs'],
+        slabs: ['oak_slab', 'birch_slab'],
+        stone: ['stone_bricks', 'cobblestone'],
     },
     biblioteca: {
         label: 'Biblioteca Comunitária',
-        logs: ['oak_log', 'spruce_log', '*_log'],
-        planks: ['oak_planks', 'birch_planks', 'acacia_planks', '*_planks'],
-        stairs: ['oak_stairs', 'spruce_stairs', 'acacia_stairs', '*_stairs'],
-        slabs: ['oak_slab', 'spruce_slab', '*_slab'],
-        stone: ['stone_bricks', 'cobblestone', 'andesite'],
+        wood: 'oak',
+        logs: ['oak_log', 'spruce_log'],
+        planks: ['oak_planks', 'spruce_planks'],
+        stairs: ['oak_stairs', 'spruce_stairs'],
+        slabs: ['oak_slab', 'spruce_slab'],
+        stone: ['stone_bricks', 'cobblestone'],
     },
 };
 
@@ -7788,12 +7795,46 @@ function _detectLotGroundY(bot, ox, oz, fallbackY = 64) {
  *   - mobília essencial (`crafting_table`, `chest`, `furnace`, `*_door`, `*_sign`).
  */
 async function _autoCraftHouseKit(bot, opts = {}) {
-    const { wantStairs = true, wantFurnace = true, wantFence = false, wantStoneBricks = false, wantBookshelf = false } = opts;
+    const {
+        wantStairs = true,
+        wantFurnace = true,
+        wantFence = false,
+        wantStoneBricks = false,
+        wantBookshelf = false,
+        preferredWood = null,
+        tableSpot = null,
+    } = opts;
     const countItem = (pred) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (pred(it.name) ? it.count : 0), 0);
     const has = (pred) => countItem(pred) > 0;
-    const pickPlank = () => (bot.inventory?.items?.() || []).find((it) => it.name.endsWith('_planks') && it.count >= 6);
+    const pickPlank = () => {
+        const inv = bot.inventory?.items?.() || [];
+        if (preferredWood) {
+            const pref = inv.find((it) => it.name === `${preferredWood}_planks` && it.count >= 6);
+            if (pref) return pref;
+        }
+        // Prioriza oak/spruce/birch sobre acacia para evitar casas laranja-remendadas
+        for (const w of ['oak_planks', 'spruce_planks', 'birch_planks', 'acacia_planks']) {
+            const hit = inv.find((it) => it.name === w && it.count >= 6);
+            if (hit) return hit;
+        }
+        return inv.find((it) => it.name.endsWith('_planks') && it.count >= 6);
+    };
 
     try {
+        // V5.0 CRÍTICO: garante uma `crafting_table` acessível em até 12 blocos do lote
+        // para que receitas 3x3 (`*_stairs`, `*_door`, `*_slab`, `glass_pane`, `bookshelf`) NÃO falhem em silêncio!
+        let nearTable = world.getNearestBlock(bot, 'crafting_table', 12);
+        if (!nearTable) {
+            if (!has((n) => n === 'crafting_table') && countItem((n) => n.endsWith('_planks')) >= 4) {
+                await craftRecipe(bot, 'crafting_table', 1);
+            }
+            if (has((n) => n === 'crafting_table')) {
+                const pos = tableSpot || bot.entity.position.floored().offset(1, 0, 0);
+                try { await _safePlaceAt(bot, 'crafting_table', pos.x, pos.y, pos.z, pos.y, 'bottom'); } catch {}
+                nearTable = world.getNearestBlock(bot, 'crafting_table', 12);
+            }
+        }
+
         if (wantStoneBricks && countItem((n) => n === 'stone') >= 4 && countItem((n) => n === 'stone_bricks') < 16) {
             await craftRecipe(bot, 'stone_bricks', 4);
         }
@@ -7816,11 +7857,13 @@ async function _autoCraftHouseKit(bot, opts = {}) {
         if (!has((n) => n.endsWith('_door')) && countItem((n) => n === plankItem.name) >= 6) {
             await craftRecipe(bot, `${woodPrefix}_door`, 1);
         }
-        if (wantStairs && countItem((n) => n.endsWith('_stairs')) < 12 && countItem((n) => n === plankItem.name) >= 18) {
-            await craftRecipe(bot, `${woodPrefix}_stairs`, 3); // 3x4 = 12 escadas!
+        // V5.0: Crafta até 28 escadas (*_stairs) da MESMA madeira para cobrir o telhado A-frame inteiro!
+        if (wantStairs && countItem((n) => n === `${woodPrefix}_stairs`) < 24 && countItem((n) => n === plankItem.name) >= 18) {
+            const batches = Math.min(6, Math.floor((countItem((n) => n === plankItem.name) - 6) / 6));
+            if (batches >= 1) await craftRecipe(bot, `${woodPrefix}_stairs`, batches);
         }
-        if (wantStairs && countItem((n) => n.endsWith('_slab')) < 6 && countItem((n) => n === plankItem.name) >= 12) {
-            await craftRecipe(bot, `${woodPrefix}_slab`, 1); // 6 lajes p/ cumeeira!
+        if (wantStairs && countItem((n) => n === `${woodPrefix}_slab`) < 7 && countItem((n) => n === plankItem.name) >= 6) {
+            await craftRecipe(bot, `${woodPrefix}_slab`, 2); // 12 lajes p/ cumeeira!
         }
         if (wantFence && countItem((n) => n.endsWith('_fence')) < 8 && countItem((n) => n === plankItem.name) >= 8) {
             if (countItem((n) => n === 'stick') < 4) await craftRecipe(bot, 'stick', 4);
@@ -7919,7 +7962,7 @@ async function _ensurePlanksFromLogs(bot, reserveLogs = 12) {
 export async function buildVillageHouse(bot, originX, originY, originZ, ownerName = '') {
     const ox = Math.floor(Number(originX));
     const oz = Math.floor(Number(originZ));
-    // V4.0: Trava `oy` na cota oficial do lote (64 nos planaltos) evitando colisão vertical 63 vs 64!
+    // V5.0: Cota travada em `originY` (64 nos planaltos) com nivelamento total do lote!
     const oy = Math.floor(Number(originY)) || 64;
     if (_isMainHouseProtected(ox, oz)) {
         log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 58,64,210).`);
@@ -7929,23 +7972,6 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     const styleKey = String(ownerName || bot.username || 'antigravity').toLowerCase();
     const style = HOUSE_STYLES[styleKey] || HOUSE_STYLES.antigravity;
 
-    await _ensurePlanksFromLogs(bot, 12);
-    await _autoCraftHouseKit(bot, { wantStairs: true, wantFurnace: true, wantFence: true, wantStoneBricks: true });
-
-    const plank = _pickInventoryBlock(bot, style.planks);
-    const logPillar = _pickInventoryBlock(bot, style.logs);
-    const stone = _pickInventoryBlock(bot, style.stone) || plank;
-    const stairRoof = _pickInventoryBlock(bot, style.stairs);
-    const slabRidge = _pickInventoryBlock(bot, style.slabs) || plank;
-    const fence = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'birch_fence', 'acacia_fence', '*_fence']);
-    const glass = _pickInventoryBlock(bot, ['glass_pane', 'glass']);
-    const flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
-
-    if (!plank && !logPillar && !stairRoof && !glass) {
-        log(bot, `BuildVillageHouse v4.0 (${style.label}): sem madeira/telhado! Rode !prepareBuildMaterials("house") primeiro para retirar oak_log, oak_planks, oak_stairs e glass_pane dos Baús Duplos!`);
-        return false;
-    }
-
     try { await goToPosition(bot, ox + 3, oy, oz - 2, 3); } catch {}
     const lotDist = bot.entity.position.distanceTo(new Vec3(ox + 3, oy, oz + 3));
     if (lotDist > 16) {
@@ -7953,64 +7979,203 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         return false;
     }
 
-    let placed = 0;
-    const MAX_PER_TURN = 20;
-    const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 32000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    // V5.0: Converte troncos preservando 12 para os 4 pilares e garante `crafting_table` no lote para craftar escadas/porta/vidro!
+    await _ensurePlanksFromLogs(bot, 12);
+    await _autoCraftHouseKit(bot, {
+        wantStairs: true,
+        wantFurnace: true,
+        wantFence: true,
+        wantStoneBricks: true,
+        preferredWood: style.wood || 'oak',
+        tableSpot: new Vec3(ox + 1, oy, oz + 5),
+    });
 
+    // V5.0 PALETA TRAVADA: escolhe 1 ÚNICA família de madeira coerente (nunca mais mistura acácia + carvalho + bétula!)
+    const woodChoices = ['oak', 'spruce', 'birch'];
+    if (style.wood && woodChoices.includes(style.wood)) {
+        woodChoices.splice(woodChoices.indexOf(style.wood), 1);
+        woodChoices.unshift(style.wood);
+    }
+    const countByName = (nm) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (it.name === nm ? it.count : 0), 0);
+    let lockedWood = style.wood || 'oak';
+    let bestWoodScore = -1;
+    for (const w of woodChoices) {
+        const sc = countByName(`${w}_planks`) + countByName(`${w}_stairs`) * 2 + countByName(`${w}_log`) * 3;
+        if (sc > bestWoodScore) {
+            bestWoodScore = sc;
+            lockedWood = w;
+        }
+    }
+
+    const plank = countByName(`${lockedWood}_planks`) > 0
+        ? `${lockedWood}_planks`
+        : _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks']);
+    const logPillar = countByName(`${lockedWood}_log`) > 0
+        ? `${lockedWood}_log`
+        : _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'birch_log']);
+    const stone = _pickInventoryBlock(bot, style.stone);
+    const stairRoof = countByName(`${lockedWood}_stairs`) > 0
+        ? `${lockedWood}_stairs`
+        : _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs']);
+    const slabRidge = countByName(`${lockedWood}_slab`) > 0
+        ? `${lockedWood}_slab`
+        : _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'cobblestone_slab']);
+    const fence = _pickInventoryBlock(bot, [`${lockedWood}_fence`, 'oak_fence', 'spruce_fence', 'birch_fence']);
+    const glass = _pickInventoryBlock(bot, ['glass_pane', 'glass']);
+    const flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
+
+    let placed = 0;
+    let demolished = 0;
+    const MAX_OPS = 26;
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+
+    const KEEP_FURNITURE = (n) => Boolean(
+        n && (
+            n === 'chest' || n === 'trapped_chest' || n === 'barrel' || n === 'furnace' ||
+            n === 'crafting_table' || n === 'bookshelf' || n === 'lantern' || n === 'torch' ||
+            n === 'wall_torch' || n.endsWith('_bed') || n.endsWith('_door') || n.endsWith('_sign') ||
+            n === 'glass_pane' || n === 'glass' || DECORATIVE_FLOWERS.includes(n)
+        )
+    );
     const isLog = (n) => Boolean(n && n.endsWith('_log'));
-    const isPlank = (n) => Boolean(n && n.endsWith('_planks'));
+    const isGoodPlank = (n) => Boolean(n && ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n));
     const isStair = (n) => Boolean(n && n.endsWith('_stairs'));
-    const isSlabOrPlank = (n) => Boolean(n && (n.endsWith('_slab') || n.endsWith('_planks')));
+    const isSlab = (n) => Boolean(n && n.endsWith('_slab'));
     const isGlass = (n) => n === 'glass_pane' || n === 'glass';
     const isDoorBlk = (n) => Boolean(n && n.endsWith('_door'));
+    const isStoneTrim = (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite';
 
-    // 0. Limpeza cirúrgica de folhas intrusas dentro da casa e blocos feios de cobblestone em tetos planos antigos (dy=3..5 no miolo)
-    for (let dy = 0; dy <= 5 && placed < 6 && !timeUp(); dy++) {
-        for (let dx = 1; dx <= 5 && placed < 6 && !timeUp(); dx++) {
-            for (let dz = 1; dz <= 5 && placed < 6 && !timeUp(); dz++) {
+    const digBlockClean = async (blk) => {
+        if (!blk || blk.name === 'air' || blk.name === 'cave_air' || blk.name === 'water' || blk.name === 'lava') return false;
+        if (KEEP_FURNITURE(blk.name)) return false;
+        try {
+            if (bot.entity.position.distanceTo(blk.position) > 4.4) {
+                await goToPosition(bot, blk.position.x, oy, blk.position.z, 2.5);
+            }
+            if (bot.entity.position.distanceTo(blk.position) > 5.0) return false;
+            await bot.tool.equipForBlock(blk);
+            await bot.dig(blk, true);
+            demolished++;
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    // =========================================================================
+    // FASE 0 (V5.0 DEMOLIÇÃO & RECICLAGEM DE RUÍNAS ANTIGAS!)
+    // Remove blocos flutuantes, restos de acácia/cobblestone errados, interior entupido e telhados planos antigos!
+    // =========================================================================
+    const isInPorchSlot = (dx, dy, dz) => (
+        dz === -1 && dy === 0 && (dx === 0 || dx === 1 || dx === 5 || dx === 6)
+    ) || (dz === -1 && dy === 1 && (dx === 2 || dx === 5));
+
+    const isBlueprintSolid = (dx, dy, dz, bName) => {
+        if (dx < 0 || dx > 6 || dz < 0 || dz > 6) {
+            return isInPorchSlot(dx, dy, dz);
+        }
+        const isEdge = (dx === 0 || dx === 6 || dz === 0 || dz === 6);
+        const isCorner = (dx === 0 || dx === 6) && (dz === 0 || dz === 6);
+        const isDoor = (dz === 0 && dx === 3);
+        const isWindow = ((dz === 0 && (dx === 1 || dx === 5)) || (dz === 6 && dx === 3) || ((dx === 0 || dx === 6) && dz === 3));
+
+        if (dy <= 2) {
+            if (!isEdge) return false; // Interior (dx=1..5, dz=1..5) DEVE ser 100% VAZIO (exceto mobília KEEP_FURNITURE)!
+            if (isCorner) return isLog(bName) && (!logPillar || bName === logPillar);
+            if (isDoor && dy <= 1) return false;
+            if (isWindow && dy === 1) return isGlass(bName);
+            if (dy === 0) return isStoneTrim(bName);
+            return isGoodPlank(bName) && (!plank || bName === plank);
+        }
+        if (dy === 3) {
+            if (dx === 0 || dx === 6) return isStair(bName);
+            if (dz === 0 || dz === 6) return isGoodPlank(bName);
+            if (dx === 1 || dx === 5) return isGoodPlank(bName); // Viga de apoio do telhado A-frame!
+            return false;
+        }
+        if (dy === 4) {
+            if (dx === 1 || dx === 5) return isStair(bName);
+            if ((dz === 0 || dz === 6) && dx >= 2 && dx <= 4) return isGoodPlank(bName);
+            if (dx === 2 || dx === 4 || dx === 3) return isGoodPlank(bName); // Apoio da água superior/cumeeira!
+            return false;
+        }
+        if (dy === 5) {
+            if (dx === 2 || dx === 4) return isStair(bName);
+            if (dx === 3) return isSlab(bName);
+            if (dx === 5 && dz === 5) return isStoneTrim(bName); // Chaminé
+            return false;
+        }
+        if (dy === 6) {
+            return dx === 5 && dz === 5 && isStoneTrim(bName);
+        }
+        return false;
+    };
+
+    for (let dy = 0; dy <= 6 && demolished < 14 && !timeUp(); dy++) {
+        for (let dx = -1; dx <= 7 && demolished < 14 && !timeUp(); dx++) {
+            for (let dz = -1; dz <= 7 && demolished < 14 && !timeUp(); dz++) {
                 const cur = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
-                if (!cur) continue;
-                const strayLeaves = cur.name.endsWith('_leaves');
-                const oldCobbleCeiling = dy >= 3 && UGLY_FILLER_BLOCKS.has(cur.name) && !(dx === 5 && dz === 5);
-                if (strayLeaves || oldCobbleCeiling) {
-                    try {
-                        if (bot.entity.position.distanceTo(cur.position) <= 5.0) {
-                            await bot.tool.equipForBlock(cur);
-                            await bot.dig(cur, true);
-                            placed++;
-                        }
-                    } catch {}
+                if (!cur || cur.name === 'air' || cur.name === 'cave_air' || cur.name === 'water' || cur.name === 'lava') continue;
+                if (KEEP_FURNITURE(cur.name)) continue;
+                if (!isBlueprintSolid(dx, dy, dz, cur.name)) {
+                    await digBlockClean(cur);
                 }
             }
         }
     }
 
-    // 1. Piso sólido nivelado (oy-1): fecha buracos e põe assoalho quente de madeira no interior
-    for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN && !timeUp(); dx++) {
-        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN && !timeUp(); dz++) {
+    // Reavalia inventário após reciclar blocos demolidos!
+    if (demolished > 0 && !timeUp()) {
+        await _ensurePlanksFromLogs(bot, 12);
+    }
+
+    const totalOps = () => placed + demolished;
+    if (!plank && !logPillar && !stairRoof && !stone && !glass) {
+        log(bot, `BuildVillageHouse v5.0 [${style.label}]: limpei ${demolished} escombros, mas faltam materiais (${lockedWood}_log/${lockedWood}_planks/stone)! Rode !prepareBuildMaterials("house")!`);
+        return demolished > 0;
+    }
+
+    // =========================================================================
+    // FASE 1 — FUNDAÇÃO NIVELADA E CONTRA-PISO SÓLIDO (oy-1 e subsolo oy-2 se oco!)
+    // Fim de casas afundadas em buraco ou flutuando no ar!
+    // =========================================================================
+    for (let dx = 0; dx <= 6 && totalOps() < MAX_OPS && !timeUp(); dx++) {
+        for (let dz = -1; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+            const sub = bot.blockAt(new Vec3(ox + dx, oy - 2, oz + dz));
+            if (sub && (sub.name === 'air' || sub.name === 'cave_air' || sub.name === 'water') && (stone || plank)) {
+                await _safePlaceAt(bot, stone || plank, ox + dx, oy - 2, oz + dz, oy);
+            }
             const g = bot.blockAt(new Vec3(ox + dx, oy - 1, oz + dz));
-            if (g && (g.name === 'air' || g.name === 'cave_air')) {
-                const fMat = (dx >= 1 && dx <= 5 && dz >= 1 && dz <= 5 && plank) ? plank : (stone || plank);
-                if (await _safePlaceAt(bot, fMat, ox + dx, oy - 1, oz + dz, oy)) placed++;
+            if (!g) continue;
+            const isInteriorFloor = (dx >= 1 && dx <= 5 && dz >= 1 && dz <= 5);
+            const desiredFloor = isInteriorFloor ? (plank || stone) : (stone || plank);
+            const okAlready = isInteriorFloor ? isGoodPlank(g.name) : (isStoneTrim(g.name) || (dz === -1 && (g.name === 'grass_block' || isStoneTrim(g.name))));
+            if (!okAlready && desiredFloor) {
+                if (g.name === 'air' || g.name === 'cave_air' || g.name === 'water') {
+                    if (await _safePlaceAt(bot, desiredFloor, ox + dx, oy - 1, oz + dz, oy)) placed++;
+                } else if (isInteriorFloor && (g.name === 'dirt' || g.name === 'grass_block' || g.name === 'cobblestone' || g.name === 'acacia_planks')) {
+                    if (await _replaceGroundAt(bot, desiredFloor, ox + dx, oy - 1, oz + dz, true)) placed++;
+                }
             }
         }
     }
 
-    // 2. 4 Pilares de Tora (*_log) nos cantos (dy=0..2) — estrutura enxaimel real!
+    // =========================================================================
+    // FASE 2 — 4 PILARES DE TORA (*_log) + PAREDES UNIFORMES + PORTA + 5 JANELAS
+    // =========================================================================
     if (logPillar) {
         for (const [cx, cz] of [[0, 0], [6, 0], [0, 6], [6, 6]]) {
-            for (let dy = 0; dy <= 2 && placed < MAX_PER_TURN && !timeUp(); dy++) {
-                if (await _architectPlaceAt(bot, logPillar, ox + cx, oy + dy, oz + cz, oy, 'bottom', { acceptPred: isLog, replaceUgly: true })) {
-                    placed++;
-                }
+            for (let dy = 0; dy <= 2 && totalOps() < MAX_OPS && !timeUp(); dy++) {
+                if (await _architectPlaceAt(bot, logPillar, ox + cx, oy + dy, oz + cz, oy, 'bottom', {
+                    acceptPred: (n) => n === logPillar, replaceUgly: true, replacePred: (n) => isLog(n) || n.endsWith('_planks'),
+                })) placed++;
             }
         }
     }
 
-    // 3. Base de pedra (dy=0), paredes quentes de madeira (dy=1..2) e 5 janelas com vidro!
-    for (let dx = 0; dx <= 6 && placed < MAX_PER_TURN && !timeUp(); dx++) {
-        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN && !timeUp(); dz++) {
+    for (let dx = 0; dx <= 6 && totalOps() < MAX_OPS && !timeUp(); dx++) {
+        for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
             const isEdge = (dx === 0 || dx === 6 || dz === 0 || dz === 6);
             const isCorner = (dx === 0 || dx === 6) && (dz === 0 || dz === 6);
             if (!isEdge || isCorner) continue;
@@ -8022,133 +8187,150 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                 ((dx === 0 || dx === 6) && dz === 3)
             );
 
-            for (let dy = 0; dy <= 2 && placed < MAX_PER_TURN && !timeUp(); dy++) {
-                if (isDoor && (dy === 0 || dy === 1)) {
-                    const curD = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
-                    if (curD && (UGLY_FILLER_BLOCKS.has(curD.name) || isPlank(curD.name))) {
-                        try {
-                            if (bot.entity.position.distanceTo(curD.position) > 4.2) await goToPosition(bot, ox + dx, oy, oz - 1, 2.5);
-                            await bot.tool.equipForBlock(curD);
-                            await bot.dig(curD, true);
-                            placed++;
-                        } catch {}
-                    }
-                    continue;
-                }
+            for (let dy = 0; dy <= 2 && totalOps() < MAX_OPS && !timeUp(); dy++) {
+                if (isDoor && dy <= 1) continue;
                 if (isWindow && dy === 1) {
                     if (glass) {
-                        if (await _architectPlaceAt(bot, glass, ox + dx, oy + dy, oz + dz, oy, 'bottom', { acceptPred: isGlass, replaceUgly: true, replacePred: isPlank })) {
-                            placed++;
-                        }
-                    } else {
-                        const curW = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
-                        if (curW && UGLY_FILLER_BLOCKS.has(curW.name)) {
-                            try {
-                                if (bot.entity.position.distanceTo(curW.position) > 4.2) await goToPosition(bot, ox + dx, oy, oz + dz, 3);
-                                await bot.tool.equipForBlock(curW);
-                                await bot.dig(curW, true);
-                                placed++;
-                            } catch {}
-                        }
+                        if (await _architectPlaceAt(bot, glass, ox + dx, oy + dy, oz + dz, oy, 'bottom', {
+                            acceptPred: isGlass, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'),
+                        })) placed++;
                     }
                     continue;
                 }
                 if (dy === 0) {
-                    if (stone && await _architectPlaceAt(bot, stone, ox + dx, oy, oz + dz, oy, 'bottom', { acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite' })) {
-                        placed++;
-                    }
+                    if (stone && await _architectPlaceAt(bot, stone, ox + dx, oy, oz + dz, oy, 'bottom', {
+                        acceptPred: isStoneTrim, replaceUgly: true, replacePred: (n) => n === 'acacia_planks',
+                    })) placed++;
                 } else if (plank) {
-                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + dy, oz + dz, oy, 'bottom', { acceptPred: (n) => n === plank, replaceUgly: true })) {
-                        placed++;
+                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + dy, oz + dz, oy, 'bottom', {
+                        acceptPred: (n) => n === plank, replaceUgly: true, replacePred: (n) => n.endsWith('_planks') && n !== plank,
+                    })) placed++;
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // FASE 3 — TELHADO A-FRAME REAL COM ESCADAS ORIENTADAS + ANDAIME TEMPORÁRIO!
+    // JAMAIS usa tábuas quadradas como "telhado falso"! Só sobe telhado se tiver `*_stairs` reais!
+    // =========================================================================
+    let wallsComplete = true;
+    for (const [cx, cz] of [[0, 0], [6, 0], [0, 6], [6, 6]]) {
+        const bTop = bot.blockAt(new Vec3(ox + cx, oy + 2, oz + cz));
+        if (!bTop || bTop.boundingBox !== 'block') { wallsComplete = false; break; }
+    }
+
+    if (wallsComplete && stairRoof && totalOps() < MAX_OPS && !timeUp()) {
+        // 3a. dy=3 (alcançável do chão Y=64): beirais de escada em dx=0 ([1,0]) e dx=6 ([-1,0]) + vigas de apoio em dx=1,5 + empenas dz=0,6
+        for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+            for (const [dx, lDir] of [[0, [1, 0]], [6, [-1, 0]]]) {
+                if (totalOps() >= MAX_OPS || timeUp()) break;
+                if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + 3, oz + dz, oy, 'bottom', {
+                    acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: lDir,
+                })) placed++;
+            }
+        }
+        if (plank) {
+            for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+                const isGable = (dz === 0 || dz === 6);
+                const cols = isGable ? [1, 2, 3, 4, 5] : [1, 5];
+                for (const dx of cols) {
+                    if (totalOps() >= MAX_OPS || timeUp()) break;
+                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + 3, oz + dz, oy, 'side', {
+                        acceptPred: isGoodPlank, replaceUgly: true,
+                    })) placed++;
+                }
+            }
+        }
+
+        // 3b. dy=4 e dy=5 (altura Y=68..69): sobe em 2 blocos de andaime temporário `dirt` no centro (ox+3, oy..oy+1, oz+3) para ter alcance real!
+        const needsHighRoof = (() => {
+            for (let dz = 0; dz <= 6; dz++) {
+                if (!isStair(bot.blockAt(new Vec3(ox + 1, oy + 4, oz + dz))?.name)) return true;
+                if (!isStair(bot.blockAt(new Vec3(ox + 5, oy + 4, oz + dz))?.name)) return true;
+                if (!isStair(bot.blockAt(new Vec3(ox + 2, oy + 5, oz + dz))?.name)) return true;
+                if (!isStair(bot.blockAt(new Vec3(ox + 4, oy + 5, oz + dz))?.name)) return true;
+                if (slabRidge && !isSlab(bot.blockAt(new Vec3(ox + 3, oy + 5, oz + dz))?.name)) return true;
+            }
+            return false;
+        })();
+
+        if (needsHighRoof && totalOps() < MAX_OPS && !timeUp()) {
+            const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'oak_planks']);
+            let builtScaf = false;
+            try {
+                if (scafMat) {
+                    await _safePlaceAt(bot, scafMat, ox + 3, oy, oz + 3, oy, 'bottom');
+                    await _safePlaceAt(bot, scafMat, ox + 3, oy + 1, oz + 3, oy + 1, 'bottom');
+                    try { await goToPosition(bot, ox + 3, oy + 2, oz + 3, 1.5); } catch {}
+                    builtScaf = true;
+                }
+                const standHighY = Math.round(bot.entity.position.y);
+                // Água média dy=4: escadas orientadas sobre as vigas dx=1 e dx=5!
+                for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+                    for (const [dx, lDir] of [[1, [1, 0]], [5, [-1, 0]]]) {
+                        if (totalOps() >= MAX_OPS || timeUp()) break;
+                        if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + 4, oz + dz, standHighY, 'bottom', {
+                            acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: lDir,
+                        })) placed++;
+                    }
+                    if (plank) {
+                        for (const dx of [2, 3, 4]) {
+                            if (totalOps() >= MAX_OPS || timeUp()) break;
+                            if (await _architectPlaceAt(bot, plank, ox + dx, oy + 4, oz + dz, standHighY, 'side', {
+                                acceptPred: isGoodPlank, replaceUgly: true,
+                            })) placed++;
+                        }
+                    }
+                }
+                // Água alta dy=5: escadas orientadas em dx=2,4 + cumeeira *_slab em dx=3!
+                for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+                    for (const [dx, lDir] of [[2, [1, 0]], [4, [-1, 0]]]) {
+                        if (totalOps() >= MAX_OPS || timeUp()) break;
+                        if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + 5, oz + dz, standHighY, 'bottom', {
+                            acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: lDir,
+                        })) placed++;
+                    }
+                    if (slabRidge && totalOps() < MAX_OPS && !timeUp()) {
+                        if (await _architectPlaceAt(bot, slabRidge, ox + 3, oy + 5, oz + dz, standHighY, 'bottom', {
+                            acceptPred: isSlab, replaceUgly: true,
+                        })) placed++;
+                    }
+                }
+            } finally {
+                // Remove 100% do andaime temporário antes de encerrar o turno!
+                if (builtScaf) {
+                    try { await goToPosition(bot, ox + 3, oy, oz + 1, 1.5); } catch {}
+                    for (const sy of [oy + 1, oy]) {
+                        const sb = bot.blockAt(new Vec3(ox + 3, sy, oz + 3));
+                        if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
+                            try { await bot.tool.equipForBlock(sb); await bot.dig(sb, true); } catch {}
+                        }
                     }
                 }
             }
         }
     }
 
-    // 4. TELHADO A-FRAME REAL EM DUAS ÁGUAS COM BEIRAL E ESCADAS ORIENTADAS (dy=3..6)!
-    if (placed < MAX_PER_TURN && !timeUp() && (stairRoof || plank)) {
-        const slopeMat = stairRoof || plank;
-        const slopeAccept = stairRoof ? isStair : (n) => isStair(n) || isPlank(n);
-        // 4a. Beiral dy=3: escadas orientadas (dx=0 olhando Leste [1,0]; dx=6 olhando Oeste [-1,0]) + empenas (dz=0,6)
-        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN && !timeUp(); dz++) {
-            for (const [dx, lDir] of [[0, [1, 0]], [6, [-1, 0]]]) {
-                if (placed >= MAX_PER_TURN || timeUp()) break;
-                if (await _architectPlaceAt(bot, slopeMat, ox + dx, oy + 3, oz + dz, oy, 'bottom', {
-                    acceptPred: slopeAccept, replaceUgly: true, replacePred: stairRoof ? isPlank : null, lookDir: lDir,
-                })) placed++;
-            }
-        }
-        if (plank) {
-            for (const dz of [0, 6]) {
-                for (let dx = 1; dx <= 5 && placed < MAX_PER_TURN && !timeUp(); dx++) {
-                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + 3, oz + dz, oy, 'bottom', {
-                        acceptPred: (n) => isPlank(n) || isStair(n), replaceUgly: true,
-                    })) placed++;
-                }
-            }
-        }
-        // 4b. Água média dy=4: escadas orientadas em dx=1 ([1,0]) e dx=5 ([-1,0]) + empenas triangulares (dx=2..4)
-        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN && !timeUp(); dz++) {
-            for (const [dx, lDir] of [[1, [1, 0]], [5, [-1, 0]]]) {
-                if (placed >= MAX_PER_TURN || timeUp()) break;
-                if (await _architectPlaceAt(bot, slopeMat, ox + dx, oy + 4, oz + dz, oy, 'side', {
-                    acceptPred: slopeAccept, replaceUgly: true, replacePred: stairRoof ? isPlank : null, lookDir: lDir,
-                })) placed++;
-            }
-        }
-        if (plank) {
-            for (const dz of [0, 6]) {
-                for (let dx = 2; dx <= 4 && placed < MAX_PER_TURN && !timeUp(); dx++) {
-                    if (await _architectPlaceAt(bot, plank, ox + dx, oy + 4, oz + dz, oy, 'bottom', {
-                        acceptPred: (n) => isPlank(n) || isStair(n), replaceUgly: true,
-                    })) placed++;
-                }
-            }
-        }
-        // 4c. Água alta dy=5: escadas orientadas em dx=2 ([1,0]) e dx=4 ([-1,0]) + cumeeira *_slab em dx=3 (dy=5..6)!
-        for (let dz = 0; dz <= 6 && placed < MAX_PER_TURN && !timeUp(); dz++) {
-            for (const [dx, lDir] of [[2, [1, 0]], [4, [-1, 0]]]) {
-                if (placed >= MAX_PER_TURN || timeUp()) break;
-                if (await _architectPlaceAt(bot, slopeMat, ox + dx, oy + 5, oz + dz, oy, 'side', {
-                    acceptPred: slopeAccept, replaceUgly: true, lookDir: lDir,
-                })) placed++;
-            }
-            if (slabRidge && placed < MAX_PER_TURN && !timeUp()) {
-                if (await _architectPlaceAt(bot, slabRidge, ox + 3, oy + 5, oz + dz, oy, 'side', {
-                    acceptPred: isSlabOrPlank, replaceUgly: true,
-                })) placed++;
-            }
-        }
-        // 4d. Chaminé charmosa de pedra no canto traseiro (ox+5, oy+5..oy+6, oz+5)
-        if (stone && placed < MAX_PER_TURN && !timeUp()) {
-            for (const cy of [oy + 5, oy + 6]) {
-                if (placed >= MAX_PER_TURN) break;
-                if (await _architectPlaceAt(bot, stone, ox + 5, cy, oz + 5, oy, 'bottom', {
-                    acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone',
-                })) placed++;
-            }
-        }
-    }
-
-    // 5. VARANDA FRONTAL CHARMOSA (dz=-1) + MOBÍLIA COMPLETA INTERNA!
+    // =========================================================================
+    // FASE 4 — PORTA, VARANDA FRONTAL CHARMOSA E MOBÍLIA INTERNA COMPLETA!
+    // =========================================================================
     const furniture = [
-        { item: _pickInventoryBlock(bot, ['*_door']), pos: [ox + 3, oy, oz], face: 'bottom', accept: isDoorBlk, lookDir: [0, 1] },
+        { item: _pickInventoryBlock(bot, [`${lockedWood}_door`, '*_door']), pos: [ox + 3, oy, oz], face: 'bottom', accept: isDoorBlk, lookDir: [0, 1] },
         { item: _pickInventoryBlock(bot, ['crafting_table']), pos: [ox + 1, oy, oz + 5], face: 'bottom' },
         { item: _pickInventoryBlock(bot, ['chest']), pos: [ox + 2, oy, oz + 5], face: 'bottom' },
         { item: _pickInventoryBlock(bot, ['furnace']), pos: [ox + 3, oy, oz + 5], face: 'bottom' },
         { item: _pickInventoryBlock(bot, ['*_bed']), pos: [ox + 5, oy, oz + 5], face: 'bottom' },
         { item: _pickInventoryBlock(bot, ['lantern', 'torch']), pos: [ox + 1, oy, oz + 1], face: 'bottom' },
-        // Varanda frontal: 2 pilaretes de cerca + lanterna + placa + 2 floreiras!
         { item: fence, pos: [ox + 1, oy, oz - 1], face: 'bottom', accept: (n) => Boolean(n && n.endsWith('_fence')) },
         { item: fence, pos: [ox + 5, oy, oz - 1], face: 'bottom', accept: (n) => Boolean(n && n.endsWith('_fence')) },
         { item: _pickInventoryBlock(bot, ['lantern', 'torch']), pos: [ox + 5, oy + 1, oz - 1], face: 'bottom' },
-        { item: _pickInventoryBlock(bot, ['*_sign']), pos: [ox + 2, oy + 1, oz - 1], face: 'side' },
+        { item: _pickInventoryBlock(bot, [`${lockedWood}_sign`, '*_sign']), pos: [ox + 2, oy + 1, oz - 1], face: 'side' },
         { item: flower, pos: [ox + 0, oy, oz - 1], face: 'bottom' },
         { item: flower, pos: [ox + 6, oy, oz - 1], face: 'bottom' },
     ];
     for (const f of furniture) {
-        if (f.item && placed < MAX_PER_TURN && !timeUp()) {
+        if (f.item && totalOps() < MAX_OPS && !timeUp()) {
             if (await _architectPlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2], oy, f.face, {
                 acceptPred: f.accept || null, lookDir: f.lookDir || null,
             })) placed++;
@@ -8156,13 +8338,13 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     }
 
     const missingHints = [];
-    if (!logPillar) missingHints.push('*_log (4 pilares)');
-    if (!stairRoof) missingHints.push('*_stairs (telhado A-frame)');
+    if (!logPillar) missingHints.push(`${lockedWood}_log (4 pilares)`);
+    if (!plank) missingHints.push(`${lockedWood}_planks (paredes)`);
+    if (!stairRoof) missingHints.push(`${lockedWood}_stairs (telhado A-frame)`);
     if (!glass) missingHints.push('glass_pane/glass (janelas)');
-    if (!flower) missingHints.push('flores (varanda frontal)');
-    const hintStr = missingHints.length > 0 ? ` Faltando p/ nota 10: [${missingHints.join(', ')}] -> rode !prepareBuildMaterials("house")!` : '';
-    log(bot, `BuildVillageHouse v4.0 [${style.label}] em (${ox},${oy},${oz}): ${placed} blocos/móveis orientados instalados!${hintStr}`);
-    return placed > 0;
+    const hintStr = missingHints.length > 0 ? ` Faltando: [${missingHints.join(', ')}] -> rode !prepareBuildMaterials("house")!` : '';
+    log(bot, `BuildVillageHouse v5.0 [${style.label}/${lockedWood}] em (${ox},${oy},${oz}): demoliu=${demolished} escombros, instalou=${placed} blocos!${hintStr}`);
+    return placed > 0 || demolished > 0;
 }
 
 /**
@@ -8284,19 +8466,48 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     const MAX_PER_TURN = 14;
 
     if (kind === 'plaza') {
-        // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1)
+        // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V5.0 VEDADA ANTI-VAZAMENTO!
         const fountainRimMat = nobleStone || plank;
+        const rimOffsets = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+        // 1a. Limpa qualquer água vazada para fora da borda 3x3 (plug temporário com dirt/stone)
+        if (fountainRimMat || dirtMat) {
+            for (let dx = -4; dx <= 4 && placed < MAX_PER_TURN; dx++) {
+                for (let dz = -4; dz <= 4 && placed < MAX_PER_TURN; dz++) {
+                    if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) continue;
+                    const wb = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
+                    if (wb && wb.name === 'water') {
+                        const plug = dirtMat || fountainRimMat;
+                        if (await _safePlaceAt(bot, plug, x0 + dx, y0, z0 + dz, y0, 'bottom')) {
+                            const pb = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
+                            if (pb && pb.name === plug) {
+                                try { await bot.tool.equipForBlock(pb); await bot.dig(pb, true); } catch {}
+                            }
+                            placed++;
+                        }
+                    }
+                }
+            }
+        }
+        // 1b. Garante fundo sólido (x0, y0-1, z0) + TODOS os 8 blocos da borda 3x3 fechados!
         if (fountainRimMat) {
-            for (const [dx, dz] of [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]]) {
+            const floorCenter = bot.blockAt(new Vec3(x0, y0 - 1, z0));
+            if (floorCenter && floorCenter.boundingBox !== 'block' && placed < MAX_PER_TURN) {
+                if (await _safePlaceAt(bot, fountainRimMat, x0, y0 - 1, z0, y0, 'bottom')) placed++;
+            }
+            for (const [dx, dz] of rimOffsets) {
                 if (placed >= MAX_PER_TURN) break;
                 if (await _architectPlaceAt(bot, fountainRimMat, x0 + dx, y0, z0 + dz, y0, 'bottom', {
-                    acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite' || n.endsWith('_slab'),
+                    acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite',
+                    replaceUgly: false,
+                    replacePred: (n) => n === 'water' || n.endsWith('_stairs') || n.endsWith('_slab') || n === 'acacia_planks',
                 })) placed++;
             }
         }
-        // Garante fundo sólido na fonte e despeja ÁGUA no centro (x0, y0, z0)!
+        // 1c. SÓ despeja ÁGUA no centro (x0, y0, z0) se TODOS os 8 blocos da borda + fundo estiverem 100% vedados!
+        const allRimSealed = rimOffsets.every(([dx, dz]) => bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz))?.boundingBox === 'block')
+            && bot.blockAt(new Vec3(x0, y0 - 1, z0))?.boundingBox === 'block';
         const centerBlk = bot.blockAt(new Vec3(x0, y0, z0));
-        if (waterBucket && centerBlk && centerBlk.name !== 'water' && placed < MAX_PER_TURN) {
+        if (allRimSealed && waterBucket && centerBlk && centerBlk.name !== 'water' && placed < MAX_PER_TURN) {
             if (centerBlk.name !== 'air' && centerBlk.name !== 'cave_air') {
                 try { await bot.tool.equipForBlock(centerBlk); await bot.dig(centerBlk, true); } catch {}
             }
@@ -9018,36 +9229,36 @@ export async function prepareBuildMaterials(bot, project = 'house') {
 
     const BOMS = {
         house: [
-            { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log', 'acacia_log', 'cherry_log'] },
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 48, chestNames: ['oak_planks', 'acacia_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'acacia_log', 'birch_log', 'spruce_log'] },
+            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log'] },
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks', want: 24, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
             { key: 'coal', match: (n) => n === 'coal' || n === 'charcoal' || n === 'torch' || n === 'lantern', want: 6, chestNames: ['lantern', 'torch', 'coal', 'charcoal'] },
             { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 2, chestNames: ['poppy', 'dandelion', 'cornflower', 'oxeye_daisy', 'lilac'] },
         ],
         plaza: [
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'acacia_planks', 'birch_planks', 'oak_log', 'acacia_log', 'birch_log', 'spruce_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log'] },
             { key: 'stone', match: (n) => n === 'stone_bricks' || n === 'stone' || n === 'cobblestone', want: 32, chestNames: ['stone_bricks', 'stone', 'cobblestone'] },
             { key: 'dirt', match: (n) => n === 'dirt', want: 12, chestNames: ['dirt'] },
             { key: 'water_bucket', match: (n) => n === 'water_bucket', want: 1, chestNames: ['water_bucket', 'bucket', 'iron_ingot'] },
-            { key: 'sapling', match: (n) => n.endsWith('_sapling'), want: 4, chestNames: ['cherry_sapling', 'oak_sapling', 'birch_sapling', 'acacia_sapling', 'spruce_sapling'] },
+            { key: 'sapling', match: (n) => n.endsWith('_sapling'), want: 4, chestNames: ['cherry_sapling', 'oak_sapling', 'birch_sapling', 'spruce_sapling'] },
             { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 8, chestNames: ['poppy', 'dandelion', 'lilac', 'cornflower', 'oxeye_daisy', 'rose_bush'] },
             { key: 'iron', match: (n) => n === 'lantern' || n === 'iron_ingot', want: 4, chestNames: ['lantern', 'iron_ingot', 'torch'] },
         ],
         ravine_stairs: [
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 64, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
-            { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 16, chestNames: ['oak_log', 'spruce_log', 'acacia_log', 'birch_log'] },
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks') || n.endsWith('_fence'), want: 24, chestNames: ['oak_fence', 'cobblestone_wall', 'oak_planks', 'acacia_planks', 'oak_log', 'acacia_log'] },
+            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 16, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n) || n.endsWith('_fence'), want: 24, chestNames: ['oak_fence', 'cobblestone_wall', 'oak_planks', 'spruce_planks', 'oak_log'] },
             { key: 'torch', match: (n) => n === 'lantern' || n === 'torch', want: 16, chestNames: ['lantern', 'torch', 'coal', 'charcoal'] },
         ],
         library: [
-            { key: 'oak_log', match: (n) => n.endsWith('_log'), want: 20, chestNames: ['oak_log', 'spruce_log', 'birch_log', 'acacia_log'] },
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 48, chestNames: ['oak_planks', 'acacia_planks', 'birch_planks', 'oak_log', 'acacia_log', 'birch_log'] },
+            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 20, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'birch_planks', 'spruce_planks', 'oak_log', 'birch_log'] },
             { key: 'bookshelf', match: (n) => n === 'bookshelf' || n === 'book', want: 6, chestNames: ['bookshelf', 'book', 'paper', 'leather'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
         ],
         market: [
-            { key: 'oak_planks', match: (n) => n.endsWith('_planks'), want: 32, chestNames: ['oak_planks', 'acacia_planks', 'oak_log', 'acacia_log', 'birch_log'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'birch_log'] },
             { key: 'lantern', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'iron_ingot', 'torch'] },
             { key: 'chest', match: (n) => n === 'chest', want: 2, chestNames: ['chest'] },
         ],
@@ -9119,6 +9330,26 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         try { await smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))); } catch {}
     }
 
+    // 3b. V5.0 Auto-abastecimento de madeira: se os baús da Pérgola zeraram toras/tábuas nobres (oak/spruce/birch),
+    // coleta 8 toras reais de carvalho/pinheiro/bétula (nunca acácia!) para garantir casas A-frame uniformes!
+    if ((kind === 'house' || kind === 'library' || kind === 'plaza' || kind === 'market') && !timeUp()) {
+        const nobleWoodEquiv = countMatching((n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n)) * 4
+            + countMatching((n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n));
+        if (nobleWoodEquiv < 32) {
+            for (const logType of ['oak_log', 'birch_log', 'spruce_log']) {
+                if (timeUp()) break;
+                const nearestTree = world.getNearestBlock(bot, logType, 48);
+                if (nearestTree && !_isMainHouseProtected(nearestTree.position.x, nearestTree.position.z)) {
+                    try {
+                        await collectBlock(bot, logType, 8);
+                        pulled.push(`coletou ${logType}`);
+                        break;
+                    } catch {}
+                }
+            }
+        }
+    }
+
     // 4. Pré-crafta escadas, lajes, cercas, stone_bricks, lanternas, porta, placa e estantes na oficina!
     if (!timeUp()) {
         await _ensurePlanksFromLogs(bot, kind === 'house' || kind === 'library' ? 12 : 8);
@@ -9128,6 +9359,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             wantFence: true,
             wantStoneBricks: true,
             wantBookshelf: kind === 'library',
+            preferredWood: 'oak',
         });
         if (kind === 'ravine_stairs' && countMatching((n) => n === 'cobblestone') >= 12 && countMatching((n) => n === 'cobblestone_stairs') < 16) {
             try { await craftRecipe(bot, 'cobblestone_stairs', 3); } catch {}

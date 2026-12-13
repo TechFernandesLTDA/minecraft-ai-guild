@@ -3,7 +3,7 @@
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "dual_flash_model": "upstage/solar-mini-4-5",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v4.0 (BIBLIOTECA A-FRAME + ATELIÊ ENVIDRAÇADO NOTA 10 + LANTERNAS NO MERCADO!): (1) Rode !prepareBuildMaterials(\"library\") (retira/funde vidro, estantes bookshelf, tábuas, toras e lanternas!) e finalize a BIBLIOTECA (42, 64, 196) com !buildCivicSpace(\"library\", 42, 64, 196); (2) Rode !prepareBuildMaterials(\"house\") e transforme SEU Ateliê em (58, 64, 228) numa casa A-frame nota 10 (pilares oak_log, telhado *_stairs orientado, 5 vidros, varanda e flores!) com !buildVillageHouse(58, 64, 228, \"Iris\"); (3) Instale lanternas e placa no Mercado (42, 64, 236)!",
+  "autonomous_goal": "ARQUITETURA v5.0 (RECONSTRUIR BIBLIOTECA E ATELIÊ EM CARVALHO A-FRAME DE VERDADE — FIM DAS RUÍNAS DE ACÁCIA!): Renan viu as ruínas sem telhado e pediu CASAS DE VERDADE! (1) Rode !prepareBuildMaterials(\"library\") (auto-coleta carvalho + crafta escadas e estantes) e execute !buildCivicSpace(\"library\", 42, 64, 196) várias vezes até demolir o entulho interno e concluir a Biblioteca A-frame com porta, vidros, telhado de escadas e estantes; (2) Rode !prepareBuildMaterials(\"house\") e reconstrua SEU Ateliê (58, 64, 228) com !buildVillageHouse(58, 64, 228, \"Iris\")!",
   "guild_role": "Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais da Casa Grande (5 Baús Duplos 54 slots, 6/6 camas exclusivas e cama individual Magenta em -5,64,228)",
   "modes": {
     "self_preservation": true,

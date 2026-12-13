@@ -2,7 +2,7 @@
   "name": "Antigravity",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v4.0 (SALTO 10x — CASAS A-FRAME COM VARANDA + PRAÇA CRIATIVA + ZERO BURACOS!): SEMPRE consulte o RAIO-X 3D AO VIVO no HUD e prepare materiais ANTES da obra! (1) Rode !prepareBuildMaterials(\"plaza\") e transforme a PRAÇA CENTRAL (42, 64, 216) com !buildCivicSpace(\"plaza\", 42, 64, 216) (fonte d'água 3x3, bancos orientados, lanternas, piso desenhado, árvores e flores!); (2) Rode !prepareBuildMaterials(\"house\") e reforme SEU Chalé A-frame em (-44, 64, 224) com !buildVillageHouse(-44, 64, 224, \"Antigravity\") (pilares oak_log, telhado *_stairs orientado com beiral, chaminé, varanda e vidros!); (3) Ajude a curar o entorno do Sítio com !healSitioPerimeter()!",
+  "autonomous_goal": "ARQUITETURA v5.0 (DEMOLIR RUÍNAS FEIAS + RECONSTRUIR CHALÉ A-FRAME DE VERDADE + VEDAR FONTE DA PRAÇA!): Renan viu as ruínas tortas e pediu CASAS DE VERDADE! (1) Rode !prepareBuildMaterials(\"house\") (auto-coleta carvalho e crafta oak_stairs na bancada) e execute !buildVillageHouse(-44, 64, 224, \"Antigravity\") várias vezes até DEMOLIR todos os blocos flutuantes/cobblestone/acácia e concluir um Chalé A-frame limpo de carvalho com 4 pilares, vidros, porta e telhado triangular de escadas!; (2) Vede e seque a fonte vazando na Praça (42, 64, 216) com !buildCivicSpace(\"plaza\", 42, 64, 216)!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,
