@@ -87,13 +87,12 @@ export function classifyDualFlashRoute(turns, dynamicTail = '', turnCounter = 0,
     if (/Hostiles=(?!none\b)/i.test(tail) || ownLowHp || ownEmerg) {
         return { useFast: false, reason: 'emergency', route: 'ultra_complex' };
     }
-    // 4) Replanejamento arquitetônico, conclusão de obra ou receita multi-passo -> Cérebro Ultra
-    if (/(Falta realmente na casa|PLANO COMPLETO DE CRAFTING|restantes_aqui=[1-9]|ainda longe do lote|sem materiais na mochila|CASA 100% CONCLUÍDA)/i.test(recentText)) {
+    // 4) Replanejamento arquitetônico real (apenas quando obra travou com 0 progresso, concluiu 100%, ou precisa plano de craft) -> Cérebro Ultra
+    if (/(Falta realmente na casa|PLANO COMPLETO DE CRAFTING|demolidos=0|instalou=0|ainda longe do lote|sem materiais na mochila|CASA 100% CONCLUÍDA)/i.test(recentText)) {
         return { useFast: false, reason: 'architectural_planning', route: 'ultra_complex' };
     }
-    // 5) Checkpoint estratégico periódico (a cada 4 turnos no Arquiteto-Chefe Antigravity, 5 nos demais) -> Cérebro Ultra
-    const checkStride = /^antigravity$/i.test(String(agentName || '')) ? 4 : 5;
-    if (turnCounter > 0 && turnCounter % checkStride === 0) {
+    // 5) Checkpoint estratégico periódico (a cada 5 turnos -> equilíbrio ideal ~30-35% Ultra / ~65-70% Qwen4-35B-A3B!)
+    if (turnCounter > 0 && turnCounter % 5 === 0) {
         return { useFast: false, reason: 'periodic_checkpoint', route: 'ultra_complex' };
     }
     // 6) Turno rotineiro (execução incremental de obra, coleta, deslocamento, cultivo, dormir) -> Fast-Flash (Qwen4-35B-A3B)
@@ -110,6 +109,13 @@ function buildProviderRouting(modelId, relaxed = false) {
             order: ['Sail Research', 'Ambient', 'Cohere', 'Tenstorrent', 'DeepInfra', 'Relace'],
             allow_fallbacks: true,
             max_price: { prompt: 0.12, completion: 0.35 },
+        };
+    }
+    // Fixa o provedor principal no Gemini 4 para maximizar KV-cache hit (65%+ com cache_control ephemeral!)
+    if (id.includes('gemini-4-')) {
+        return {
+            order: ['Google AI Studio', 'Google'],
+            allow_fallbacks: true,
         };
     }
     return {
@@ -277,9 +283,21 @@ export class OpenRouter {
         }
 
         const buildPack = (modelId, relaxed = false) => {
+            const idLower = String(modelId || '').toLowerCase();
+            // V10.1 Explicit Prompt Caching: Gemini 4 e Claude no OpenRouter atingem 65-95% off com cache_control ephemeral!
+            const useExplicitCache = adaptiveMode && !isMemoryPrompt && isOpenRouterHost
+                && (idLower.includes('gemini-4-') || idLower.includes('claude-'))
+                && Array.isArray(messages) && messages.length > 0 && messages[0].role === 'system'
+                && typeof messages[0].content === 'string';
+            const packMessages = useExplicitCache
+                ? [
+                    { role: 'system', content: [{ type: 'text', text: messages[0].content, cache_control: { type: 'ephemeral' } }] },
+                    ...messages.slice(1),
+                ]
+                : messages;
             const p = {
                 model: modelId,
-                messages,
+                messages: packMessages,
                 max_tokens: resolveModelMaxTokens(modelId, maxTokens, adaptiveMode),
             };
             if (isOpenRouterHost) {

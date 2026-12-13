@@ -570,7 +570,7 @@ export const actionsList = [
             description: 'Gather dry shoreline sand for glass windows and hunt sheep across nearby meadows until enough same-color 3-wool sets are ready for `beds_target` new beds, sleeping first if nighttime and returning safely home.',
             params: {
                 'beds_target': { type: 'int', description: 'Number of 3-wool bed sets needed (e.g. 2).', domain: [1, 5] },
-                'sand_target': { type: 'int', description: 'Number of sand/glass blocks needed for windows (e.g. 8).', domain: [2, 20] },
+                'sand_target': { type: 'int', description: 'Number of sand/glass blocks needed for windows (0 if only wool is needed, e.g. 0 or 8).', domain: [0, 20] },
             },
             perform: runAsAction(async (agent, beds_target, sand_target) => {
                 await skills.gatherWoolAndSand(agent.bot, beds_target, sand_target, -4, 64, 219);

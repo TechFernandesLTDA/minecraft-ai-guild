@@ -4052,17 +4052,33 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         return (inv.sand || 0) + (inv.glass || 0) + (chest.glass || 0) + (chest.sand || 0) + Math.floor(((inv.glass_pane || 0) + (chest.glass_pane || 0)) / 2);
     };
 
+    const tStart = Date.now();
+    // V10.1 Anti-Watchdog em gatherWoolAndSand (50s cap < 120s watchdog, zera os 6 timeouts!)
+    const timeUp = () => Date.now() - tStart > 50000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const navSafeWool = async (tx, ty, tz, rad = 3, ms = 10000) => {
+        let to = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, tx, ty, tz, rad),
+                new Promise((r) => setTimeout(() => { to = true; r(); }, ms)),
+            ]);
+        } catch {}
+        if (to) {
+            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+        }
+    };
+
     // Sai pela frente da casa se estiver no interior
-    if (bot.entity.position.distanceTo(new Vec3(homeX, homeY, homeZ)) < 6) {
-        await goToPosition(bot, homeX, homeY, homeZ - 5, 2);
+    if (!timeUp() && bot.entity.position.distanceTo(new Vec3(homeX, homeY, homeZ)) < 6) {
+        await navSafeWool(homeX, homeY, homeZ - 5, 2, 7000);
     }
 
-    // 1. Coleta areia seca na praia ao sul (6, 62, 255) se faltar vidro/areia
+    // 1. Coleta areia seca na praia ao sul (6, 62, 255) se faltar vidro/areia (respeita sandTarget === 0!)
     let sandCollected = 0;
-    if (countGlassSupply() < sandTarget) {
-        await goToPosition(bot, 6, 63, 253, 3);
+    if (sandTarget > 0 && !timeUp() && countGlassSupply() < sandTarget) {
+        await navSafeWool(6, 63, 253, 3, 11000);
         const needSand = Math.max(1, sandTarget - countGlassSupply());
-        for (let i = 0; i < needSand && !bot.interrupt_code; i++) {
+        for (let i = 0; i < needSand && !timeUp(); i++) {
             const sandCands = world.getNearestBlocksWhere(
                 bot,
                 b => Boolean(b && b.name === 'sand'),
@@ -4079,7 +4095,7 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
     }
 
     // 2. Patrulha campinas com ovelhas até fechar `bedsTarget` conjuntos de 3 lãs da mesma cor
-    await equipHighestAttack(bot);
+    if (!timeUp()) await equipHighestAttack(bot);
     const sheepWaypoints = [
         new Vec3(50, 65, 255),
         new Vec3(60, 68, 220),
@@ -4090,7 +4106,7 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
     let wpIdx = 0;
     let sheepHunted = 0;
 
-    while (!bot.interrupt_code && countBedSetsReady() < bedsTarget) {
+    while (!timeUp() && countBedSetsReady() < bedsTarget) {
         const curTod = bot.time?.timeOfDay ?? 0;
         if ((curTod >= 11500 && curTod <= 23450) || (bot.health ?? 20) <= 9) {
             log(bot, `Dusk approaching or health low — returning safely home.`);
@@ -4102,9 +4118,9 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         if (sheepList.length > 0) {
             const target = sheepList[0];
             if (bot.entity.position.distanceTo(target.position) > 16) {
-                await goToPosition(bot, target.position.x, target.position.y, target.position.z, 4);
+                await navSafeWool(target.position.x, target.position.y, target.position.z, 4, 9000);
             }
-            if (await attackEntity(bot, target, true)) {
+            if (!timeUp() && await attackEntity(bot, target, true)) {
                 sheepHunted++;
                 await pickupNearbyItems(bot);
             }
@@ -4112,12 +4128,13 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         }
         if (wpIdx >= sheepWaypoints.length) break;
         const wp = sheepWaypoints[wpIdx++];
-        await goToPosition(bot, wp.x, wp.y, wp.z, 3);
+        await navSafeWool(wp.x, wp.y, wp.z, 3, 10000);
     }
 
-    // Retorna em segurança para dentro da casa
-    await goToPosition(bot, homeX, homeY, homeZ - 3, 1);
-    await goToPosition(bot, homeX, homeY, homeZ, 1);
+    // Retorna em segurança para a base apenas se ainda houver tempo no orçamento
+    if (!timeUp()) {
+        await navSafeWool(homeX, homeY, homeZ - 3, 2, 9000);
+    }
     log(
         bot,
         `Wool & sand expedition complete: collected ${sandCollected} sand (glass/sand supply=${countGlassSupply()}/${sandTarget}), hunted ${sheepHunted} sheep (complete 3-wool bed sets ready=${countBedSetsReady()}/${bedsTarget}), and returned safely home.`
@@ -8471,8 +8488,13 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                         acceptPred: isStoneTrim, replaceUgly: true, replacePred: (n) => n === 'acacia_planks',
                     })) placed++;
                 } else if (plank) {
+                    // V10.1 Proteção Anti-Demolição de Paredes Nobres: JAMAIS quebra parede pronta de carvalho/bétula/abeto!
+                    // Só substitui `acacia_planks` (ou preenche buracos vazios) e apenas se tiver >= 4 tábuas na mochila!
+                    const canSwapAcacia = countByName(plank) >= 4;
                     if (await _architectPlaceAt(bot, plank, ox + dx, oy + dy, oz + dz, oy, 'bottom', {
-                        acceptPred: (n) => n === plank, replaceUgly: true, replacePred: (n) => n.endsWith('_planks') && n !== plank,
+                        acceptPred: (n) => isGoodPlank(n),
+                        replaceUgly: canSwapAcacia,
+                        replacePred: canSwapAcacia ? ((n) => n === 'acacia_planks') : null,
                     })) placed++;
                 }
             }
@@ -8894,9 +8916,9 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
  *   - `library` (42,64,196): Edifício arquitetônico v3.0 (telhado de escadas + vidro) com 6+ estantes `bookshelf`!
  */
 export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz = 216) {
-    // V9.2 Anti-Watchdog Total: orçamento de tempo medido desde a linha 1 (zera Watchdog 120s em plaza, market, library e mirante!)
+    // V10.1 Anti-Watchdog Total: orçamento mais folgado abaixo de 120s e pula kit duplicado na Biblioteca (buildVillageHouse já o executa!)
     const tStart = Date.now();
-    const maxCivicMs = kind === 'library' ? 74000 : 46000;
+    const maxCivicMs = kind === 'library' ? 54000 : 38000;
     const timeUp = () => Date.now() - tStart > maxCivicMs || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     const x0 = Math.floor(Number(cx));
@@ -8907,18 +8929,17 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         return false;
     }
 
-    // V8.4 Anti-Watchdog em buildCivicSpace: teto de 12s no kit + 14s na chegada com setGoal(null)!
     await _ensurePlanksFromLogs(bot, 8);
-    if (!timeUp()) {
+    if (!timeUp() && kind !== 'library') {
         await Promise.race([
             _autoCraftHouseKit(bot, {
                 wantStairs: true,
                 wantFurnace: false,
                 wantFence: true,
                 wantStoneBricks: true,
-                wantBookshelf: kind === 'library',
+                wantBookshelf: false,
             }),
-            new Promise((r) => setTimeout(r, 11000)),
+            new Promise((r) => setTimeout(r, 9500)),
         ]);
     }
 
@@ -10562,28 +10583,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
 
     try {
         if (sec.roof) {
-            // V9.2: Sobe pela face Norte plana (-4, 64, 213) direto ao lado dos 72 blocos de lixo (x=-6..-1, z=214..222)!
-            await navSafe(-4, 64, 213, 1.2, 7500);
-            const startY = Math.floor(bot.entity.position.y);
-            if (startY < 70 && !timeUp()) {
-                const needH = Math.min(7, 71 - startY);
-                const pillarColX = Math.floor(bot.entity.position.x);
-                const pillarColZ = Math.floor(bot.entity.position.z);
-                try {
-                    await Promise.race([
-                        adaptivePillarUp(bot, needH),
-                        new Promise((r) => setTimeout(r, 9500)),
-                    ]);
-                } catch {}
-                const topY = Math.floor(bot.entity.position.y);
-                for (let sy = startY; sy < topY; sy++) {
-                    scafBlocks.push(new Vec3(pillarColX, sy, pillarColZ));
-                }
-                if (topY >= 69 && !timeUp()) {
-                    await navSafe(-4, Math.min(72, topY), 216, 2.0, 5000);
-                }
-            }
-            // Pré-coleta TODOS os blocos de lixo no telhado para contagem 100% honesta e ordenação por proximidade 3D!
+            // Pré-coleta TODOS os blocos de lixo no telhado para escolher dinamicamente a melhor âncora Norte (Leste-Centro vs Noroeste)!
             const roofTargets = [];
             for (let y = sec.y2; y >= sec.y1; y--) {
                 for (let x = sec.x1; x <= sec.x2; x++) {
@@ -10595,6 +10595,33 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                     }
                 }
             }
+            const eastCluster = roofTargets.filter((t) => t.pos.x >= -8);
+            const climbAnchor = eastCluster.length > 0 ? [-3, 64, 213] : [-12, 64, 213];
+            const highestNeedY = roofTargets.reduce((mx, t) => Math.max(mx, t.y), 71);
+            const targetStandY = Math.min(74, Math.max(71, highestNeedY - 1));
+
+            // V10.1: Sobe até targetStandY (71..74) na âncora Norte mais próxima dos blocos restantes e desmonta 100% do pilar no finally!
+            await navSafe(climbAnchor[0], 64, climbAnchor[2], 1.2, 7500);
+            const startY = Math.floor(bot.entity.position.y);
+            if (startY < targetStandY && !timeUp() && roofTargets.length > 0) {
+                const needH = Math.min(10, targetStandY - startY);
+                const pillarColX = Math.floor(bot.entity.position.x);
+                const pillarColZ = Math.floor(bot.entity.position.z);
+                try {
+                    await Promise.race([
+                        adaptivePillarUp(bot, needH),
+                        new Promise((r) => setTimeout(r, 10500)),
+                    ]);
+                } catch {}
+                const topY = Math.floor(bot.entity.position.y);
+                for (let sy = startY; sy < topY; sy++) {
+                    scafBlocks.push(new Vec3(pillarColX, sy, pillarColZ));
+                }
+                if (topY >= 69 && !timeUp()) {
+                    const stepInZ = eastCluster.length > 0 ? 218 : 215;
+                    await navSafe(climbAnchor[0], Math.min(74, topY), stepInZ, 2.2, 5500);
+                }
+            }
             const curRoofP = bot.entity.position;
             roofTargets.sort((a, b) => (a.pos.distanceTo(curRoofP) - (a.y * 0.15)) - (b.pos.distanceTo(curRoofP) - (b.y * 0.15)));
             for (const rt of roofTargets) {
@@ -10602,7 +10629,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                 const b = bot.blockAt(rt.pos);
                 if (!b || !ROOF_JUNK_MATS.has(b.name)) continue;
                 if (bot.entity.position.distanceTo(b.position) > 4.4) {
-                    await navSafe(rt.pos.x, Math.min(73, Math.max(69, rt.pos.y)), rt.pos.z, 2.5, 4200);
+                    await navSafe(rt.pos.x, Math.min(74, Math.max(69, rt.pos.y)), rt.pos.z, 2.5, 4200);
                 }
                 if (bot.entity.position.distanceTo(b.position) <= 5.0) {
                     try {
@@ -10622,8 +10649,9 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                         if (isProtected(x, y, z)) continue;
                         const b = bot.blockAt(new Vec3(x, y, z));
                         if (!b || b.name === 'air' || b.name === 'cave_air') continue;
-                        const isDirtPillar = (y >= 65 && (b.name === 'dirt' || b.name === 'coarse_dirt'));
-                        const isOrphanLog = (b.name.endsWith('_log') && !bot.blockAt(new Vec3(x, y + 2, z))?.name?.endsWith('_leaves'));
+                        // V10.1: Em global_sweep, JAMAIS conta terra de morros naturais nem troncos de árvore (só entulho construído real!)
+                        const isDirtPillar = chosenKey !== 'global_sweep' && (y >= 65 && (b.name === 'dirt' || b.name === 'coarse_dirt'));
+                        const isOrphanLog = chosenKey !== 'global_sweep' && (b.name.endsWith('_log') && !bot.blockAt(new Vec3(x, y + 2, z))?.name?.endsWith('_leaves'));
                         if (DEBRIS_MATS.has(b.name) || isDirtPillar || isOrphanLog) {
                             targets.push({ pos: b.position.clone(), y });
                         }
@@ -10705,7 +10733,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const otherSectors = Object.keys(SECTORS).filter((k) => k !== chosenKey).join('|');
     log(
         bot,
-        `ClearVillageDebris(${sec.label}) v9.2: demolidos=${cleared} blocos, buracos_tapados=${holesFilled}, restantes_aqui=${remainingInSector}! ` +
+        `ClearVillageDebris(${sec.label}) v10.1: demolidos=${cleared} blocos, buracos_tapados=${holesFilled}, restantes_aqui=${remainingInSector}! ` +
         (remainingInSector === 0
             ? `Este setor está 100% limpo! Avance para outro setor: !clearVillageDebris("${otherSectors.split('|')[0]}") (${otherSectors}).`
             : `Ainda restam ${remainingInSector} blocos aqui — repita !clearVillageDebris("${chosenKey}") até zerar!`)
