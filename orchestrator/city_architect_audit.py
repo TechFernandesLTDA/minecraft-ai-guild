@@ -247,7 +247,7 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
         (-60, -50, 232, 242), # Casa Orion
         (56, 66, 208, 218),   # Casa Flora
         (56, 66, 226, 236),   # Casa Iris
-        (38, 46, 192, 200),   # Biblioteca
+        (-13, 1, 235, 245),   # Grande Biblioteca do Sítio Grande
         (37, 47, 233, 239),   # Mercado
         (-36, -28, 200, 212), # Mina
         (1, 14, 179, 193),    # Ravina Norte
@@ -258,14 +258,18 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
     debris_mats = {"acacia_planks", "cobblestone", "oak_planks", "birch_planks", "spruce_planks", "stone_bricks"}
     unauthorized_debris = 0
     floating_debris = 0
+    old_library_ruin_blocks = 0
     for x in range(-70, 71):
         for z in range(185, 252):
-            if any(x1 <= x <= x2 and z1 <= z <= z2 for x1, x2, z1, z2 in official_zones):
+            in_old_lib = (36 <= x <= 48 and 190 <= z <= 202)
+            if not in_old_lib and any(x1 <= x <= x2 and z1 <= z <= z2 for x1, x2, z1, z2 in official_zones):
                 continue
             for y in range(64, 76):
                 b = reader.get_block(x, y, z)
-                if b in debris_mats:
+                if b in debris_mats or (in_old_lib and b not in AIR_LIKE and b not in PASSABLE_PLANT and not b.endswith("_leaves")):
                     unauthorized_debris += 1
+                    if in_old_lib:
+                        old_library_ruin_blocks += 1
                     if y >= 65 and reader.get_block(x, y - 1, z) in AIR_LIKE:
                         floating_debris += 1
 
@@ -273,14 +277,31 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
     for x in range(-15, 6):
         for z in range(214, 232):
             for y in range(69, 78):
-                if reader.get_block(x, y, z) in ("dirt", "coarse_dirt", "cobblestone", "acacia_planks"):
+                b_roof = reader.get_block(x, y, z)
+                if b_roof in ("dirt", "coarse_dirt", "cobblestone", "acacia_planks"):
                     sitio_roof_debris += 1
+                elif y >= 73 and b_roof in ("oak_planks", "birch_planks", "andesite", "glass", "glass_pane"):
+                    sitio_roof_debris += 1
+
+    sitio_pillars_and_spills = 0
+    col_junk_mats = {"dirt", "coarse_dirt", "cobblestone", "andesite", "diorite", "granite", "acacia_planks", "birch_planks", "oak_planks"}
+    for x in range(-16, 14):
+        for z in range(204, 234):
+            in_house_core = (-14 <= x <= 4 and 216 <= z <= 230)
+            for y in range(63, 77):
+                b_sitio = reader.get_block(x, y, z)
+                if b_sitio == "water" and x >= 6 and 217 <= z <= 225:
+                    sitio_pillars_and_spills += 1
+                elif not in_house_core and y >= 65 and b_sitio in col_junk_mats:
+                    sitio_pillars_and_spills += 1
 
     return {
         "acacia_box_in_sitio": acacia_in_sitio,
         "acacia_sample": acacia_coords,
         "roof_junk": roof_junk,
         "sitio_roof_debris": sitio_roof_debris,
+        "sitio_pillars_and_spills": sitio_pillars_and_spills,
+        "old_library_ruin_blocks": old_library_ruin_blocks,
         "unauthorized_debris": unauthorized_debris,
         "floating_debris": floating_debris,
         "floating_leaves_samples": floating_leaves,
@@ -436,6 +457,9 @@ def audit_structure(
             issues.append(f"só tochas simples ({torches}) — usar lanternas em postes")
         else:
             issues.append("falta iluminação de praça")
+        if water_blocks > 6:
+            score = max(0.0, score - 2.0)
+            issues.append(f"CRÍTICO: água transbordando na praça ({water_blocks} blocos — secar fontes em Y=65..66!)")
         return {
             "name": name,
             "score": round(min(10.0, score), 1),
@@ -504,8 +528,11 @@ def audit_structure(
             score += 1.0
         else:
             issues.append(f"faltam pilares de tora nos cantos ({log_pillars}/12)")
-        if stair_roof >= 16:
+        if stair_roof >= 36:
             score += 1.8
+        elif stair_roof >= 16:
+            score += 1.0
+            issues.append(f"telhado A-frame parcial ({stair_roof}/36 escadas)")
         elif flat_roof >= 16:
             score += 0.5
             issues.append("telhado reto simples — usar escadas (*_stairs) em duas águas")
@@ -564,6 +591,31 @@ def audit_structure(
         if floating_old_roof >= 4:
             score = max(0.0, score - 1.2)
             issues.append(f"teto antigo flutuando ({floating_old_roof} blocos em Y=68..69)")
+        acacia_remnants = 0
+        for ax in range(min_x, max_x + 1):
+            for az in range(min_z, max_z + 1):
+                for ay in range(y_floor, y_top + 1):
+                    ab = reader.get_block(ax, ay, az)
+                    if ab in ("acacia_planks", "acacia_stairs", "acacia_door"):
+                        acacia_remnants += 1
+        if acacia_remnants >= 2:
+            score = max(0.0, score - 1.0)
+            issues.append(f"sobras de acácia ({acacia_remnants} blocos — reconstruir com madeira nobre)")
+    elif kind == "grand_library":
+        score += min(2.5, (wood_walls + log_pillars) / 22.0)
+        score += 2.0 if stair_roof >= 24 else (1.0 if stair_roof >= 8 else (0.5 if flat_roof >= 18 else 0.0))
+        score += 2.5 if bookshelves >= 10 else (1.5 if bookshelves >= 6 else (0.6 if bookshelves >= 2 else 0.0))
+        score += 1.0 if doors >= 1 else 0.0
+        score += 1.0 if windows >= 4 else (0.5 if windows >= 2 else 0.0)
+        score += 1.0 if (lanterns >= 3 or torches >= 4) else 0.0
+        if bookshelves < 10:
+            issues.append(f"poucas estantes ({bookshelves}/10 bookshelf)")
+        if stair_roof < 24:
+            issues.append(f"telhado da Grande Biblioteca incompleto ({stair_roof}/24 escadas)")
+        if doors == 0:
+            issues.append("sem porta")
+        if windows < 4:
+            issues.append(f"poucas janelas de vidro ({windows}/4)")
     elif kind == "library":
         score += min(2.5, (wood_walls + log_pillars) / 14.0)
         score += 2.0 if stair_roof >= 12 else (0.8 if flat_roof >= 12 else 0.0)
@@ -636,7 +688,7 @@ def audit_road(reader: WorldBlockReader, name: str, x1: int, z1: int, x2: int, z
     total = 0
     lights = 0
     holes = 0
-    PAVE_SET = {"cobblestone", "stone_bricks", "andesite", "diorite", "granite", "gravel", "oak_planks", "spruce_planks", "acacia_planks", "dirt_path"}
+    PAVE_SET = {"cobblestone", "stone_bricks", "andesite", "diorite", "granite", "gravel", "oak_planks", "spruce_planks", "acacia_planks", "dirt_path", "coarse_dirt", "stone", "polished_andesite"}
     for x in range(min(x1, x2), max(x1, x2) + 1):
         for z in range(min(z1, z2), max(z1, z2) + 1):
             total += 1
@@ -866,15 +918,17 @@ def run_full_audit() -> dict[str, Any]:
         audit_structure(r, "Casa Orion (-58,64,234)", -60, -50, 232, 242, 64, 72, "house"),
         audit_structure(r, "Casa Flora (58,64,210)", 56, 66, 208, 218, 64, 72, "house"),
         audit_structure(r, "Casa Iris (58,64,228)", 56, 66, 226, 236, 64, 72, "house"),
-        audit_structure(r, "Biblioteca (42,64,196)", 38, 46, 192, 200, 64, 72, "library"),
+        audit_structure(r, "Grande Biblioteca Sítio (-6,64,240)", -13, 1, 235, 245, 64, 72, "grand_library"),
         audit_structure(r, "Mercado (42,64,236)", 37, 47, 233, 239, 64, 71, "market"),
         audit_structure(r, "Mina Organizada Oeste (-32,64,206)", -35, -29, 202, 210, 60, 69, "mine"),
         audit_ravine_spiral_staircase(r, "Escadaria Ravina Norte (6,64->8,185)", 6, 185, 64, 8),
     ]
 
     roads = [
-        audit_road(r, "Avenida Leste (27..62, z=214..218)", 27, 214, 62, 218, 64),
-        audit_road(r, "Avenida Oeste (-62..-27, z=214..218)", -62, 214, -27, 218, 64),
+        audit_road(r, "Grande Estrada Leste (5..62, z=214..218)", 5, 214, 62, 218, 64),
+        audit_road(r, "Grande Estrada Oeste (-62..-15, z=214..218)", -62, 214, -15, 218, 64),
+        audit_road(r, "Alameda Grande Biblioteca (-8..-4, z=231..245)", -8, 231, -4, 245, 64),
+        audit_road(r, "Alameda Cívica Leste (x=40..44, z=210..238)", 40, 210, 44, 238, 64),
         audit_road(r, "Alameda Oeste (x=-58..-54, z=206..240)", -58, 206, -54, 240, 64),
     ]
 
@@ -910,7 +964,8 @@ def main() -> int:
         f"Estética={g.get('aesthetics', 0)} | Narrativa={g.get('narrative', 0)}"
     )
     print(
-        f"DEFEITOS NA PAISAGEM: entulho_ruinas_fora_lotes={d.get('unauthorized_debris', 0)} blocos ({d.get('floating_debris', 0)} flutuando!) | "
+        f"DEFEITOS NA PAISAGEM: sitio_pilares_aguas={d.get('sitio_pillars_and_spills', 0)} | "
+        f"ruina_antiga={d.get('old_library_ruin_blocks', 0)} | entulho_fora_lotes={d.get('unauthorized_debris', 0)} blocos ({d.get('floating_debris', 0)} flutuando!) | "
         f"lixo_telhado_sitio={d.get('sitio_roof_debris', d['roof_junk'])} | buracos_entorno_sitio={d.get('sitio_perimeter_holes', 0)} | "
         f"folhas_flutuantes={d['floating_leaves_samples']} | crateras_vila={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']}"
     )

@@ -230,6 +230,10 @@ def _spawn_mindcraft() -> subprocess.Popen:
     env["NO_PROXY"] = "127.0.0.1,localhost"
 
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    portal_dir = LIVE_DIR / "portal"
+    portal_dir.mkdir(parents=True, exist_ok=True)
+    env["MINDCRAFT_PORTAL_DIR"] = str(portal_dir)
+    env["MINDCRAFT_HUMAN_PLAYER"] = "Voz_de_Deus"
     mc_log = LIVE_DIR / "mindcraft.log"
     mc_fh = mc_log.open("ab")
     proc = subprocess.Popen(

@@ -105,7 +105,8 @@ export const ZONING_MAP = {
     agricola_horta: { minX: 6, maxX: 22, minZ: 210, maxZ: 226, label: 'Zona Agrícola (Horta Cercada & Pomar)', protected: true },
     paisagismo_colina: { minX: -22, maxX: -8, minZ: 192, maxZ: 208, label: 'Zona Panorâmica (Colina Norte & Canteiros)', protected: true },
     mirante_ravina_norte: { minX: -6, maxX: 18, minZ: 176, maxZ: 192, label: 'Eixo Norte (Ravina, Escadaria Circular & Mirante)', protected: false },
-    distrito_civico_leste: { minX: 34, maxX: 50, minZ: 190, maxZ: 244, label: 'Distrito Cívico Leste (Praça, Biblioteca & Mercado)', protected: false },
+    grande_biblioteca_sitio: { minX: -13, maxX: 1, minZ: 235, maxZ: 245, label: 'Grande Biblioteca do Sítio Grande (-6,64,240)', protected: false },
+    distrito_civico_leste: { minX: 34, maxX: 50, minZ: 190, maxZ: 244, label: 'Distrito Cívico Leste (Praça, Mercado & Jardim)', protected: false },
     bairro_residencial_leste: { minX: 53, maxX: 70, minZ: 204, maxZ: 240, label: 'Bairro Residencial Leste (Chalés Flora & Iris)', protected: false },
     bairro_residencial_oeste: { minX: -66, maxX: -36, minZ: 204, maxZ: 244, label: 'Bairro Residencial Oeste (Chalés Antigravity, Atlas & Orion)', protected: false },
     distrito_mineiro_oeste: { minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Distrito Mineiro Oeste (Mina 3x3 Oficial)', protected: false },
@@ -115,6 +116,8 @@ export const ZONING_MAP = {
     torre_vigia_oeste: { minX: -29, maxX: -23, minZ: 192, maxZ: 198, label: 'Marco Craft Games: Torre de Vigia Medieval (-26,67,195)', protected: false },
     portinho_rio_sul: { minX: 6, maxX: 14, minZ: 243, maxZ: 254, label: 'Marco Craft Games: Portinho & Píer do Rio Sul (10,64,246)', protected: false },
 };
+
+export const DIVINE_DECREE_V14 = 'DECRETO DA VOZ DE DEUS: Filhos do Sítio Grande, renovai todo o Sítio Grande (zero pilares, zero água derramada, telhado limpo), erguei a Grande Biblioteca (-6,64,240) atrás da Casa Grande, reconstruí vossas casas lindas sem remendos de acácia, drenai e flori a Praça, limpai todas as ruínas e pedras soltas, e abri estradas largas de pedra e terra conectando toda a vila!';
 
 export function getZoneAt(x, z) {
     const nx = Number(x);
@@ -417,6 +420,14 @@ export class SocietyEngine {
             this.appendChronicle(`Assembleia de Alvorada — Dia ${currentDay}`, `${councilMsg} Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
         }
 
+        if (this.name === 'Antigravity' && !this.state.divine_decree_v14_proclaimed) {
+            this.state.divine_decree_v14_proclaimed = Math.floor(now / 1000);
+            if (typeof radioCallback === 'function') {
+                radioCallback(`[VOZ DE DEUS] ${DIVINE_DECREE_V14}`, 'council');
+            }
+            this.appendChronicle('Decreto da Voz de Deus — A Grande Renovação v14.0', DIVINE_DECREE_V14, 'decreto');
+        }
+
         this._persist();
         return this.state;
     }
@@ -495,61 +506,62 @@ export class SocietyEngine {
             const myHouse = (raw.buildings || []).find((b) => String(b.name || '').toLowerCase().includes(this.name.toLowerCase()));
             const plaza = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Praça'));
             const ravine = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Escadaria Ravina'));
-            const lib = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Biblioteca'));
+            const lib = (raw.buildings || []).find((b) => String(b.name || '').includes('Biblioteca'));
             const mkt = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Mercado'));
+            const sitioIssues = (d.sitio_pillars_and_spills ?? 0) + (d.sitio_roof_debris ?? 0);
+            const oldLibRuin = d.old_library_ruin_blocks ?? 0;
             const lines = [];
-            lines.push(`RAIO-X: Cidade=${raw.avg_city_score}/10 GDMC=${raw.gdmc_scores?.overall ?? '?'}/10 Entulho=${d.unauthorized_debris ?? 0} TelhadoSitio=${d.sitio_roof_debris ?? 0} Folhas=${d.floating_leaves_samples ?? 0}`);
+            lines.push(`RAIO-X: Cidade=${raw.avg_city_score}/10 GDMC=${raw.gdmc_scores?.overall ?? '?'}/10 SitioEntulho=${sitioIssues} RuinaNorte=${oldLibRuin} Entulho=${d.unauthorized_debris ?? 0}`);
             if (myHouse) {
                 lines.push(`CASA(${myHouse.score}/10): ${(myHouse.issues || []).slice(0, 3).join('; ') || '10/10 ok!'}`);
             }
             const mine = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Mina'));
             const lm = raw.landmarks || {};
             const roads = raw.roads || [];
-            const unfinishedRoad = roads.find((r) => Number(r.paved_pct || 0) < 98.0);
+            const unfinishedRoad = roads.find((r) => Number(r.paved_pct || 0) < 95.0);
             const led = this.state?.ledger || {};
 
             if (this.name === 'Antigravity' && plaza) {
-                lines.push(`PRAÇA(${plaza.score}/10) | PORTO(10,64,246): ${lm.port?.phase || 'F1'} (${lm.port?.pct ?? 0}%)`);
-                const agFocus = (d.sitio_roof_debris ?? 0) > 0
-                    ? `!clearVillageDebris("sitio_roof")`
-                    : (plaza.score < 9.8 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
-                        : (unfinishedRoad ? `!buildPavedRoad(27,216,62,216,64)` : `!prepareBuildMaterials("library") -> !buildCivicSpace("library",42,64,196)`));
+                lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | SÍTIO(Telh=${d.sitio_roof_debris ?? 0}, Pil/Água=${d.sitio_pillars_and_spills ?? 0})`);
+                const agFocus = sitioIssues > 0
+                    ? `!renovateSitioGrande()`
+                    : ((plaza.score < 9.8 || (plaza.water ?? 0) > 6) ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                        : ((myHouse?.score ?? 10) < 9.9 ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-44,64,224,"Antigravity")`
+                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,62,216,64)` : `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`)));
                 lines.push(`• FOCO AGORA: ${agFocus}`);
             } else if (this.name === 'Atlas' && ravine) {
-                lines.push(`RAVINA(${ravine.score}/10): ${(ravine.issues || []).slice(0, 2).join('; ')}`);
+                lines.push(`BIB-SÍTIO(${lib?.score ?? '?'}/10) | RAVINA(${ravine.score}/10)`);
                 const atFocus = (myHouse?.score ?? 10) < 9.9
                     ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
                     : (((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 6)
                         ? `!smartSmelt()`
-                        : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`);
+                        : ((lib?.score ?? 10) < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
+                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`)));
                 lines.push(`• FOCO AGORA: ${atFocus}`);
             } else if (this.name === 'Flora' && plaza) {
-                lines.push(`PRAÇA(${plaza.score}/10) | MERC(${mkt?.score ?? '?'}/10) | MOINHO(24,64,224): ${lm.windmill?.phase || 'F1'} (${lm.windmill?.pct ?? 0}%)`);
-                const flFocus = ((led.total_cooked_food || 0) < 20 && (led.total_smeltable_food || 0) >= 8)
-                    ? `!smartSmelt()`
-                    : ((led.total_cooked_food || 0) < 12
-                        ? `!buildCommunityFarm(14,64,218) ou !smartSmelt()`
-                        : (plaza.score < 9.8 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
-                            : (((mkt?.score ?? 10) < 9.0 || (led.total_market_stock || 0) < 8)
-                                ? `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`
-                                : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill",24,64,224)`)));
+                lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10)`);
+                const flFocus = (myHouse?.score ?? 10) < 9.9
+                    ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,210,"Flora")`
+                    : ((plaza.score < 9.8 || (plaza.water ?? 0) > 6) ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                        : (((led.total_cooked_food || 0) < 18 && (led.total_smeltable_food || 0) >= 8) ? `!smartSmelt()`
+                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`)));
                 lines.push(`• FOCO AGORA: ${flFocus}`);
             } else if (this.name === 'Orion') {
-                lines.push(`LIMPEZA: Entulho=${d.unauthorized_debris ?? 0} Telhado=${d.sitio_roof_debris ?? 0} Crateras=${d.surface_craters ?? 0} | MERC(${mkt?.score ?? '?'}/10) | TORRE(-26,67,195): ${lm.watchtower?.pct ?? 0}%`);
-                const orFocus = ((d.surface_craters ?? 0) > 40 && Math.floor(Date.now() / 60000) % 2 === 0)
-                    ? `!clearVillageDebris("craters")`
-                    : ((mine?.score ?? 10) < 9.5 ? `!buildOrganizedMine(-32,64,206)`
-                        : ((lm.watchtower?.pct ?? 0) < 100 ? `!prepareBuildMaterials("watchtower") -> !buildLandmark("watchtower",-26,67,195)`
-                            : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`));
+                lines.push(`LIMPEZA: Sitio=${d.sitio_pillars_and_spills ?? 0} Ruína=${oldLibRuin} Entulho=${d.unauthorized_debris ?? 0} Crateras=${d.surface_craters ?? 0}`);
+                const orFocus = (d.sitio_pillars_and_spills ?? 0) > 0
+                    ? `!renovateSitioGrande()`
+                    : (oldLibRuin > 0 ? `!clearVillageDebris("old_library_ruin")`
+                        : ((d.unauthorized_debris ?? 0) > 4 ? `!clearVillageDebris("auto")`
+                            : ((myHouse?.score ?? 10) < 9.9 ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,234,"Orion")`
+                                : ((mine?.score ?? 10) < 9.5 ? `!buildOrganizedMine(-32,64,206)` : `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)`))));
                 lines.push(`• FOCO AGORA: ${orFocus}`);
             } else if (this.name === 'Iris' && lib) {
-                lines.push(`LIB(${lib.score}/10): ${(lib.issues || []).slice(0, 2).join('; ')} | MERC(${mkt?.score ?? '?'}/10 Estoque=${led.total_market_stock || 0})`);
-                const irFocus = (myHouse?.score ?? 10) < 9.8
-                    ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,228,"Iris")`
-                    : (lib.score < 9.5 ? `!prepareBuildMaterials("library") -> !buildCivicSpace("library",42,64,196)`
-                        : (((mkt?.score ?? 10) < 9.0 || (led.total_market_stock || 0) < 8)
-                            ? `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`
-                            : `!organizeGuildDoubleChests()`));
+                lines.push(`GRANDE BIB(-6,64,240): ${lib.score}/10 (${(lib.issues || []).slice(0, 2).join('; ')}) | MERC(${mkt?.score ?? '?'}/10)`);
+                const irFocus = oldLibRuin > 0
+                    ? `!clearVillageDebris("old_library_ruin")`
+                    : (lib.score < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
+                        : ((myHouse?.score ?? 10) < 9.9 ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,228,"Iris")`
+                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-6,231,-6,245,64)` : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`)));
                 lines.push(`• FOCO AGORA: ${irFocus}`);
             }
             this._archCache = lines;

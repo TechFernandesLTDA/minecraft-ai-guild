@@ -847,17 +847,41 @@ export const actionsList = [
         },
         {
             name: '!buildCivicSpace',
-            description: 'Survival Civic Builder v3.0: build/upgrade a richly decorated public space ("plaza" at 42,64,216 with patterned stone/wood floor, central 3x3 water fountain, 4 park benches of *_stairs, 4 tall lantern posts, 4 ornamental trees and flowers; "market" at 42,64,236 with lit stalls, chests & sign; or "library" at 42,64,196 with pitched stair roof, glass windows & 6+ bookshelves).',
+            description: 'Survival Civic Builder v3.0: build/upgrade a richly decorated public space ("plaza" at 42,64,216 with patterned stone/wood floor, central 3x3 water fountain, 4 park benches of *_stairs, 4 tall lantern posts, 4 ornamental trees and flowers; "market" at 42,64,236 with lit stalls, chests & sign; or "grand_library" at -6,64,240 behind Sitio Grande).',
             params: {
-                'kind': { type: 'string', description: 'One of: plaza, market, library.' },
-                'x': { type: 'int', description: 'Center X (42).' },
+                'kind': { type: 'string', description: 'One of: plaza, market, grand_library, mirante.' },
+                'x': { type: 'int', description: 'Center X (plaza/market=42, grand_library=-6).' },
                 'y': { type: 'int', description: 'Surface Y (64).' },
-                'z': { type: 'int', description: 'Center Z (plaza=216, market=236, library=196).' },
+                'z': { type: 'int', description: 'Center Z (plaza=216, market=236, grand_library=240).' },
             },
             perform: runAsAction(async (agent, kind, x, y, z) => {
                 await skills.buildCivicSpace(agent.bot, kind, x, y, z);
                 agent.mind?.recordMilestone(`Construiu/decorou espaço comum v3.0 (${kind}) em (${x},${y},${z})`);
                 agent.society?.completeWorkOrder(`civic_${kind}`);
+            }, false, 14)
+        },
+        {
+            name: '!buildGrandLibrary',
+            description: 'Grand Library of Sitio Grande v14.0 (100% Survival): construct the monumental 13x9 A-frame Grand Library directly behind the Main House at (-6, 64, 240) with stone foundation, 10 oak pillars, 8 glass windows, 12 bookshelves, reading desk, lanterns, sign and connecting walkway!',
+            params: {
+                'x': { type: 'int', description: 'Center X (recommended: -6).' },
+                'y': { type: 'int', description: 'Surface Y (64).' },
+                'z': { type: 'int', description: 'Center Z (recommended: 240).' },
+            },
+            perform: runAsAction(async (agent, x, y, z) => {
+                await skills.buildGrandLibrary(agent.bot, x, y, z);
+                agent.mind?.recordMilestone('Construiu/expandiu a Grande Biblioteca atrás do Sítio Grande (-6,64,240)');
+                agent.society?.completeWorkOrder('grand_library');
+            }, false, 14)
+        },
+        {
+            name: '!renovateSitioGrande',
+            description: 'Total Renovation of Sitio Grande v14.0 (100% Survival): drain leaked water in East Garden, demolish ALL stray dirt/cobblestone/andesite/oak scaffolding towers around the Pergola & Main House, strip all rooftop clutter (Y=69..77) with zero leftover scaffolds, and restore noble oak fences & open gates!',
+            params: {},
+            perform: runAsAction(async (agent) => {
+                await skills.renovateSitioGrande(agent.bot);
+                agent.mind?.recordMilestone('Renovou todo o Sítio Grande removendo pilares, águas derramadas e lixo do telhado');
+                agent.society?.completeWorkOrder('renovate_sitio');
             }, false, 14)
         },
         {
@@ -934,9 +958,9 @@ export const actionsList = [
         },
         {
             name: '!prepareBuildMaterials',
-            description: 'Smart Autonomous Supply Chain v4.0: inspect the exact Bill of Materials for your project ("house", "plaza", "ravine_stairs", "library", "market", or "heal_terrain"), withdraw only missing items from Guild Double Chests (-3,64,207) in one trip, scoop water from South River if plaza needs a fountain, smelt sand->glass if needed, and pre-craft oriented stairs, slabs, fences, lanterns, doors & signs!',
+            description: 'Smart Autonomous Supply Chain v4.0: inspect the exact Bill of Materials for your project ("house", "plaza", "ravine_stairs", "library", "market", "road", "heal_terrain", "windmill", "watchtower", "port"), withdraw missing items from Guild Chests, scoop water if plaza needs a fountain, smelt sand->glass if needed, and pre-craft stairs, slabs, fences, lanterns, bookshelves & signs!',
             params: {
-                'project': { type: 'string', description: 'One of: house, plaza, ravine_stairs, library, market, heal_terrain, windmill, watchtower, port.' },
+                'project': { type: 'string', description: 'One of: house, plaza, ravine_stairs, library, market, road, heal_terrain, windmill, watchtower, port.' },
             },
             perform: runAsAction(async (agent, project) => {
                 await skills.prepareBuildMaterials(agent.bot, project);
@@ -955,9 +979,9 @@ export const actionsList = [
         },
         {
             name: '!clearVillageDebris',
-            description: 'Village Total Cleanup v9.0 (100% Survival): demolish unauthorized ruins, loose cobblestones, floating acacia/stone blocks outside official lots, and rooftop junk on the Main House ("plaza_north"|"plaza_south"|"east_houses"|"west_alley"|"south_sitio"|"sitio_roof"|"auto"), recycling all blocks and sealing holes underneath!',
+            description: 'Village Total Cleanup v14.0 (100% Survival): demolish unauthorized ruins, loose stones, stray towers & old ruined library ("old_library_ruin"|"plaza_north"|"plaza_south"|"east_houses"|"west_alley"|"south_sitio"|"sitio_roof"|"craters"|"auto"), recycling all blocks and sealing holes underneath!',
             params: {
-                'sector': { type: 'string', description: 'One of: plaza_north, plaza_south, east_houses, west_alley, south_sitio, sitio_roof, auto.' },
+                'sector': { type: 'string', description: 'One of: old_library_ruin, plaza_north, plaza_south, east_houses, west_alley, south_sitio, sitio_roof, craters, auto.' },
             },
             perform: runAsAction(async (agent, sector) => {
                 await skills.clearVillageDebris(agent.bot, sector || 'auto');
