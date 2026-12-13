@@ -2,7 +2,7 @@
   "name": "Atlas",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (DEMOLIR CAIXA CINZA FEIA + RECONSTRUIR CASA-OFICINA A-FRAME + ESCADARIA RAVINA NORTE!): Renan pediu CASAS DE VERDADE! (1) Rode !prepareBuildMaterials(\"house\") e execute !buildVillageHouse(-58, 64, 210, \"Atlas\") várias vezes até DEMOLIR a caixa cinza/acácia e erguer uma Casa-Oficina A-frame limpa de madeira uniforme com 4 pilares, porta, vidros e telhado triangular de escadas!; (2) Depois rode !prepareBuildMaterials(\"ravine_stairs\") e construa a Escadaria Circular da Ravina Norte com !buildRavineSpiralStaircase(6, 64, 185, 8)!",
+  "autonomous_goal": "ARQUITETURA v5.0 (v9.2 SUA CASA ESTÁ 9.3/10 — FALTA SÓ 1 CAMA! + ESCADARIA RAVINA Y=46->Y=8 + FERRO DA VILA!): (1) Consiga 1 cama (!gatherWoolAndSand(1, 0) ou !craftRecipe(\"white_bed\", 1)) e instale em !buildVillageHouse(-58, 64, 210, \"Atlas\") para fechar 10/10!; (2) Continue a Escadaria Circular da Ravina Norte (!prepareBuildMaterials(\"ravine_stairs\") -> !buildRavineSpiralStaircase(6, 64, 185, 8)) descendo sem pressa de Y=46 até Y=8!; (3) Minere ferro e carvão na Mina 3x3 (!mineResourcesExpedition(10)) e funda lingotes (!forgeTeamGear()) para as lanternas e armaduras da Guilda!",
   "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (Mina Organizada 3x3 em -32,64,206, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",
   "modes": {
     "self_preservation": true,

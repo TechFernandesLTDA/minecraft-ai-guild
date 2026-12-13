@@ -1195,7 +1195,7 @@ export class AdaptiveNavigator {
         this.scheduleSave();
     }
 
-    async executeGoalSmart(bot, goal, targetVec = null) {
+    async executeGoalSmart(bot, goal, targetVec = null, hopTimeoutMs = 11500) {
         if (bot._isStaleAction?.()) {
             throw new Error('StaleActionEpoch');
         }
@@ -1230,16 +1230,36 @@ export class AdaptiveNavigator {
 
         const t0 = performance.now();
         let ok = false;
+        let hopTimer = null;
+        let hopTimedOut = false;
         try {
-            await bot.pathfinder.goto(goal);
+            const gotoPromise = bot.pathfinder.goto(goal);
+            if (hopTimeoutMs > 0) {
+                await Promise.race([
+                    gotoPromise,
+                    new Promise((_, reject) => {
+                        hopTimer = setTimeout(() => {
+                            hopTimedOut = true;
+                            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                            reject(new Error(`HopTimeout(${hopTimeoutMs}ms)`));
+                        }, hopTimeoutMs);
+                    }),
+                ]);
+            } else {
+                await gotoPromise;
+            }
             ok = true;
             return true;
         } catch (err) {
-            if (err && (err.name === 'Timeout' || String(err.message).includes('Took to long'))) {
+            if (hopTimedOut) {
+                try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+            }
+            if (err && (err.name === 'Timeout' || String(err.message).includes('Took to long') || hopTimedOut)) {
                 this.recordHazard(bot.entity.position, 'path_timeout', 20);
             }
             throw err;
         } finally {
+            if (hopTimer) clearTimeout(hopTimer);
             if (floatInterval) clearInterval(floatInterval);
             const dtS = (performance.now() - t0) / 1000;
             const endPos = bot.entity.position;
@@ -1427,14 +1447,15 @@ export class AdaptiveNavigator {
         return false;
     }
 
-    async navigateWaypoints(bot, x, y, z, minDistance = 2) {
+    async navigateWaypoints(bot, x, y, z, minDistance = 2, maxTotalMs = 42000) {
         const target = new Vec3(x, y, z);
+        const navStart = Date.now();
         let hops = 0;
         let stalledHops = 0;
         let escapedEnclosure = false;
         const maxHops = Math.max(6, Math.ceil(bot.entity.position.distanceTo(target) / 12) + 4);
 
-        while (hops < maxHops && !bot.interrupt_code && !bot._isStaleAction?.()) {
+        while (hops < maxHops && (Date.now() - navStart) < maxTotalMs && !bot.interrupt_code && !bot._isStaleAction?.()) {
             const pos = bot.entity.position;
             const dist = pos.distanceTo(target);
             if (dist <= minDistance + 1) return true;
@@ -1821,6 +1842,7 @@ export class AdaptiveNavigator {
             'action:buildVillageHouse', 'action:buildPavedRoad', 'action:buildCivicSpace',
             'action:cleanRoofAndHoles', 'action:healTerrainAndCanopies', 'action:healSitioPerimeter',
             'action:buildOrganizedMine', 'action:buildRavineSpiralStaircase', 'action:prepareBuildMaterials',
+            'action:clearVillageDebris', 'action:tendTreeFarm', 'action:gatherWoolAndSand', 'action:buildFootbridge',
         ]);
         const curLabel = agent.actions?.currentActionLabel || '';
         const activelyMoving = Boolean(bot.pathfinder?.isMoving?.() || bot.controlState?.forward);

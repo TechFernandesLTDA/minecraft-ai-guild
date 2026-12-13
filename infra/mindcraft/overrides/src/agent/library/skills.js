@@ -5521,6 +5521,11 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
     const chestKnown = dec?.state?.home_chest_contents || {};
     if ((world.getInventoryCounts(bot).bone_meal || 0) < 4 && (chestKnown.bone_meal || 0) > 0) {
         try { await takeFromChest(bot, 'bone_meal', Math.min(16, chestKnown.bone_meal)); } catch {}
+    }
+    if ((world.getInventoryCounts(bot).wheat || 0) < 6 && (chestKnown.wheat || 0) >= 3) {
+        try { await takeFromChest(bot, 'wheat', Math.min(18, chestKnown.wheat)); } catch {}
+    }
+    if (bot.entity.position.distanceTo(new Vec3(fx - 1, fy, fz + 2)) > 6) {
         await goToPosition(bot, fx - 1, fy, fz + 2, 2);
     }
 
@@ -8211,7 +8216,16 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         if (KEEP_FURNITURE(blk.name)) return false;
         try {
             if (bot.entity.position.distanceTo(blk.position) > 4.4) {
-                await goToPosition(bot, blk.position.x, standY, blk.position.z, 2.5);
+                let digNavTimeout = false;
+                try {
+                    await Promise.race([
+                        goToPosition(bot, blk.position.x, standY, blk.position.z, 2.5),
+                        new Promise((r) => setTimeout(() => { digNavTimeout = true; r(); }, 4500)),
+                    ]);
+                } catch {}
+                if (digNavTimeout) {
+                    try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                }
             }
             if (bot.entity.position.distanceTo(blk.position) > 5.0) return false;
             await bot.tool.equipForBlock(blk);
@@ -8559,34 +8573,47 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
 
         if (needsHighWork && totalOps() < MAX_OPS && !timeUp()) {
             const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'oak_planks', 'acacia_planks']);
-            let builtScaf = false;
-            let scafSpot = [ox + 3, oz + 2];
+            const scafPlaced = [];
             try {
                 if (scafMat) {
-                    // Tenta subir em (ox+3, oz+2) e, se não alcançar oy+2, tenta ponto alternativo (ox+3, oz+4)
+                    // V9.2: Sobe de verdade em 2 blocos usando adaptivePillarUp(bot, 2) (fim do andaime impossível de pular 2m!)
                     for (const [sx, sz] of [[ox + 3, oz + 2], [ox + 3, oz + 4]]) {
-                        scafSpot = [sx, sz];
-                        await _safePlaceAt(bot, scafMat, sx, oy, sz, oy, 'bottom');
-                        await _safePlaceAt(bot, scafMat, sx, oy + 1, sz, oy + 1, 'bottom');
-                        builtScaf = true;
-                        let scafTimeout = false;
+                        if (timeUp()) break;
+                        let moveToScafTimeout = false;
                         try {
                             await Promise.race([
-                                goToPosition(bot, sx, oy + 2, sz, 1.5),
-                                new Promise((r) => setTimeout(() => { scafTimeout = true; r(); }, 7000)),
+                                goToPosition(bot, sx, oy, sz, 1.0),
+                                new Promise((r) => setTimeout(() => { moveToScafTimeout = true; r(); }, 5500)),
                             ]);
                         } catch {}
-                        if (scafTimeout) {
+                        if (moveToScafTimeout) {
                             try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
                         }
-                        if (Math.round(bot.entity.position.y) >= oy + 2) break;
+                        if (Math.hypot(bot.entity.position.x - sx, bot.entity.position.z - sz) <= 2.2) {
+                            const baseColX = Math.floor(bot.entity.position.x);
+                            const baseColZ = Math.floor(bot.entity.position.z);
+                            const yBefore = Math.floor(bot.entity.position.y);
+                            if (yBefore < oy + 2) {
+                                try {
+                                    await Promise.race([
+                                        adaptivePillarUp(bot, Math.min(3, (oy + 2) - yBefore)),
+                                        new Promise((r) => setTimeout(r, 6000)),
+                                    ]);
+                                } catch {}
+                                const yAfter = Math.floor(bot.entity.position.y);
+                                for (let py = yBefore; py < yAfter; py++) {
+                                    scafPlaced.push(new Vec3(baseColX, py, baseColZ));
+                                }
+                            }
+                        }
+                        if (Math.floor(bot.entity.position.y) >= oy + 2) break;
                     }
                 }
                 const standHighY = Math.round(bot.entity.position.y);
 
-                // Limpa primeiro qualquer teto flutuante feio antigo (`..AAAAA..` / `#####`) em dy=4..6!
+                // Limpa primeiro qualquer teto flutuante feio antigo (`..AAAAA..`, `acacia_log`, `acacia_leaves`) em dy=4..6!
                 if (hasFloatingOldRoof) {
-                    for (let dy = 4; dy <= 6 && totalOps() < MAX_OPS && !timeUp(); dy++) {
+                    for (let dy = 6; dy >= 4 && totalOps() < MAX_OPS && !timeUp(); dy--) {
                         for (let dx = 0; dx <= 6 && totalOps() < MAX_OPS && !timeUp(); dx++) {
                             for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
                                 const b = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
@@ -8648,14 +8675,26 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                     }
                 }
             } finally {
-                if (builtScaf) {
-                    try { await goToPosition(bot, ox + 3, oy, oz + 1, 1.5); } catch {}
-                    for (const [sx, sz] of [[ox + 3, oz + 2], [ox + 3, oz + 4]]) {
-                        for (const sy of [oy + 1, oy]) {
-                            const sb = bot.blockAt(new Vec3(sx, sy, sz));
-                            if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
-                                try { await bot.tool.equipForBlock(sb); await bot.dig(sb, true); } catch {}
-                            }
+                if (scafPlaced.length > 0) {
+                    let retScafTimeout = false;
+                    try {
+                        await Promise.race([
+                            goToPosition(bot, ox + 3, oy, oz + 1, 1.5),
+                            new Promise((r) => setTimeout(() => { retScafTimeout = true; r(); }, 4500)),
+                        ]);
+                    } catch {}
+                    if (retScafTimeout) {
+                        try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                    }
+                    for (const sp of scafPlaced.reverse()) {
+                        const sb = bot.blockAt(sp);
+                        if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
+                            try {
+                                if (bot.entity.position.distanceTo(sp) <= 5.0) {
+                                    await bot.tool.equipForBlock(sb);
+                                    await bot.dig(sb, true);
+                                }
+                            } catch {}
                         }
                     }
                 }
@@ -8855,6 +8894,11 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
  *   - `library` (42,64,196): Edifício arquitetônico v3.0 (telhado de escadas + vidro) com 6+ estantes `bookshelf`!
  */
 export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz = 216) {
+    // V9.2 Anti-Watchdog Total: orçamento de tempo medido desde a linha 1 (zera Watchdog 120s em plaza, market, library e mirante!)
+    const tStart = Date.now();
+    const maxCivicMs = kind === 'library' ? 74000 : 46000;
+    const timeUp = () => Date.now() - tStart > maxCivicMs || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+
     const x0 = Math.floor(Number(cx));
     const y0 = Math.floor(Number(cy));
     const z0 = Math.floor(Number(cz));
@@ -8865,16 +8909,18 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
 
     // V8.4 Anti-Watchdog em buildCivicSpace: teto de 12s no kit + 14s na chegada com setGoal(null)!
     await _ensurePlanksFromLogs(bot, 8);
-    await Promise.race([
-        _autoCraftHouseKit(bot, {
-            wantStairs: true,
-            wantFurnace: false,
-            wantFence: true,
-            wantStoneBricks: true,
-            wantBookshelf: kind === 'library',
-        }),
-        new Promise((r) => setTimeout(r, 12000)),
-    ]);
+    if (!timeUp()) {
+        await Promise.race([
+            _autoCraftHouseKit(bot, {
+                wantStairs: true,
+                wantFurnace: false,
+                wantFence: true,
+                wantStoneBricks: true,
+                wantBookshelf: kind === 'library',
+            }),
+            new Promise((r) => setTimeout(r, 11000)),
+        ]);
+    }
 
     const nobleStone = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite']);
     const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'acacia_planks', '*_planks']);
@@ -8893,12 +8939,14 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     }
 
     let civicNavTimeout = false;
-    try {
-        await Promise.race([
-            goToPosition(bot, x0, y0, z0 - 4, 3),
-            new Promise((r) => setTimeout(() => { civicNavTimeout = true; r(); }, 14000)),
-        ]);
-    } catch {}
+    if (!timeUp()) {
+        try {
+            await Promise.race([
+                goToPosition(bot, x0, y0, z0 - 4, 3),
+                new Promise((r) => setTimeout(() => { civicNavTimeout = true; r(); }, 12000)),
+            ]);
+        } catch {}
+    }
     if (civicNavTimeout) {
         try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
     }
@@ -8910,9 +8958,6 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
 
     let placed = 0;
     const MAX_PER_TURN = 14;
-    // V8.7 Anti-Watchdog: teto estrito de 28s aplicado em TODOS os loops de buildCivicSpace (zera Watchdog 120s!)
-    const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 28000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const wantLanternUpgrade = (light === 'lantern' || light === 'soul_lantern');
     const lightAcceptPred = (n) => wantLanternUpgrade
         ? (n === 'lantern' || n === 'soul_lantern')
@@ -9110,44 +9155,46 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     } else if (kind === 'market') {
         const stallPillar = lampPost || plank;
         for (const shiftX of [-3, 3]) {
+            if (placed >= MAX_PER_TURN || timeUp()) break;
             for (const [px, pz] of [[-2, -1], [2, -1], [-2, 1], [2, 1]]) {
-                for (let dy = 0; dy <= 1 && placed < MAX_PER_TURN; dy++) {
+                for (let dy = 0; dy <= 1 && placed < MAX_PER_TURN && !timeUp(); dy++) {
                     if (stallPillar && await _safePlaceAt(bot, stallPillar, x0 + shiftX + px, y0 + dy, z0 + pz, y0)) placed++;
                 }
             }
-            for (let rx = -2; rx <= 2 && placed < MAX_PER_TURN; rx++) {
-                for (let rz = -1; rz <= 1 && placed < MAX_PER_TURN; rz++) {
+            for (let rx = -2; rx <= 2 && placed < MAX_PER_TURN && !timeUp(); rx++) {
+                for (let rz = -1; rz <= 1 && placed < MAX_PER_TURN && !timeUp(); rz++) {
                     if (plank && await _safePlaceAt(bot, plank, x0 + shiftX + rx, y0 + 2, z0 + rz, y0)) placed++;
                 }
             }
             const chest = _pickInventoryBlock(bot, ['chest']);
-            if (chest && placed < MAX_PER_TURN) {
+            if (chest && placed < MAX_PER_TURN && !timeUp()) {
                 if (await _safePlaceAt(bot, chest, x0 + shiftX, y0, z0, y0)) placed++;
             }
-            // Lanternas nos 2 cantos frontais de cada barraca!
-            if (light) {
+            // Lanternas nos 2 cantos frontais de cada barraca (upgrade automático torch -> lantern)!
+            if (light && !timeUp()) {
                 for (const lx of [-2, 2]) {
-                    if (placed < MAX_PER_TURN && await _architectPlaceAt(bot, light, x0 + shiftX + lx, y0 + 3, z0 - 1, y0, 'bottom', {
-                        acceptPred: (n) => n === 'lantern' || n === 'torch',
+                    if (placed < MAX_PER_TURN && !timeUp() && await _architectPlaceAt(bot, light, x0 + shiftX + lx, y0 + 3, z0 - 1, y0, 'bottom', {
+                        acceptPred: lightAcceptPred,
+                        replacePred: lightReplacePred,
                     })) placed++;
                 }
             }
         }
-        if (signItem && placed < MAX_PER_TURN) {
+        if (signItem && placed < MAX_PER_TURN && !timeUp()) {
             if (await _architectPlaceAt(bot, signItem, x0, y0 + 1, z0 - 2, y0, 'bottom', {
                 acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
             })) placed++;
         }
     } else if (kind === 'library') {
-        const ok = await buildVillageHouse(bot, x0 - 3, y0, z0 - 3, 'Biblioteca');
+        const ok = !timeUp() ? await buildVillageHouse(bot, x0 - 3, y0, z0 - 3, 'Biblioteca') : false;
         const shelf = _pickInventoryBlock(bot, ['bookshelf']);
-        if (shelf) {
+        if (shelf && !timeUp()) {
             const shelfSpots = [
                 [-2, 0, 2], [-1, 0, 2], [0, 0, 2], [1, 0, 2], [2, 0, 2],
                 [-2, 1, 2], [-1, 1, 2], [1, 1, 2], [2, 1, 2],
             ];
             for (const [dx, dy, dz] of shelfSpots) {
-                if (placed >= MAX_PER_TURN) break;
+                if (placed >= MAX_PER_TURN || timeUp()) break;
                 const curShelf = _pickInventoryBlock(bot, ['bookshelf']);
                 if (!curShelf) break;
                 if (await _architectPlaceAt(bot, curShelf, x0 + dx, y0 + dy, z0 + dz, y0, 'bottom', {
@@ -9156,7 +9203,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
         }
         // Rodada 14: Mesa de leitura (banco de escada + lanterna central) dentro da Biblioteca!
-        if (benchStair && placed < MAX_PER_TURN) {
+        if (benchStair && placed < MAX_PER_TURN && !timeUp()) {
             if (await _architectPlaceAt(bot, benchStair, x0, y0, z0, y0, 'bottom', {
                 acceptPred: (n) => Boolean(n && n.endsWith('_stairs')), lookDir: [0, 1],
             })) placed++;
@@ -9166,18 +9213,18 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         // Rodada 14 (Novo Marco Criativo): Mirante Panorâmico da Ravina Norte (12, 64, 189)
         // Deque 5x5 nivelado com guarda-corpo de cercas, banco panorâmico, postes com lanterna e placa!
         const deckMat = plank || nobleStone;
-        for (let dx = -2; dx <= 2 && placed < MAX_PER_TURN; dx++) {
-            for (let dz = -2; dz <= 2 && placed < MAX_PER_TURN; dz++) {
+        for (let dx = -2; dx <= 2 && placed < MAX_PER_TURN && !timeUp(); dx++) {
+            for (let dz = -2; dz <= 2 && placed < MAX_PER_TURN && !timeUp(); dz++) {
                 const sub = bot.blockAt(new Vec3(x0 + dx, y0 - 2, z0 + dz));
                 if (nobleStone && sub && (sub.name === 'air' || sub.name === 'cave_air')) {
                     await _safePlaceAt(bot, nobleStone, x0 + dx, y0 - 2, z0 + dz, y0);
                 }
-                if (deckMat && await _replaceGroundAt(bot, deckMat, x0 + dx, y0 - 1, z0 + dz, false)) placed++;
+                if (deckMat && !timeUp() && await _replaceGroundAt(bot, deckMat, x0 + dx, y0 - 1, z0 + dz, false)) placed++;
             }
         }
-        if (lampPost) {
-            for (let dx = -2; dx <= 2 && placed < MAX_PER_TURN; dx++) {
-                for (let dz = -2; dz <= 2 && placed < MAX_PER_TURN; dz++) {
+        if (lampPost && !timeUp()) {
+            for (let dx = -2; dx <= 2 && placed < MAX_PER_TURN && !timeUp(); dx++) {
+                for (let dz = -2; dz <= 2 && placed < MAX_PER_TURN && !timeUp(); dz++) {
                     const isBorder = (Math.abs(dx) === 2 || Math.abs(dz) === 2);
                     const isEntry = (dz === 2 && Math.abs(dx) <= 1);
                     if (!isBorder || isEntry) continue;
@@ -9187,23 +9234,24 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 }
             }
         }
-        if (light) {
+        if (light && !timeUp()) {
             for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
-                if (placed >= MAX_PER_TURN) break;
+                if (placed >= MAX_PER_TURN || timeUp()) break;
                 if (await _architectPlaceAt(bot, light, x0 + dx, y0 + 1, z0 + dz, y0, 'bottom', {
-                    acceptPred: (n) => n === 'lantern' || n === 'torch',
+                    acceptPred: lightAcceptPred,
+                    replacePred: lightReplacePred,
                 })) placed++;
             }
         }
-        if (benchStair && placed < MAX_PER_TURN) {
+        if (benchStair && placed < MAX_PER_TURN && !timeUp()) {
             for (const bx of [-1, 0, 1]) {
-                if (placed >= MAX_PER_TURN) break;
+                if (placed >= MAX_PER_TURN || timeUp()) break;
                 if (await _architectPlaceAt(bot, benchStair, x0 + bx, y0, z0 + 1, y0, 'bottom', {
                     acceptPred: (n) => Boolean(n && n.endsWith('_stairs')), lookDir: [0, -1],
                 })) placed++;
             }
         }
-        if (signItem && placed < MAX_PER_TURN) {
+        if (signItem && placed < MAX_PER_TURN && !timeUp()) {
             if (await _architectPlaceAt(bot, signItem, x0 - 2, y0 + 1, z0 + 1, y0, 'side', {
                 acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
             })) placed++;
@@ -9634,7 +9682,21 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
         return false;
     }
 
-    try { await goToPosition(bot, cx, yTop, cz + 6, 3); } catch {}
+    // V9.2 Anti-Queda na Ravina: desliga sprint e limita todos os deslocamentos com setGoal(null)!
+    const ravNavSafe = async (tx, ty, tz, rad = 2, ms = 6500) => {
+        try { bot.setControlState?.('sprint', false); } catch {}
+        let to = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, tx, ty, tz, rad),
+                new Promise((r) => setTimeout(() => { to = true; r(); }, ms)),
+            ]);
+        } catch {}
+        if (to) {
+            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+        }
+    };
+    await ravNavSafe(cx, yTop, cz + 6, 3, 11000);
     if (Math.hypot(bot.entity.position.x - cx, bot.entity.position.z - cz) > 22) {
         log(bot, `BuildRavineSpiralStaircase: aproxime-se da borda Norte da Ravina em (${cx}, ${yTop}, ${cz + 6}) primeiro!`);
         return false;
@@ -9744,7 +9806,7 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
                 if (hb && hb.boundingBox === 'block' && hb.diggable && hb.name !== 'bedrock' && !hb.name.endsWith('_stairs') && !hb.name.endsWith('_fence') && !hb.name.endsWith('_log')) {
                     try {
                         if (bot.entity.position.distanceTo(hb.position) > 4.2) {
-                            await goToPosition(bot, standX, standY, standZ, 2);
+                            await ravNavSafe(standX, standY, standZ, 2, 5500);
                         }
                         if (bot.entity.position.distanceTo(hb.position) <= 5.0) {
                             await bot.tool.equipForBlock(hb);
@@ -9767,7 +9829,17 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
         }
         if (stairMat && ops < MAX_OPS) {
             const outB = bot.blockAt(new Vec3(cx + pt.out[0], y, cz + pt.out[1]));
-            if (!outB || !isSolidBuilt(outB.name)) {
+            // V9.2: Se uma cerca acidental bloqueia o slot do degrau, quebra ela limpo antes de assentar a escada!
+            if (outB && (outB.name.endsWith('_fence') || outB.name.endsWith('_wall'))) {
+                try {
+                    if (bot.entity.position.distanceTo(outB.position) <= 4.8) {
+                        await bot.tool.equipForBlock(outB);
+                        await bot.dig(outB, true);
+                    }
+                } catch {}
+            }
+            const outAfter = bot.blockAt(new Vec3(cx + pt.out[0], y, cz + pt.out[1]));
+            if (!outAfter || !isSolidBuilt(outAfter.name)) {
                 // Garante bloco de apoio embaixo ou ao lado para assentar a escada no ar sobre a ravina!
                 const supportOk = await _safePlaceAt(bot, stairMat, cx + pt.out[0], y, cz + pt.out[1], standY, 'side', pt.look);
                 if (supportOk) ops++;
@@ -9798,8 +9870,8 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
         if ((chkOut && isSolidBuilt(chkOut.name)) || (chkIn && isSolidBuilt(chkIn.name))) {
             deepestBuilt = y;
         } else {
-            // Se não conseguiu alcançar este degrau ainda, desce devagar para o último degrau pronto e para esta rodada!
-            try { await goToPosition(bot, standX, standY, standZ, 1.5); } catch {}
+            // Se não conseguiu alcançar este degrau ainda, desce devagar (sem sprint!) para o último degrau pronto e para esta rodada!
+            await ravNavSafe(standX, standY, standZ, 1.5, 5500);
             break;
         }
     }
@@ -9848,7 +9920,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             { key: 'water_bucket', match: (n) => n === 'water_bucket', want: 1, chestNames: ['water_bucket', 'bucket', 'iron_ingot'] },
             { key: 'sapling', match: (n) => n.endsWith('_sapling'), want: 4, chestNames: ['cherry_sapling', 'oak_sapling', 'birch_sapling', 'spruce_sapling'] },
             { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 8, chestNames: ['poppy', 'dandelion', 'lilac', 'cornflower', 'oxeye_daisy', 'rose_bush'] },
-            { key: 'iron', match: (n) => n === 'lantern' || n === 'iron_ingot', want: 4, chestNames: ['lantern', 'iron_ingot', 'torch'] },
+            { key: 'iron', match: (n) => n === 'lantern' || n === 'iron_ingot' || n === 'raw_iron', want: 4, chestNames: ['lantern', 'iron_ingot', 'raw_iron', 'coal', 'torch'] },
         ],
         ravine_stairs: [
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 64, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
@@ -9864,7 +9936,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         ],
         market: [
             { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 32, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'birch_log'] },
-            { key: 'lantern', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'iron_ingot', 'torch'] },
+            { key: 'lantern', match: (n) => n === 'lantern' || n === 'torch', want: 6, chestNames: ['lantern', 'iron_ingot', 'raw_iron', 'coal', 'torch'] },
             { key: 'chest', match: (n) => n === 'chest', want: 2, chestNames: ['chest'] },
         ],
         heal_terrain: [
@@ -9933,7 +10005,39 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         }
     }
 
-    // 2. Se for `plaza` e ainda faltar `water_bucket`, crafta `bucket` (se tiver 3 ferros) e pega água no Rio Sul!
+    // 2. Se for `plaza` ou `market` e houver `raw_iron` na mochila, funde até 4 em `iron_ingot` p/ lanternas (100% Survival)!
+    if ((kind === 'plaza' || kind === 'market') && !timeUp() && countMatching((n) => n === 'lantern') < 4) {
+        const rawIronHave = countMatching((n) => n === 'raw_iron');
+        if (rawIronHave > 0 && countMatching((n) => n === 'iron_ingot') < 4) {
+            try {
+                await Promise.race([
+                    smeltItem(bot, 'raw_iron', Math.min(4, rawIronHave)),
+                    new Promise((r) => setTimeout(r, 12000)),
+                ]);
+                if (countMatching((n) => n === 'iron_ingot') > 0) pulled.push('fundiu(iron_ingot)');
+            } catch {}
+        }
+        const ingotNow = countMatching((n) => n === 'iron_ingot');
+        if (ingotNow >= 1 && !timeUp()) {
+            const needLanterns = Math.min(4, ingotNow);
+            try {
+                if (countMatching((n) => n === 'iron_nugget') < needLanterns * 8) {
+                    await craftRecipe(bot, 'iron_nugget', needLanterns);
+                }
+                if (countMatching((n) => n === 'torch') < needLanterns && countMatching((n) => n === 'coal' || n === 'charcoal') >= 1) {
+                    await craftRecipe(bot, 'torch', 1);
+                }
+                if (countMatching((n) => n === 'iron_nugget') >= 8 && countMatching((n) => n === 'torch') >= 1) {
+                    const craftedLanterns = Math.min(needLanterns, Math.floor(countMatching((n) => n === 'iron_nugget') / 8), countMatching((n) => n === 'torch'));
+                    if (craftedLanterns > 0 && await craftRecipe(bot, 'lantern', craftedLanterns)) {
+                        pulled.push(`craft(${craftedLanterns}x lantern)`);
+                    }
+                }
+            } catch {}
+        }
+    }
+
+    // 2b. Se for `plaza` e ainda faltar `water_bucket`, crafta `bucket` (se tiver 3 ferros) e pega água no Rio Sul!
     if (kind === 'plaza' && !timeUp() && countMatching((n) => n === 'water_bucket') < 1) {
         if (countMatching((n) => n === 'bucket') < 1 && countMatching((n) => n === 'iron_ingot') >= 3) {
             try { await craftRecipe(bot, 'bucket', 1); } catch {}
@@ -10359,7 +10463,8 @@ export async function tendTreeFarm(bot, side = 'auto') {
  */
 export async function clearVillageDebris(bot, sector = 'auto') {
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 32000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    // V9.2: Orçamento ampliado para 46s (seguro sob watchdog 120s) + escalada pela face Norte plana (-4, 64, 213) junto aos 72 blocos de lixo!
+    const timeUp = () => Date.now() - tStart > 46000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     const OFFICIAL_ZONES = [
         { name: 'Casa Grande', x1: -15, x2: 5, z1: 215, z2: 231, maxProtectedY: 68 },
@@ -10386,7 +10491,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         east_houses: { label: 'Entulhos Casas Leste (49..55, z=202..238)', x1: 49, x2: 55, z1: 202, z2: 238, y1: 64, y2: 71, anchor: [52, 64, 218], roof: false },
         west_alley: { label: 'Pedras Soltas Alameda Oeste (-62..-48, z=219..231)', x1: -62, x2: -48, z1: 219, z2: 231, y1: 64, y2: 71, anchor: [-55, 64, 225], roof: false },
         south_sitio: { label: 'Acácia Abandonada Sul (-14..4, z=237..249)', x1: -14, x2: 4, z1: 237, z2: 249, y1: 64, y2: 71, anchor: [-5, 64, 242], roof: false },
-        sitio_roof: { label: 'Lixo no Telhado da Casa Grande (-14..-1, y=69..76)', x1: -14, x2: -1, z1: 214, z2: 228, y1: 69, y2: 76, anchor: [-16, 64, 220], roof: true },
+        sitio_roof: { label: 'Lixo no Telhado da Casa Grande (-15..5, z=214..231, y=69..77)', x1: -15, x2: 5, z1: 214, z2: 231, y1: 69, y2: 77, anchor: [-4, 64, 213], roof: true },
         global_sweep: { label: 'Varredura Global de Pedras Soltas (-70..70, z=185..252)', x1: -70, x2: 70, z1: 185, z2: 252, y1: 64, y2: 75, anchor: null, roof: false },
     };
 
@@ -10452,45 +10557,61 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     let cleared = 0;
     let holesFilled = 0;
     let remainingInSector = 0;
-    const MAX_CLEAR = 24;
+    const MAX_CLEAR = 28;
     const scafBlocks = [];
 
     try {
         if (sec.roof) {
-            // V9.1: Sobe de verdade até Y=70 usando pillarUp controlado em (-16, 64, 220) e desmonta 100% do pilar no finally!
-            await navSafe(-16, 64, 220, 1.2, 7000);
+            // V9.2: Sobe pela face Norte plana (-4, 64, 213) direto ao lado dos 72 blocos de lixo (x=-6..-1, z=214..222)!
+            await navSafe(-4, 64, 213, 1.2, 7500);
             const startY = Math.floor(bot.entity.position.y);
-            if (startY < 69 && !timeUp()) {
-                const needH = Math.min(7, 70 - startY);
+            if (startY < 70 && !timeUp()) {
+                const needH = Math.min(7, 71 - startY);
                 const pillarColX = Math.floor(bot.entity.position.x);
                 const pillarColZ = Math.floor(bot.entity.position.z);
                 try {
-                    await adaptivePillarUp(bot, needH);
+                    await Promise.race([
+                        adaptivePillarUp(bot, needH),
+                        new Promise((r) => setTimeout(r, 9500)),
+                    ]);
                 } catch {}
-                for (let sy = startY; sy < Math.floor(bot.entity.position.y); sy++) {
+                const topY = Math.floor(bot.entity.position.y);
+                for (let sy = startY; sy < topY; sy++) {
                     scafBlocks.push(new Vec3(pillarColX, sy, pillarColZ));
                 }
-                await navSafe(-13, 70, 220, 2.5, 6500);
+                if (topY >= 69 && !timeUp()) {
+                    await navSafe(-4, Math.min(72, topY), 216, 2.0, 5000);
+                }
             }
-            for (let y = sec.y2; y >= sec.y1 && !timeUp(); y--) {
-                for (let x = sec.x1; x <= sec.x2 && !timeUp(); x++) {
-                    for (let z = sec.z1; z <= sec.z2 && !timeUp(); z++) {
+            // Pré-coleta TODOS os blocos de lixo no telhado para contagem 100% honesta e ordenação por proximidade 3D!
+            const roofTargets = [];
+            for (let y = sec.y2; y >= sec.y1; y--) {
+                for (let x = sec.x1; x <= sec.x2; x++) {
+                    for (let z = sec.z1; z <= sec.z2; z++) {
                         const b = bot.blockAt(new Vec3(x, y, z));
-                        if (!b || !ROOF_JUNK_MATS.has(b.name)) continue;
-                        if (cleared >= MAX_CLEAR) { remainingInSector++; continue; }
-                        if (bot.entity.position.distanceTo(b.position) > 4.4) {
-                            await navSafe(x, Math.min(72, Math.max(69, y)), z, 2.5, 4500);
-                        }
-                        if (bot.entity.position.distanceTo(b.position) <= 5.0) {
-                            try {
-                                await bot.tool.equipForBlock(b);
-                                await bot.dig(b, true);
-                                cleared++;
-                            } catch { remainingInSector++; }
-                        } else {
-                            remainingInSector++;
+                        if (b && ROOF_JUNK_MATS.has(b.name)) {
+                            roofTargets.push({ pos: b.position.clone(), y });
                         }
                     }
+                }
+            }
+            const curRoofP = bot.entity.position;
+            roofTargets.sort((a, b) => (a.pos.distanceTo(curRoofP) - (a.y * 0.15)) - (b.pos.distanceTo(curRoofP) - (b.y * 0.15)));
+            for (const rt of roofTargets) {
+                if (cleared >= MAX_CLEAR || timeUp()) { remainingInSector++; continue; }
+                const b = bot.blockAt(rt.pos);
+                if (!b || !ROOF_JUNK_MATS.has(b.name)) continue;
+                if (bot.entity.position.distanceTo(b.position) > 4.4) {
+                    await navSafe(rt.pos.x, Math.min(73, Math.max(69, rt.pos.y)), rt.pos.z, 2.5, 4200);
+                }
+                if (bot.entity.position.distanceTo(b.position) <= 5.0) {
+                    try {
+                        await bot.tool.equipForBlock(b);
+                        await bot.dig(b, true);
+                        cleared++;
+                    } catch { remainingInSector++; }
+                } else {
+                    remainingInSector++;
                 }
             }
         } else {
@@ -10584,7 +10705,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const otherSectors = Object.keys(SECTORS).filter((k) => k !== chosenKey).join('|');
     log(
         bot,
-        `ClearVillageDebris(${sec.label}) v9.1: demolidos=${cleared} blocos, buracos_tapados=${holesFilled}, restantes_aqui=${remainingInSector}! ` +
+        `ClearVillageDebris(${sec.label}) v9.2: demolidos=${cleared} blocos, buracos_tapados=${holesFilled}, restantes_aqui=${remainingInSector}! ` +
         (remainingInSector === 0
             ? `Este setor está 100% limpo! Avance para outro setor: !clearVillageDebris("${otherSectors.split('|')[0]}") (${otherSectors}).`
             : `Ainda restam ${remainingInSector} blocos aqui — repita !clearVillageDebris("${chosenKey}") até zerar!`)
