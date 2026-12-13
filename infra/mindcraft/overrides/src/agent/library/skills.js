@@ -8093,8 +8093,20 @@ async function _replaceGroundAt(bot, blockName, x, y, z, allowReplaceCobble = fa
                 ]);
             } catch {}
         }
-        // Nunca cava o piso se continuou fora de alcance (evita abrir buracos no chão da casa!)
+        // Nunca cava o piso se continuou fora de alcance OU se o próprio bot estiver pisando em cima do bloco (evita cair dentro e abrir buracos 1x1x1!)
         if (bot.entity.position.distanceTo(pos) > 4.3) return false;
+        const standingOnTarget = Math.hypot(bot.entity.position.x - (x + 0.5), bot.entity.position.z - (z + 0.5)) < 1.05
+            && Math.abs(bot.entity.position.y - (y + 1)) < 1.25;
+        if (standingOnTarget) {
+            try {
+                bot.setControlState('back', true);
+                await new Promise((r) => setTimeout(r, 260));
+                bot.setControlState('back', false);
+            } catch {}
+            if (Math.hypot(bot.entity.position.x - (x + 0.5), bot.entity.position.z - (z + 0.5)) < 0.95) {
+                return false;
+            }
+        }
         let dug = false;
         if (cur.name !== 'air' && cur.name !== 'cave_air') {
             const replaceable = ['grass_block', 'dirt', 'coarse_dirt', 'sand', 'podzol', 'short_grass', 'tall_grass'];
@@ -8109,11 +8121,20 @@ async function _replaceGroundAt(bot, blockName, x, y, z, allowReplaceCobble = fa
         if (await placeBlock(bot, blockName, x, y, z, 'bottom', true)) return true;
         if (await placeBlock(bot, blockName, x, y, z, 'side', true)) return true;
         if (await placeBlock(bot, blockName, x, y, z, 'top', true)) return true;
-        // Se cavou e falhou colocar o piso nobre, fecha imediatamente com terra/pedra para JAMÁIS deixar buraco!
+        // Se cavou e falhou colocar o piso nobre (ex: bot escorregou p/ dentro do buraco), pula para fora e fecha IMEDIATAMENTE!
         if (dug) {
+            try {
+                bot.setControlState('jump', true);
+                bot.setControlState('back', true);
+                await new Promise((r) => setTimeout(r, 260));
+                bot.clearControlStates();
+            } catch {}
             const patch = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'oak_planks']);
             if (patch) {
-                try { await placeBlock(bot, patch, x, y, z, 'side', true); } catch {}
+                try {
+                    await placeBlock(bot, patch, x, y, z, 'bottom', true)
+                        || await placeBlock(bot, patch, x, y, z, 'side', true);
+                } catch {}
             }
         }
         return false;
@@ -9633,12 +9654,15 @@ export async function healTerrainAndCanopies(bot) {
         }
     }
 
-    // 2. Fecha CRATERAS PROFUNDAS (até 14 blocos!) e TÚNEIS DE RATO 1x2 — priorizando 1º o ENTORNO DO SÍTIO GRANDE (-34..34, z=190..246)!
+    // 2. V11.1 OPERAÇÃO ZERO BURACOS EM TODA A VILA (-68..72, z=190..250):
+    // Fecha TODOS os buracos aleatórios 1x1x1 no gramado, crateras e túneis de rato em Leste, Oeste e Sítio Grande!
     const isProtectedInterior = (hx, hz) => {
         if (hx >= -14 && hx <= 4 && hz >= 216 && hz <= 230) return true; // Casa Grande
         if (hx >= -35 && hx <= -29 && hz >= 190 && hz <= 207) return true; // Mina Organizada 3x3
         if (hx >= -6 && hx <= 14 && hz <= 190) return true; // Ravina Norte (Escadaria Circular!)
-        if (hx >= 10 && hx <= 18 && hz >= 214 && hz <= 222) return true; // Horta irrigada
+        if (hx >= 10 && hx <= 20 && hz >= 214 && hz <= 224) return true; // Horta irrigada
+        if (hx >= 40 && hx <= 44 && hz >= 214 && hz <= 218) return true; // Fonte da Praça Central
+        if (hx >= 5 && hx <= 15 && hz >= 247) return true; // Água do Portinho / Rio Sul
         const lots = [[-44, 224], [-58, 210], [-58, 234], [58, 210], [58, 228], [39, 193]];
         for (const [lx, lz] of lots) {
             if (hx >= lx && hx <= lx + 6 && hz >= lz && hz <= lz + 6) return true;
@@ -9651,29 +9675,30 @@ export async function healTerrainAndCanopies(bot) {
     if (topFill && fixed < MAX_OPS && !timeUp()) {
         const bp = bot.entity.position.floored();
         const craterCols = [];
-        for (let hx = -36; hx <= 36; hx++) {
-            for (let hz = 191; hz <= 247; hz++) {
+        for (let hx = -68; hx <= 72; hx++) {
+            for (let hz = 192; hz <= 250; hz++) {
                 if (isProtectedInterior(hx, hz)) continue;
-                const dist = Math.hypot(hx - bp.x, hz - bp.z);
-                if (dist > 34) continue;
                 const b63 = bot.blockAt(new Vec3(hx, 63, hz));
                 const b64 = bot.blockAt(new Vec3(hx, 64, hz));
                 if (!b63 || (b63.name !== 'air' && b63.name !== 'cave_air')) continue;
                 if (!b64 || (b64.name !== 'air' && b64.name !== 'cave_air')) continue;
+                // Evita preencher margem de água natural (rio/lago)
+                const b62 = bot.blockAt(new Vec3(hx, 62, hz));
+                if (b62 && b62.name === 'water') continue;
                 let solidRing = 0;
                 for (const [nx, nz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
                     const nb = bot.blockAt(new Vec3(hx + nx, 63, hz + nz));
                     if (nb && nb.boundingBox === 'block') solidRing++;
                 }
-                if (solidRing >= 1) {
-                    const isSitioRing = (hx >= -34 && hx <= 34 && hz >= 191 && hz <= 246) ? 0 : 1;
-                    craterCols.push({ x: hx, z: hz, tier: isSitioRing, dist });
+                if (solidRing >= 2) {
+                    const dist = Math.hypot(hx - bp.x, hz - bp.z);
+                    craterCols.push({ x: hx, z: hz, dist });
                 }
             }
         }
-        craterCols.sort((a, b) => (a.tier - b.tier) || (a.dist - b.dist));
+        craterCols.sort((a, b) => a.dist - b.dist);
 
-        for (const col of craterCols.slice(0, 18)) {
+        for (const col of craterCols.slice(0, 28)) {
             if (fixed >= MAX_OPS || timeUp()) break;
             let bottomAirY = 63;
             for (let y = 62; y >= 50; y--) {
@@ -9691,11 +9716,18 @@ export async function healTerrainAndCanopies(bot) {
                 if (!mat) break;
                 try {
                     if (bot.entity.position.distanceTo(new Vec3(col.x, y, col.z)) > 4.2) {
-                        await goToPosition(bot, col.x, 64, col.z, 2.5);
+                        let navTo = false;
+                        await Promise.race([
+                            goToPosition(bot, col.x, 64, col.z, 2.5),
+                            new Promise((r) => setTimeout(() => { navTo = true; r(); }, 5500)),
+                        ]);
+                        if (navTo) { try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {} }
                     }
-                    const ok = await placeBlock(bot, mat, col.x, y, col.z, 'bottom', true)
-                        || await placeBlock(bot, mat, col.x, y, col.z, 'side', true);
-                    if (ok) fixed++;
+                    if (bot.entity.position.distanceTo(new Vec3(col.x, y, col.z)) <= 4.8) {
+                        const ok = await placeBlock(bot, mat, col.x, y, col.z, 'bottom', true)
+                            || await placeBlock(bot, mat, col.x, y, col.z, 'side', true);
+                        if (ok) fixed++;
+                    }
                 } catch {}
             }
         }
@@ -10609,7 +10641,8 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         west_alley: { label: 'Pedras Soltas Alameda Oeste (-62..-48, z=219..231)', x1: -62, x2: -48, z1: 219, z2: 231, y1: 64, y2: 71, anchor: [-55, 64, 225], roof: false },
         south_sitio: { label: 'Acácia Abandonada Sul (-14..4, z=237..249)', x1: -14, x2: 4, z1: 237, z2: 249, y1: 64, y2: 71, anchor: [-5, 64, 242], roof: false },
         sitio_roof: { label: 'Lixo no Telhado da Casa Grande (-15..5, z=214..231, y=69..77)', x1: -15, x2: 5, z1: 214, z2: 231, y1: 69, y2: 77, anchor: [-4, 64, 213], roof: true },
-        global_sweep: { label: 'Varredura Global de Pedras Soltas (-70..70, z=185..252)', x1: -70, x2: 70, z1: 185, z2: 252, y1: 64, y2: 75, anchor: null, roof: false },
+        craters: { label: 'Operação Zero Buracos em Toda a Vila (-68..72, z=194..250)', x1: -68, x2: 72, z1: 194, z2: 250, y1: 63, y2: 64, anchor: null, roof: false, cratersOnly: true },
+        global_sweep: { label: 'Varredura Global de Entulhos e Buracos (-70..70, z=185..252)', x1: -70, x2: 70, z1: 185, z2: 252, y1: 64, y2: 75, anchor: null, roof: false },
     };
 
     const DEBRIS_MATS = new Set([
@@ -10738,68 +10771,115 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                 }
             }
         } else {
-            const targets = [];
-            for (let y = sec.y2; y >= sec.y1; y--) {
-                for (let x = sec.x1; x <= sec.x2; x++) {
-                    for (let z = sec.z1; z <= sec.z2; z++) {
-                        if (isProtected(x, y, z)) continue;
-                        const b = bot.blockAt(new Vec3(x, y, z));
-                        if (!b || b.name === 'air' || b.name === 'cave_air') continue;
-                        // V10.1: Em global_sweep, JAMAIS conta terra de morros naturais nem troncos de árvore (só entulho construído real!)
-                        const isDirtPillar = chosenKey !== 'global_sweep' && (y >= 65 && (b.name === 'dirt' || b.name === 'coarse_dirt'));
-                        const isOrphanLog = chosenKey !== 'global_sweep' && (b.name.endsWith('_log') && !bot.blockAt(new Vec3(x, y + 2, z))?.name?.endsWith('_leaves'));
-                        if (DEBRIS_MATS.has(b.name) || isDirtPillar || isOrphanLog) {
-                            targets.push({ pos: b.position.clone(), y });
-                        }
-                    }
-                }
-            }
-            const botP = bot.entity.position;
-            targets.sort((a, b) => (a.pos.distanceTo(botP) + (a.y >= 68 ? 4 : 0)) - (b.pos.distanceTo(botP) + (b.y >= 68 ? 4 : 0)));
-
-            for (const t of targets) {
-                if (cleared >= MAX_CLEAR || timeUp()) { remainingInSector++; continue; }
-                const b = bot.blockAt(t.pos);
-                if (!b || b.name === 'air' || b.name === 'cave_air') continue;
-                if (bot.entity.position.distanceTo(t.pos) > 4.4) {
-                    await navSafe(t.pos.x, 64, t.pos.z, 2.5, 5000);
-                }
-                if (bot.entity.position.distanceTo(t.pos) > 4.8 && t.pos.y >= 67) {
-                    const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
-                    if (scafMat) {
-                        const sx = t.pos.x;
-                        const sz = t.pos.z;
-                        for (const sy of [64, 65]) {
-                            const sb = bot.blockAt(new Vec3(sx, sy, sz));
-                            if (sb && (sb.name === 'air' || sb.name === 'cave_air')) {
-                                if (await _safePlaceAt(bot, scafMat, sx, sy, sz, sy, 'bottom')) {
-                                    scafBlocks.push(new Vec3(sx, sy, sz));
-                                }
+            // Se não for modo cratersOnly, remove primeiro entulhos construídos fora dos lotes oficiais
+            if (!sec.cratersOnly) {
+                const targets = [];
+                for (let y = sec.y2; y >= sec.y1; y--) {
+                    for (let x = sec.x1; x <= sec.x2; x++) {
+                        for (let z = sec.z1; z <= sec.z2; z++) {
+                            if (isProtected(x, y, z)) continue;
+                            const b = bot.blockAt(new Vec3(x, y, z));
+                            if (!b || b.name === 'air' || b.name === 'cave_air') continue;
+                            const isDirtPillar = chosenKey !== 'global_sweep' && (y >= 65 && (b.name === 'dirt' || b.name === 'coarse_dirt'));
+                            const isOrphanLog = chosenKey !== 'global_sweep' && (b.name.endsWith('_log') && !bot.blockAt(new Vec3(x, y + 2, z))?.name?.endsWith('_leaves'));
+                            if (DEBRIS_MATS.has(b.name) || isDirtPillar || isOrphanLog) {
+                                targets.push({ pos: b.position.clone(), y });
                             }
                         }
-                        await navSafe(sx, 66, sz, 1.5, 4500);
                     }
                 }
-                if (bot.entity.position.distanceTo(t.pos) <= 5.0) {
-                    try {
-                        await bot.tool.equipForBlock(b);
-                        await bot.dig(b, true);
-                        cleared++;
-                    } catch { remainingInSector++; }
-                } else {
-                    remainingInSector++;
+                const botP = bot.entity.position;
+                targets.sort((a, b) => (a.pos.distanceTo(botP) + (a.y >= 68 ? 4 : 0)) - (b.pos.distanceTo(botP) + (b.y >= 68 ? 4 : 0)));
+
+                for (const t of targets) {
+                    if (cleared >= MAX_CLEAR || timeUp()) { remainingInSector++; continue; }
+                    const b = bot.blockAt(t.pos);
+                    if (!b || b.name === 'air' || b.name === 'cave_air') continue;
+                    if (bot.entity.position.distanceTo(t.pos) > 4.4) {
+                        await navSafe(t.pos.x, 64, t.pos.z, 2.5, 5000);
+                    }
+                    if (bot.entity.position.distanceTo(t.pos) > 4.8 && t.pos.y >= 67) {
+                        const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
+                        if (scafMat) {
+                            const sx = t.pos.x;
+                            const sz = t.pos.z;
+                            for (const sy of [64, 65]) {
+                                const sb = bot.blockAt(new Vec3(sx, sy, sz));
+                                if (sb && (sb.name === 'air' || sb.name === 'cave_air')) {
+                                    if (await _safePlaceAt(bot, scafMat, sx, sy, sz, sy, 'bottom')) {
+                                        scafBlocks.push(new Vec3(sx, sy, sz));
+                                    }
+                                }
+                            }
+                            await navSafe(sx, 66, sz, 1.5, 4500);
+                        }
+                    }
+                    if (bot.entity.position.distanceTo(t.pos) <= 5.0) {
+                        try {
+                            await bot.tool.equipForBlock(b);
+                            await bot.dig(b, true);
+                            cleared++;
+                        } catch { remainingInSector++; }
+                    } else {
+                        remainingInSector++;
+                    }
                 }
             }
 
-            const dirtFill = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
-            if (dirtFill && !timeUp() && chosenKey !== 'global_sweep') {
-                for (let x = sec.x1; x <= sec.x2 && holesFilled < 8 && !timeUp(); x++) {
-                    for (let z = sec.z1; z <= sec.z2 && holesFilled < 8 && !timeUp(); z++) {
+            // V11.1 OPERAÇÃO ZERO BURACOS (100% Survival): tapa buracos 1x1x1 aleatórios no gramado em TODOS os setores (inclusive global_sweep e craters)!
+            let dirtFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+            if (!dirtFill && !timeUp() && (sec.cratersOnly || chosenKey === 'global_sweep')) {
+                try {
+                    await navSafe(-3, 64, 207, 3, 7500);
+                    await takeFromChest(bot, 'dirt', 48);
+                } catch {}
+                dirtFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+            }
+            if (dirtFill && !timeUp()) {
+                const holeList = [];
+                const botP2 = bot.entity.position;
+                const holeCap = sec.cratersOnly ? 26 : 14;
+                for (let x = Math.max(-68, sec.x1); x <= Math.min(72, sec.x2); x++) {
+                    for (let z = Math.max(194, sec.z1); z <= Math.min(250, sec.z2); z++) {
                         if (isProtected(x, 63, z)) continue;
+                        if (x >= 5 && x <= 15 && z >= 247) continue; // Rio Sul
                         const g = bot.blockAt(new Vec3(x, 63, z));
-                        if (g && (g.name === 'air' || g.name === 'cave_air')) {
-                            if (await _safePlaceAt(bot, dirtFill, x, 63, z, 64, 'side')) holesFilled++;
+                        const above = bot.blockAt(new Vec3(x, 64, z));
+                        if (!g || (g.name !== 'air' && g.name !== 'cave_air')) continue;
+                        if (!above || (above.name !== 'air' && above.name !== 'cave_air')) continue;
+                        const under = bot.blockAt(new Vec3(x, 62, z));
+                        if (under && under.name === 'water') continue;
+                        let solidNbr = 0;
+                        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                            const nb = bot.blockAt(new Vec3(x + dx, 63, z + dz));
+                            if (nb && nb.boundingBox === 'block') solidNbr++;
                         }
+                        if (solidNbr >= 2) {
+                            holeList.push({ x, z, dist: Math.hypot(x - botP2.x, z - botP2.z) });
+                        }
+                    }
+                }
+                holeList.sort((a, b) => a.dist - b.dist);
+                for (const h of holeList) {
+                    if (holesFilled >= holeCap || timeUp()) {
+                        if (sec.cratersOnly) remainingInSector++;
+                        continue;
+                    }
+                    const curFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+                    if (!curFill) {
+                        if (sec.cratersOnly) remainingInSector++;
+                        break;
+                    }
+                    if (bot.entity.position.distanceTo(new Vec3(h.x, 63, h.z)) > 4.2) {
+                        await navSafe(h.x, 64, h.z, 2.5, 4800);
+                    }
+                    if (bot.entity.position.distanceTo(new Vec3(h.x, 63, h.z)) <= 4.8) {
+                        const ok = await placeBlock(bot, curFill, h.x, 63, h.z, 'bottom', true)
+                            || await placeBlock(bot, curFill, h.x, 63, h.z, 'side', true);
+                        if (ok) holesFilled++;
+                        else if (sec.cratersOnly) remainingInSector++;
+                    } else if (sec.cratersOnly) {
+                        remainingInSector++;
                     }
                 }
             }
@@ -10829,7 +10909,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const otherSectors = Object.keys(SECTORS).filter((k) => k !== chosenKey).join('|');
     log(
         bot,
-        `ClearVillageDebris(${sec.label}) v10.1: demolidos=${cleared} blocos, buracos_tapados=${holesFilled}, restantes_aqui=${remainingInSector}! ` +
+        `ClearVillageDebris(${sec.label}) v11.1: demolidos=${cleared} blocos, buracos_tapados=${holesFilled}, restantes_aqui=${remainingInSector}! ` +
         (remainingInSector === 0
             ? `Este setor está 100% limpo! Avance para outro setor: !clearVillageDebris("${otherSectors.split('|')[0]}") (${otherSectors}).`
             : `Ainda restam ${remainingInSector} blocos aqui — repita !clearVillageDebris("${chosenKey}") até zerar!`)

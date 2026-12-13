@@ -272,7 +272,7 @@ const COMPACT_GUILD_DOCS = [
     ['!buildOrganizedMine', '(x:int,y:int,z:int)', 'mina larga 3x3 oficial (-32,64,206)'],
     ['!buildPavedRoad', '(x1:int,z1:int,x2:int,z2:int,y:int)', 'caminho orgânico texturizado (Escola Davi) c/ postes e flores'],
     ['!healSitioPerimeter', '()', 'demole acácia ilegal, fecha buracos do Sítio e limpa folhas'],
-    ['!clearVillageDebris', '(sector:str)', 'demole ruínas, pedras soltas, blocos flutuantes e lixo no telhado (plaza_north|plaza_south|east_houses|west_alley|south_sitio|sitio_roof|auto)'],
+    ['!clearVillageDebris', '(sector:str)', 'demole ruínas, pedras soltas, lixo no telhado e TAPA BURACOS 1x1 na vila (craters|global_sweep|sitio_roof|plaza_north|plaza_south|east_houses|west_alley|south_sitio|auto)'],
     ['!goToBed', '()', 'dorme na SUA cama individual à noite'],
     ['!goToCoordinates', '(x:num,y:num,z:num,closeness:num)', 'ir às coords'],
     ['!goToSurface', '()', 'subir à superfície'],
