@@ -671,6 +671,16 @@ export const actionsList = [
             }, false, 6)
         },
         {
+            name: '!assistAlly',
+            description: 'Cooperatively assist a teammate with combat distress, open supply_requests, or join their active megaproject on the complementary quadrant/road end.',
+            params: {
+                'ally_name': { type: 'string', description: 'Teammate name or "auto" to pick the teammate most needing help.' },
+            },
+            perform: runAsAction(async (agent, ally_name) => {
+                await skills.assistAlly(agent, ally_name || 'auto');
+            }, false, 10)
+        },
+        {
             name: '!forgeTeamGear',
             description: 'Smelt all available raw_iron, inspect teammates\' missing gear on the GuildBoard, craft iron_pickaxe / iron_sword / shield / bucket for the whole 3-agent team, equip your own shield, and deposit extra kits in Home Chests while announcing on [Guilda] radio!',
             perform: runAsAction(async (agent) => {

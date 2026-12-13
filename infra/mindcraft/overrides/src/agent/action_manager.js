@@ -55,6 +55,7 @@ export class ActionManager {
                 try { this.agent.bot?.stopDigging?.(); } catch {}
                 try { this.agent.bot?.pathfinder?.setGoal?.(null); this.agent.bot?.pathfinder?.stop?.(); } catch {}
                 try { this.agent.bot?.clearControlStates?.(); } catch {}
+                try { this.agent?.team_coordinator?.onActionSettled?.(); } catch {}
                 this.executing = false;
                 this.currentActionLabel = '';
                 this.currentActionFn = null;
@@ -178,6 +179,7 @@ export class ActionManager {
             this.currentActionFn = null;
             clearTimeout(TIMEOUT);
             if (watchdogTimer) clearTimeout(watchdogTimer);
+            try { this.agent?.team_coordinator?.onActionSettled?.(); } catch {}
 
             let output = this.getBotOutputSummary();
             let interrupted = this.agent.bot.interrupt_code;
@@ -195,9 +197,11 @@ export class ActionManager {
             this.currentActionFn = null;
             clearTimeout(TIMEOUT);
             if (watchdogTimer) clearTimeout(watchdogTimer);
+            try { this.agent?.team_coordinator?.onActionSettled?.(); } catch {}
             this.cancelResume();
             console.error("Code execution triggered catch:", err);
             await this.stop();
+            try { this.agent?.team_coordinator?.onActionSettled?.(); } catch {}
             const errStr = err ? err.toString() : 'Unknown error';
 
             let message = this.getBotOutputSummary() +

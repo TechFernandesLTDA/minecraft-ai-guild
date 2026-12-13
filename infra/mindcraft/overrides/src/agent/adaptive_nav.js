@@ -18,6 +18,7 @@ import path from 'path';
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import * as mc from '../utils/mcdata.js';
+import { getTeamCoordinator } from './team_coordinator.js';
 
 const botToNav = new WeakMap();
 
@@ -214,10 +215,26 @@ export async function pillarUp(bot, height = 3) {
     bot.pathfinder.stop();
     bot.clearControlStates();
 
+    const tc = getTeamCoordinator(bot);
+    const basePos = bot.entity?.position?.floored?.();
+    if (tc && basePos) {
+        tc.registerScaffold(basePos.x, basePos.y, basePos.y + blocksToUp + 1, basePos.z, 'pillarUp', 95);
+    }
+
     for (let step = 0; step < blocksToUp; step++) {
         if (bot.interrupt_code) break;
         const placeItem = bot.inventory.items().find(it => PILLAR_ITEMS.includes(it.name));
         if (!placeItem) break;
+
+        // TW-10: Evita pular/escavar se houver outro agente imediatamente acima na coluna
+        const curFloor = bot.entity.position.floored();
+        const allyOverhead = Object.entries(bot.players || {}).some(([uname, pl]) => {
+            if (!uname || uname === bot.username || !pl?.entity?.position) return false;
+            const ap = pl.entity.position;
+            return Math.hypot(ap.x - (curFloor.x + 0.5), ap.z - (curFloor.z + 0.5)) <= 1.25
+                && ap.y >= curFloor.y + 1.0 && ap.y <= curFloor.y + 3.0;
+        });
+        if (allyOverhead) break;
 
         // Limpa obstrução imediatamente acima da cabeça (folhas, terra, etc.)
         const headAbove = bot.blockAt(bot.entity.position.floored().offset(0, 2, 0));
@@ -790,6 +807,19 @@ export class AdaptiveNavigator {
                     if (!block || UNDIGGABLE_OR_LIQUID.has(block.name) || block.diggable === false) {
                         return;
                     }
+                    const tc = getTeamCoordinator(bot);
+                    if (tc && block.position) {
+                        const under = tc.isBlockUnderLiveAlly(bot, block.position);
+                        if (under.protected) {
+                            tc.recordTeamworkEvent('pillar_saves', under.allyName, `${block.name}@${block.position.x},${block.position.y},${block.position.z}`);
+                            return;
+                        }
+                        const scaf = tc.isBlockProtectedByAllyScaffold(bot, block.position);
+                        if (scaf.protected) {
+                            tc.recordTeamworkEvent('pillar_saves', scaf.allyName, `scaf@${block.position.x},${block.position.y},${block.position.z}`);
+                            return;
+                        }
+                    }
                     try {
                         await smartSelectAndEquipForBlock(block, {}, undefined, true);
                     } catch {}
@@ -987,6 +1017,12 @@ export class AdaptiveNavigator {
         const pos = bot.entity.position;
         if (bot.entity.onGround && !bot.entity.isInWater) {
             this.lastGroundedPos = pos.clone();
+        }
+        if (bot.pathfinder?.goal && getTeamCoordinator(bot)?.shouldYieldNarrowPassage(bot)) {
+            try {
+                bot.setControlState('forward', false);
+                bot.setControlState('sprint', false);
+            } catch {}
         }
 
         // Marca setor 16x16 visitado para exploração inteligente em `moveAway`

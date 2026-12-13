@@ -135,6 +135,9 @@ def collect_snapshot(
             "ollama_cmd_rate_pct": cmd_rate,
             "ollama_last_tps": metrics.get("last_eval_tps", 0),
             "ollama_avg_ms": metrics.get("avg_latency_ms", 0),
+            "active_scaffolds": len(member.get("active_scaffolds") or []),
+            "work_leases": list((member.get("work_leases") or {}).keys()),
+            "teamwork_stats": member.get("teamwork_stats") or {},
             "inventory": member.get("gear_and_bag") or member.get("inventory") or {},
         }
 
@@ -150,6 +153,7 @@ def collect_snapshot(
             "ledger": society.get("ledger") or {},
             "bottlenecks": society.get("bottlenecks") or [],
             "emergencies": society.get("emergencies") or [],
+            "teamwork": society.get("teamwork") or {},
         },
         "agents": agents_report,
         "offline_agents": offline_agents,
@@ -168,6 +172,13 @@ def format_summary(snap: dict[str, Any]) -> str:
     ]
     if soc.get("emergencies"):
         lines.append(f"EMERGÊNCIAS: {soc['emergencies']}")
+    tw = soc.get("teamwork") or {}
+    if tw:
+        lines.append(
+            f"Teamwork: synergy={tw.get('synergy_score', 0)}% scaffolds={tw.get('active_scaffolds_count', 0)} "
+            f"leases={list((tw.get('active_leases') or {}).keys())} pillar_saves={tw.get('total_pillar_saves', 0)} "
+            f"coop_slices={tw.get('total_coop_slices', 0)} supply_ok={tw.get('total_supply_fulfilled', 0)}"
+        )
     for name in GUILD_NAMES:
         a = snap["agents"][name]
         st = "ON" if a["online"] else f"OFF({a['snapshot_age_sec']}s)"

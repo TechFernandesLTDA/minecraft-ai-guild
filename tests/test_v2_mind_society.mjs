@@ -7,6 +7,8 @@ import { classifyDualFlashRoute } from '../mindcraft/src/models/openrouter.js';
 import { compactMemoryLocally } from '../mindcraft/src/agent/history.js';
 import { AgentMind, classifyThought } from '../mindcraft/src/agent/agent_mind.js';
 import { SocietyEngine, TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES, DAVI_CRAFT_GAMES_PHASES, getZoneAt, isProtectedZone } from '../mindcraft/src/agent/society_engine.js';
+import { TeamCoordinator } from '../mindcraft/src/agent/team_coordinator.js';
+import { GuildBoard } from '../mindcraft/src/agent/guild_board.js';
 
 // 1. Test V2-#02 & V2-#03: thought extraction + slash-command sanitization
 {
@@ -264,6 +266,77 @@ try {
         assert.strictEqual(dedupState.ledger.total_cooked_food, 18, 'Cooked food must count Flora(2)+DoubleChestBread(4)+MarketBakedPotato(12)');
     } finally {
         fs.rmSync(tmpDedup, { recursive: true, force: true });
+    }
+
+    // 11. V17.0 Teamwork, Active Scaffold Leases, Radio Dedupe & SocietyEngine Synergy Telemetry
+    const prevAdaptive = process.env.MINDCRAFT_ADAPTIVE_MOVE;
+    process.env.MINDCRAFT_ADAPTIVE_MOVE = '1';
+    const tmpTw = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-v17-tw-'));
+    try {
+        const agMock = {
+            name: 'Antigravity',
+            bot: {
+                username: 'Antigravity',
+                health: 20,
+                food: 20,
+                entity: { position: { x: 10, y: 69, z: 215 } },
+                players: {},
+                inventory: { items: () => [], slots: [] },
+            },
+            prompter: { profile: {} },
+            decision_engine: { state: { chests_by_pos: {}, resource_hotspots: {} } },
+            isIdle: () => true,
+        };
+        agMock.guild_board = new GuildBoard(agMock, tmpTw);
+        agMock.team_coordinator = new TeamCoordinator(agMock);
+        agMock.team_coordinator.attachBot(agMock.bot);
+
+        // Testa deduplicação de rádio (45s) e export de snapshot com andaime + pedido
+        agMock.guild_board.postRadio('Mesma mensagem de obra!', 'chat');
+        agMock.guild_board.postRadio('Mesma mensagem de obra!', 'chat');
+        assert.strictEqual(agMock.guild_board.readRecentRadio(5).length, 1, 'GuildBoard must deduplicate identical radio broadcasts within 45s');
+
+        agMock.team_coordinator.registerScaffold(10, 64, 70, 215, 'sitio_roof', 110);
+        agMock.team_coordinator.postSupplyRequest('oak_log', 16, 'library');
+        agMock.team_coordinator.acquireLease('build:library', 'coop_build', { project: 'library' }, 120, 'west_north');
+        agMock.guild_board.publishSnapshot(true);
+
+        const orionMock = {
+            name: 'Orion',
+            bot: {
+                username: 'Orion',
+                health: 20,
+                food: 20,
+                entity: { position: { x: 10, y: 50, z: 215 } },
+                players: {},
+                inventory: { items: () => [], slots: [] },
+            },
+            prompter: { profile: {} },
+            decision_engine: { state: { chests_by_pos: {}, resource_hotspots: {} } },
+            isIdle: () => true,
+        };
+        orionMock.guild_board = new GuildBoard(orionMock, tmpTw);
+        orionMock.team_coordinator = new TeamCoordinator(orionMock);
+        orionMock.team_coordinator.attachBot(orionMock.bot);
+        const teamHud = orionMock.team_coordinator.formatCompactTeamHUD();
+        assert.ok(teamHud.includes('Antigravity[pilar@10,215]'), `Expected active scaffold in compact Team HUD, got: ${teamHud}`);
+        assert.ok(teamHud.includes('16xoak_log'), `Expected supply request in compact Team HUD, got: ${teamHud}`);
+
+        orionMock.team_coordinator.recordTeamworkEvent('pillar_saves', 'Antigravity', '10,64,215');
+        orionMock.guild_board.publishSnapshot(true);
+
+        const socTw = new SocietyEngine({ name: 'Antigravity' }, tmpTw);
+        socTw._lastSyncMs = 0;
+        const twState = socTw.sync(10, 6000);
+        assert.strictEqual(twState.teamwork.active_scaffolds_count, 1);
+        assert.ok(twState.teamwork.active_leases['build:library']);
+        assert.ok(twState.teamwork.underground_miners.includes('Orion'));
+        assert.strictEqual(twState.teamwork.total_pillar_saves, 1);
+        assert.ok(twState.teamwork.synergy_score >= 30);
+    } finally {
+        if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
+        else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;
+        fs.rmSync(tmpTw, { recursive: true, force: true });
     }
 
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');

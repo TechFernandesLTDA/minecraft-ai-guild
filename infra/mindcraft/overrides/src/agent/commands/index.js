@@ -124,8 +124,11 @@ export function parseCommandMessage(message) {
         '!clearVillageDebris': ['auto'],
         '!searchRecipes': ['categorias'],
         '!getCraftingPlan': ['lantern', '1'],
+        '!assistAlly': ['auto'],
     };
-    if (args.length === 0 && DEFAULT_FALLBACK_ARGS[command.name]) {
+    if (args.length === 0 && isAdaptiveMoveEnabled() && command.name === '!runPlan') {
+        args = ['__AUTO_WORK_ORDER__'];
+    } else if (args.length === 0 && DEFAULT_FALLBACK_ARGS[command.name]) {
         args = DEFAULT_FALLBACK_ARGS[command.name].slice();
     } else if (command.name === '!goToCoordinates' && args.length === 3) {
         args = [...args, '2'];
@@ -228,6 +231,17 @@ export async function executeCommand(agent, message) {
     console.log('parsed command:', parsed);
     const command = getCommand(parsed.commandName);
     let numArgs = parsed.args ? parsed.args.length : 0;
+    if (isAdaptiveMoveEnabled()) {
+        if (parsed.commandName === '!assistAlly' && numArgs === 0) {
+            parsed.args = ['auto'];
+            numArgs = 1;
+        } else if (parsed.commandName === '!runPlan' && (numArgs === 0 || parsed.args?.[0] === '__AUTO_WORK_ORDER__' || !String(parsed.args?.[0] || '').trim())) {
+            const invItems = agent?.bot?.inventory?.items?.()?.length || 0;
+            const recCmd = agent?.society?.getRecommendedWorkOrder?.(Math.min(1, invItems / 36))?.cmd || '!tendTreeFarm("auto")';
+            parsed.args = [recCmd];
+            numArgs = 1;
+        }
+    }
     if (numArgs !== numParams(command))
         return `Command ${command.name} was given ${numArgs} args, but requires ${numParams(command)} args.`;
 
@@ -313,6 +327,7 @@ const COMPACT_GUILD_DOCS = [
     ['!consume', '(item:str)', 'comer'],
     ['!attack', '(mob:str)', 'atacar mob hostil'],
     ['!shareWithAlly', '(ally:str,item:str,n:int)', 'entregar item a colega'],
+    ['!assistAlly', '(ally:str)', 'ajudar colega (combate/suprimento/obra conjunta)'],
     ['!teamChat', '(msg:str)', 'rádio curto p/ equipe'],
     ['!runPlan', '(steps_pipe:str)', 'encadear 2-4 comandos separados por |'],
 ];

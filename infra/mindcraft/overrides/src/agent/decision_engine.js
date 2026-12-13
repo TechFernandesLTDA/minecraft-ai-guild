@@ -983,8 +983,33 @@ export class DecisionEngine {
             }
         }
 
-        // 2. Auto-upgrade de ferramenta em `!craftRecipe`
+        // 2. Auto-upgrade de ferramenta em `!craftRecipe` e desconflito cooperativo (TW-18)
         let newArgs = Array.isArray(args) ? [...args] : [];
+        const tcPre = this.agent?.team_coordinator;
+        if (tcPre && commandName === '!renovateSitioGrande') {
+            const nowSec = Math.floor(Date.now() / 1000);
+            const allies = this.agent?.guild_board?.readActiveMembers?.(false) || [];
+            const sitioRoofBusy = allies.find(a => a.work_leases?.['sitio:roof_climb'] && nowSec <= (a.work_leases['sitio:roof_climb'].expires_ts || 0));
+            const sitioGroundBusy = allies.find(a => a.work_leases?.['sitio:ground_perimeter'] && nowSec <= (a.work_leases['sitio:ground_perimeter'].expires_ts || 0));
+            if (sitioRoofBusy && sitioGroundBusy) {
+                return {
+                    blocked: true,
+                    reason: `DecisionGuard: Sítio Grande já está em obra conjunta (${sitioRoofBusy.name} no telhado e ${sitioGroundBusy.name} no jardim). Avance para estrada, biblioteca, bosque ou casa!`,
+                    args: newArgs,
+                    notes,
+                };
+            }
+        }
+        if (tcPre && commandName === '!clearVillageDebris' && typeof newArgs[0] === 'string') {
+            const pick = tcPre.pickUnclaimedDebrisSector(
+                newArgs[0],
+                ['old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep']
+            );
+            if (pick.redirected && pick.sector !== newArgs[0]) {
+                notes.push(`[TeamworkRedirect: setor ${newArgs[0]} ocupado por ${pick.blockedBy} -> ${pick.sector}]`);
+                newArgs[0] = pick.sector;
+            }
+        }
         if (commandName === '!craftRecipe' && typeof newArgs[0] === 'string' && helpers.getInvCounts && this.bot) {
             const inv = helpers.getInvCounts(this.bot);
             const upgraded = selectUpgradedToolTarget(newArgs[0], inv);
@@ -1127,6 +1152,7 @@ export class DecisionEngine {
         st.ema_ms = Math.round(0.8 * (st.ema_ms || dtMs) + 0.2 * dtMs);
         this.state.action_stats[commandName] = st;
         this.scheduleSave();
+        try { this.agent?.team_coordinator?.onCommandCompleted?.(commandName, args, failed); } catch {}
 
         const extraNotes = [];
         if (!deltaCheck.verified && deltaCheck.deltaNote) extraNotes.push(deltaCheck.deltaNote);

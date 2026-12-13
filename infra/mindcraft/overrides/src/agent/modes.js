@@ -5,6 +5,7 @@ import settings from './settings.js'
 import convoManager from './conversation.js';
 import { getAdaptiveNav, getGearTierScore, swimShoreEscape } from './adaptive_nav.js';
 import { getDecisionEngine } from './decision_engine.js';
+import { getTeamCoordinator } from './team_coordinator.js';
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
@@ -194,6 +195,13 @@ const modes_list = [
             const isSitioEstate = worldId === 'coop_26_3';
             if (!isSitioEstate && worldId !== 'portal_world') return;
             if (bot.isSleeping || getDecisionEngine(bot)?._turnBusy) return;
+            const tc = getTeamCoordinator(bot);
+            if (tc?.hasActiveScaffold() && (bot.time?.timeOfDay ?? 0) < 12900) {
+                if (!this._scaffoldGraceStart) this._scaffoldGraceStart = Date.now();
+                if (Date.now() - this._scaffoldGraceStart < 4500) return;
+            } else {
+                this._scaffoldGraceStart = 0;
+            }
             const curAct = agent.actions?.currentActionLabel || '';
             if (/night_sleep|goToBed|runPlan|goToCoordinates|consume|self_preservation/i.test(curAct)) return;
             if (!skills.isSleepableNight(bot) && (bot.time?.timeOfDay ?? 0) < 12100) return;
@@ -342,11 +350,36 @@ const modes_list = [
             if (agent.bot.isSleeping || curAct === 'mode:night_sleep' || curAct === 'action:goToBed') return;
             const inLogisticsTask = /organizeGuildDoubleChests|forgeTeamGear|craftGuildComfortAndBeds|smeltItem|craftRecipe/i.test(curAct);
             const defenseRadius = getAdaptiveNav(agent.bot) ? (inLogisticsTask ? 9 : 14) : 8;
+            const tc = getTeamCoordinator(agent.bot);
             const enemy = world.getNearestEntityWhere(
                 agent.bot,
                 entity => mc.isHostile(entity) && !(getAdaptiveNav(agent.bot) && entity.name === 'phantom' && (entity.position.y - agent.bot.entity.position.y) > 3.8),
                 defenseRadius
             );
+            if (enemy && tc?.isAllyInLineOfFire(agent.bot, enemy)) {
+                return;
+            }
+            if (!enemy && tc && !tc.hasActiveScaffold() && (agent.bot.health ?? 20) >= 15) {
+                const distress = tc.getNearbyAllyDistress(agent.bot, 22);
+                const hasWeapon = agent.bot.inventory.items().some(
+                    it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
+                );
+                if (distress && hasWeapon) {
+                    const allyThreat = world.getNearestEntityWhere(
+                        agent.bot,
+                        e => mc.isHostile(e) && e.name !== 'creeper' && distress.pos && Math.hypot(e.position.x - distress.pos.x, e.position.z - distress.pos.z) <= 8,
+                        24
+                    );
+                    if (allyThreat && await world.isClearPath(agent.bot, allyThreat)) {
+                        tc.recordTeamworkEvent('combat_assists', distress.allyName, distress.mob);
+                        say(agent, `Socorrendo ${distress.allyName} contra ${allyThreat.name}!`);
+                        execute(this, agent, async () => {
+                            await skills.attackEntity(agent.bot, allyThreat, true);
+                        });
+                        return;
+                    }
+                }
+            }
             if (enemy && await world.isClearPath(agent.bot, enemy)) {
                 const nav = getAdaptiveNav(agent.bot);
                 if (nav) {
@@ -354,10 +387,27 @@ const modes_list = [
                         it => it.name.includes('sword') || (it.name.includes('axe') && !it.name.includes('pickaxe'))
                     );
                     const hasShield = agent.bot.inventory.slots?.[45]?.name === 'shield';
+                    if (tc) {
+                        const hostileCrowd = world.getNearbyEntities(agent.bot, 10).filter(e => mc.isHostile(e)).length;
+                        if ((agent.bot.health ?? 20) <= 12 || hostileCrowd >= 2) {
+                            tc.publishCombatDistress(agent.bot, enemy.name, hostileCrowd);
+                        }
+                    }
                     // Melhoria #15b: Kiting + Bloqueio de Escudo Off-hand caso Creeper acenda o pavio (metadata[17] === 1)
                     if (enemy.name === 'creeper') {
                         const dist = agent.bot.entity.position.distanceTo(enemy.position);
                         const fuseLit = (enemy.metadata?.[17] ?? -1) === 1;
+                        const allyNearCreeper = Object.entries(agent.bot.players || {}).some(([uname, pl]) => {
+                            if (!uname || uname === agent.bot.username || !pl?.entity?.position) return false;
+                            return pl.entity.position.distanceTo(enemy.position) <= 6.0;
+                        });
+                        if (allyNearCreeper) {
+                            say(agent, `Afastando creeper de aliado na área!`);
+                            execute(this, agent, async () => {
+                                await skills.avoidEnemies(agent.bot, 22);
+                            });
+                            return;
+                        }
                         if ((fuseLit || dist < 3.0) && hasShield) {
                             execute(this, agent, async () => {
                                 agent.bot.pvp?.stop?.();

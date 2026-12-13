@@ -42,6 +42,7 @@ export class GuildBoard {
         this.claimedTask = '';
         this.lastRadioSent = '';
         this._lastPublishMs = 0;
+        this._recentRadioByKey = {};
     }
 
     getRoleDescription() {
@@ -58,6 +59,10 @@ export class GuildBoard {
         if (!isAdaptiveMoveEnabled() || !message) return;
         const clean = String(message).replace(/\s+/g, ' ').trim().slice(0, 200);
         if (!clean) return;
+        const now = Date.now();
+        const dedupeKey = `${kind}:${clean.toLowerCase()}`;
+        if (now - (this._recentRadioByKey[dedupeKey] || 0) < 45000) return;
+        this._recentRadioByKey[dedupeKey] = now;
         this.lastRadioSent = clean;
         try {
             mkdirSync(this.botsRoot, { recursive: true });
@@ -135,6 +140,15 @@ export class GuildBoard {
         if (sword === 'none' || sword === 'wooden_sword') needs.push('stone_or_iron_sword');
         if (!hasShield) needs.push('shield');
         if (armorPieces < 4) needs.push(`armor(${armorPieces}/4)`);
+        for (const it of items) {
+            if (!it?.name || !it?.maxDurability) continue;
+            if (!/_(pickaxe|axe|shovel)$/.test(it.name)) continue;
+            const used = it.durabilityUsed ?? it.nbt?.value?.Damage?.value ?? 0;
+            const rem = Math.max(0, it.maxDurability - used);
+            if (rem <= 10 && !needs.includes(`low_durability_${it.name}`)) {
+                needs.push(`low_durability_${it.name}`);
+            }
+        }
 
         const surplus = [];
         if ((counts.iron_ingot || 0) >= 4) surplus.push(`iron_ingot:${counts.iron_ingot}`);
@@ -179,7 +193,7 @@ export class GuildBoard {
         const snapshot = {
             name: this.name,
             role: this.getRoleDescription(),
-            updated_ts: Math.floor(now / 1000),
+            updated_ts: Number((now / 1000).toFixed(3)),
             pos: pos ? { x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z) } : null,
             hp: Math.round(bot?.health ?? 20),
             food: Math.round(bot?.food ?? 20),
@@ -189,6 +203,7 @@ export class GuildBoard {
             gear_and_bag: this._summarizeInventory(bot),
             chests_by_pos: dec?.state?.chests_by_pos || {},
             resource_hotspots: dec?.state?.resource_hotspots || {},
+            ...(this.agent?.team_coordinator?.exportSnapshotFields?.() || {}),
         };
 
         try {
@@ -285,6 +300,10 @@ export class GuildBoard {
         }
         if (radios.length > 0) {
             lines.push(`Radio: ${radios.map(r => `${r.from}:"${r.text.slice(0, 65)}"`).join(' | ')}`);
+        }
+        const teamLine = this.agent?.team_coordinator?.formatCompactTeamHUD?.() || '';
+        if (teamLine) {
+            lines.push(teamLine);
         }
 
         const bot = this.agent?.bot;

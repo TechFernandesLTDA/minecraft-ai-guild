@@ -402,6 +402,46 @@ export class SocietyEngine {
         this.state.bottlenecks = bottlenecks;
         this.state.emergencies = emergencies;
         this.state.designated_rescuers = designatedRescuers;
+
+        // TW-49: Telemetria viva de sinergia e trabalho em conjunto entre os 5 agentes
+        const nowSecTw = Math.floor(now / 1000);
+        const activeLeases = {};
+        const openReqs = [];
+        const undergroundMiners = [];
+        let activeScaffoldsCount = 0;
+        let totalPillarSaves = 0;
+        let totalCoopSlices = 0;
+        let totalSupplyFulfilled = 0;
+        for (const m of members) {
+            const validScafs = (m.active_scaffolds || []).filter(s => s && nowSecTw <= (s.expires_ts || 0));
+            activeScaffoldsCount += validScafs.length;
+            for (const [lk, lv] of Object.entries(m.work_leases || {})) {
+                if (lv && nowSecTw <= (lv.expires_ts || 0)) {
+                    activeLeases[lk] = activeLeases[lk] ? `${activeLeases[lk]},${m.name}` : m.name;
+                }
+            }
+            for (const rq of (m.supply_requests || [])) {
+                if (rq && nowSecTw <= (rq.expires_ts || 0)) {
+                    openReqs.push(`${m.name}:${rq.qty}x${rq.item}`);
+                }
+            }
+            if (m.pos && Number(m.pos.y) < 58) undergroundMiners.push(m.name);
+            const tw = m.teamwork_stats || {};
+            totalPillarSaves += Number(tw.pillar_saves || 0);
+            totalCoopSlices += Number(tw.coop_slices || 0);
+            totalSupplyFulfilled += Number(tw.supply_fulfilled || 0);
+        }
+        const synergyBase = Math.min(100, (members.length * 10) + Math.min(25, Object.keys(activeLeases).length * 8) + Math.min(25, totalPillarSaves * 4 + totalCoopSlices * 5 + totalSupplyFulfilled * 5));
+        this.state.teamwork = {
+            active_scaffolds_count: activeScaffoldsCount,
+            active_leases: activeLeases,
+            open_supply_requests: openReqs.slice(0, 6),
+            underground_miners: undergroundMiners,
+            total_pillar_saves: totalPillarSaves,
+            total_coop_slices: totalCoopSlices,
+            total_supply_fulfilled: totalSupplyFulfilled,
+            synergy_score: synergyBase,
+        };
         this.state.updated_at = Math.floor(now / 1000);
 
         if (eraId > prevEraId) {
@@ -522,9 +562,24 @@ export class SocietyEngine {
             const bot = this.agent?.bot;
             const recentWin = this.agent?.decision_engine?._recentWindow || [];
             const failCountFor = (cmdName) => recentWin.filter(w => w.cmd === cmdName && w.failed && now - w.ts < 180000).length;
-            const sitioCooling = Boolean(bot?._sitioCooldownUntil && bot._sitioCooldownUntil > now) || failCountFor('!renovateSitioGrande') >= 1;
-            const ruinCooling = Boolean(bot?._debrisSectorCooldown?.old_library_ruin && bot._debrisSectorCooldown.old_library_ruin > now) || failCountFor('!clearVillageDebris') >= 2;
+            const allies = this.agent?.guild_board?.readActiveMembers?.(false) || [];
+            const nowSecBrief = Math.floor(now / 1000);
+            const allyHasLease = (prefix) => allies.some(a =>
+                Object.entries(a.work_leases || {}).some(([lk, lv]) => (lk === prefix || lk.startsWith(prefix)) && lv && nowSecBrief <= (lv.expires_ts || 0))
+            );
+            const sitioBusyByAlly = allyHasLease('sitio:roof_climb');
+            const ruinBusyByAlly = allyHasLease('debris:old_library_ruin');
+            const sitioCooling = Boolean(bot?._sitioCooldownUntil && bot._sitioCooldownUntil > now) || failCountFor('!renovateSitioGrande') >= 1 || sitioBusyByAlly;
+            const ruinCooling = Boolean(bot?._debrisSectorCooldown?.old_library_ruin && bot._debrisSectorCooldown.old_library_ruin > now) || failCountFor('!clearVillageDebris') >= 2 || ruinBusyByAlly;
             const plazaCooling = failCountFor('!buildCivicSpace') >= 1;
+            const openSupplyReqs = (this.state?.teamwork?.open_supply_requests || []).slice(0, 2);
+            if (openSupplyReqs.length > 0) {
+                lines.push(`PEDIDOS EQUIPE: ${openSupplyReqs.join(', ')}`);
+            }
+            const minersUnderground = this.state?.teamwork?.underground_miners || [];
+            if (this.name === 'Iris' && minersUnderground.length > 0 && (led.total_cooked_food || 0) < 16) {
+                lines.push(`APOIO SUBSOLO(${minersUnderground.join(',')}): reabasteça comida/tochas na Pérgola!`);
+            }
 
             if (this.name === 'Antigravity' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | SÍTIO(Telh=${d.sitio_roof_debris ?? 0}, Pil/Água=${d.sitio_pillars_and_spills ?? 0})`);

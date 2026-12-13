@@ -16,6 +16,7 @@ import { getSharedKnowledgeLedger } from './ecology_codex.js';
 import * as skills from './library/skills.js';
 import * as world from './library/world.js';
 import { GuildBoard } from './guild_board.js';
+import { registerTeamCoordinator } from './team_coordinator.js';
 import { AgentMind } from './agent_mind.js';
 import { SocietyEngine } from './society_engine.js';
 import { SelfPrompter } from './self_prompter.js';
@@ -56,6 +57,7 @@ export class Agent {
         this.adaptive_nav = registerAdaptiveNav(this);
         this.decision_engine = registerDecisionEngine(this);
         this.guild_board = isAdaptiveMoveEnabled() ? new GuildBoard(this) : null;
+        this.team_coordinator = isAdaptiveMoveEnabled() ? registerTeamCoordinator(this) : null;
         this.mind = new AgentMind(this);
         this.society = new SocietyEngine(this);
         if (typeof this.prompter?.chat_model?.attachAgentContext === 'function') {
@@ -86,11 +88,15 @@ export class Agent {
 
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
+        this.bot._agent = this;
         if (this.adaptive_nav) {
             this.adaptive_nav.attachBot(this.bot);
         }
         if (this.decision_engine) {
             this.decision_engine.attachBot(this.bot);
+        }
+        if (this.team_coordinator) {
+            this.team_coordinator.attachBot(this.bot);
         }
         if (isAdaptiveMoveEnabled()) {
             this.bot._autoEnsureToolClass = (cls) => skills.ensureFullArsenalAndUpgrade(this.bot, { onlyClass: cls });
@@ -239,7 +245,13 @@ export class Agent {
                         this._guildInbox.push({ from: username, text: speechOnly.slice(0, 180), ts: Date.now() });
                         if (this._guildInbox.length > 4) this._guildInbox.shift();
                         const nowMs = Date.now();
-                        if (this.isIdle() && !this.decision_engine?._turnBusy && nowMs - (this._lastPeerWakeMs[username] || 0) > 14000) {
+                        if (
+                            this.isIdle() &&
+                            !this.decision_engine?._turnBusy &&
+                            !this.team_coordinator?.hasActiveScaffold() &&
+                            !this.bot?.currentWindow &&
+                            nowMs - (this._lastPeerWakeMs[username] || 0) > 14000
+                        ) {
                             this._lastPeerWakeMs[username] = nowMs;
                             const drained = this.drainGuildInbox();
                             if (drained) {
@@ -746,6 +758,7 @@ export class Agent {
     cleanKill(msg='Killing agent process...', code=1) {
         this.adaptive_nav?.flushSync();
         this.decision_engine?.flushSync();
+        this.team_coordinator?.releaseAllLeases();
         this.guild_board?.publishSnapshot(true);
         this.mind?.persist(true);
         getSharedKnowledgeLedger()?.persist(true);

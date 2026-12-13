@@ -7,6 +7,7 @@ import { getAdaptiveNav, getGearTierScore, getRemainingDurability, isAdaptiveMov
 import { autoResolveCraftPrerequisites, getDecisionEngine } from "../decision_engine.js";
 import { formatDetailedGuildCraftingPlan, resolveItemAlias } from "../crafting_encyclopedia.js";
 import { chooseAlternatingRowSeed, getBreedingFoodsForAnimal, getSharedKnowledgeLedger, shouldPreserveBreedingPair } from "../ecology_codex.js";
+import { getTeamCoordinator } from "../team_coordinator.js";
 
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
@@ -389,6 +390,14 @@ export async function smeltItem(bot, itemName, num=1) {
     bot.modes.pause('unstuck');
     await bot.lookAt(furnaceBlock.position);
 
+    const tcSmelt = getTeamCoordinator(bot);
+    if (tcSmelt && furnaceBlock) {
+        const fc = tcSmelt.canCollectFurnace(furnaceBlock.position);
+        if (!fc.allowed) {
+            log(bot, `A fornalha está fundindo lote de ${fc.owner} (${fc.waitSec}s restantes) — evitando conflito.`);
+            return false;
+        }
+    }
     const batchNum = isAdaptiveMoveEnabled() ? Math.min(num, 4) : num;
     console.log('smelting...');
     const furnace = isAdaptiveMoveEnabled()
@@ -449,6 +458,7 @@ export async function smeltItem(bot, itemName, num=1) {
         console.log(`Added ${put_fuel} ${mc.getItemName(fuel.type)} to furnace fuel.`);
     }
     await furnace.putInput(mc.getItemId(itemName), null, batchNum);
+    getTeamCoordinator(bot)?.registerFurnaceBatch(furnaceBlock.position, itemName, batchNum, batchNum * 10 + 10);
     let total = 0;
     let smelted_item = null;
     await new Promise(resolve => setTimeout(resolve, 200));
@@ -1164,6 +1174,14 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         return await breakBlockAt(bot, x, y, z);
     }
 
+    const tcPlace = getTeamCoordinator(bot);
+    if (tcPlace && blockType !== 'water' && !String(blockType).endsWith('_bucket')) {
+        const occ = tcPlace.isVoxelOccupiedByAllyHitbox(bot, target_dest.x, target_dest.y, target_dest.z);
+        if (occ.occupied) {
+            return false;
+        }
+    }
+
     // V2.2: Blindagem absoluta do Sítio Grande (x=-22..23, z=198..236, y>=64) contra caixas coladas na Casa Principal!
     if (
         process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
@@ -1555,15 +1573,32 @@ export async function openContainerSafe(bot, chestBlock, timeoutMs = 4200) {
         await goToPosition(bot, cp.x, cp.y, cp.z, 1.5);
         if (_hasWallBetween(bot, cp)) return null;
     }
+    const tcCont = getTeamCoordinator(bot);
+    if (tcCont) {
+        const busy = tcCont.isContainerBusyByAlly(cp);
+        if (busy.busy) {
+            tcCont.recordTeamworkEvent('chest_deconflicts', busy.allyName, 'chest_wait');
+            await new Promise(r => setTimeout(r, 400 + Math.floor(Math.random() * 500)));
+        }
+        tcCont.setActiveContainer(cp, 'chest', 12);
+    }
     let timer = null;
     try {
-        return await Promise.race([
+        const cont = await Promise.race([
             bot.openContainer(chestBlock),
             new Promise((_, reject) => {
                 timer = setTimeout(() => reject(new Error('OpenContainerTimeout')), timeoutMs);
             }),
         ]);
+        if (cont && tcCont && typeof cont.close === 'function') {
+            const origClose = cont.close.bind(cont);
+            cont.close = async () => {
+                try { return await origClose(); } finally { tcCont.clearActiveContainer(); }
+            };
+        }
+        return cont;
     } catch {
+        tcCont?.clearActiveContainer();
         bot._blockedChests = bot._blockedChests || new Map();
         bot._blockedChests.set(`${cp.x},${cp.y},${cp.z}`, Date.now());
         try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow); } catch {}
@@ -1582,15 +1617,30 @@ export async function openFurnaceSafe(bot, furnaceBlock, timeoutMs = 4500) {
             await goToPosition(bot, -4, 64, 219, 1);
         }
     }
+    const tcFurn = getTeamCoordinator(bot);
+    if (tcFurn) {
+        if (tcFurn.isContainerBusyByAlly(fp).busy) {
+            await new Promise(r => setTimeout(r, 350 + Math.floor(Math.random() * 450)));
+        }
+        tcFurn.setActiveContainer(fp, 'furnace', 12);
+    }
     let timer = null;
     try {
-        return await Promise.race([
+        const furn = await Promise.race([
             bot.openFurnace(furnaceBlock),
             new Promise((_, reject) => {
                 timer = setTimeout(() => reject(new Error('OpenFurnaceTimeout')), timeoutMs);
             }),
         ]);
+        if (furn && tcFurn && typeof furn.close === 'function') {
+            const origFClose = furn.close.bind(furn);
+            furn.close = async () => {
+                try { return await origFClose(); } finally { tcFurn.clearActiveContainer(); }
+            };
+        }
+        return furn;
     } catch {
+        tcFurn?.clearActiveContainer();
         try { if (bot.currentWindow) bot.closeWindow(bot.currentWindow); } catch {}
         return null;
     } finally {
@@ -1644,6 +1694,9 @@ function _findNearbyChests(bot, maxDistance = 24, maxCount = 6) {
             if (inClosedHouse(botPos) !== inClosedHouse(a.position)) ca += 8.0;
             if (inClosedHouse(botPos) !== inClosedHouse(b.position)) cb += 8.0;
         }
+        const tcSort = getTeamCoordinator(bot);
+        if (tcSort?.isContainerBusyByAlly(a.position).busy) ca += 18.0;
+        if (tcSort?.isContainerBusyByAlly(b.position).busy) cb += 18.0;
         for (const [uname, pl] of Object.entries(bot.players || {})) {
             if (uname === bot.username || !pl?.entity?.position) continue;
             if (pl.entity.position.distanceTo(a.position) < 2.4) ca += 8.0;
@@ -1742,12 +1795,17 @@ export async function putInChest(bot, itemName, num=-1) {
             depositedTotal += moved;
             remaining -= moved;
             dec?.recordChestSnapshot(chestContainer.containerItems(), chest.position);
+            bot._agent?.guild_board?.publishSnapshot?.(true);
+            if (moved > 0) {
+                getTeamCoordinator(bot)?.postRelay(`Depositei ${moved}x ${itemName} nos Baús da Pérgola.`, 'supply');
+            }
         } finally {
             try { await chestContainer.close(); } catch {}
         }
     }
 
     if (depositedTotal <= 0) {
+        getTeamCoordinator(bot)?.reportDropHotspot(bot.entity?.position, `${itemName}:chests_full`);
         log(bot, `Could not deposit ${itemName}: nearby chest(s) are full.`);
         return false;
     }
@@ -2021,6 +2079,7 @@ export async function takeFromChest(bot, itemName, num=-1) {
                 }
             }
             dec?.recordChestSnapshot(chestContainer.containerItems(), chest.position);
+            bot._agent?.guild_board?.publishSnapshot?.(true);
         } finally {
             try { await chestContainer.close(); } catch {}
         }
@@ -2709,7 +2768,9 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                 }
             }
             if (!bot.interrupt_code && !bot._isStaleAction?.()) {
-                reached = await nav.navigateWaypoints(bot, x, y, z, min_distance);
+                const tcNav = getTeamCoordinator(bot);
+                const spot = tcNav ? tcNav.findCollisionFreeStandSpot(bot, x, y, z, min_distance) : { x, y, z, closeness: min_distance };
+                reached = await nav.navigateWaypoints(bot, spot.x, spot.y, spot.z, spot.closeness);
             }
         } finally {
             clearInterval(doorCheckInterval);
@@ -5869,6 +5930,13 @@ export async function shareWithAlly(agent, allyName, itemName, count = 1) {
         log(bot, `ShareWithAlly RECUSADO: ${resolvedName} precisa de COMIDA, nunca de ${itemName}! Continue sua construção!`);
         return false;
     }
+    if (allyInEmergency) {
+        const rLease = agent.team_coordinator?.acquireRescueLease(resolvedName);
+        if (rLease && !rLease.acquired) {
+            log(bot, `ShareWithAlly: ${rLease.holder} já assumiu o socorro de ${resolvedName} — evitando fila dupla!`);
+            return false;
+        }
+    }
 
     bot._shareAllyCooldown = bot._shareAllyCooldown || {};
     const cdKey = String(resolvedName).toLowerCase();
@@ -5989,10 +6057,10 @@ export async function forgeTeamGear(agent) {
         for (const m of members) {
             if (m.name === agent.name) continue;
             const gb = m.gear_and_bag || {};
-            if (itemKey === 'iron_pickaxe' && (gb.pick === 'iron_pickaxe' || gb.pick === 'diamond_pickaxe')) total++;
+            if (itemKey === 'iron_pickaxe' && (gb.pick === 'iron_pickaxe' || gb.pick === 'diamond_pickaxe') && !(gb.needs || []).includes('low_durability_iron_pickaxe')) total++;
             if (itemKey === 'iron_sword' && (gb.sword === 'iron_sword' || gb.sword === 'diamond_sword')) total++;
-            if (itemKey === 'iron_axe' && (gb.axe === 'iron_axe' || gb.axe === 'diamond_axe')) total++;
-            if (itemKey === 'iron_shovel' && (gb.shovel === 'iron_shovel' || gb.shovel === 'diamond_shovel')) total++;
+            if (itemKey === 'iron_axe' && (gb.axe === 'iron_axe' || gb.axe === 'diamond_axe') && !(gb.needs || []).includes('low_durability_iron_axe')) total++;
+            if (itemKey === 'iron_shovel' && (gb.shovel === 'iron_shovel' || gb.shovel === 'diamond_shovel') && !(gb.needs || []).includes('low_durability_iron_shovel')) total++;
             if (itemKey === 'shield' && gb.has_shield) total++;
             if (itemKey.startsWith('iron_') && ['helmet', 'chestplate', 'leggings', 'boots'].some(s => itemKey.endsWith(s))) {
                 const pcs = gb.armor_pieces || 0;
@@ -6036,8 +6104,11 @@ export async function forgeTeamGear(agent) {
         { item: 'shears', cost: 2, desired: 3 },
     ];
 
+    const tcForge = getTeamCoordinator(bot);
+    const allyReqs = tcForge?.getOpenAllySupplyRequests() || [];
     for (const tgt of priorityTargets) {
-        while ((world.getInventoryCounts(bot).iron_ingot || 0) >= tgt.cost && countAcrossGuild(tgt.item) < tgt.desired) {
+        const extraReq = allyReqs.some(r => r.item === tgt.item) ? 1 : 0;
+        while ((world.getInventoryCounts(bot).iron_ingot || 0) >= tgt.cost && countAcrossGuild(tgt.item) < (tgt.desired + extraReq)) {
             const ok = await craftRecipe(bot, tgt.item, 1);
             if (!ok) break;
             forged.push(tgt.item);
@@ -7275,8 +7346,10 @@ async function _climbAndClearCanopyCluster(bot, targetPositions) {
     } catch {}
 
     const scaffoldPlaced = [];
+    const tcClimb = getTeamCoordinator(bot);
     const neededClimb = Math.max(0, Math.min(6, topY - Math.floor(bot.entity.position.y) - 3));
     if (neededClimb > 0 && bot.entity.position.distanceTo(standBase) <= 2.4) {
+        tcClimb?.registerScaffold(standBase.x, standBase.y, standBase.y + neededClimb + 1, standBase.z, 'canopy_clean', 95);
         // Centraliza no bloco antes de subir o andaime temporário
         try {
             bot.pathfinder.setMovements(nav ? nav.buildMovements(bot, 'non_destructive') : new pf.Movements(bot));
@@ -7377,18 +7450,21 @@ async function _climbAndClearCanopyCluster(bot, targetPositions) {
             }
         }
     } finally {
-        // 2. DESMONTA 100% do andaime temporário de cima para baixo!
+        // 2. DESMONTA 100% do andaime temporário de cima para baixo, aguardando qualquer aliado em cima!
         for (let idx = scaffoldPlaced.length - 1; idx >= 0; idx--) {
             const sp = scaffoldPlaced[idx];
             const sb = bot.blockAt(sp);
             if (sb && sb.boundingBox === 'block') {
                 try {
+                    const clear = tcClimb ? await tcClimb.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 3200) : true;
+                    if (!clear) continue;
                     await bot.tool.equipForBlock(sb);
                     await bot.dig(sb, true);
                     await new Promise(r => setTimeout(r, 120));
                 } catch {}
             }
         }
+        tcClimb?.releaseScaffold(standBase.x, standBase.z);
     }
 
     return { logsBroken, leavesBroken };
@@ -7587,15 +7663,24 @@ export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
     let totalLeavesCleared = 0;
     let clustersHandled = 0;
 
+    const tcCanopy = getTeamCoordinator(bot);
     for (let pass = 0; pass < 4 && !bot.interrupt_code; pass++) {
         const scanCenter = pass === 0 ? villageAnchor : bot.entity.position;
         const { orphanLogs, floatingLeaves } = scanFloatingCanopiesNear(bot, scanCenter, r);
         if (orphanLogs.length === 0 && floatingLeaves.length === 0) break;
 
-        // Agrupa em torno do tronco órfão mais próximo da vila (ou folha flutuante se não houver mais troncos)
-        const seed = orphanLogs.length > 0
-            ? orphanLogs.sort((a, b) => a.distanceTo(villageAnchor) - b.distanceTo(villageAnchor))[0]
-            : floatingLeaves.sort((a, b) => a.distanceTo(villageAnchor) - b.distanceTo(villageAnchor))[0];
+        // TW-08: Escolhe o cluster órfão/flutuante mais próximo NÃO reivindicado por outro agente!
+        const candidates = (orphanLogs.length > 0 ? [...orphanLogs] : [...floatingLeaves])
+            .sort((a, b) => a.distanceTo(villageAnchor) - b.distanceTo(villageAnchor));
+        let seed = candidates[0];
+        if (tcCanopy) {
+            const unclaimed = candidates.find(c => tcCanopy.claimCanopyCluster(c.x, c.z, 6));
+            if (!unclaimed) {
+                log(bot, `[Teamwork] Todas as copas flutuantes detectadas já estão sob cuidado de aliados — evitando colisão de pilares!`);
+                break;
+            }
+            seed = unclaimed;
+        }
 
         const cluster = [
             ...orphanLogs.filter(p => Math.hypot(p.x - seed.x, p.z - seed.z) <= 4.2),
@@ -7603,6 +7688,7 @@ export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
         ];
 
         const { logsBroken, leavesBroken } = await _climbAndClearCanopyCluster(bot, cluster);
+        tcCanopy?.releaseLease(`canopy:${Math.round(seed.x)},${Math.round(seed.z)}`);
         totalOrphanLogsCleared += logsBroken;
         totalLeavesCleared += leavesBroken;
         clustersHandled++;
@@ -7610,7 +7696,7 @@ export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
         try { await pickupNearbyItems(bot); } catch {}
     }
 
-    // Demolição automática de eventuais pilares 1x1 artificiais fora do Sítio Protegido
+    // Demolição automática de eventuais pilares 1x1 artificiais fora do Sítio Protegido (NUNCA sob aliado ou andaime ativo!)
     let pillarsRemoved = 0;
     const nav = getAdaptiveNav(bot);
     const pillarMats = new Set(['dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite']);
@@ -7619,6 +7705,7 @@ export async function cleanFloatingCanopiesAndTerrain(bot, radius = 36) {
             const px = Math.floor(bot.entity.position.x) + dx;
             const pz = Math.floor(bot.entity.position.z) + dz;
             if (nav?.isProtectedHomeBlock(new Vec3(px, 64, pz))) continue;
+            if (tcCanopy?.isColumnProtectedForAllies(bot, px, pz, 3.5).protected) continue;
             const col = [];
             for (let py = 74; py >= 64; py--) {
                 const b = bot.blockAt(new Vec3(px, py, pz));
@@ -8925,6 +9012,7 @@ async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'b
     if (!blockName) return false;
     const insideHouseWalls = (x >= -14 && x <= 4 && z >= 216 && z <= 230 && y <= 68);
     if (_isMainHouseProtected(x, z) && y >= 64 && (!bot._allowSitioRenovation || insideHouseWalls)) return false;
+    if (getTeamCoordinator(bot)?.isVoxelOccupiedByAllyHitbox(bot, x, y, z).occupied) return false;
     const target = new Vec3(x, y, z);
     const cur = bot.blockAt(target);
     if (cur && !['air', 'cave_air', 'void_air', 'water', 'lava'].includes(cur.name)) {
@@ -9050,6 +9138,7 @@ async function _architectPlaceAt(bot, blockName, x, y, z, standY = null, placeOn
     if (!blockName) return false;
     const insideHouseWalls = (x >= -14 && x <= 4 && z >= 216 && z <= 230 && y <= 68);
     if (_isMainHouseProtected(x, z) && y >= 64 && (!bot._allowSitioRenovation || insideHouseWalls)) return false;
+    if (getTeamCoordinator(bot)?.isVoxelOccupiedByAllyHitbox(bot, x, y, z).occupied) return false;
     const { acceptPred = null, replaceUgly = false, replacePred = null, lookDir = null } = opts;
     const target = new Vec3(x, y, z);
     const cur = bot.blockAt(target);
@@ -9151,7 +9240,7 @@ async function _autoCraftHouseKit(bot, opts = {}) {
     try {
         // V5.0 CRÍTICO: garante uma `crafting_table` acessível em até 12 blocos do lote
         // para que receitas 3x3 (`*_stairs`, `*_door`, `*_slab`, `glass_pane`, `bookshelf`) NÃO falhem em silêncio!
-        let nearTable = world.getNearestBlock(bot, 'crafting_table', 12);
+        let nearTable = world.getNearestBlock(bot, 'crafting_table', 18);
         if (!nearTable) {
             if (!has((n) => n === 'crafting_table') && countItem((n) => n.endsWith('_planks')) >= 4) {
                 await craftRecipe(bot, 'crafting_table', 1);
@@ -9380,6 +9469,15 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     if (_isMainHouseProtected(ox, oz)) {
         log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 58,64,210).`);
         return false;
+    }
+
+    const tcHouse = getTeamCoordinator(bot);
+    if (tcHouse && ownerName) {
+        const perm = tcHouse.canWorkOnPersonalHouse(ownerName, bot.entity?.position);
+        if (!perm.allowed) {
+            log(bot, `[Teamwork] BuildVillageHouse adiado: ${perm.reason} — foque na sua própria casa ou obra cívica!`);
+            return false;
+        }
     }
 
     const styleKey = String(ownerName || bot.username || 'antigravity').toLowerCase();
@@ -9883,6 +9981,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                             const colZ = Math.floor(bot.entity.position.z);
                             const yBefore = Math.floor(bot.entity.position.y);
                             if (yBefore < oy + 3) {
+                                tcHouse?.registerScaffold(colX, yBefore, oy + 4, colZ, 'house_roof', 85);
                                 try {
                                     await Promise.race([
                                         adaptivePillarUp(bot, Math.min(3, (oy + 3) - yBefore)),
@@ -9964,6 +10063,8 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                         const sb = bot.blockAt(sp);
                         if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
                             try {
+                                const clr = tcHouse ? await tcHouse.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2600) : true;
+                                if (!clr) continue;
                                 await bot.tool.equipForBlock(sb);
                                 await bot.dig(sb, true);
                                 await new Promise((r) => setTimeout(r, 120));
@@ -9977,12 +10078,15 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                     if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
                         try {
                             if (bot.entity.position.distanceTo(sp) <= 5.5) {
+                                const clr = tcHouse ? await tcHouse.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2200) : true;
+                                if (!clr) continue;
                                 await bot.tool.equipForBlock(sb);
                                 await bot.dig(sb, true);
                             }
                         } catch {}
                     }
                 }
+                tcHouse?.releaseScaffold();
             }
         }
     }
@@ -10177,7 +10281,19 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
     const steps = Math.min(58, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
     const isAlreadyPavedName = (nm) => Boolean(nm && (nm === 'stone_bricks' || nm === 'cobblestone' || nm === 'andesite' || nm === 'gravel' || nm === 'coarse_dirt' || nm === 'dirt_path' || nm === 'polished_andesite' || nm === 'stone'));
 
-    for (let i = 0; i <= steps && placed < MAX_PER_TURN && !timeUp(); i++) {
+    const tcRoad = getTeamCoordinator(bot);
+    const roadDir = tcRoad ? tcRoad.assignRoadDirection(sx, sz, ex, ez) : { allowed: true, forward: true };
+    if (!roadDir.allowed) {
+        log(bot, `[Teamwork] Estrada (${sx},${sz})->(${ex},${ez}) já está sendo pavimentada das duas pontas por ${roadDir.holder} — escolha outra estrada ou obra!`);
+        return false;
+    }
+
+    try {
+    for (
+        let i = roadDir.forward ? 0 : steps;
+        (roadDir.forward ? i <= steps : i >= 0) && placed < MAX_PER_TURN && !timeUp();
+        i += roadDir.forward ? 1 : -1
+    ) {
         const cx = sx + dx * Math.min(i, Math.abs(ex - sx));
         const cz = sz + dz * Math.min(i, Math.abs(ez - sz));
         const alongX = Math.abs(ex - sx) >= Math.abs(ez - sz);
@@ -10275,6 +10391,9 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 }
             }
         }
+    }
+    } finally {
+        tcRoad?.releaseLease('road:');
     }
     log(bot, `BuildPavedRoad v11.0 (Caminho Orgânico Texturizado DaviGamer) (${sx},${sz})->(${ex},${ez}) Y=${py}: ${placed} blocos/postes/flores instalados!`);
     return placed > 0;
@@ -10381,6 +10500,12 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     }
 
     let placed = 0;
+    const tcCivic = getTeamCoordinator(bot);
+    const civicSlice = tcCivic ? tcCivic.assignCoopQuadrant(kind, 2) : { allowed: true, slice: 'all' };
+    if (!civicSlice.allowed) {
+        log(bot, `[Teamwork] BuildCivicSpace(${kind}) já tem 2 construtores (${civicSlice.holder}) — colete madeira/pedra ou construa outra obra!`);
+        return false;
+    }
     const MAX_PER_TURN = (kind === 'plaza' || kind === 'market') ? 18 : 14;
     const wantLanternUpgrade = (light === 'lantern' || light === 'soul_lantern');
     const lightAcceptPred = (n) => wantLanternUpgrade
@@ -10388,6 +10513,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         : (n === 'lantern' || n === 'torch' || n === 'soul_lantern');
     const lightReplacePred = wantLanternUpgrade ? ((n) => n === 'torch' || n === 'wall_torch') : null;
 
+    try {
     if (kind === 'plaza') {
         // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V14.0 DRENAGEM TOTAL Y=67..63!
         const fountainRimMat = nobleStone || plank;
@@ -10905,6 +11031,9 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
             })) placed++;
         }
+    }
+    } finally {
+        tcCivic?.releaseLease('build:');
     }
 
     log(bot, `BuildCivicSpace(${kind} v6.0) em (${x0},${y0},${z0}): ${placed} blocos/elementos construídos!`);
@@ -11774,7 +11903,13 @@ export async function prepareBuildMaterials(bot, project = 'house') {
                         if (missing <= 0) break;
                         const hit = cItems.find((it) => it.name === cname && it.count > 0);
                         if (!hit) continue;
-                        const takeQty = cname === 'shears' ? 1 : Math.min(missing, hit.count);
+                        const tcPrep = getTeamCoordinator(bot);
+                        const activeAllyCnt = Math.max(1, (bot._agent?.guild_board?.readActiveMembers?.(false) || []).length);
+                        const fairCap = tcPrep
+                            ? tcPrep.computeFairShareQty(cname, missing, hit.count, activeAllyCnt)
+                            : Math.min(missing, hit.count);
+                        const takeQty = cname === 'shears' ? 1 : Math.min(missing, fairCap);
+                        if (takeQty <= 0) continue;
                         try {
                             await cont.withdraw(hit.type, null, takeQty);
                             pulled.push(`${takeQty}x ${cname}`);
@@ -12097,6 +12232,18 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         .filter((b) => countMatching(b.match) < Math.ceil(b.want * 0.5))
         .map((b) => `${b.key}(${countMatching(b.match)}/${b.want})`);
 
+    const tcPrepPost = getTeamCoordinator(bot);
+    if (tcPrepPost) {
+        for (const b of bom) {
+            const curHave = countMatching(b.match);
+            if (curHave < Math.ceil(b.want * 0.5)) {
+                tcPrepPost.postSupplyRequest(b.key, Math.max(1, Math.ceil(b.want * 0.5) - curHave), kind);
+            } else {
+                tcPrepPost.clearSupplyRequest(b.key);
+            }
+        }
+    }
+
     log(
         bot,
         `PrepareBuildMaterials(${kind}) v4.0: retirados=[${pulled.join(', ') || 'usando estoque da mochila'}] | ` +
@@ -12123,19 +12270,26 @@ export async function tendTreeFarm(bot, side = 'auto') {
     const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const countMatching = (pred) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (pred(it.name) ? it.count : 0), 0);
 
-    const pickSide = (() => {
-        const s = String(side || 'auto').toLowerCase();
-        if (s === 'west' || s === 'oeste') return 'west';
-        if (s === 'east' || s === 'leste') return 'east';
-        // Prioriza Bosque Leste primeiro para concentrar as primeiras mudas de carvalho num viveiro denso!
-        if (['antigravity', 'atlas', 'orion'].includes(String(bot.username || '').toLowerCase()) && (bot.entity?.position?.x ?? 0) < -30) {
-            return 'west';
-        }
-        return 'east';
-    })();
+    const tcTree = getTeamCoordinator(bot);
+    const treePlan = tcTree
+        ? tcTree.pickBalancedTreeFarmSide(side)
+        : {
+            side: (() => {
+                const s = String(side || 'auto').toLowerCase();
+                if (s === 'west' || s === 'oeste') return 'west';
+                if (s === 'east' || s === 'leste') return 'east';
+                if (['antigravity', 'atlas', 'orion'].includes(String(bot.username || '').toLowerCase()) && (bot.entity?.position?.x ?? 0) < -30) {
+                    return 'west';
+                }
+                return 'east';
+            })(),
+            rowSlice: 'all',
+            redirected: false,
+        };
+    const pickSide = treePlan.side;
 
     const groveXs = pickSide === 'east' ? [74, 78, 82, 86] : [-74, -78, -82, -86];
-    const groveZs = [208, 214, 220];
+    const groveZs = treePlan.rowSlice === 'north' ? [208, 214] : (treePlan.rowSlice === 'south' ? [214, 220] : [208, 214, 220]);
     const centerPos = pickSide === 'east' ? new Vec3(78, 64, 214) : new Vec3(-78, 64, 214);
     const groveLabel = pickSide === 'east' ? 'Bosque Leste (74..86, z=208..220)' : 'Bosque Oeste (-86..-74, z=208..220)';
 
@@ -12360,6 +12514,7 @@ export async function tendTreeFarm(bot, side = 'auto') {
     const nextAdvice = (harvestedLogs === 0 && activeSaplings >= 8)
         ? ` Todas as mudas deste lado estão brotando — alterne para !tendTreeFarm("${pickSide === 'east' ? 'west' : 'east'}") ou trabalhe em piso/pedra/escadas de pedra enquanto crescem!`
         : ' (Madeira renovável 24h!)';
+    tcTree?.releaseLease('treefarm:');
     log(
         bot,
         `TendTreeFarm(${groveLabel}) v7.0: colhidas=${harvestedLogs} toras, plantadas=${plantedSaplings} mudas, adubadas=${bonemealed}, tochas=${torchesPlaced} | ` +
@@ -12399,6 +12554,13 @@ export async function renovateSitioGrande(bot) {
         } catch {}
         if (to) getAdaptiveNav(bot)?.cancelActiveNav(bot);
     };
+
+    const tcSitio = getTeamCoordinator(bot);
+    const sitioPlan = tcSitio ? tcSitio.resolveSitioRenovationMode() : { mode: 'full', anchor: [6, 64, 220] };
+    if (sitioPlan.mode === 'skip') {
+        log(bot, `[Teamwork] Sítio Grande já está em renovação por ${sitioPlan.holder} (teto e entorno ocupados) — mude para estrada, bosque, casa ou limpeza externa!`);
+        return false;
+    }
 
     await navSafeRen(-3, 64, 212, 3, 10000);
     let fixed = 0;
@@ -12502,9 +12664,12 @@ export async function renovateSitioGrande(bot) {
 
         // 2a. Demole primeiro torres acessíveis do chão (Pérgola y=64..67 e beirais externos) com teto de 4 falhas seguidas
         const bp = bot.entity.position;
-        lowTargets.sort((a, b) => (a.pos.distanceTo(bp) - a.y * 0.1) - (b.pos.distanceTo(bp) - b.y * 0.1));
+        const safeLowTargets = sitioPlan.mode === 'ground_only'
+            ? []
+            : lowTargets.filter(lt => !tcSitio?.isColumnProtectedForAllies(bot, lt.pos.x, lt.pos.z, 2.6).protected);
+        safeLowTargets.sort((a, b) => (a.pos.distanceTo(bp) - a.y * 0.1) - (b.pos.distanceTo(bp) - b.y * 0.1));
         let lowFails = 0;
-        for (const lt of lowTargets) {
+        for (const lt of safeLowTargets) {
             if (fixed >= MAX_OPS || lowFails >= 4 || timeUp()) break;
             const blk = bot.blockAt(lt.pos);
             if (!blk || blk.name === 'air') continue;
@@ -12527,17 +12692,21 @@ export async function renovateSitioGrande(bot) {
         }
 
         // 2b. Se restarem alvos altos (Y=68..77 no telhado da Casa Grande), sobe em coluna externa limpa e caminha pelo telhado!
-        if (highTargets.length > 0 && fixed < MAX_OPS && !timeUp()) {
-            const eastHigh = highTargets.filter((t) => t.pos.x >= 2);
-            const nwHigh = highTargets.filter((t) => t.pos.x <= -9);
+        const safeHighTargets = sitioPlan.mode === 'ground_only'
+            ? []
+            : highTargets.filter(ht => !tcSitio?.isColumnProtectedForAllies(bot, ht.pos.x, ht.pos.z, 2.6).protected);
+        if (safeHighTargets.length > 0 && fixed < MAX_OPS && !timeUp()) {
+            const eastHigh = safeHighTargets.filter((t) => t.pos.x >= 2);
+            const nwHigh = safeHighTargets.filter((t) => t.pos.x <= -9);
             const anchor = eastHigh.length > 0 ? [6, 64, 220] : (nwHigh.length > 0 ? [-12, 64, 213] : [-4, 64, 213]);
-            const highestY = highTargets.reduce((m, t) => Math.max(m, t.y), 71);
+            const highestY = safeHighTargets.reduce((m, t) => Math.max(m, t.y), 71);
             const needStandY = Math.min(73, Math.max(70, highestY - 2));
             await navSafeRen(anchor[0], 64, anchor[2], 1.1, 6500);
             const y0 = Math.floor(bot.entity.position.y);
             if (y0 < needStandY && !timeUp()) {
                 const cx = Math.floor(bot.entity.position.x);
                 const cz = Math.floor(bot.entity.position.z);
+                tcSitio?.registerScaffold(cx, y0, needStandY + 1, cz, 'sitio_roof', 110);
                 try {
                     await Promise.race([
                         adaptivePillarUp(bot, Math.min(8, needStandY - y0)),
@@ -12547,9 +12716,9 @@ export async function renovateSitioGrande(bot) {
                 const yAfter = Math.floor(bot.entity.position.y);
                 for (let sy = y0; sy < yAfter; sy++) scafPlaced.push(new Vec3(cx, sy, cz));
             }
-            highTargets.sort((a, b) => a.pos.distanceTo(bot.entity.position) - b.pos.distanceTo(bot.entity.position));
+            safeHighTargets.sort((a, b) => a.pos.distanceTo(bot.entity.position) - b.pos.distanceTo(bot.entity.position));
             let roofFails = 0;
-            for (const ht of highTargets) {
+            for (const ht of safeHighTargets) {
                 if (fixed >= MAX_OPS || roofFails >= 4 || timeUp()) break;
                 const blk = bot.blockAt(ht.pos);
                 if (!blk || blk.name === 'air') continue;
@@ -12573,12 +12742,15 @@ export async function renovateSitioGrande(bot) {
             const sb = bot.blockAt(sp);
             if (sb && sb.name !== 'air' && sb.name !== 'cave_air') {
                 try {
+                    const clr = tcSitio ? await tcSitio.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2600) : true;
+                    if (!clr) continue;
                     await bot.tool.equipForBlock(sb);
                     await bot.dig(sb, true);
                     await new Promise((r) => setTimeout(r, 110));
                 } catch {}
             }
         }
+        tcSitio?.releaseScaffold();
       }
 
       // 3. Abre passagem limpa na cerca traseira (z=235, x=-7..-5) rumo à Grande Biblioteca (-6,64,240)
@@ -12608,6 +12780,7 @@ export async function renovateSitioGrande(bot) {
       return true;
     } finally {
       bot._allowSitioRenovation = false;
+      tcSitio?.releaseLease('sitio:');
     }
 }
 
@@ -12671,6 +12844,13 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
 
     let ops = 0;
     const MAX_OPS = 38;
+    const tcLib = getTeamCoordinator(bot);
+    const libSlice = tcLib ? tcLib.assignCoopQuadrant('library', 2) : { allowed: true, slice: 'west_north' };
+    if (!libSlice.allowed) {
+        log(bot, `[Teamwork] Grande Biblioteca já tem 2 construtores (${libSlice.holder}) — foque na Praça, Mercado, estradas ou madeira!`);
+        return false;
+    }
+    const dxListLib = libSlice.slice === 'east_south' ? [6,5,4,3,2,1,0,-1,-2,-3,-4,-5,-6] : [-6,-5,-4,-3,-2,-1,0,1,2,3,4,5,6];
     const isGoodPlank = (n) => Boolean(n && n.endsWith('_planks') && n !== 'acacia_planks');
     const isLog = (n) => Boolean(n && (n.endsWith('_log') || n.endsWith('_wood')));
     const isStone = (n) => Boolean(n && (n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite' || n === 'andesite'));
@@ -12678,8 +12858,10 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
     const isSlab = (n) => Boolean(n && n.endsWith('_slab'));
     const isGlass = (n) => Boolean(n && (n === 'glass_pane' || n === 'glass'));
 
+    try {
     // FASE 1: Fundação 13x9 (dx=-6..6, dz=-4..4) + Passarela conectando ao Sítio Grande (z=231..235)
-    for (let dx = -6; dx <= 6 && ops < MAX_OPS && !timeUp(); dx++) {
+    for (const dx of dxListLib) {
+        if (ops >= MAX_OPS || timeUp()) break;
         for (let dz = -4; dz <= 4 && ops < MAX_OPS && !timeUp(); dz++) {
             const isRim = (Math.abs(dx) === 6 || Math.abs(dz) === 4);
             const desired = isRim ? (stone || plank) : (plank || stone);
@@ -12754,6 +12936,7 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
             { sx: x0, sz: z0 - 5, sideDzs: [[-3, 4, [0, 1]], [-2, 5, [0, 1]], [-1, 5, [0, 1]]] },
             { sx: x0, sz: z0 + 5, sideDzs: [[3, 4, [0, -1]], [2, 5, [0, -1]], [1, 5, [0, -1]]] },
         ];
+        if (libSlice.slice === 'east_south') roofArms.reverse();
         if (scafMat) {
             for (const arm of roofArms) {
                 if (ops >= MAX_OPS || timeUp()) break;
@@ -12774,6 +12957,7 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
                         const czS = Math.floor(bot.entity.position.z);
                         const yb = Math.floor(bot.entity.position.y);
                         if (yb < y0 + 3) {
+                            tcLib?.registerScaffold(cxS, yb, y0 + 4, czS, 'library_roof', 90);
                             try { await Promise.race([adaptivePillarUp(bot, (y0 + 3) - yb), new Promise((r) => setTimeout(r, 6000))]); } catch {}
                             const ya = Math.floor(bot.entity.position.y);
                             for (let py = yb; py < ya; py++) colScaf.push(new Vec3(cxS, py, czS));
@@ -12797,9 +12981,16 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
                     for (const sp of colScaf.reverse()) {
                         const sb = bot.blockAt(sp);
                         if (sb && sb.name !== 'air') {
-                            try { await bot.tool.equipForBlock(sb); await bot.dig(sb, true); await new Promise((r) => setTimeout(r, 100)); } catch {}
+                            try {
+                                const clr = tcLib ? await tcLib.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2600) : true;
+                                if (!clr) continue;
+                                await bot.tool.equipForBlock(sb);
+                                await bot.dig(sb, true);
+                                await new Promise((r) => setTimeout(r, 100));
+                            } catch {}
                         }
                     }
+                    tcLib?.releaseScaffold();
                 }
             }
         }
@@ -12837,6 +13028,10 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
         })) ops++;
     }
 
+    } finally {
+        tcLib?.releaseLease('build:library');
+        tcLib?.releaseScaffold();
+    }
     let shelvesNow = 0;
     for (let dx = -5; dx <= 5; dx++) {
         for (let dz = -3; dz <= 3; dz++) {
@@ -12908,29 +13103,39 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const ROOF_JUNK_MATS = new Set(['dirt', 'coarse_dirt', 'cobblestone', 'acacia_planks', 'oak_planks', 'birch_planks']);
 
     const reqKey = reqPre;
-    let chosenKey = SECTORS[reqKey] ? reqKey : null;
-    if (!chosenKey) {
-        const order = ['old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep'];
-        chosenKey = 'global_sweep';
-        for (const k of order) {
-            const s = SECTORS[k];
-            let hasAny = false;
-            const step = k === 'global_sweep' ? 2 : 1;
-            const matSet = s.demolishAll ? OLD_RUIN_MATS : DEBRIS_MATS;
-            for (let x = s.x1; x <= s.x2 && !hasAny; x += step) {
-                for (let z = s.z1; z <= s.z2 && !hasAny; z += step) {
-                    for (let y = s.y1; y <= s.y2; y++) {
-                        if (!s.roof && isProtected(x, y, z)) continue;
-                        const b = bot.blockAt(new Vec3(x, y, z));
-                        if (!b) continue;
-                        if (s.roof ? ROOF_JUNK_MATS.has(b.name) : matSet.has(b.name)) {
-                            hasAny = true;
-                            break;
-                        }
+    const tcDebris = getTeamCoordinator(bot);
+    const debrisOrder = ['old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep'];
+    const sectorHasDirty = (k) => {
+        const s = SECTORS[k];
+        if (!s) return false;
+        const step = k === 'global_sweep' ? 2 : 1;
+        const matSet = s.demolishAll ? OLD_RUIN_MATS : DEBRIS_MATS;
+        for (let x = s.x1; x <= s.x2; x += step) {
+            for (let z = s.z1; z <= s.z2; z += step) {
+                for (let y = s.y1; y <= s.y2; y++) {
+                    if (!s.roof && isProtected(x, y, z)) continue;
+                    const b = bot.blockAt(new Vec3(x, y, z));
+                    if (!b) continue;
+                    if (s.roof ? ROOF_JUNK_MATS.has(b.name) : matSet.has(b.name)) {
+                        return true;
                     }
                 }
             }
-            if (hasAny) {
+        }
+        return false;
+    };
+    let chosenKey = SECTORS[reqKey] ? reqKey : null;
+    if (tcDebris) {
+        const pick = tcDebris.pickUnclaimedDebrisSector(reqKey, debrisOrder, sectorHasDirty);
+        chosenKey = SECTORS[pick.sector] ? pick.sector : 'global_sweep';
+        if (pick.redirected) {
+            log(bot, `[Teamwork] Setor ${reqKey} já está em limpeza por ${pick.blockedBy} -> redirecionado para ${chosenKey}!`);
+        }
+        tcDebris.acquireLease(`debris:${chosenKey}`, 'debris', null, 120);
+    } else if (!chosenKey) {
+        chosenKey = 'global_sweep';
+        for (const k of debrisOrder) {
+            if (sectorHasDirty(k)) {
                 chosenKey = k;
                 break;
             }
@@ -12995,6 +13200,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                 const needH = Math.min(10, targetStandY - startY);
                 const pillarColX = Math.floor(bot.entity.position.x);
                 const pillarColZ = Math.floor(bot.entity.position.z);
+                tcDebris?.registerScaffold(pillarColX, startY, startY + needH + 1, pillarColZ, 'debris_roof', 110);
                 try {
                     await Promise.race([
                         adaptivePillarUp(bot, needH),
@@ -13040,6 +13246,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                             if (isProtected(x, y, z)) continue;
                             const b = bot.blockAt(new Vec3(x, y, z));
                             if (!b || b.name === 'air' || b.name === 'cave_air') continue;
+                            if (tcDebris?.isBlockUnderLiveAlly(bot, b.position).protected || tcDebris?.isBlockProtectedByAllyScaffold(bot, b.position).protected) continue;
                             const isDirtPillar = (y >= 65 && (b.name === 'dirt' || b.name === 'coarse_dirt' || b.name === 'andesite' || b.name === 'diorite' || b.name === 'granite'));
                             const isOrphanLog = chosenKey !== 'global_sweep' && (b.name.endsWith('_log') && !bot.blockAt(new Vec3(x, y + 2, z))?.name?.endsWith('_leaves'));
                             const isOldRuin = Boolean(sec.demolishAll && !['water', 'lava', 'short_grass', 'tall_grass', 'dandelion', 'poppy', 'cornflower', 'oxeye_daisy', 'azure_bluet'].includes(b.name) && !b.name.endsWith('_leaves'));
@@ -13070,6 +13277,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                             for (const sy of [64, 65]) {
                                 const sb = bot.blockAt(new Vec3(sx, sy, sz));
                                 if (sb && (sb.name === 'air' || sb.name === 'cave_air')) {
+                                    tcDebris?.registerScaffold(sx, 64, 66, sz, 'debris_climb', 75);
                                     if (await _safePlaceAt(bot, scafMat, sx, sy, sz, sy, 'bottom')) {
                                         scafBlocks.push(new Vec3(sx, sy, sz));
                                     }
@@ -13167,6 +13375,8 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                 if (sb && sb.name !== 'air' && sb.name !== 'cave_air') {
                     try {
                         if (bot.entity.position.distanceTo(sp) <= 5.0) {
+                            const clr = tcDebris ? await tcDebris.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2600) : true;
+                            if (!clr) continue;
                             await bot.tool.equipForBlock(sb);
                             await bot.dig(sb, true);
                         }
@@ -13174,10 +13384,19 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                 }
             }
         }
+        tcDebris?.releaseScaffold();
+        tcDebris?.releaseLease('debris:');
     }
 
     if (!timeUp()) {
         try { await pickupNearbyItems(bot, 10); } catch {}
+        const invAfter = world.getInventoryCounts(bot);
+        if ((invAfter.cobblestone || 0) > 96 || (invAfter.dirt || 0) > 36) {
+            try {
+                if ((invAfter.cobblestone || 0) > 96) await putInChest(bot, 'cobblestone', Math.min(64, invAfter.cobblestone - 48));
+                if ((invAfter.dirt || 0) > 36) await putInChest(bot, 'dirt', Math.min(32, invAfter.dirt - 16));
+            } catch {}
+        }
     }
 
     const otherSectors = Object.keys(SECTORS).filter((k) => k !== chosenKey).join('|');
@@ -13528,4 +13747,81 @@ export async function buildLandmark(bot, kind = 'windmill', cx = 24, cy = 64, cz
 
     log(bot, `BuildLandmark(${lmKind} v11.0 DaviGamer | ${phaseTag}) em (${x0},${y0},${z0}): ${placed} blocos estruturais/decorativos instalados! Repita até concluir F1->F5.`);
     return placed > 0;
+}
+
+/**
+ * TW-43: Comando Cooperativo Unificado (`!assistAlly(allyName="auto")`) para os 5 agentes:
+ *   1. Defesa de aliado em combate (`combat_distress`);
+ *   2. Atendimento a emergência alimentar ou pedido de suprimentos (`supply_requests`);
+ *   3. Apoio paralelo na frente complementar (quadrante oposto da Biblioteca/Praça ou ponta reversa da estrada)!
+ */
+export async function assistAlly(agent, allyName = 'auto') {
+    const bot = agent?.bot;
+    const tc = agent?.team_coordinator || getTeamCoordinator(bot);
+    if (!bot || !tc) return false;
+    const allies = agent.guild_board?.readActiveMembers(false) || [];
+    if (allies.length === 0) {
+        log(bot, 'AssistAlly: nenhum companheiro ativo no momento.');
+        return false;
+    }
+
+    const reqName = String(allyName || 'auto').trim().toLowerCase();
+    const targetAlly = reqName && reqName !== 'auto'
+        ? allies.find(a => a.name.toLowerCase() === reqName)
+        : (
+            allies.find(a => a.combat_distress) ||
+            allies.find(a => (a.supply_requests || []).length > 0) ||
+            allies.find(a => Object.keys(a.work_leases || {}).some(k => k.startsWith('build:') || k.startsWith('road:'))) ||
+            allies[0]
+        );
+    if (!targetAlly) {
+        log(bot, `AssistAlly: aliado "${allyName}" não encontrado no GuildBoard.`);
+        return false;
+    }
+
+    if (targetAlly.combat_distress?.pos && !tc.hasActiveScaffold() && (bot.health ?? 20) >= 14) {
+        const dp = targetAlly.combat_distress.pos;
+        await goToPosition(bot, dp.x, dp.y || 64, dp.z, 4);
+        const threat = world.getNearestEntityWhere(bot, e => mc.isHostile(e) && e.name !== 'creeper', 14);
+        if (threat) {
+            tc.recordTeamworkEvent('combat_assists', targetAlly.name, threat.name);
+            await attackEntity(bot, threat, true);
+            return true;
+        }
+    }
+
+    const bag = world.getInventoryCounts(bot);
+    const reqs = targetAlly.supply_requests || [];
+    for (const r of reqs) {
+        const matchKey = Object.keys(bag).find(k => (k === r.item || k.includes(r.item.replace('_log', ''))) && bag[k] >= 4);
+        if (matchKey) {
+            const deliver = Math.min(Math.max(2, Math.floor(bag[matchKey] / 2)), 16);
+            const ok = await shareWithAlly(agent, targetAlly.name, matchKey, deliver);
+            if (ok) {
+                tc.recordTeamworkEvent('supply_fulfilled', targetAlly.name, `${deliver}x ${matchKey}`);
+                return true;
+            }
+        }
+    }
+
+    const activeLeases = Object.keys(targetAlly.work_leases || {});
+    if (activeLeases.some(k => k === 'build:library' || k.startsWith('build:library:'))) {
+        log(bot, `[Teamwork] Juntando-me a ${targetAlly.name} na Grande Biblioteca pelo quadrante complementar!`);
+        return await buildGrandLibrary(bot, -6, 64, 240);
+    }
+    if (activeLeases.some(k => k === 'build:plaza' || k.startsWith('build:plaza:'))) {
+        log(bot, `[Teamwork] Apoiando ${targetAlly.name} na Praça Central!`);
+        return await buildCivicSpace(bot, 'plaza', 42, 64, 216);
+    }
+    const roadLease = activeLeases.find(k => k.startsWith('road:'));
+    if (roadLease) {
+        const m = roadLease.match(/^road:(-?\d+),(-?\d+)->(-?\d+),(-?\d+)/);
+        if (m) {
+            log(bot, `[Teamwork] Pavimentando estrada ${roadLease} na direção complementar de ${targetAlly.name}!`);
+            return await buildPavedRoad(bot, Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), 64);
+        }
+    }
+
+    log(bot, `AssistAlly(${targetAlly.name}): ${targetAlly.name} está estável no momento — continue sua própria obra!`);
+    return false;
 }
