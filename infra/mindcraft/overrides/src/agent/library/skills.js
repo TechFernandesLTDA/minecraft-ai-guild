@@ -2496,14 +2496,28 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                         wz = 213;
                     }
                     const beforeDist = Math.hypot(x - cp.x, z - cp.z);
+                    // Sonda altura real do solo em (wx, wz) para nunca mirar dentro de barranco ou no ar!
+                    let wy = Math.round(y);
+                    for (let ty = 70; ty >= 58; ty--) {
+                        const bFoot = bot.blockAt(new Vec3(wx, ty - 1, wz));
+                        const bAir = bot.blockAt(new Vec3(wx, ty, wz));
+                        if (bFoot && bFoot.boundingBox === 'block' && bAir && bAir.boundingBox === 'empty') {
+                            wy = ty;
+                            break;
+                        }
+                    }
+                    let legTimedOut = false;
                     try {
                         await Promise.race([
-                            nav.navigateWaypoints(bot, wx, Math.round(y), wz, 4),
-                            new Promise((r) => setTimeout(r, 9000)),
+                            nav.navigateWaypoints(bot, wx, wy, wz, 4),
+                            new Promise((r) => setTimeout(() => { legTimedOut = true; r(); }, 9000)),
                         ]);
                     } catch {}
+                    if (legTimedOut) {
+                        try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                    }
                     const afterDist = Math.hypot(x - bot.entity.position.x, z - bot.entity.position.z);
-                    if (beforeDist - afterDist < 4) break;
+                    if (beforeDist - afterDist < 3) break;
                 }
             }
             if (!bot.interrupt_code && !bot._isStaleAction?.()) {
@@ -8352,9 +8366,10 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                 if (KEEP_FURNITURE(cur.name)) continue;
                 const isWallEdge = (dx === 0 || dx === 6 || dz === 0 || dz === 6) && dx >= 0 && dx <= 6 && dz >= 0 && dz <= 6;
                 const isCorner = (dx === 0 || dx === 6) && (dz === 0 || dz === 6);
-                // Proteção anti-buraco: nunca arranca parede existente se não temos material na mão para substituir agora!
-                if (isWallEdge && dy >= 1 && dy <= 2 && !isCorner && plankCountNow < 8) continue;
-                if (isCorner && dy <= 2 && logCountNow < 3) continue;
+                // V8.3 Anti-Buraco Definitivo: Fase 0 JAMAIS arranca paredes existentes (dy=1..2)!
+                // A Fase 2 faz troca atômica 1-por-1 (acácia -> carvalho) apenas quando tem a tábua na mão!
+                if (isWallEdge && dy >= 1 && dy <= 2 && !isCorner) continue;
+                if (isCorner && dy <= 2 && logCountNow < 4) continue;
                 const isOuterRing = (dx === -2 || dx === 8 || dz === -2 || dz === 8);
                 if (isOuterRing) {
                     if (dy >= 1 && (cur.name === 'acacia_planks' || cur.name === 'cobblestone' || cur.name === 'oak_planks' || cur.name === 'dirt' || cur.name.endsWith('_leaves'))) {
@@ -9721,6 +9736,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log', 'birch_stairs', 'oak_stairs', 'cobblestone_stairs'] },
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 24, chestNames: ['stone_bricks', 'cobblestone_stairs', 'cobblestone', 'stone'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
+            { key: 'bed', match: (n) => n.endsWith('_bed') || n.endsWith('_wool'), want: 3, chestNames: ['white_bed', 'orange_bed', 'red_bed', 'blue_bed', 'white_wool', 'light_gray_wool', 'gray_wool', 'brown_wool', 'black_wool', 'string'] },
             { key: 'coal', match: (n) => n === 'coal' || n === 'charcoal' || n === 'torch' || n === 'lantern', want: 6, chestNames: ['lantern', 'torch', 'coal', 'charcoal', 'bone', 'bone_meal'] },
             { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 2, chestNames: ['poppy', 'dandelion', 'cornflower', 'oxeye_daisy', 'lilac'] },
         ],
@@ -9829,18 +9845,22 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         }
     }
 
-    // 3. V8.1 Vidro garantido: se faltar vidro e sand, busca areia natural na Praia do Rio Sul (10, 63, 250 — a 37m do Sítio!) e funde `sand -> glass`!
+    // 3. V8.3 Vidro garantido: orçamento ampliado (28s) + cancelamento limpo do pathfinder no timeout!
     if ((kind === 'house' || kind === 'library') && !timeUp() && countMatching((n) => n === 'glass' || n === 'glass_pane') < 6) {
-        if (countMatching((n) => n === 'sand') < 4 && Date.now() - tStart < 15000) {
+        if (countMatching((n) => n === 'sand') < 4 && Date.now() - tStart < 28000) {
             let nearSand = world.getNearestBlock(bot, 'sand', 24);
             if (!nearSand && !timeUp()) {
+                let sandNavTimeout = false;
                 try {
                     await Promise.race([
                         goToPosition(bot, 10, 63, 250, 4),
-                        new Promise((r) => setTimeout(r, 10000)),
+                        new Promise((r) => setTimeout(() => { sandNavTimeout = true; r(); }, 11000)),
                     ]);
                 } catch {}
-                nearSand = world.getNearestBlock(bot, 'sand', 20);
+                if (sandNavTimeout) {
+                    try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                }
+                nearSand = world.getNearestBlock(bot, 'sand', 22);
             }
             if (nearSand && !_isMainHouseProtected(nearSand.position.x, nearSand.position.z) && !timeUp()) {
                 try {
@@ -9856,7 +9876,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             try {
                 await Promise.race([
                     smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))),
-                    new Promise((r) => setTimeout(r, 12000)),
+                    new Promise((r) => setTimeout(r, 14000)),
                 ]);
             } catch {}
         }
