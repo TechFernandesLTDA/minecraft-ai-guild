@@ -8296,22 +8296,38 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     const totalOps = () => placed + demolished;
 
     // =========================================================================
-    // FASE 1 PRIMEIRO (V7.0 — ZERO BURACOS NO CHÃO!):
-    // Fecha 100% dos buracos no piso (oy-1 e oy-2) e muros de arrimo ANTES de qualquer outra coisa!
+    // FASE 1 PRIMEIRO (V7.0/V8.7 — ZERO BURACOS NO CHÃO E NO ENTORNO IMEDIATO ±2!):
+    // Fecha 100% dos buracos no piso (oy-1 e oy-2), saia externa (dx=-2..8, dz=-2..8) e muros de arrimo!
     // =========================================================================
     const floorFillMat = stone || plank || _pickInventoryBlock(bot, ['dirt', 'andesite']);
-    for (let dx = -1; dx <= 7 && totalOps() < MAX_OPS && !timeUp(); dx++) {
-        for (let dz = -1; dz <= 7 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+    const skirtFillMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'stone_bricks', 'andesite']) || floorFillMat;
+    for (let dx = -2; dx <= 8 && totalOps() < MAX_OPS && !timeUp(); dx++) {
+        for (let dz = -2; dz <= 8 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+            const isOuterRing2 = (dx === -2 || dx === 8 || dz === -2 || dz === 8);
+            if (isOuterRing2) {
+                if (skirtFillMat) {
+                    const b1 = bot.blockAt(new Vec3(ox + dx, oy - 1, oz + dz));
+                    if (b1 && (b1.name === 'air' || b1.name === 'cave_air')) {
+                        const b2 = bot.blockAt(new Vec3(ox + dx, oy - 2, oz + dz));
+                        if (b2 && (b2.name === 'air' || b2.name === 'cave_air')) {
+                            await _safePlaceAt(bot, skirtFillMat, ox + dx, oy - 2, oz + dz, oy);
+                        }
+                        if (await _safePlaceAt(bot, skirtFillMat, ox + dx, oy - 1, oz + dz, oy)) placed++;
+                    }
+                }
+                continue;
+            }
             const isOuterSkirt = (dx === -1 || dx === 7 || dz === 7);
             if (isOuterSkirt) {
-                if (stone) {
+                if (stone || skirtFillMat) {
+                    const sm = stone || skirtFillMat;
                     const b1 = bot.blockAt(new Vec3(ox + dx, oy - 1, oz + dz));
                     const b2 = bot.blockAt(new Vec3(ox + dx, oy - 2, oz + dz));
                     if (b1 && (b1.name === 'air' || b1.name === 'cave_air')) {
                         if (b2 && (b2.name === 'air' || b2.name === 'cave_air')) {
-                            await _safePlaceAt(bot, stone, ox + dx, oy - 2, oz + dz, oy);
+                            await _safePlaceAt(bot, sm, ox + dx, oy - 2, oz + dz, oy);
                         }
-                        if (await _safePlaceAt(bot, stone, ox + dx, oy - 1, oz + dz, oy)) placed++;
+                        if (await _safePlaceAt(bot, sm, ox + dx, oy - 1, oz + dz, oy)) placed++;
                     }
                 }
                 continue;
@@ -8894,9 +8910,14 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
 
     let placed = 0;
     const MAX_PER_TURN = 14;
-    // V7.1 Anti-Watchdog: teto estrito de 32s em buildCivicSpace (elimina ActionWatchdogTimeout 120s!)
+    // V8.7 Anti-Watchdog: teto estrito de 28s aplicado em TODOS os loops de buildCivicSpace (zera Watchdog 120s!)
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 32000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 28000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const wantLanternUpgrade = (light === 'lantern' || light === 'soul_lantern');
+    const lightAcceptPred = (n) => wantLanternUpgrade
+        ? (n === 'lantern' || n === 'soul_lantern')
+        : (n === 'lantern' || n === 'torch' || n === 'soul_lantern');
+    const lightReplacePred = wantLanternUpgrade ? ((n) => n === 'torch' || n === 'wall_torch') : null;
 
     if (kind === 'plaza') {
         // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V5.0 VEDADA ANTI-VAZAMENTO!
@@ -8922,13 +8943,13 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
         }
         // 1b. Garante fundo sólido (x0, y0-1, z0) + TODOS os 8 blocos da borda 3x3 fechados!
-        if (fountainRimMat) {
+        if (fountainRimMat && !timeUp()) {
             const floorCenter = bot.blockAt(new Vec3(x0, y0 - 1, z0));
-            if (floorCenter && floorCenter.boundingBox !== 'block' && placed < MAX_PER_TURN) {
+            if (floorCenter && floorCenter.boundingBox !== 'block' && placed < MAX_PER_TURN && !timeUp()) {
                 if (await _safePlaceAt(bot, fountainRimMat, x0, y0 - 1, z0, y0, 'bottom')) placed++;
             }
             for (const [dx, dz] of rimOffsets) {
-                if (placed >= MAX_PER_TURN) break;
+                if (placed >= MAX_PER_TURN || timeUp()) break;
                 if (await _architectPlaceAt(bot, fountainRimMat, x0 + dx, y0, z0 + dz, y0, 'bottom', {
                     acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite',
                     replaceUgly: false,
@@ -8940,43 +8961,45 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         const allRimSealed = rimOffsets.every(([dx, dz]) => bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz))?.boundingBox === 'block')
             && bot.blockAt(new Vec3(x0, y0 - 1, z0))?.boundingBox === 'block';
         const centerBlk = bot.blockAt(new Vec3(x0, y0, z0));
-        if (allRimSealed && waterBucket && centerBlk && centerBlk.name !== 'water' && placed < MAX_PER_TURN) {
+        if (allRimSealed && waterBucket && centerBlk && centerBlk.name !== 'water' && placed < MAX_PER_TURN && !timeUp()) {
             if (centerBlk.name !== 'air' && centerBlk.name !== 'cave_air') {
                 try { await bot.tool.equipForBlock(centerBlk); await bot.dig(centerBlk, true); } catch {}
             }
             try {
                 if (bot.entity.position.distanceTo(new Vec3(x0, y0, z0)) > 4.0) {
-                    await goToPosition(bot, x0, y0, z0 - 2, 2);
+                    await Promise.race([goToPosition(bot, x0, y0, z0 - 2, 2), new Promise((r) => setTimeout(r, 6500))]);
                 }
                 if (await placeBlock(bot, 'water', x0, y0, z0, 'bottom', true)) placed++;
             } catch {}
         }
-        // Lanternas nos 4 cantos da fonte (y0+1) + Bico escultural central (Rodada 14: cobblestone_wall + lanterna em y0+1..2!)
-        if (light) {
+        // Lanternas nos 4 cantos da fonte (y0+1, fazendo upgrade torch -> lantern!) + Bico escultural central!
+        if (light && !timeUp()) {
             for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-                if (placed >= MAX_PER_TURN) break;
+                if (placed >= MAX_PER_TURN || timeUp()) break;
                 const rimBelow = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
                 if (rimBelow && rimBelow.boundingBox === 'block') {
                     if (await _architectPlaceAt(bot, light, x0 + dx, y0 + 1, z0 + dz, y0, 'bottom', {
-                        acceptPred: (n) => n === 'lantern' || n === 'torch' || n === 'soul_lantern',
+                        acceptPred: lightAcceptPred,
+                        replacePred: lightReplacePred,
                     })) placed++;
                 }
             }
         }
         const spoutWall = _pickInventoryBlock(bot, ['cobblestone_wall', 'stone_brick_wall', 'oak_fence']);
-        if (allRimSealed && spoutWall && placed < MAX_PER_TURN) {
+        if (allRimSealed && spoutWall && placed < MAX_PER_TURN && !timeUp()) {
             if (await _architectPlaceAt(bot, spoutWall, x0, y0 + 1, z0, y0, 'side', {
                 acceptPred: (n) => Boolean(n && (n.endsWith('_wall') || n.endsWith('_fence'))),
             })) placed++;
-            if (light && placed < MAX_PER_TURN) {
+            if (light && placed < MAX_PER_TURN && !timeUp()) {
                 if (await _architectPlaceAt(bot, light, x0, y0 + 2, z0, y0, 'bottom', {
-                    acceptPred: (n) => n === 'lantern' || n === 'torch',
+                    acceptPred: lightAcceptPred,
+                    replacePred: lightReplacePred,
                 })) placed++;
             }
         }
 
         // 2. 4 BANCOS DE PRAÇA REAIS ORIENTADOS (*_stairs — 8 assentos voltados para a fonte central!)
-        if (benchStair) {
+        if (benchStair && !timeUp()) {
             const benchSpots = [
                 [-1, -3, [0, -1]], [1, -3, [0, -1]], // Banco Norte (encosto pro Norte, assento voltado à fonte!)
                 [-1, 3, [0, 1]], [1, 3, [0, 1]],     // Banco Sul
@@ -8984,7 +9007,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 [3, -1, [1, 0]], [3, 1, [1, 0]],     // Banco Leste
             ];
             for (const [dx, dz, lDir] of benchSpots) {
-                if (placed >= MAX_PER_TURN) break;
+                if (placed >= MAX_PER_TURN || timeUp()) break;
                 if (await _architectPlaceAt(bot, benchStair, x0 + dx, y0, z0 + dz, y0, 'bottom', {
                     acceptPred: (n) => Boolean(n && n.endsWith('_stairs')),
                     replaceUgly: true,
@@ -8993,22 +9016,23 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
         }
 
-        // 3. 4 POSTES ALTOS COM LANTERNAS NOS CANTOS INTERNOS (±3, ±3)
+        // 3. 4 POSTES ALTOS COM LANTERNAS NOS CANTOS INTERNOS (±3, ±3) — upgrade automático torch -> lantern!
         for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
-            if (placed >= MAX_PER_TURN) break;
+            if (placed >= MAX_PER_TURN || timeUp()) break;
             if (lampPost) {
                 if (await _architectPlaceAt(bot, lampPost, x0 + dx, y0, z0 + dz, y0, 'bottom', {
                     acceptPred: (n) => Boolean(n && (n.endsWith('_fence') || n.endsWith('_wall') || n.endsWith('_log'))),
                 })) placed++;
-                if (placed < MAX_PER_TURN && await _architectPlaceAt(bot, lampPost, x0 + dx, y0 + 1, z0 + dz, y0, 'bottom', {
+                if (placed < MAX_PER_TURN && !timeUp() && await _architectPlaceAt(bot, lampPost, x0 + dx, y0 + 1, z0 + dz, y0, 'bottom', {
                     acceptPred: (n) => Boolean(n && (n.endsWith('_fence') || n.endsWith('_wall') || n.endsWith('_log'))),
                 })) placed++;
             }
-            if (light && placed < MAX_PER_TURN) {
+            if (light && placed < MAX_PER_TURN && !timeUp()) {
                 const postTop = bot.blockAt(new Vec3(x0 + dx, y0 + 1, z0 + dz));
                 const ly = postTop && postTop.name !== 'air' ? y0 + 2 : y0 + 1;
                 if (await _architectPlaceAt(bot, light, x0 + dx, ly, z0 + dz, y0, 'bottom', {
-                    acceptPred: (n) => n === 'lantern' || n === 'torch',
+                    acceptPred: lightAcceptPred,
+                    replacePred: lightReplacePred,
                 })) placed++;
             }
         }
@@ -9016,7 +9040,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         // 4. 4 ÁRVORES ORNAMENTAIS (*_sapling) NOS CANTOS VERDES (±4, ±4) + CANTEIROS DE FLORES!
         const treeCorners = [[-4, -4], [4, -4], [-4, 4], [4, 4]];
         for (const [dx, dz] of treeCorners) {
-            if (placed >= MAX_PER_TURN) break;
+            if (placed >= MAX_PER_TURN || timeUp()) break;
             const groundBlk = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
             const topBlk = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
             const hasTreeOrSapling = topBlk && (topBlk.name.endsWith('_sapling') || topBlk.name.endsWith('_log'));
@@ -9025,14 +9049,14 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 if (dirtMat && await _replaceGroundAt(bot, dirtMat, x0 + dx, y0 - 1, z0 + dz, true)) placed++;
             }
             const gAfter = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
-            if (sapling && placed < MAX_PER_TURN && gAfter && (gAfter.name === 'grass_block' || gAfter.name === 'dirt')) {
+            if (sapling && placed < MAX_PER_TURN && !timeUp() && gAfter && (gAfter.name === 'grass_block' || gAfter.name === 'dirt')) {
                 if (await _safePlaceAt(bot, sapling, x0 + dx, y0, z0 + dz, y0, 'bottom')) placed++;
             }
         }
 
         const flowerSpots = [[-3, -2], [3, -2], [-3, 2], [3, 2], [-2, -3], [2, -3], [-2, 3], [2, 3]];
         for (const [dx, dz] of flowerSpots) {
-            if (placed >= MAX_PER_TURN) break;
+            if (placed >= MAX_PER_TURN || timeUp()) break;
             const topBlk = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
             if (topBlk && DECORATIVE_FLOWERS.includes(topBlk.name)) continue;
             const groundBlk = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
@@ -9041,13 +9065,13 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
             const gAfter = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
             const curFlower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
-            if (curFlower && placed < MAX_PER_TURN && gAfter && (gAfter.name === 'grass_block' || gAfter.name === 'dirt')) {
+            if (curFlower && placed < MAX_PER_TURN && !timeUp() && gAfter && (gAfter.name === 'grass_block' || gAfter.name === 'dirt')) {
                 if (await _safePlaceAt(bot, curFlower, x0 + dx, y0, z0 + dz, y0, 'bottom')) placed++;
             }
         }
 
         // 5. PLACA DE BOAS-VINDAS DA PRAÇA
-        if (signItem && placed < MAX_PER_TURN) {
+        if (signItem && placed < MAX_PER_TURN && !timeUp()) {
             if (await _architectPlaceAt(bot, signItem, x0, y0, z0 - 5, y0, 'bottom', {
                 acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
             })) placed++;
