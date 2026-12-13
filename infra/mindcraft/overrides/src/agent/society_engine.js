@@ -496,7 +496,7 @@ export class SocietyEngine {
 
     _readLiveArchitectBrief() {
         const now = Date.now();
-        if (this._archCache && now - this._archCacheTs < 30000) return this._archCache;
+        if (this._archCache && now - this._archCacheTs < 12000) return this._archCache;
         this._archCacheTs = now;
         try {
             const auditPath = path.resolve(process.cwd(), '..', 'runs', 'v2_society_live', 'latest_audit.json');
@@ -516,50 +516,72 @@ export class SocietyEngine {
                 lines.push(`CASA(${myHouse.score}/10): ${(myHouse.issues || []).slice(0, 3).join('; ') || '10/10 ok!'}`);
             }
             const mine = (raw.buildings || []).find((b) => String(b.name || '').startsWith('Mina'));
-            const lm = raw.landmarks || {};
             const roads = raw.roads || [];
             const unfinishedRoad = roads.find((r) => Number(r.paved_pct || 0) < 95.0);
             const led = this.state?.ledger || {};
+            const bot = this.agent?.bot;
+            const recentWin = this.agent?.decision_engine?._recentWindow || [];
+            const failCountFor = (cmdName) => recentWin.filter(w => w.cmd === cmdName && w.failed && now - w.ts < 180000).length;
+            const sitioCooling = Boolean(bot?._sitioCooldownUntil && bot._sitioCooldownUntil > now) || failCountFor('!renovateSitioGrande') >= 1;
+            const ruinCooling = Boolean(bot?._debrisSectorCooldown?.old_library_ruin && bot._debrisSectorCooldown.old_library_ruin > now) || failCountFor('!clearVillageDebris') >= 2;
+            const plazaCooling = failCountFor('!buildCivicSpace') >= 1;
 
             if (this.name === 'Antigravity' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | SÍTIO(Telh=${d.sitio_roof_debris ?? 0}, Pil/Água=${d.sitio_pillars_and_spills ?? 0})`);
-                const agFocus = sitioIssues > 0
-                    ? `!renovateSitioGrande()`
-                    : ((plaza.score < 9.8 || (plaza.water ?? 0) > 6) ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
-                        : ((myHouse?.score ?? 10) < 9.9 ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-44,64,224,"Antigravity")`
-                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,62,216,64)` : `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`)));
+                let agFocus;
+                if (!sitioCooling && sitioIssues > 0) {
+                    agFocus = `!renovateSitioGrande()`;
+                } else if (!plazaCooling && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)) {
+                    agFocus = `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`;
+                } else if ((myHouse?.score ?? 10) < 9.9) {
+                    agFocus = `!prepareBuildMaterials("house") -> !buildVillageHouse(-44,64,224,"Antigravity")`;
+                } else if (unfinishedRoad) {
+                    agFocus = `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,62,216,64)`;
+                } else {
+                    agFocus = `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`;
+                }
                 lines.push(`• FOCO AGORA: ${agFocus}`);
             } else if (this.name === 'Atlas' && ravine) {
                 lines.push(`BIB-SÍTIO(${lib?.score ?? '?'}/10) | RAVINA(${ravine.score}/10)`);
                 const atFocus = (myHouse?.score ?? 10) < 9.9
                     ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
                     : (((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 6)
-                        ? `!smartSmelt()`
-                        : ((lib?.score ?? 10) < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
-                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`)));
+                        ? `!smartSmelt() -> !forgeTeamGear()`
+                        : ((led.total_iron_ingot || 0) < 8
+                            ? `!mineResourcesExpedition(10) -> !smartSmelt()`
+                            : ((lib?.score ?? 10) < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
+                                : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`))));
                 lines.push(`• FOCO AGORA: ${atFocus}`);
             } else if (this.name === 'Flora' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10)`);
                 const flFocus = (myHouse?.score ?? 10) < 9.9
                     ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,210,"Flora")`
-                    : ((plaza.score < 9.8 || (plaza.water ?? 0) > 6) ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
-                        : (((led.total_cooked_food || 0) < 18 && (led.total_smeltable_food || 0) >= 8) ? `!smartSmelt()`
-                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`)));
+                    : (((led.total_cooked_food || 0) < 18 && (led.total_smeltable_food || 0) >= 8)
+                        ? `!smartSmelt()`
+                        : (!plazaCooling && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
+                            ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`)));
                 lines.push(`• FOCO AGORA: ${flFocus}`);
             } else if (this.name === 'Orion') {
                 lines.push(`LIMPEZA: Sitio=${d.sitio_pillars_and_spills ?? 0} Ruína=${oldLibRuin} Entulho=${d.unauthorized_debris ?? 0} Crateras=${d.surface_craters ?? 0}`);
-                const orFocus = (d.sitio_pillars_and_spills ?? 0) > 0
+                const orFocus = (!sitioCooling && sitioIssues > 0)
                     ? `!renovateSitioGrande()`
-                    : (oldLibRuin > 0 ? `!clearVillageDebris("old_library_ruin")`
-                        : ((d.unauthorized_debris ?? 0) > 4 ? `!clearVillageDebris("auto")`
-                            : ((myHouse?.score ?? 10) < 9.9 ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,234,"Orion")`
-                                : ((mine?.score ?? 10) < 9.5 ? `!buildOrganizedMine(-32,64,206)` : `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)`))));
+                    : ((!ruinCooling && oldLibRuin > 0)
+                        ? `!clearVillageDebris("old_library_ruin")`
+                        : ((!ruinCooling && (d.unauthorized_debris ?? 0) > 4)
+                            ? `!clearVillageDebris("auto")`
+                            : ((myHouse?.score ?? 10) < 9.9
+                                ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,234,"Orion")`
+                                : ((led.total_logs || 0) < 64
+                                    ? `!tendTreeFarm("west")`
+                                    : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!buildOrganizedMine(-32,64,206)`)))));
                 lines.push(`• FOCO AGORA: ${orFocus}`);
             } else if (this.name === 'Iris' && lib) {
                 lines.push(`GRANDE BIB(-6,64,240): ${lib.score}/10 (${(lib.issues || []).slice(0, 2).join('; ')}) | MERC(${mkt?.score ?? '?'}/10)`);
-                const irFocus = oldLibRuin > 0
+                const irFocus = (!ruinCooling && oldLibRuin > 0)
                     ? `!clearVillageDebris("old_library_ruin")`
-                    : (lib.score < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
+                    : (lib.score < 9.5
+                        ? (((led.total_logs || 0) < 24) ? `!tendTreeFarm("east")` : `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`)
                         : ((myHouse?.score ?? 10) < 9.9 ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,228,"Iris")`
                             : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-6,231,-6,245,64)` : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`)));
                 lines.push(`• FOCO AGORA: ${irFocus}`);

@@ -176,12 +176,27 @@ const FAILURE_PATTERNS = [
     'not a command',
 ];
 
+const FATAL_OR_NOOP_PATTERNS = [
+    'actionwatchdogtimeout',
+    'action interrupted/failed',
+    'digtimeout',
+    'zero_work_done',
+    'no_op_sector_clean',
+    '0 elementos decorativos instalados',
+    '0 blocos de água vazada',
+    'demolidos=0 blocos, buracos_tapados=0',
+    '0 operações concluídas',
+    '0 blocos/postes/flores instalados',
+    'collected 0 ',
+];
+
 export function isActionFailureOutput(output) {
     if (!output || typeof output !== 'string') return false;
     const lower = output.toLowerCase();
+    if (FATAL_OR_NOOP_PATTERNS.some(pat => lower.includes(pat))) {
+        return true;
+    }
     if (lower.includes('successfully') || lower.includes('you have reached') || lower.includes('placed ') || lower.includes('collected ') || lower.includes('dug walkable staircase')) {
-        // Verifica se "collected 0 " ocorreu
-        if (lower.includes('collected 0 ')) return true;
         return false;
     }
     return FAILURE_PATTERNS.some(pat => lower.includes(pat));
@@ -910,17 +925,39 @@ export class DecisionEngine {
             }
         }
 
-        // 1b. Melhoria #6 (Anti-Oscilação A-B-A-B com _coarseSignature nas últimas 5 ações)
-        const recentFive = this._recentWindow.slice(-5);
-        const coarseFailures = recentFive.filter(w => w.coarseSig === coarseSig && w.failed && Date.now() - w.ts < 120000);
+        // 1b. Melhoria #6 (Anti-Oscilação A-B-A-B com _coarseSignature em toda a janela de 180s)
+        const nowPre = Date.now();
+        const coarseFailures = this._recentWindow.filter(w => w.coarseSig === coarseSig && w.failed && nowPre - w.ts < 180000);
         if (coarseFailures.length >= 2) {
             const lastDiag = coarseFailures[coarseFailures.length - 1].depsHint || '';
+            const altWork = this.agent?.name === 'Orion'
+                ? 'Execute !tendTreeFarm("west"), !buildPavedRoad(-15,216,-62,216,64) ou !patrolAndLightPerimeter(-32,64,206,18)!'
+                : this.agent?.name === 'Iris'
+                    ? 'Execute !tendTreeFarm("east"), !buildGrandLibrary(-6,64,240) ou !organizeAndDeposit()!'
+                    : this.agent?.name === 'Antigravity'
+                        ? 'Execute !buildPavedRoad(5,216,62,216,64), !tendTreeFarm("auto") ou !buildGrandLibrary(-6,64,240)!'
+                        : 'Mude de tarefa agora (ex.: !tendTreeFarm("auto"), !buildPavedRoad, !mineResourcesExpedition(8) ou !husbandryAndBreed())!';
             return {
                 blocked: true,
-                reason: `DecisionGuard blocked oscillatory loop on ${coarseSig} (failed ${coarseFailures.length}x in the last ${recentFive.length} actions). Break out of the A-B-A-B cycle with a prerequisite or new location! ${lastDiag}`.trim(),
+                reason: `DecisionGuard blocked oscillatory loop on ${coarseSig} (failed/zero-progress ${coarseFailures.length}x in 180s). ${altWork} ${lastDiag}`.trim(),
                 args,
                 notes,
             };
+        }
+
+        // 1b2. Bloqueia repetição de !prepareBuildMaterials(mesmo_projeto) sem antes colher madeira/minério
+        if (commandName === '!prepareBuildMaterials' && typeof args?.[0] === 'string') {
+            const recentPrep = this._recentWindow.slice(-4).filter(
+                w => w.cmd === '!prepareBuildMaterials' && w.sig === sig && nowPre - w.ts < 120000
+            );
+            if (recentPrep.length >= 2) {
+                return {
+                    blocked: true,
+                    reason: `DecisionGuard: você já chamou ${sig} ${recentPrep.length}x seguidas sem resolver madeira/pedra. Execute !tendTreeFarm("auto") para colher toras, !mineResourcesExpedition(8) para minerar, ou vá direto construir com o estoque atual!`,
+                    args,
+                    notes,
+                };
+            }
         }
 
         // 1c. Melhoria #3 (GOAP Harvest Tier Precondition Gate antes de perder o minério!)

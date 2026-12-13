@@ -492,6 +492,66 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertTrue(res["hudHasFlora"])
         self.assertTrue(res["hudHasRadio"])
 
+    def test_loop_breaker_catches_watchdog_zero_progress_liquid_dig_and_kwargs(self) -> None:
+        with TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["MINDCRAFT_ADAPTIVE_MOVE"] = "1"
+            script = f"""
+            import {{ isActionFailureOutput, DecisionEngine }} from '{(ROOT / "mindcraft/src/agent/decision_engine.js").as_posix()}';
+            import {{ AdaptiveNavigator }} from '{(ROOT / "mindcraft/src/agent/adaptive_nav.js").as_posix()}';
+            import {{ parseCommandMessage }} from '{(ROOT / "mindcraft/src/agent/commands/index.js").as_posix()}';
+            process.chdir({json.dumps(tmp)});
+
+            const wdFail = isActionFailureOutput('You have reached at 42, 64, 212.\\nAction interrupted/failed: Error: ActionWatchdogTimeout(action:buildCivicSpace, 120s)');
+            const zeroSitioFail = isActionFailureOutput('You have reached at -3, 64, 212.\\nZERO_WORK_DONE: RenovateSitioGrande concluiu 0 blocos');
+            const zeroPlazaFail = isActionFailureOutput('You have reached at 42, 64, 212.\\nBuildCivicSpace(plaza v3.0) em (42,64,216): 0 elementos decorativos instalados');
+
+            let liquidDigCalled = 0;
+            const fakeBot = {{
+                heldItem: null,
+                once() {{}},
+                on() {{}},
+                inventory: {{ items: () => [], emptySlotCount: () => 5 }},
+                async dig() {{ liquidDigCalled++; }},
+                tool: {{ async equipForBlock() {{}}, getDigTime: () => 500 }},
+            }};
+            const nav = new AdaptiveNavigator({{ name: 'LiquidGuardUnit' }});
+            nav.attachBot(fakeBot);
+            await fakeBot.dig({{ name: 'water', diggable: true }});
+            await fakeBot.dig({{ name: 'lava', diggable: true }});
+
+            const parsedKw = parseCommandMessage('!goToCoordinates(x=10,y=64,z=248,closeness=3)');
+
+            const eng = new DecisionEngine({{ name: 'Antigravity' }});
+            eng.bot = {{ health: 20, food: 20, inventory: {{ items: () => [] }} }};
+            eng.recordPostAction('!buildCivicSpace', ['plaza', 42, 64, 216], 'You have reached at 42, 64, 212.\\nAction interrupted/failed: Error: ActionWatchdogTimeout(action:buildCivicSpace, 120s)', 120000);
+            eng.recordPostAction('!prepareBuildMaterials', ['plaza'], 'PrepareBuildMaterials(plaza) OK', 500);
+            eng.recordPostAction('!buildCivicSpace', ['plaza', 42, 64, 216], 'You have reached at 42, 64, 212.\\n0 elementos decorativos instalados', 32000);
+            const preBlocked = await eng.evaluatePreAction('!buildCivicSpace', ['plaza', 42, 64, 216]);
+            eng.flushSync();
+
+            console.log(JSON.stringify({{
+                wdFail, zeroSitioFail, zeroPlazaFail,
+                liquidDigCalled,
+                parsedKw,
+                loopBlockedAfterInterleaved: preBlocked.blocked,
+            }}));
+            """
+            out = subprocess.check_output(
+                [_node_bin(), "--input-type=module", "-e", script],
+                cwd=ROOT / "mindcraft",
+                env=env,
+                text=True,
+            ).strip()
+            res = json.loads(out.splitlines()[-1])
+
+        self.assertTrue(res["wdFail"])
+        self.assertTrue(res["zeroSitioFail"])
+        self.assertTrue(res["zeroPlazaFail"])
+        self.assertEqual(res["liquidDigCalled"], 0)
+        self.assertEqual(res["parsedKw"], {"commandName": "!goToCoordinates", "args": [10, 64, 248, 3]})
+        self.assertTrue(res["loopBlockedAfterInterleaved"])
+
 
 if __name__ == "__main__":
     unittest.main()

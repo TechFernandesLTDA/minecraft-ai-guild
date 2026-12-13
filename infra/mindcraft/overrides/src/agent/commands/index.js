@@ -35,8 +35,8 @@ export function blacklistCommands(commands) {
 const commandRegexLegacy = /!(\w+)(?:\(((?:-?\d+(?:\.\d+)?|true|false|"[^"]*")(?:\s*,\s*(?:-?\d+(?:\.\d+)?|true|false|"[^"]*"))*)\))?/;
 const argRegexLegacy = /-?\d+(?:\.\d+)?|true|false|"[^"]*"/g;
 
-// Em modo adaptativo aceita também strings com aspas simples (útil dentro de `!runPlan("...")`)
-const commandRegexAdaptive = /!(\w+)(?:\(((?:-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*')(?:\s*,\s*(?:-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*'))*)\))?/;
+// Em modo adaptativo aceita também strings com aspas simples e kwargs nomeados (`x=10,y=64`)
+const commandRegexAdaptive = /!(\w+)(?:\(((?:\s*(?:[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*)?(?:-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*'))(?:\s*,\s*(?:[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*)?(?:-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*'))*\s*)\))?/;
 const argRegexAdaptive = /-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*'/g;
 
 function activeCommandRegex() {
@@ -99,8 +99,12 @@ export function parseCommandMessage(message) {
     const commandName = "!"+commandMatch[1];
 
     let args;
-    if (commandMatch[2]) args = commandMatch[2].match(activeArgRegex());
-    else args = [];
+    if (commandMatch[2]) {
+        const cleanedArgStr = isAdaptiveMoveEnabled()
+            ? commandMatch[2].replace(/(^|,)\s*[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*/g, '$1 ')
+            : commandMatch[2];
+        args = cleanedArgStr.match(activeArgRegex()) || [];
+    } else args = [];
 
     const command = getCommand(commandName);
     if(!command) return `${commandName} is not a command.`

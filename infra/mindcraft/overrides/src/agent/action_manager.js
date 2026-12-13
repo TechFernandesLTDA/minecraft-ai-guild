@@ -52,6 +52,9 @@ export class ActionManager {
             // libera o lock em 2.4s sem matar o processo do agente!
             if (isAdaptiveMoveEnabled() && spins >= 8) {
                 console.warn(`[ActionWatchdog] Force-releasing hung action "${this.currentActionLabel}" without killing brain.`);
+                try { this.agent.bot?.stopDigging?.(); } catch {}
+                try { this.agent.bot?.pathfinder?.setGoal?.(null); this.agent.bot?.pathfinder?.stop?.(); } catch {}
+                try { this.agent.bot?.clearControlStates?.(); } catch {}
                 this.executing = false;
                 this.currentActionLabel = '';
                 this.currentActionFn = null;
@@ -154,6 +157,9 @@ export class ActionManager {
                             this.timedout = true;
                             this._currentEpoch = ++this._actionEpoch;
                             try { this.agent.requestInterrupt(); } catch {}
+                            try { this.agent.bot?.stopDigging?.(); } catch {}
+                            try { this.agent.bot?.pathfinder?.setGoal?.(null); this.agent.bot?.pathfinder?.stop?.(); } catch {}
+                            try { this.agent.bot?.clearControlStates?.(); } catch {}
                             try {
                                 if (this.agent.bot?.currentWindow) {
                                     this.agent.bot.closeWindow(this.agent.bot.currentWindow);

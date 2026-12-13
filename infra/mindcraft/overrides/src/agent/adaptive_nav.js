@@ -785,11 +785,28 @@ export class AdaptiveNavigator {
             if (typeof bot.dig === 'function' && !bot._smartDigPatched) {
                 bot._smartDigPatched = true;
                 const origDig = bot.dig.bind(bot);
+                const UNDIGGABLE_OR_LIQUID = new Set(['air', 'cave_air', 'void_air', 'water', 'lava', 'bedrock', 'barrier', 'light']);
                 bot.dig = async (block, ...args) => {
+                    if (!block || UNDIGGABLE_OR_LIQUID.has(block.name) || block.diggable === false) {
+                        return;
+                    }
                     try {
-                        if (block) await smartSelectAndEquipForBlock(block, {}, undefined, true);
+                        await smartSelectAndEquipForBlock(block, {}, undefined, true);
                     } catch {}
-                    return await origDig(block, ...args);
+                    let digTimer = null;
+                    try {
+                        return await Promise.race([
+                            origDig(block, ...args),
+                            new Promise((_, reject) => {
+                                digTimer = setTimeout(() => {
+                                    try { bot.stopDigging?.(); } catch {}
+                                    reject(new Error('DigTimeout(14s)'));
+                                }, 14000);
+                            }),
+                        ]);
+                    } finally {
+                        if (digTimer) clearTimeout(digTimer);
+                    }
                 };
             }
         };
