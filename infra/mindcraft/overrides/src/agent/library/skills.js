@@ -9453,11 +9453,11 @@ export async function prepareBuildMaterials(bot, project = 'house') {
 
     const BOMS = {
         house: [
-            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log'] },
-            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log'] },
-            { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks', want: 24, chestNames: ['stone_bricks', 'cobblestone', 'stone'] },
+            { key: 'oak_log', match: (n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n), want: 24, chestNames: ['oak_log', 'spruce_log', 'birch_log', 'oak_sapling', 'birch_sapling'] },
+            { key: 'oak_planks', match: (n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n), want: 48, chestNames: ['oak_planks', 'spruce_planks', 'birch_planks', 'oak_log', 'spruce_log', 'birch_log', 'birch_stairs', 'oak_stairs', 'cobblestone_stairs'] },
+            { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_stairs', want: 24, chestNames: ['stone_bricks', 'cobblestone_stairs', 'cobblestone', 'stone'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
-            { key: 'coal', match: (n) => n === 'coal' || n === 'charcoal' || n === 'torch' || n === 'lantern', want: 6, chestNames: ['lantern', 'torch', 'coal', 'charcoal'] },
+            { key: 'coal', match: (n) => n === 'coal' || n === 'charcoal' || n === 'torch' || n === 'lantern', want: 6, chestNames: ['lantern', 'torch', 'coal', 'charcoal', 'bone', 'bone_meal'] },
             { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 2, chestNames: ['poppy', 'dandelion', 'cornflower', 'oxeye_daisy', 'lilac'] },
         ],
         plaza: [
@@ -9554,37 +9554,79 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         try { await smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))); } catch {}
     }
 
-    // 3b. V6.1 Auto-abastecimento florestal externo: quando os baús zeraram madeira nobre (oak/spruce/birch),
-    // caminha até a Faixa Florestal Externa mais próxima (fora da área urbana) para colher 10 toras reais sem travar em pilares!
+    // 3b. V6.2 SILVICULTURA SUSTENTÁVEL DE CARVALHO/BÉTULA + FLORESTA REAL (100% Survival!):
+    // Em bioma de planície sem árvores próximas, planta um Viveiro Sustentável de Carvalho em (76, 64, 214)
+    // com mudas (`oak_sapling`/`birch_sapling`) dos baús, aplica farinha de osso se tiver e colhe árvores maduras;
+    // se nenhuma árvore cresceu ainda, busca no bosque real mais próximo (-108, 64, 156) com teto estrito de tempo!
     if ((kind === 'house' || kind === 'library' || kind === 'plaza' || kind === 'market') && !timeUp()) {
         const nobleWoodEquiv = countMatching((n) => ['oak_log', 'spruce_log', 'birch_log'].includes(n)) * 4
             + countMatching((n) => ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n));
         if (nobleWoodEquiv < 40) {
-            const forestSpots = [
-                new Vec3(-82, 64, 216),
-                new Vec3(82, 64, 216),
-                new Vec3(6, 64, 272),
-            ];
-            if (bot.entity?.position) {
-                forestSpots.sort((a, b) => bot.entity.position.distanceTo(a) - bot.entity.position.distanceTo(b));
-            }
-            const targetForest = forestSpots[0];
-            try { await goToPosition(bot, targetForest.x, targetForest.y, targetForest.z, 6); } catch {}
-            for (const logType of ['oak_log', 'birch_log', 'spruce_log']) {
-                if (timeUp()) break;
-                const nearestTree = world.getNearestBlock(bot, logType, 44);
-                if (nearestTree && !_isMainHouseProtected(nearestTree.position.x, nearestTree.position.z)) {
-                    try {
-                        await collectBlock(bot, logType, 10);
-                        pulled.push(`floresta(${logType})`);
-                        // Mandamento #6: replanta muda se tiver na mochila!
-                        const sap = _pickInventoryBlock(bot, ['oak_sapling', 'birch_sapling', 'spruce_sapling']);
-                        if (sap && bot.entity?.position) {
-                            const fp = bot.entity.position.floored();
-                            try { await _safePlaceAt(bot, sap, fp.x + 1, fp.y, fp.z, fp.y, 'bottom'); } catch {}
+            // Passo A: Planta mudas nobres no Viveiro Leste (74..86, 64, 208..224) para ter madeira infinita a 25m das casas!
+            const nobleSap = _pickInventoryBlock(bot, ['oak_sapling', 'birch_sapling', 'spruce_sapling']);
+            if (nobleSap && !timeUp()) {
+                try { await goToPosition(bot, 76, 64, 216, 4); } catch {}
+                const nurserySlots = [[74, 210], [78, 210], [82, 210], [74, 214], [78, 214], [82, 214], [74, 218], [78, 218]];
+                let planted = 0;
+                for (const [nx, nz] of nurserySlots) {
+                    if (timeUp() || planted >= 4) break;
+                    const curSap = _pickInventoryBlock(bot, ['oak_sapling', 'birch_sapling', 'spruce_sapling']);
+                    if (!curSap) break;
+                    const topB = bot.blockAt(new Vec3(nx, 64, nz));
+                    const gB = bot.blockAt(new Vec3(nx, 63, nz));
+                    if (topB && topB.name === 'air' && gB && (gB.name === 'grass_block' || gB.name === 'dirt')) {
+                        if (await _safePlaceAt(bot, curSap, nx, 64, nz, 64, 'bottom')) {
+                            planted++;
+                            // Se tiver osso/farinha de osso, acelera o crescimento na hora!
+                            if (countMatching((n) => n === 'bone') > 0 && countMatching((n) => n === 'bone_meal') < 3) {
+                                try { await craftRecipe(bot, 'bone_meal', 1); } catch {}
+                            }
+                            if (countMatching((n) => n === 'bone_meal') > 0) {
+                                try {
+                                    const sb = bot.blockAt(new Vec3(nx, 64, nz));
+                                    if (sb && sb.name.endsWith('_sapling')) {
+                                        await equip(bot, 'bone_meal');
+                                        for (let k = 0; k < 3; k++) {
+                                            if (bot.blockAt(new Vec3(nx, 64, nz))?.name.endsWith('_sapling')) {
+                                                await bot.activateBlock(sb);
+                                                await new Promise((r) => setTimeout(r, 120));
+                                            }
+                                        }
+                                    }
+                                } catch {}
+                            }
                         }
-                        break;
-                    } catch {}
+                    }
+                }
+                if (planted > 0) pulled.push(`viveiro(+${planted} mudas)`);
+            }
+            // Passo B: Colhe qualquer árvore madura de carvalho/bétula no Viveiro Leste (r=28) ou no bosque real (-108,64,156)
+            if (!timeUp()) {
+                let harvested = false;
+                for (const logType of ['oak_log', 'birch_log', 'spruce_log']) {
+                    if (timeUp()) break;
+                    const tree = world.getNearestBlock(bot, logType, 32);
+                    if (tree && !_isMainHouseProtected(tree.position.x, tree.position.z) && (tree.position.x > 68 || tree.position.x < -68 || tree.position.z > 246 || tree.position.z < 182)) {
+                        try {
+                            await collectBlock(bot, logType, 8);
+                            pulled.push(`colheu(${logType})`);
+                            harvested = true;
+                            break;
+                        } catch {}
+                    }
+                }
+                // Se não há árvore madura perto e ainda temos >14s no orçamento do turno, dá passo rumo ao bosque real (-108,64,156)!
+                if (!harvested && Date.now() - tStart < 18000 && !timeUp()) {
+                    try { await goToPosition(bot, -108, 64, 156, 8); } catch {}
+                    if (!timeUp()) {
+                        const wildTree = world.getNearestBlock(bot, 'oak_log', 32);
+                        if (wildTree && !_isMainHouseProtected(wildTree.position.x, wildTree.position.z)) {
+                            try {
+                                await collectBlock(bot, 'oak_log', 8);
+                                pulled.push('bosque_noroeste(oak_log)');
+                            } catch {}
+                        }
+                    }
                 }
             }
         }

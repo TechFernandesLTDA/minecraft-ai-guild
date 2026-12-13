@@ -708,7 +708,7 @@ export const actionsList = [
                 'x': { type: 'int', description: 'Center x of village patrol (e.g. -2).' },
                 'y': { type: 'int', description: 'Ground y level (e.g. 64).' },
                 'z': { type: 'int', description: 'Center z of village patrol (e.g. 216).' },
-                'radius': { type: 'int', description: 'Patrol ring radius in blocks (e.g. 23).', domain: [11, 35] },
+                'radius': { type: 'int', description: 'Patrol ring radius in blocks (e.g. 23).', domain: [6, 35] },
             },
             perform: runAsAction(async (agent, x, y, z, radius) => {
                 await skills.patrolAndLightPerimeter(agent.bot, x, y, z, radius);

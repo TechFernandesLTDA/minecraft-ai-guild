@@ -925,7 +925,22 @@ export class DecisionEngine {
             }
         }
 
-        // 2b. Pré-validação e auto-clamp de inventário/baú (`!putInChest`, `!takeFromChest`, `!equip`)
+        // 2b. Pré-validação instantânea de sono diurno (V6.2): impede caminhar 60m até a cama ao meio-dia!
+        if (commandName === '!goToBed' && this.bot?.time) {
+            const tod = Number(this.bot.time.timeOfDay ?? 0);
+            const isNightNow = tod >= 12542 && tod <= 23458;
+            const isThunderNow = Boolean((this.bot.thunderState || 0) > 0);
+            if (!isNightNow && !isThunderNow) {
+                return {
+                    blocked: true,
+                    reason: `[DecisionGuard] Ainda é DIA (t=${tod} < 12542, sem tempestade) — NÃO use !goToBed agora! Continue construindo, coletando madeira/areia ou curando o terreno.`,
+                    args: newArgs,
+                    notes,
+                };
+            }
+        }
+
+        // 2c. Pré-validação e auto-clamp de inventário/baú (`!putInChest`, `!takeFromChest`, `!equip`)
         if ((commandName === '!putInChest' || commandName === '!equip') && typeof newArgs[0] === 'string' && this.bot?.inventory) {
             const targetItem = newArgs[0];
             const invItems = this.bot.inventory.items?.() || [];
