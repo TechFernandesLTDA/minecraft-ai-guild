@@ -9561,16 +9561,16 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         n && (
             n === 'chest' || n === 'trapped_chest' || n === 'barrel' || n === 'furnace' ||
             n === 'crafting_table' || n === 'bookshelf' || n === 'lantern' || n === 'torch' ||
-            n === 'wall_torch' || n.endsWith('_bed') || n.endsWith('_door') || n.endsWith('_sign') ||
+            n === 'wall_torch' || n.endsWith('_bed') || (n.endsWith('_door') && n !== 'acacia_door') || n.endsWith('_sign') ||
             n.endsWith('_trapdoor') || n === 'glass_pane' || n === 'glass' || DECORATIVE_FLOWERS.includes(n)
         )
     );
-    const isLog = (n) => Boolean(n && n.endsWith('_log'));
+    const isLog = (n) => Boolean(n && n.endsWith('_log') && n !== 'acacia_log');
     const isGoodPlank = (n) => Boolean(n && ['oak_planks', 'spruce_planks', 'birch_planks'].includes(n));
-    const isStair = (n) => Boolean(n && n.endsWith('_stairs'));
-    const isSlab = (n) => Boolean(n && n.endsWith('_slab'));
+    const isStair = (n) => Boolean(n && n.endsWith('_stairs') && n !== 'acacia_stairs');
+    const isSlab = (n) => Boolean(n && n.endsWith('_slab') && n !== 'acacia_slab');
     const isGlass = (n) => n === 'glass_pane' || n === 'glass';
-    const isDoorBlk = (n) => Boolean(n && n.endsWith('_door'));
+    const isDoorBlk = (n) => Boolean(n && n.endsWith('_door') && n !== 'acacia_door');
     const isStoneTrim = (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite';
     const isChimneyCap = (n) => Boolean(n && (n.endsWith('_wall') || isStoneTrim(n)));
 
@@ -10561,7 +10561,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 }
             }
         }
-        // 1b. Garante fundo sólido (x0, y0-1, z0) + TODOS os 8 blocos da borda 3x3 fechados!
+        // 1b. Garante fundo sólido (x0, y0-1, z0) e sub-base sob a borda (y0-1) + TODOS os 8 blocos da borda 3x3 fechados!
         if (fountainRimMat && !timeUp()) {
             const floorCenter = bot.blockAt(new Vec3(x0, y0 - 1, z0));
             if (floorCenter && floorCenter.boundingBox !== 'block' && placed < MAX_PER_TURN && !timeUp()) {
@@ -10569,6 +10569,10 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
             for (const [dx, dz] of rimOffsets) {
                 if (placed >= MAX_PER_TURN || timeUp()) break;
+                const subRim = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+                if (subRim && subRim.boundingBox !== 'block' && placed < MAX_PER_TURN && !timeUp()) {
+                    if (await _safePlaceAt(bot, sealMat || fountainRimMat, x0 + dx, y0 - 1, z0 + dz, y0, 'bottom')) placed++;
+                }
                 if (await _architectPlaceAt(bot, fountainRimMat, x0 + dx, y0, z0 + dz, y0, 'bottom', {
                     acceptPred: (n) => n === 'stone_bricks' || n === 'cobblestone' || n === 'polished_andesite',
                     replaceUgly: false,
@@ -10576,9 +10580,11 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 })) placed++;
             }
         }
-        // 1c. SÓ despeja ÁGUA no centro (x0, y0, z0) se TODOS os 8 blocos da borda + fundo estiverem 100% vedados!
-        const allRimSealed = rimOffsets.every(([dx, dz]) => bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz))?.boundingBox === 'block')
-            && bot.blockAt(new Vec3(x0, y0 - 1, z0))?.boundingBox === 'block';
+        // 1c. SÓ despeja ÁGUA no centro (x0, y0, z0) se TODOS os 8 blocos da borda + sub-bases estiverem 100% vedados!
+        const allRimSealed = rimOffsets.every(([dx, dz]) => (
+            bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz))?.boundingBox === 'block' &&
+            bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz))?.boundingBox === 'block'
+        )) && bot.blockAt(new Vec3(x0, y0 - 1, z0))?.boundingBox === 'block';
         const centerBlk = bot.blockAt(new Vec3(x0, y0, z0));
         if (allRimSealed && waterBucket && centerBlk && centerBlk.name !== 'water' && placed < MAX_PER_TURN && !timeUp()) {
             if (centerBlk.name !== 'air' && centerBlk.name !== 'cave_air') {

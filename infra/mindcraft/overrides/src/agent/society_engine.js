@@ -609,13 +609,15 @@ export class SocietyEngine {
                 lines.push(`• FOCO AGORA: ${atFocus}`);
             } else if (this.name === 'Flora' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10)`);
-                const flFocus = (myHouse?.score ?? 10) < 9.9
-                    ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,210,"Flora")`
-                    : (((led.total_cooked_food || 0) < 18 && (led.total_smeltable_food || 0) >= 8)
-                        ? `!smartSmelt()`
-                        : (!plazaCooling && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
-                            ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
-                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`)));
+                const flFocus = ((led.total_cooked_food || 0) < 8 && (led.total_smeltable_food || 0) >= 8)
+                    ? `!smartSmelt()`
+                    : ((myHouse?.score ?? 10) < 9.9
+                        ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,210,"Flora")`
+                        : (((led.total_cooked_food || 0) < 18 && (led.total_smeltable_food || 0) >= 8)
+                            ? `!smartSmelt()`
+                            : (!plazaCooling && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
+                                ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                                : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`))));
                 lines.push(`• FOCO AGORA: ${flFocus}`);
             } else if (this.name === 'Orion') {
                 lines.push(`LIMPEZA: Sitio=${d.sitio_pillars_and_spills ?? 0} Ruína=${oldLibRuin} Entulho=${d.unauthorized_debris ?? 0} Crateras=${d.surface_craters ?? 0}`);
