@@ -2,7 +2,7 @@
   "name": "Flora",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (SUA CASA JÁ ESTÁ 9.4/10! PRIORIDADE #1: ZERAR ENTULHO LESTE + FECHAR CASA 10/10 + PRAÇA 10/10!): (1) Demole os entulhos e pedras soltas ao redor das casas leste com !clearVillageDebris(\"east_houses\") e ajude em !clearVillageDebris(\"plaza_north\"); (2) Feche o entorno ±2 da sua casa (58,64,210) com !buildVillageHouse(58, 64, 210, \"Flora\") para bater 10/10 e mantenha o Bosque Leste com !tendTreeFarm(\"east\"); (3) Finalize a Praça Central (42,64,216) com +1 flor e lanternas!",
+  "autonomous_goal": "ARQUITETURA v5.0 (SUA CASA BATEU 10.0/10! AGORA PRAÇA 10/10 + VARREDURA GLOBAL + HORTA DE PÃES!): (1) Feche a Praça Central (42,64,216) com +1 flor e lanternas (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)) para 10/10; (2) Ajude a zerar os últimos entulhos com !clearVillageDebris(\"global_sweep\") e !clearVillageDebris(\"sitio_roof\"); (3) Cuide da Horta (14,64,218) com !buildCommunityFarm(14,64,218) e do Bosque Leste (!tendTreeFarm(\"east\"))!",
   "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista do Sítio (Horta Cercada 24/24 em 14,64,218, canteiros floridos, pães/carnes assadas e cama individual Verde em 2,64,224)",
   "modes": {
     "self_preservation": true,

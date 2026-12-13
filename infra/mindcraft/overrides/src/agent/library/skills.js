@@ -10387,6 +10387,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         west_alley: { label: 'Pedras Soltas Alameda Oeste (-62..-48, z=219..231)', x1: -62, x2: -48, z1: 219, z2: 231, y1: 64, y2: 71, anchor: [-55, 64, 225], roof: false },
         south_sitio: { label: 'Acácia Abandonada Sul (-14..4, z=237..249)', x1: -14, x2: 4, z1: 237, z2: 249, y1: 64, y2: 71, anchor: [-5, 64, 242], roof: false },
         sitio_roof: { label: 'Lixo no Telhado da Casa Grande (-14..-1, y=69..76)', x1: -14, x2: -1, z1: 214, z2: 228, y1: 69, y2: 76, anchor: [-16, 64, 220], roof: true },
+        global_sweep: { label: 'Varredura Global de Pedras Soltas (-70..70, z=185..252)', x1: -70, x2: 70, z1: 185, z2: 252, y1: 64, y2: 75, anchor: null, roof: false },
     };
 
     const DEBRIS_MATS = new Set([
@@ -10399,21 +10400,14 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const reqKey = String(sector || 'auto').toLowerCase().trim();
     let chosenKey = SECTORS[reqKey] ? reqKey : null;
     if (!chosenKey) {
-        const order = ['plaza_north', 'plaza_south', 'east_houses', 'west_alley', 'south_sitio', 'sitio_roof'];
-        const pos = bot.entity?.position;
-        order.sort((a, b) => {
-            const sa = SECTORS[a];
-            const sb = SECTORS[b];
-            const da = pos ? Math.hypot(pos.x - sa.anchor[0], pos.z - sa.anchor[2]) : 0;
-            const db = pos ? Math.hypot(pos.x - sb.anchor[0], pos.z - sb.anchor[2]) : 0;
-            return da - db;
-        });
-        chosenKey = order[0];
+        const order = ['sitio_roof', 'south_sitio', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep'];
+        chosenKey = 'global_sweep';
         for (const k of order) {
             const s = SECTORS[k];
             let hasAny = false;
-            for (let x = s.x1; x <= s.x2 && !hasAny; x += 2) {
-                for (let z = s.z1; z <= s.z2 && !hasAny; z += 2) {
+            const step = k === 'global_sweep' ? 2 : 1;
+            for (let x = s.x1; x <= s.x2 && !hasAny; x += step) {
+                for (let z = s.z1; z <= s.z2 && !hasAny; z += step) {
                     for (let y = s.y1; y <= s.y2; y++) {
                         if (!s.roof && isProtected(x, y, z)) continue;
                         const b = bot.blockAt(new Vec3(x, y, z));
@@ -10446,47 +10440,55 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         }
     };
 
-    await navSafe(sec.anchor[0], sec.anchor[1], sec.anchor[2], 3, 12000);
-    const distAnchor = bot.entity?.position ? Math.hypot(bot.entity.position.x - sec.anchor[0], bot.entity.position.z - sec.anchor[2]) : 999;
-    if (distAnchor > 22) {
-        log(bot, `ClearVillageDebris(${sec.label}): ainda longe (${Math.round(distAnchor)}m) — aproxime-se com !goToCoordinates(${sec.anchor[0]}, ${sec.anchor[1]}, ${sec.anchor[2]}, 3)!`);
-        return false;
+    if (sec.anchor) {
+        await navSafe(sec.anchor[0], sec.anchor[1], sec.anchor[2], 3, 12000);
+        const distAnchor = bot.entity?.position ? Math.hypot(bot.entity.position.x - sec.anchor[0], bot.entity.position.z - sec.anchor[2]) : 999;
+        if (distAnchor > 22) {
+            log(bot, `ClearVillageDebris(${sec.label}): ainda longe (${Math.round(distAnchor)}m) — aproxime-se com !goToCoordinates(${sec.anchor[0]}, ${sec.anchor[1]}, ${sec.anchor[2]}, 3)!`);
+            return false;
+        }
     }
 
     let cleared = 0;
     let holesFilled = 0;
+    let remainingInSector = 0;
     const MAX_CLEAR = 24;
     const scafBlocks = [];
 
     try {
         if (sec.roof) {
-            const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
-            if (scafMat && !timeUp()) {
-                for (let sy = 64; sy <= 69 && !timeUp(); sy++) {
-                    const stepX = -16 + Math.min(2, Math.floor((sy - 64) / 2));
-                    const curS = bot.blockAt(new Vec3(stepX, sy, 220));
-                    if (curS && (curS.name === 'air' || curS.name === 'cave_air')) {
-                        if (await _safePlaceAt(bot, scafMat, stepX, sy, 220, sy, 'bottom')) {
-                            scafBlocks.push(new Vec3(stepX, sy, 220));
-                        }
-                    }
+            // V9.1: Sobe de verdade até Y=70 usando pillarUp controlado em (-16, 64, 220) e desmonta 100% do pilar no finally!
+            await navSafe(-16, 64, 220, 1.2, 7000);
+            const startY = Math.floor(bot.entity.position.y);
+            if (startY < 69 && !timeUp()) {
+                const needH = Math.min(7, 70 - startY);
+                const pillarColX = Math.floor(bot.entity.position.x);
+                const pillarColZ = Math.floor(bot.entity.position.z);
+                try {
+                    await adaptivePillarUp(bot, needH);
+                } catch {}
+                for (let sy = startY; sy < Math.floor(bot.entity.position.y); sy++) {
+                    scafBlocks.push(new Vec3(pillarColX, sy, pillarColZ));
                 }
-                await navSafe(-14, 70, 220, 2, 8000);
+                await navSafe(-13, 70, 220, 2.5, 6500);
             }
-            for (let y = sec.y2; y >= sec.y1 && cleared < MAX_CLEAR && !timeUp(); y--) {
-                for (let x = sec.x1; x <= sec.x2 && cleared < MAX_CLEAR && !timeUp(); x++) {
-                    for (let z = sec.z1; z <= sec.z2 && cleared < MAX_CLEAR && !timeUp(); z++) {
+            for (let y = sec.y2; y >= sec.y1 && !timeUp(); y--) {
+                for (let x = sec.x1; x <= sec.x2 && !timeUp(); x++) {
+                    for (let z = sec.z1; z <= sec.z2 && !timeUp(); z++) {
                         const b = bot.blockAt(new Vec3(x, y, z));
                         if (!b || !ROOF_JUNK_MATS.has(b.name)) continue;
+                        if (cleared >= MAX_CLEAR) { remainingInSector++; continue; }
                         if (bot.entity.position.distanceTo(b.position) > 4.4) {
-                            await navSafe(x, Math.min(72, y), z, 2.5, 5000);
+                            await navSafe(x, Math.min(72, Math.max(69, y)), z, 2.5, 4500);
                         }
                         if (bot.entity.position.distanceTo(b.position) <= 5.0) {
                             try {
                                 await bot.tool.equipForBlock(b);
                                 await bot.dig(b, true);
                                 cleared++;
-                            } catch {}
+                            } catch { remainingInSector++; }
+                        } else {
+                            remainingInSector++;
                         }
                     }
                 }
@@ -10511,7 +10513,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
             targets.sort((a, b) => (a.pos.distanceTo(botP) + (a.y >= 68 ? 4 : 0)) - (b.pos.distanceTo(botP) + (b.y >= 68 ? 4 : 0)));
 
             for (const t of targets) {
-                if (cleared >= MAX_CLEAR || timeUp()) break;
+                if (cleared >= MAX_CLEAR || timeUp()) { remainingInSector++; continue; }
                 const b = bot.blockAt(t.pos);
                 if (!b || b.name === 'air' || b.name === 'cave_air') continue;
                 if (bot.entity.position.distanceTo(t.pos) > 4.4) {
@@ -10538,12 +10540,14 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                         await bot.tool.equipForBlock(b);
                         await bot.dig(b, true);
                         cleared++;
-                    } catch {}
+                    } catch { remainingInSector++; }
+                } else {
+                    remainingInSector++;
                 }
             }
 
             const dirtFill = _pickInventoryBlock(bot, ['dirt', 'cobblestone']);
-            if (dirtFill && !timeUp()) {
+            if (dirtFill && !timeUp() && chosenKey !== 'global_sweep') {
                 for (let x = sec.x1; x <= sec.x2 && holesFilled < 8 && !timeUp(); x++) {
                     for (let z = sec.z1; z <= sec.z2 && holesFilled < 8 && !timeUp(); z++) {
                         if (isProtected(x, 63, z)) continue;
@@ -10557,7 +10561,8 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         }
     } finally {
         if (scafBlocks.length > 0) {
-            await navSafe(sec.anchor[0], 64, sec.anchor[2], 3, 5000);
+            const retPt = sec.anchor || [Math.round(bot.entity.position.x), 64, Math.round(bot.entity.position.z)];
+            await navSafe(retPt[0], 64, retPt[2], 3, 5000);
             for (const sp of scafBlocks.reverse()) {
                 const sb = bot.blockAt(sp);
                 if (sb && sb.name !== 'air' && sb.name !== 'cave_air') {
@@ -10579,10 +10584,10 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const otherSectors = Object.keys(SECTORS).filter((k) => k !== chosenKey).join('|');
     log(
         bot,
-        `ClearVillageDebris(${sec.label}) v9.0: demolidos=${cleared} blocos de entulho/pedras soltas, buracos_tapados=${holesFilled}! ` +
-        (cleared === 0
-            ? `Este setor está limpo! Avance para outro setor: !clearVillageDebris("${otherSectors.split('|')[0]}") (${otherSectors}).`
-            : `Repita !clearVillageDebris("${chosenKey}") até zerar este setor!`)
+        `ClearVillageDebris(${sec.label}) v9.1: demolidos=${cleared} blocos, buracos_tapados=${holesFilled}, restantes_aqui=${remainingInSector}! ` +
+        (remainingInSector === 0
+            ? `Este setor está 100% limpo! Avance para outro setor: !clearVillageDebris("${otherSectors.split('|')[0]}") (${otherSectors}).`
+            : `Ainda restam ${remainingInSector} blocos aqui — repita !clearVillageDebris("${chosenKey}") até zerar!`)
     );
     return cleared > 0 || holesFilled > 0;
 }

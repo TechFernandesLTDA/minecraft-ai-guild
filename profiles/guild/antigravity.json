@@ -2,7 +2,7 @@
   "name": "Antigravity",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (SUA CASA JÁ ESTÁ 10.0/10! PRIORIDADE #1 AGORA: MUTIRÃO DEMOLIÇÃO DE ENTULHO & RUÍNAS!): Renan mostrou ruínas antigas de acácia/pedra flutuando e lixo no telhado da Casa Grande! (1) Execute !clearVillageDebris(\"plaza_north\") repetidas vezes até zerar a ruína entre a Praça e a Biblioteca (69 blocos); (2) Em seguida limpe !clearVillageDebris(\"plaza_south\") (39 blocos) e !clearVillageDebris(\"sitio_roof\") (83 blocos de terra/pedra/acácia em cima do telhado da Casa Grande!); (3) Depois conclua a Praça Central (42,64,216) com lanternas e flores para 10/10!",
+  "autonomous_goal": "ARQUITETURA v5.0 (RUÍNA NORTE ZERADA! AGORA TELHADO DA CASA GRANDE + VARREDURA GLOBAL + PRAÇA 10/10!): (1) Suba no telhado da Casa Grande com !clearVillageDebris(\"sitio_roof\") até zerar os 81 blocos de terra/cobblestone/acácia em Y=69..76; (2) Faça a varredura final das últimas pedras soltas com !clearVillageDebris(\"global_sweep\"); (3) Conclua a Praça Central (42,64,216) trocando tochas por lanternas (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)) para bater 10/10!",
   "guild_role": "Arquiteto do Sítio Grande & Paisagista Florestal (Casa Espaçosa, colina, canteiros, zero pilares 1x1, zero folhas voando e cama individual Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,
