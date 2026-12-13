@@ -161,9 +161,11 @@ try {
     assert.ok(mind.formatMindHUD().includes('Virtude='), 'Compact Mind HUD must surface chosen virtue');
     assert.ok(mind.formatMindHUD().includes('Agenda='), 'Compact Mind HUD must surface daily agenda');
 
-    // GDMC Urban Master Plan zones + Living Civilization Chronicle
+    // GDMC Urban Master Plan zones + Living Civilization Chronicle + Sustainable Tree Farms
     assert.equal(getZoneAt(42, 216).id, 'distrito_civico_leste');
     assert.equal(getZoneAt(6, 185).id, 'mirante_ravina_norte');
+    assert.equal(getZoneAt(78, 214).id, 'bosque_leste');
+    assert.equal(getZoneAt(-78, 214).id, 'bosque_oeste');
     assert.equal(isProtectedZone(42, 216), false);
     const chron = soc.appendChronicle('Reconstrução v6.0', 'Casas A-frame com beiral, varanda e fonte vedada na Praça', 'arquitetura');
     assert.ok(chron && fs.existsSync(path.join(tmpBots, 'city_chronicle.md')), 'Chronicle must persist to city_chronicle.md');

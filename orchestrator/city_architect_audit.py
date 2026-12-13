@@ -650,6 +650,27 @@ def audit_ravine_spiral_staircase(
     }
 
 
+def audit_tree_farms(reader: WorldBlockReader) -> dict[str, dict[str, int]]:
+    """Audita os 2 Bosques Comunitários Sustentáveis (Leste 72..88 e Oeste -88..-72, z=204..224)."""
+    out: dict[str, dict[str, int]] = {}
+    for label, x1, x2 in (("bosque_leste", 72, 88), ("bosque_oeste", -88, -72)):
+        saplings = 0
+        logs = 0
+        torches = 0
+        for x in range(x1, x2 + 1):
+            for z in range(204, 225):
+                for y in range(62, 74):
+                    b = reader.get_block(x, y, z)
+                    if b.endswith("_sapling"):
+                        saplings += 1
+                    elif b.endswith("_log"):
+                        logs += 1
+                    elif "torch" in b or "lantern" in b:
+                        torches += 1
+        out[label] = {"saplings": saplings, "logs": logs, "lights": torches}
+    return out
+
+
 def compute_gdmc_scores(
     defects: dict[str, Any],
     buildings: list[dict[str, Any]],
@@ -715,6 +736,7 @@ def run_full_audit() -> dict[str, Any]:
     ]
 
     avg_score = round(sum(b["score"] for b in buildings) / max(1, len(buildings)), 2)
+    tree_farms = audit_tree_farms(r)
     chronicle_exists = (ROOT / "mindcraft" / "bots" / "city_chronicle.md").exists()
     gdmc_scores = compute_gdmc_scores(defects, buildings, roads, chronicle_exists=chronicle_exists)
     report = {
@@ -722,6 +744,7 @@ def run_full_audit() -> dict[str, Any]:
         "landscape_defects": defects,
         "avg_city_score": avg_score,
         "gdmc_scores": gdmc_scores,
+        "tree_farms": tree_farms,
         "buildings": buildings,
         "roads": roads,
     }
@@ -753,6 +776,11 @@ def main() -> int:
     print("\n--- RUAS & CALÇADAS ---")
     for rd in rep["roads"]:
         print(f"  {rd['name']:40s} | Pavimentado={rd['paved_pct']:5.1f}% ({rd['paved_blocks']}/{rd['total_blocks']}) | Luzes={rd['lights']} | Buracos={rd['holes']}")
+    tf = rep.get("tree_farms", {})
+    if tf:
+        print("\n--- BOSQUES SUSTENTÁVEIS (SILVICULTURA DA VILA) ---")
+        for lbl, st in tf.items():
+            print(f"  {lbl:20s} | Mudas={st['saplings']:2d} | Toras(árvores)={st['logs']:3d} | Luzes={st['lights']:2d}")
     return 0
 
 

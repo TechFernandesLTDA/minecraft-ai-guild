@@ -2,7 +2,7 @@
   "name": "Flora",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (VEDAR FONTE VAZANDO NA PRAÇA + DEMOLIR RUÍNA E RECONSTRUIR CHALÉ A-FRAME DE CARVALHO!): Renan viu a fonte vazando e as casas tortas! (1) Vede/seque o vazamento da fonte na Praça Central com !prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\", 42, 64, 216); (2) Rode !prepareBuildMaterials(\"house\") e execute !buildVillageHouse(58, 64, 210, \"Flora\") várias vezes até DEMOLIR a ruína afundada de acácia e erguer seu Chalé A-frame nivelado de carvalho com telhado triangular de escadas, porta, vidros e varanda!",
+  "autonomous_goal": "ARQUITETURA v5.0 (BOSQUE DE MUDAS SUSTENTÁVEL + VEDAR FONTE DA PRAÇA + CHALÉ A-FRAME DE CARVALHO!): (1) SILVICULTURA: quando faltar madeira nos baús, rode !tendTreeFarm(\"east\") para plantar as mudas de carvalho/bétula no Bosque Leste (74..86, z=208..220), adubar com bone_meal, iluminar com tochas e colher madeira renovável sempre que precisar!; (2) Vede/seque a fonte da Praça Central com !prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\", 42, 64, 216); (3) Reconstrua SEU Chalé A-frame (58, 64, 210) com !buildVillageHouse(58, 64, 210, \"Flora\")!",
   "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista do Sítio (Horta Cercada 24/24 em 14,64,218, canteiros floridos, pães/carnes assadas e cama individual Verde em 2,64,224)",
   "modes": {
     "self_preservation": true,

@@ -906,6 +906,18 @@ export const actionsList = [
             }, false, 14)
         },
         {
+            name: '!tendTreeFarm',
+            description: 'Sustainable Village Forestry v6.3: withdraw oak/birch/spruce saplings and bones from Guild Chests, harvest mature trees cleanly in the East (74..86, z=208..220) or West (-86..-74, z=208..220) Tree Farm, clear low leaves for sapling drops, immediately replant every slot in a 4x4 grid, place torches for 24h growth, and apply bone_meal for instant wood!',
+            params: {
+                'side': { type: 'string', description: 'Which grove to tend: "east", "west", or "auto".' },
+            },
+            perform: runAsAction(async (agent, side) => {
+                await skills.tendTreeFarm(agent.bot, side || 'auto');
+                agent.mind?.recordMilestone(`Cuidou do Bosque Sustentável (${side || 'auto'}) — plantio e colheita renovável de madeira`);
+                agent.society?.completeWorkOrder('tend_tree_farm');
+            }, false, 14)
+        },
+        {
             name: '!prepareBuildMaterials',
             description: 'Smart Autonomous Supply Chain v4.0: inspect the exact Bill of Materials for your project ("house", "plaza", "ravine_stairs", "library", "market", or "heal_terrain"), withdraw only missing items from Guild Double Chests (-3,64,207) in one trip, scoop water from South River if plaza needs a fountain, smelt sand->glass if needed, and pre-craft oriented stairs, slabs, fences, lanterns, doors & signs!',
             params: {

@@ -9657,7 +9657,195 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         `PrepareBuildMaterials(${kind}) v4.0: retirados=[${pulled.join(', ') || 'usando estoque da mochila'}] | ` +
         (stillMissing.length === 0
             ? 'PRONTO PARA OBRA! Execute agora seu comando de construção!'
-            : `Ainda faltam: [${stillMissing.join(', ')}] (colete na floresta externa x<-78 / x>78 ou minere na Mina 3x3 se precisar).`)
+            : `Ainda faltam: [${stillMissing.join(', ')}] (use !tendTreeFarm() para colher/plantar no Bosque Sustentável ou minere na Mina 3x3).`)
     );
     return pulled.length > 0 || stillMissing.length === 0;
+}
+
+/**
+ * V6.3 SILVICULTURA SUSTENTÁVEL DA VILA (`!tendTreeFarm(side)`):
+ * Mantém 2 Bosques Comunitários iluminados (crescem dia e noite!) em grade 4x4 fora da zona das casas:
+ *   - Bosque Leste: x=74..86, z=208..220 (perto de Flora & Iris)
+ *   - Bosque Oeste: x=-86..-74, z=208..220 (perto de Antigravity, Atlas & Orion)
+ * Ciclo fechado 100% Survival: retira mudas/ossos dos baús se preciso -> colhe árvores maduras ->
+ * derruba folhas baixas para dropar mudas -> replanta imediatamente -> ilumina com tochas -> aduba com bone_meal!
+ */
+export async function tendTreeFarm(bot, side = 'auto') {
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const countMatching = (pred) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (pred(it.name) ? it.count : 0), 0);
+
+    const pickSide = (() => {
+        const s = String(side || 'auto').toLowerCase();
+        if (s === 'west' || s === 'oeste') return 'west';
+        if (s === 'east' || s === 'leste') return 'east';
+        // Prioriza Bosque Leste primeiro para concentrar as primeiras mudas de carvalho num viveiro denso!
+        if (['antigravity', 'atlas', 'orion'].includes(String(bot.username || '').toLowerCase()) && (bot.entity?.position?.x ?? 0) < -30) {
+            return 'west';
+        }
+        return 'east';
+    })();
+
+    const groveXs = pickSide === 'east' ? [74, 78, 82, 86] : [-74, -78, -82, -86];
+    const groveZs = [208, 214, 220];
+    const centerPos = pickSide === 'east' ? new Vec3(78, 64, 214) : new Vec3(-78, 64, 214);
+    const groveLabel = pickSide === 'east' ? 'Bosque Leste (74..86, z=208..220)' : 'Bosque Oeste (-86..-74, z=208..220)';
+
+    const NOBLE_SAPLINGS = ['oak_sapling', 'birch_sapling', 'spruce_sapling', 'cherry_sapling'];
+    const ALL_SAPLINGS = [...NOBLE_SAPLINGS, 'acacia_sapling', 'jungle_sapling', 'dark_oak_sapling'];
+
+    // 1. Se tiver poucas mudas na mochila (< 4), passa nos Baús Duplos da Pérgola (-3,64,207) para pegar mudas, ossos e tochas!
+    if (countMatching((n) => ALL_SAPLINGS.includes(n)) < 4 && !timeUp()) {
+        try { await goToPosition(bot, -3, 64, 207, 3); } catch {}
+        const dec = getDecisionEngine(bot);
+        const chests = _findNearbyChests(bot, 16, 4);
+        for (const chest of chests) {
+            if (timeUp()) break;
+            await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+            const cont = await openContainerSafe(bot, chest, 3200);
+            if (!cont) continue;
+            try {
+                const cItems = cont.containerItems();
+                for (const wantName of [...NOBLE_SAPLINGS, 'bone_meal', 'bone', 'torch', 'dirt', 'acacia_sapling']) {
+                    if (timeUp()) break;
+                    const hit = cItems.find((it) => it.name === wantName && it.count > 0);
+                    if (!hit) continue;
+                    // Só pega acacia_sapling se ainda tiver < 2 mudas nobres
+                    if (wantName === 'acacia_sapling' && countMatching((n) => NOBLE_SAPLINGS.includes(n)) >= 2) continue;
+                    const takeQty = wantName === 'dirt' ? Math.min(12, hit.count) : Math.min(12, hit.count);
+                    try { await cont.withdraw(hit.type, null, takeQty); } catch {}
+                }
+                dec?.recordChestSnapshot(cont.containerItems(), chest.position);
+            } finally {
+                try { await cont.close(); } catch {}
+            }
+        }
+    }
+
+    // Crafta bone -> bone_meal se tiver osso na mochila!
+    if (countMatching((n) => n === 'bone') > 0 && !timeUp()) {
+        try { await craftRecipe(bot, 'bone_meal', Math.min(4, countMatching((n) => n === 'bone'))); } catch {}
+    }
+
+    // 2. Vai ao Bosque Comunitário escolhido
+    try { await goToPosition(bot, centerPos.x, centerPos.y, centerPos.z, 5); } catch {}
+    if (bot.entity?.position && bot.entity.position.distanceTo(centerPos) > 26) {
+        log(bot, `TendTreeFarm(${groveLabel}): ainda longe do bosque — aproxime-se com !goToCoordinates(${centerPos.x}, ${centerPos.y}, ${centerPos.z}, 3).`);
+        return false;
+    }
+
+    const findSurfaceY = (x, z) => {
+        for (let y = 69; y >= 59; y--) {
+            const b = bot.blockAt(new Vec3(x, y, z));
+            if (b && (b.name === 'grass_block' || b.name === 'dirt' || b.name === 'podzol' || b.name === 'coarse_dirt' || b.name === 'rooted_dirt')) {
+                return y + 1;
+            }
+        }
+        return 64;
+    };
+
+    let harvestedLogs = 0;
+    let plantedSaplings = 0;
+    let bonemealed = 0;
+    let torchesPlaced = 0;
+    let activeSaplings = 0;
+    let grownTrees = 0;
+
+    for (const gx of groveXs) {
+        for (const gz of groveZs) {
+            if (timeUp()) break;
+            const sy = findSurfaceY(gx, gz);
+            const baseBlk = bot.blockAt(new Vec3(gx, sy, gz));
+            if (!baseBlk) continue;
+
+            // A) Árvore madura no slot -> colhe tronco completo + folhas baixas e replanta!
+            if (baseBlk.name.endsWith('_log')) {
+                grownTrees++;
+                if (harvestedLogs < 12 && !timeUp()) {
+                    try { await goToPosition(bot, gx, sy, gz, 2.5); } catch {}
+                    for (let dy = 0; dy <= 6 && !timeUp(); dy++) {
+                        const lb = bot.blockAt(new Vec3(gx, sy + dy, gz));
+                        if (!lb || !lb.name.endsWith('_log')) break;
+                        if (bot.entity.position.distanceTo(lb.position) <= 4.8) {
+                            try {
+                                await bot.tool.equipForBlock(lb);
+                                await bot.dig(lb, true);
+                                harvestedLogs++;
+                            } catch {}
+                        }
+                    }
+                    // Limpa folhas baixas acessíveis ao redor para derrubar mudas extras!
+                    for (const [ldx, ldz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                        if (timeUp()) break;
+                        const lf = bot.blockAt(new Vec3(gx + ldx, sy + 2, gz + ldz));
+                        if (lf && lf.name.endsWith('_leaves') && bot.entity.position.distanceTo(lf.position) <= 4.6) {
+                            try { await bot.dig(lf, true); } catch {}
+                        }
+                    }
+                    try { await pickupNearbyItems(bot, 7); } catch {}
+                }
+            }
+
+            // Reavalia slot após possível colheita: se vazio ou mato, planta muda!
+            const afterBlk = bot.blockAt(new Vec3(gx, sy, gz));
+            if (afterBlk && afterBlk.name.endsWith('_sapling')) {
+                activeSaplings++;
+            } else if (afterBlk && (afterBlk.name === 'air' || ['short_grass', 'tall_grass', 'fern', 'dead_bush'].includes(afterBlk.name))) {
+                const sapItem = _pickInventoryBlock(bot, NOBLE_SAPLINGS) || _pickInventoryBlock(bot, ['acacia_sapling']);
+                if (sapItem && !timeUp()) {
+                    const groundBlk = bot.blockAt(new Vec3(gx, sy - 1, gz));
+                    if (groundBlk && (groundBlk.name === 'grass_block' || groundBlk.name === 'dirt' || groundBlk.name === 'podzol')) {
+                        if (await _safePlaceAt(bot, sapItem, gx, sy, gz, sy, 'bottom')) {
+                            plantedSaplings++;
+                            activeSaplings++;
+                        }
+                    }
+                }
+            }
+
+            // B) Aduba muda recém-plantada ou existente com bone_meal (crescimento instantâneo!)
+            const sapNow = bot.blockAt(new Vec3(gx, sy, gz));
+            if (sapNow && sapNow.name.endsWith('_sapling') && countMatching((n) => n === 'bone_meal') > 0 && !timeUp()) {
+                try {
+                    if (bot.entity.position.distanceTo(sapNow.position) > 4.0) {
+                        await goToPosition(bot, gx, sy, gz, 2.5);
+                    }
+                    await equip(bot, 'bone_meal');
+                    for (let tries = 0; tries < 4 && !timeUp(); tries++) {
+                        const curS = bot.blockAt(new Vec3(gx, sy, gz));
+                        if (!curS || !curS.name.endsWith('_sapling')) {
+                            bonemealed++;
+                            grownTrees++;
+                            break;
+                        }
+                        await bot.activateBlock(curS);
+                        await new Promise((r) => setTimeout(r, 150));
+                    }
+                } catch {}
+            }
+
+            // C) Iluminação com tocha entre canteiros (permite crescimento 24h mesmo à noite!)
+            const torchItem = _pickInventoryBlock(bot, ['torch']);
+            if (torchItem && gx % 8 === 2 && gz === 214 && torchesPlaced < 2 && !timeUp()) {
+                const tx = gx + 2;
+                const ty = findSurfaceY(tx, gz);
+                const tb = bot.blockAt(new Vec3(tx, ty, gz));
+                if (tb && tb.name === 'air') {
+                    if (await _safePlaceAt(bot, torchItem, tx, ty, gz, ty, 'bottom')) torchesPlaced++;
+                }
+            }
+        }
+    }
+
+    // Recolhe mudas/maçãs/toras caídas no chão do bosque antes de sair!
+    if (!timeUp()) {
+        try { await pickupNearbyItems(bot, 10); } catch {}
+    }
+
+    log(
+        bot,
+        `TendTreeFarm(${groveLabel}) v6.3: colhidas=${harvestedLogs} toras, plantadas=${plantedSaplings} mudas, adubadas=${bonemealed}, tochas=${torchesPlaced} | ` +
+        `Bosque ativo: ${activeSaplings} mudas + ${grownTrees} árvores maduras! (Madeira renovável 24h!)`
+    );
+    return harvestedLogs > 0 || plantedSaplings > 0 || bonemealed > 0;
 }

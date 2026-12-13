@@ -101,6 +101,8 @@ export const ZONING_MAP = {
     bairro_residencial_leste: { minX: 53, maxX: 70, minZ: 204, maxZ: 240, label: 'Bairro Residencial Leste (Chalés Flora & Iris)', protected: false },
     bairro_residencial_oeste: { minX: -66, maxX: -36, minZ: 204, maxZ: 244, label: 'Bairro Residencial Oeste (Chalés Antigravity, Atlas & Orion)', protected: false },
     distrito_mineiro_oeste: { minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Distrito Mineiro Oeste (Mina 3x3 Oficial)', protected: false },
+    bosque_leste: { minX: 72, maxX: 90, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Leste (Viveiro de Carvalho & Bétula)', protected: false },
+    bosque_oeste: { minX: -90, maxX: -72, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Oeste (Viveiro de Carvalho & Bétula)', protected: false },
 };
 
 export function getZoneAt(x, z) {

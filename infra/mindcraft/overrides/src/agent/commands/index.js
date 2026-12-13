@@ -253,6 +253,7 @@ export async function executeCommand(agent, message) {
 
 const COMPACT_GUILD_DOCS = [
     ['!prepareBuildMaterials', '(project:str)', 'retira materiais nos baús e pré-crafta (house|plaza|ravine_stairs|library|market|heal_terrain)'],
+    ['!tendTreeFarm', '(side:str)', 'planta mudas, aduba e colhe madeira renovável no Bosque Leste/Oeste ("east"|"west"|"auto")'],
     ['!buildVillageHouse', '(x:int,y:int,z:int,owner:str)', 'casa A-frame v6.0 c/ demolição, beiral, varanda, venezianas e chaminé'],
     ['!buildCivicSpace', '(kind:str,x:int,y:int,z:int)', 'plaza|market|library|mirante v6.0'],
     ['!buildRavineSpiralStaircase', '(x:int,topY:int,z:int,botY:int)', 'escadaria circular na Ravina Norte (6,64,185,8)'],
