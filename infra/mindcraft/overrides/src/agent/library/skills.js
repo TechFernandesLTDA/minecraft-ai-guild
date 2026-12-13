@@ -1757,11 +1757,24 @@ async function _freeInventorySlotsForChest(bot, cont, keepPred = null, minEmptyS
 }
 
 async function _craftBedWithMixedWoolSurvival(bot) {
-    const invCounts = world.getInventoryCounts(bot);
+    let invCounts = world.getInventoryCounts(bot);
     if (Object.entries(invCounts).some(([k, v]) => k.endsWith('_bed') && v > 0)) return true;
     const planksTotal = Object.entries(invCounts).filter(([k]) => k.endsWith('_planks')).reduce((s, [, v]) => s + v, 0);
     if (planksTotal < 3) return false;
-    const woolEntries = Object.entries(invCounts).filter(([k, v]) => k.endsWith('_wool') && v > 0);
+
+    // V13.1: Converte `string >= 4` em `white_wool` antes de checar lãs disponíveis!
+    let woolEntriesNow = Object.entries(invCounts).filter(([k, v]) => k.endsWith('_wool') && v > 0);
+    const has3SameAlready = woolEntriesNow.some(([, v]) => v >= 3);
+    if (!has3SameAlready && (invCounts.string || 0) >= 4) {
+        const makeWool = Math.min(3, Math.floor((invCounts.string || 0) / 4));
+        if (makeWool >= 1) {
+            try { await craftRecipe(bot, 'white_wool', makeWool); } catch {}
+            invCounts = world.getInventoryCounts(bot);
+            woolEntriesNow = Object.entries(invCounts).filter(([k, v]) => k.endsWith('_wool') && v > 0);
+        }
+    }
+
+    const woolEntries = woolEntriesNow;
     const totalWool = woolEntries.reduce((s, [, v]) => s + v, 0);
     if (totalWool < 3) return false;
 
@@ -3133,13 +3146,36 @@ export async function sleepInPersonalBed(bot) {
      * Cada agente caminha direto até a SUA PRÓPRIA cama individual na Casa Grande
      * (nunca rouba a cama de um colega nem a cama de Renan_kakinho) e dorme até amanhecer!
      **/
+    const tBedStart = Date.now();
     const spec = getPersonalBedSpec(bot.username);
     for (const mName of ['self_defense', 'unstuck', 'cowardice', 'elbow_room', 'torch_placing', 'item_collecting', 'hunting']) {
         try { bot.modes?.pause?.(mName); } catch {}
     }
     try { bot.pvp?.stop?.(); } catch {}
 
-    await goToPosition(bot, spec.stand.x, spec.stand.y, spec.stand.z, 1.0);
+    const navBedSafe = async (tx, ty, tz, rad = 1.0, ms = 24000) => {
+        let to = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, tx, ty, tz, rad),
+                new Promise((r) => setTimeout(() => { to = true; r(); }, ms)),
+            ]);
+        } catch {}
+        if (to) getAdaptiveNav(bot)?.cancelActiveNav(bot);
+    };
+
+    if (bot.entity?.position && bot.entity.position.y < 58) {
+        let surfTo = false;
+        try {
+            await Promise.race([
+                goToSurface(bot),
+                new Promise((r) => setTimeout(() => { surfTo = true; r(); }, 14000)),
+            ]);
+        } catch {}
+        if (surfTo) getAdaptiveNav(bot)?.cancelActiveNav(bot);
+    }
+
+    await navBedSafe(spec.stand.x, spec.stand.y, spec.stand.z, 1.0, 26000);
 
     let footBlk = bot.blockAt(spec.foot);
     let headBlk = bot.blockAt(spec.head);
@@ -3149,8 +3185,13 @@ export async function sleepInPersonalBed(bot) {
     if (!bed) {
         let bagBed = Object.keys(world.getInventoryCounts(bot)).find(k => k.endsWith('_bed') && world.getInventoryCounts(bot)[k] > 0);
         if (!bagBed) {
-            try { await craftGuildComfortAndBeds(bot, 6); } catch {}
-            await goToPosition(bot, spec.stand.x, spec.stand.y, spec.stand.z, 1.0);
+            try {
+                await Promise.race([
+                    craftGuildComfortAndBeds(bot, 6),
+                    new Promise((r) => setTimeout(r, 12000)),
+                ]);
+            } catch {}
+            await navBedSafe(spec.stand.x, spec.stand.y, spec.stand.z, 1.0, 12000);
         } else {
             await placeBlock(bot, bagBed, spec.foot.x, spec.foot.y, spec.foot.z, 'bottom');
         }
@@ -3165,7 +3206,7 @@ export async function sleepInPersonalBed(bot) {
     }
 
     if (bot.entity.position.distanceTo(spec.foot.offset(0.5, 0, 0.5)) > 1.85) {
-        await goToPosition(bot, spec.foot.x, spec.foot.y, spec.foot.z, 1.0);
+        await navBedSafe(spec.foot.x, spec.foot.y, spec.foot.z, 1.0, 8000);
     }
 
     let sleepTimer = null;
@@ -3203,7 +3244,7 @@ export async function sleepInPersonalBed(bot) {
     } else if (!res.ok && res.err.toLowerCase().includes('monsters')) {
         // O próprio agente afasta/elimina monstros próximos da janela antes de deitar!
         try { await defendSelf(bot, 10); } catch {}
-        await goToPosition(bot, spec.stand.x, spec.stand.y, spec.stand.z, 1.5);
+        await navBedSafe(spec.stand.x, spec.stand.y, spec.stand.z, 1.5, 8000);
         bed = bot.blockAt(spec.head) || bot.blockAt(spec.foot);
         if (bed) res = await trySleepOnce();
     }
@@ -3220,12 +3261,12 @@ export async function sleepInPersonalBed(bot) {
         await new Promise(resolve => setTimeout(resolve, 150));
     }
     const wakeStart = Date.now();
-    // Permanece deitado até amanhecer (cap de 52s para nunca estourar o ActionWatchdog de 65s).
-    // Fallback ViaProxy: mesmo se `bot.isSleeping` oscilar por pacote 26.4, aguarda em paz junto à cama por até 25s!
-    while (Date.now() - wakeStart < 52000 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+    // V13.1 Anti-Watchdog Estrito: teto máximo global < 95s (nunca atinge ActionWatchdogTimeout 120s!)
+    const sleepBudgetMs = Math.max(6000, Math.min(46000, 92000 - (Date.now() - tBedStart)));
+    while (Date.now() - wakeStart < sleepBudgetMs && !bot.interrupt_code && !bot._isStaleAction?.()) {
         if (!isSleepableNight(bot)) break;
         const nearOwnBed = bot.entity?.position ? bot.entity.position.distanceTo(spec.head) <= 3.0 : false;
-        if (!bot.isSleeping && (!nearOwnBed || Date.now() - wakeStart > 25000)) break;
+        if (!bot.isSleeping && (!nearOwnBed || Date.now() - wakeStart > 22000)) break;
         await new Promise(resolve => setTimeout(resolve, 600));
     }
     if (!isSleepableNight(bot)) {
@@ -4272,15 +4313,35 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         }
     }
 
-    // 2. Patrulha campinas com ovelhas até fechar `bedsTarget` conjuntos de 3 lãs da mesma cor
+    // 2. Patrulha campinas com ovelhas (Oeste/Leste conforme posição do agente) + tosquia com `shears`!
+    if (!timeUp() && bot.entity?.position && bot.entity.position.distanceTo(new Vec3(-2, 64, 209)) <= 26) {
+        const invShears = world.getInventoryCounts(bot).shears || 0;
+        if (!invShears) {
+            const gearChests = _findNearbyChests(bot, 14, 2);
+            for (const gc of gearChests) {
+                const cont = await openContainerSafe(bot, gc, 2500);
+                if (!cont) continue;
+                try {
+                    const sh = cont.containerItems().find((it) => it.name === 'shears');
+                    if (sh) { try { await cont.withdraw(sh.type, null, 1); } catch {} }
+                    const ww = cont.containerItems().find((it) => it.name === 'white_wool' || it.name === 'string');
+                    if (ww) { try { await cont.withdraw(ww.type, null, Math.min(4, ww.count)); } catch {} }
+                } finally { try { await cont.close(); } catch {} }
+                if (world.getInventoryCounts(bot).shears) break;
+            }
+        }
+    }
     if (!timeUp()) await equipHighestAttack(bot);
     const sheepWaypoints = [
+        new Vec3(-35, 69, 175),
+        new Vec3(-52, 70, 145),
+        new Vec3(26, 72, 130),
         new Vec3(50, 65, 255),
         new Vec3(60, 68, 220),
-        new Vec3(26, 72, 130),
-        new Vec3(-52, 70, 145),
-        new Vec3(-35, 69, 175),
     ];
+    if (bot.entity?.position) {
+        sheepWaypoints.sort((a, b) => bot.entity.position.distanceTo(a) - bot.entity.position.distanceTo(b));
+    }
     let wpIdx = 0;
     let sheepHunted = 0;
 
@@ -4295,8 +4356,19 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         );
         if (sheepList.length > 0) {
             const target = sheepList[0];
-            if (bot.entity.position.distanceTo(target.position) > 16) {
-                await navSafeWool(target.position.x, target.position.y, target.position.z, 4, 9000);
+            if (bot.entity.position.distanceTo(target.position) > 3.5) {
+                await navSafeWool(target.position.x, target.position.y, target.position.z, 2.5, 9000);
+            }
+            const shearsItem = bot.inventory?.items?.().find((it) => it.name === 'shears');
+            if (shearsItem && target.isValid !== false && bot.entity.position.distanceTo(target.position) <= 4.5 && !timeUp()) {
+                try {
+                    await bot.equip(shearsItem, 'hand');
+                    await bot.activateEntity(target);
+                    await new Promise((r) => setTimeout(r, 380));
+                    await pickupNearbyItems(bot, 6);
+                    sheepHunted++;
+                    continue;
+                } catch {}
             }
             if (!timeUp() && await attackEntity(bot, target, true)) {
                 sheepHunted++;
@@ -4307,6 +4379,14 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
         if (wpIdx >= sheepWaypoints.length) break;
         const wp = sheepWaypoints[wpIdx++];
         await navSafeWool(wp.x, wp.y, wp.z, 3, 10000);
+    }
+
+    // V13.1: Já tenta fechar a cama assim que voltar da coleta (evita viagem extra!)
+    if (!timeUp()) {
+        try {
+            await _ensurePlanksFromLogs(bot, 4);
+            await _craftBedWithMixedWoolSurvival(bot);
+        } catch {}
     }
 
     // Retorna em segurança para a base apenas se ainda houver tempo no orçamento
@@ -9112,7 +9192,8 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
             }
         }
 
-        // 3b. Sobe no andaime temporário de 2 blocos (ox+3, oy..oy+1, oz+2) para DEMOLIR tetos flutuantes (dy=4..6) e instalar o telhado A-frame!
+        // 3b. V13.1 ANDAIMES EXTERNOS A CÉU ABERTO EM 2 FLANCOS ([ox-1, oz+2] e [ox+7, oz+4]):
+        // Nunca bate a cabeça em teto antigo dy=4 nem trava em móveis/divisória dz=3!
         const needsHighWork = hasFloatingOldRoof || (wallsComplete && stairRoof && (() => {
             for (let dz = 0; dz <= 6; dz++) {
                 if (!isStair(bot.blockAt(new Vec3(ox + 1, oy + 4, oz + dz))?.name)) return true;
@@ -9126,160 +9207,135 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
 
         if (needsHighWork && totalOps() < MAX_OPS && !timeUp()) {
             const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'andesite', 'stone_bricks', 'oak_planks', 'birch_planks', 'spruce_planks', 'acacia_planks']);
-            const scafPlaced = [];
+            const allScafPlaced = [];
+            const sideSpecs = [
+                { sx: ox - 1, sz: oz + 2, dxMin: 0, dxMax: 3, stair4: [1, [1, 0]], plank4: [2, 3], stair5: [2, [1, 0]], gables: [[0, 3, [1, 0]], [1, 4, [1, 0]]], ridge: true, chimney: false },
+                { sx: ox + 7, sz: oz + 4, dxMin: 3, dxMax: 6, stair4: [5, [-1, 0]], plank4: [4], stair5: [4, [-1, 0]], gables: [[6, 3, [-1, 0]], [5, 4, [-1, 0]]], ridge: true, chimney: true },
+            ];
             try {
-                if (scafMat) {
-                    // V9.2: Sobe de verdade em 2 blocos usando adaptivePillarUp(bot, 2) (fim do andaime impossível de pular 2m!)
-                    for (const [sx, sz] of [[ox + 3, oz + 2], [ox + 3, oz + 4]]) {
-                        if (timeUp()) break;
-                        let moveToScafTimeout = false;
+                for (const side of sideSpecs) {
+                    if (totalOps() >= MAX_OPS || timeUp()) break;
+                    const sideNeeded = hasFloatingOldRoof || (wallsComplete && stairRoof && (() => {
+                        for (let dz = 0; dz <= 6; dz++) {
+                            if (!isStair(bot.blockAt(new Vec3(ox + side.stair4[0], oy + 4, oz + dz))?.name)) return true;
+                            if (!isStair(bot.blockAt(new Vec3(ox + side.stair5[0], oy + 5, oz + dz))?.name)) return true;
+                            if (slabRidge && !isSlab(bot.blockAt(new Vec3(ox + 3, oy + 5, oz + dz))?.name)) return true;
+                        }
+                        return false;
+                    })());
+                    if (!sideNeeded) continue;
+
+                    const sideScaf = [];
+                    if (scafMat) {
+                        let moveSideTo = false;
                         try {
                             await Promise.race([
-                                goToPosition(bot, sx, oy, sz, 1.0),
-                                new Promise((r) => setTimeout(() => { moveToScafTimeout = true; r(); }, 5500)),
+                                goToPosition(bot, side.sx, oy, side.sz, 1.0),
+                                new Promise((r) => setTimeout(() => { moveSideTo = true; r(); }, 5000)),
                             ]);
                         } catch {}
-                        if (moveToScafTimeout) {
-                            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
-                        }
-                        if (Math.hypot(bot.entity.position.x - sx, bot.entity.position.z - sz) <= 2.2) {
-                            const baseColX = Math.floor(bot.entity.position.x);
-                            const baseColZ = Math.floor(bot.entity.position.z);
+                        if (moveSideTo) getAdaptiveNav(bot)?.cancelActiveNav(bot);
+                        if (Math.hypot(bot.entity.position.x - side.sx, bot.entity.position.z - side.sz) <= 2.2) {
+                            const colX = Math.floor(bot.entity.position.x);
+                            const colZ = Math.floor(bot.entity.position.z);
                             const yBefore = Math.floor(bot.entity.position.y);
-                            if (yBefore < oy + 2) {
+                            if (yBefore < oy + 3) {
                                 try {
                                     await Promise.race([
-                                        adaptivePillarUp(bot, Math.min(3, (oy + 2) - yBefore)),
-                                        new Promise((r) => setTimeout(r, 6000)),
+                                        adaptivePillarUp(bot, Math.min(3, (oy + 3) - yBefore)),
+                                        new Promise((r) => setTimeout(r, 6500)),
                                     ]);
                                 } catch {}
                                 const yAfter = Math.floor(bot.entity.position.y);
                                 for (let py = yBefore; py < yAfter; py++) {
-                                    scafPlaced.push(new Vec3(baseColX, py, baseColZ));
+                                    const spVec = new Vec3(colX, py, colZ);
+                                    sideScaf.push(spVec);
+                                    allScafPlaced.push(spVec);
                                 }
                             }
                         }
-                        if (Math.floor(bot.entity.position.y) >= oy + 2) break;
                     }
-                }
-                const standHighY = Math.round(bot.entity.position.y);
 
-                // Limpa primeiro qualquer teto flutuante feio antigo (`..AAAAA..`, `acacia_log`, `acacia_leaves`) em dy=4..6!
-                // V12.3: Se após demolir da posição norte (+3,+2) ainda sobrarem blocos nos cantos sul, sobe em (+3,+4) também!
-                if (hasFloatingOldRoof) {
-                    const clearHighPass = async (standYVal) => {
+                    const standSideY = Math.round(bot.entity.position.y);
+                    if (hasFloatingOldRoof) {
                         for (let dy = 6; dy >= 4 && totalOps() < MAX_OPS && !timeUp(); dy--) {
-                            for (let dx = 0; dx <= 6 && totalOps() < MAX_OPS && !timeUp(); dx++) {
+                            for (let dx = side.dxMin; dx <= side.dxMax && totalOps() < MAX_OPS && !timeUp(); dx++) {
                                 for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
                                     const b = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
                                     if (b && b.name !== 'air' && b.name !== 'cave_air' && !isBlueprintSolid(dx, dy, dz, b.name)) {
-                                        await digBlockClean(b, standYVal);
+                                        await digBlockClean(b, standSideY);
                                     }
                                 }
                             }
                         }
-                    };
-                    await clearHighPass(standHighY);
-                    const stillFloatingSouth = (() => {
-                        for (let dy = 4; dy <= 6; dy++) {
-                            for (let dx = 0; dx <= 6; dx++) {
-                                for (let dz = 4; dz <= 6; dz++) {
-                                    const b = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
-                                    if (b && b.name !== 'air' && b.name !== 'cave_air' && !isBlueprintSolid(dx, dy, dz, b.name)) return true;
-                                }
-                            }
-                        }
-                        return false;
-                    })();
-                    if (stillFloatingSouth && scafMat && totalOps() < MAX_OPS && !timeUp()) {
-                        try {
-                            await Promise.race([goToPosition(bot, ox + 3, oy, oz + 4, 1.0), new Promise((r) => setTimeout(r, 5000))]);
-                            if (Math.hypot(bot.entity.position.x - (ox + 3), bot.entity.position.z - (oz + 4)) <= 2.2) {
-                                const cx2 = Math.floor(bot.entity.position.x);
-                                const cz2 = Math.floor(bot.entity.position.z);
-                                const y2b = Math.floor(bot.entity.position.y);
-                                if (y2b < oy + 2) {
-                                    await Promise.race([adaptivePillarUp(bot, Math.min(3, (oy + 2) - y2b)), new Promise((r) => setTimeout(r, 6000))]);
-                                    const y2a = Math.floor(bot.entity.position.y);
-                                    for (let py = y2b; py < y2a; py++) scafPlaced.push(new Vec3(cx2, py, cz2));
-                                }
-                            }
-                        } catch {}
-                        await clearHighPass(Math.round(bot.entity.position.y));
                     }
-                }
 
-                if (wallsComplete && stairRoof) {
-                    for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
-                        for (const [dx, lDir] of [[1, [1, 0]], [5, [-1, 0]]]) {
-                            if (totalOps() >= MAX_OPS || timeUp()) break;
-                            if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + 4, oz + dz, standHighY, 'bottom', {
-                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: lDir,
+                    if (wallsComplete && stairRoof && totalOps() < MAX_OPS && !timeUp()) {
+                        for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+                            if (await _architectPlaceAt(bot, stairRoof, ox + side.stair4[0], oy + 4, oz + dz, standSideY, 'bottom', {
+                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: side.stair4[1],
                             })) placed++;
+                            if (plank) {
+                                for (const pdx of side.plank4) {
+                                    if (totalOps() >= MAX_OPS || timeUp()) break;
+                                    if (await _architectPlaceAt(bot, plank, ox + pdx, oy + 4, oz + dz, standSideY, 'side', {
+                                        acceptPred: isGoodPlank, replaceUgly: true,
+                                    })) placed++;
+                                }
+                            }
                         }
-                        if (plank) {
-                            for (const dx of [2, 3, 4]) {
-                                if (totalOps() >= MAX_OPS || timeUp()) break;
-                                if (await _architectPlaceAt(bot, plank, ox + dx, oy + 4, oz + dz, standHighY, 'side', {
-                                    acceptPred: isGoodPlank, replaceUgly: true,
+                        for (let dz = -1; dz <= 7 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+                            const isOverhang = (dz === -1 || dz === 7);
+                            if (await _architectPlaceAt(bot, stairRoof, ox + side.stair5[0], oy + 5, oz + dz, standSideY, isOverhang ? 'side' : 'bottom', {
+                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: side.stair5[1],
+                            })) placed++;
+                            if (side.ridge && slabRidge && totalOps() < MAX_OPS && !timeUp()) {
+                                if (await _architectPlaceAt(bot, slabRidge, ox + 3, oy + 5, oz + dz, standSideY, isOverhang ? 'side' : 'bottom', {
+                                    acceptPred: isSlab, replaceUgly: true,
                                 })) placed++;
                             }
                         }
-                    }
-                    for (let dz = -1; dz <= 7 && totalOps() < MAX_OPS && !timeUp(); dz++) {
-                        const isOverhang = (dz === -1 || dz === 7);
-                        for (const [dx, lDir] of [[2, [1, 0]], [4, [-1, 0]]]) {
-                            if (totalOps() >= MAX_OPS || timeUp()) break;
-                            if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + 5, oz + dz, standHighY, isOverhang ? 'side' : 'bottom', {
-                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: lDir,
-                            })) placed++;
+                        for (const dz of [-1, 7]) {
+                            for (const [dx, dy, lDir] of side.gables) {
+                                if (totalOps() >= MAX_OPS || timeUp()) break;
+                                if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + dy, oz + dz, standSideY, 'side', {
+                                    acceptPred: isStair, replaceUgly: true, lookDir: lDir,
+                                })) placed++;
+                            }
                         }
-                        if (slabRidge && totalOps() < MAX_OPS && !timeUp()) {
-                            if (await _architectPlaceAt(bot, slabRidge, ox + 3, oy + 5, oz + dz, standHighY, isOverhang ? 'side' : 'bottom', {
-                                acceptPred: isSlab, replaceUgly: true,
+                        if (side.chimney && (stone || chimneyWall) && totalOps() < MAX_OPS && !timeUp()) {
+                            if (stone && await _architectPlaceAt(bot, stone, ox + 5, oy + 5, oz + 5, standSideY, 'bottom', {
+                                acceptPred: isStoneTrim,
                             })) placed++;
-                        }
-                    }
-                    for (const dz of [-1, 7]) {
-                        for (const [dx, dy, lDir] of [[0, 3, [1, 0]], [6, 3, [-1, 0]], [1, 4, [1, 0]], [5, 4, [-1, 0]]]) {
-                            if (totalOps() >= MAX_OPS || timeUp()) break;
-                            if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + dy, oz + dz, standHighY, 'side', {
-                                acceptPred: isStair, replaceUgly: true, lookDir: lDir,
+                            const capMat = chimneyWall || stone;
+                            if (capMat && totalOps() < MAX_OPS && await _architectPlaceAt(bot, capMat, ox + 5, oy + 6, oz + 5, standSideY, 'bottom', {
+                                acceptPred: isChimneyCap,
                             })) placed++;
                         }
                     }
-                    if ((stone || chimneyWall) && totalOps() < MAX_OPS && !timeUp()) {
-                        if (stone && await _architectPlaceAt(bot, stone, ox + 5, oy + 5, oz + 5, standHighY, 'bottom', {
-                            acceptPred: isStoneTrim,
-                        })) placed++;
-                        const capMat = chimneyWall || stone;
-                        if (capMat && totalOps() < MAX_OPS && await _architectPlaceAt(bot, capMat, ox + 5, oy + 6, oz + 5, standHighY, 'bottom', {
-                            acceptPred: isChimneyCap,
-                        })) placed++;
-                    }
-                }
-            } finally {
-                if (scafPlaced.length > 0) {
-                    let retScafTimeout = false;
-                    try {
-                        await Promise.race([
-                            goToPosition(bot, ox + 3, oy, oz + 1, 1.5),
-                            new Promise((r) => setTimeout(() => { retScafTimeout = true; r(); }, 4500)),
-                        ]);
-                    } catch {}
-                    if (retScafTimeout) {
-                        try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
-                    }
-                    for (const sp of scafPlaced.reverse()) {
+
+                    // Desmonta imediatamente a própria coluna de andaime de cima para baixo (desce limpo até Y=oy!)
+                    for (const sp of sideScaf.reverse()) {
                         const sb = bot.blockAt(sp);
                         if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
                             try {
-                                if (bot.entity.position.distanceTo(sp) <= 5.0) {
-                                    await bot.tool.equipForBlock(sb);
-                                    await bot.dig(sb, true);
-                                }
+                                await bot.tool.equipForBlock(sb);
+                                await bot.dig(sb, true);
+                                await new Promise((r) => setTimeout(r, 120));
                             } catch {}
                         }
+                    }
+                }
+            } finally {
+                for (const sp of allScafPlaced.reverse()) {
+                    const sb = bot.blockAt(sp);
+                    if (sb && sb.name !== 'air' && !KEEP_FURNITURE(sb.name)) {
+                        try {
+                            if (bot.entity.position.distanceTo(sp) <= 5.5) {
+                                await bot.tool.equipForBlock(sb);
+                                await bot.dig(sb, true);
+                            }
+                        } catch {}
                     }
                 }
             }
@@ -10812,7 +10868,18 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             { key: 'sign', match: (n) => n.endsWith('_sign'), want: 1, chestNames: ['oak_sign', 'spruce_sign', 'birch_sign'] },
             { key: 'cobblestone', match: (n) => n === 'cobblestone' || n === 'stone_bricks' || n === 'cobblestone_wall', want: 24, chestNames: ['stone_bricks', 'cobblestone', 'cobblestone_wall', 'stone'] },
             { key: 'glass', match: (n) => n === 'glass_pane' || n === 'glass', want: 8, chestNames: ['glass_pane', 'glass', 'sand'] },
-            { key: 'bed', match: (n) => n.endsWith('_bed') || n.endsWith('_wool'), want: 3, chestNames: ['white_bed', 'orange_bed', 'red_bed', 'blue_bed', 'white_wool', 'light_gray_wool', 'gray_wool', 'brown_wool', 'black_wool', 'string'] },
+            {
+                key: 'bed',
+                match: (n) => n.endsWith('_bed'),
+                customHave: () => {
+                    const inv = world.getInventoryCounts(bot);
+                    if (Object.entries(inv).some(([k, v]) => k.endsWith('_bed') && v > 0)) return 3;
+                    const maxSameWool = Math.max(0, ...Object.entries(inv).filter(([k]) => k.endsWith('_wool')).map(([, v]) => v));
+                    return Math.max(maxSameWool, Math.floor((inv.string || 0) / 4));
+                },
+                want: 3,
+                chestNames: ['white_bed', 'orange_bed', 'red_bed', 'blue_bed', 'white_wool', 'string', 'shears'],
+            },
             { key: 'coal', match: (n) => n === 'coal' || n === 'charcoal' || n === 'torch' || n === 'lantern', want: 6, chestNames: ['lantern', 'torch', 'coal', 'charcoal', 'bone', 'bone_meal'] },
             { key: 'flower', match: (n) => DECORATIVE_FLOWERS.includes(n), want: 2, chestNames: ['poppy', 'dandelion', 'cornflower', 'oxeye_daisy', 'lilac'] },
         ],
@@ -10881,13 +10948,14 @@ export async function prepareBuildMaterials(bot, project = 'house') {
 
     const bom = BOMS[kind] || BOMS.house;
     const countMatching = (pred) => (bot.inventory?.items?.() || []).reduce((s, it) => s + (pred(it.name) ? it.count : 0), 0);
+    const getHaveForReq = (req) => (typeof req.customHave === 'function' ? req.customHave() : countMatching(req.match));
     const pulled = [];
     const dec = getDecisionEngine(bot);
 
     const withdrawBomFromChests = async (chestList) => {
         for (const chest of chestList) {
             if (timeUp()) break;
-            const needAny = bom.some((b) => countMatching(b.match) < b.want);
+            const needAny = bom.some((b) => getHaveForReq(b) < b.want);
             if (!needAny) break;
             try {
                 await Promise.race([
@@ -10904,18 +10972,18 @@ export async function prepareBuildMaterials(bot, project = 'house') {
                 await _restockPersonalRationsAndTools(bot, cont, 16);
                 for (const req of bom) {
                     if (timeUp()) break;
-                    const have = countMatching(req.match);
+                    const have = getHaveForReq(req);
                     let missing = req.want - have;
                     if (missing <= 0) continue;
                     for (const cname of req.chestNames) {
                         if (missing <= 0) break;
                         const hit = cItems.find((it) => it.name === cname && it.count > 0);
                         if (!hit) continue;
-                        const takeQty = Math.min(missing, hit.count);
+                        const takeQty = cname === 'shears' ? 1 : Math.min(missing, hit.count);
                         try {
                             await cont.withdraw(hit.type, null, takeQty);
                             pulled.push(`${takeQty}x ${cname}`);
-                            missing -= takeQty;
+                            if (cname !== 'shears') missing -= takeQty;
                         } catch {}
                     }
                 }
@@ -10935,7 +11003,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
     }
 
     // 1b. Só caminha até os Baús Duplos da Pérgola (-3, 64, 207) se ainda faltar material do BOM!
-    const stillNeedsPergola = bom.some((b) => countMatching(b.match) < b.want);
+    const stillNeedsPergola = bom.some((b) => getHaveForReq(b) < b.want);
     if (stillNeedsPergola && !timeUp()) {
         try {
             await Promise.race([
