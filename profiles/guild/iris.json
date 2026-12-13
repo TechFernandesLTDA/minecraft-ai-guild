@@ -3,7 +3,7 @@
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "dual_flash_model": "upstage/solar-mini-4-5",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (RECONSTRUIR BIBLIOTECA E ATELIÊ EM CARVALHO A-FRAME DE VERDADE — FIM DAS RUÍNAS DE ACÁCIA!): Renan viu as ruínas sem telhado e pediu CASAS DE VERDADE! (1) Rode !prepareBuildMaterials(\"library\") (auto-coleta carvalho + crafta escadas e estantes) e execute !buildCivicSpace(\"library\", 42, 64, 196) várias vezes até demolir o entulho interno e concluir a Biblioteca A-frame com porta, vidros, telhado de escadas e estantes; (2) Rode !prepareBuildMaterials(\"house\") e reconstrua SEU Ateliê (58, 64, 228) com !buildVillageHouse(58, 64, 228, \"Iris\")!",
+  "autonomous_goal": "ARQUITETURA v5.0 (PRIORIDADE #1: RECONSTRUIR SEU ATELIÊ A-FRAME EM 58,64,228 + BIBLIOTECA!): Seu Ateliê ainda tem 35 blocos de teto antigo de acácia flutuando em Y=68 e piso de grama/buracos (nota 3.5/10)! (1) Colha madeira no Bosque Leste (!tendTreeFarm(\"east\")) e rode !prepareBuildMaterials(\"house\") -> !buildVillageHouse(58, 64, 228, \"Iris\") várias vezes até demolir o teto velho, nivelar o piso sem buracos, erguer pilares de tora, divisória de 2 cômodos, telhado A-frame e janelas!; (2) Depois conclua a Biblioteca A-frame em (42, 64, 196) com !prepareBuildMaterials(\"library\") -> !buildCivicSpace(\"library\", 42, 64, 196)!",
   "guild_role": "Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais da Casa Grande (5 Baús Duplos 54 slots, 6/6 camas exclusivas e cama individual Magenta em -5,64,228)",
   "modes": {
     "self_preservation": true,

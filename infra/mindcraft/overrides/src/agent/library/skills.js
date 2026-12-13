@@ -7867,6 +7867,17 @@ async function _autoCraftHouseKit(bot, opts = {}) {
         if (!has((n) => n.endsWith('_door')) && countItem((n) => n === plankItem.name) >= 6) {
             await craftRecipe(bot, `${woodPrefix}_door`, 1);
         }
+        // V7.1: Auto-craft de cama individual (white_bed) se tiver lã (ou 12 strings -> 3 white_wool) + tábuas!
+        if (!has((n) => n.endsWith('_bed'))) {
+            if (countItem((n) => n.endsWith('_wool')) < 3 && countItem((n) => n === 'string') >= 12) {
+                await craftRecipe(bot, 'white_wool', 3);
+            }
+            const woolItem = (bot.inventory?.items?.() || []).find((it) => it.name.endsWith('_wool') && it.count >= 3);
+            if (woolItem && countItem((n) => n.endsWith('_planks')) >= 3) {
+                const bedColor = woolItem.name.replace(/_wool$/, '');
+                await craftRecipe(bot, `${bedColor}_bed`, 1);
+            }
+        }
         // V5.0/V6.0: Crafta até 32 escadas (*_stairs), lajes (*_slab), venezianas (*_trapdoor) e coroa de chaminé (cobblestone_wall)!
         if (wantStairs && countItem((n) => n === `${woodPrefix}_stairs`) < 28 && countItem((n) => n === plankItem.name) >= 18) {
             const batches = Math.min(7, Math.floor((countItem((n) => n === plankItem.name) - 6) / 6));
@@ -8298,13 +8309,18 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         }
     }
 
-    // V7.0 DIVISÓRIA INTERNA COM ARCO DE MADEIRA (dz=3): separa Sala/Oficina (dz=1..2) do Quarto Privado (dz=4..5)!
+    // V7.1 DIVISÓRIA INTERNA COM ARCO DE MADEIRA SÓLIDA (dz=3): separa Sala/Oficina (dz=1..2) do Quarto Privado (dz=4..5)!
+    // Ordem de fora para dentro ([1,0..2], [5,0..2] apoiados por baixo -> [2,2], [4,2], [3,2] por lado) garante 9/9 sem falhas!
     if (plank && totalOps() < MAX_OPS && !timeUp()) {
-        for (const [dx, dy] of [[1, 0], [5, 0], [1, 1], [5, 1], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2]]) {
+        for (const [dx, dy, face] of [
+            [1, 0, 'bottom'], [5, 0, 'bottom'],
+            [1, 1, 'bottom'], [5, 1, 'bottom'],
+            [1, 2, 'bottom'], [5, 2, 'bottom'],
+            [2, 2, 'side'], [4, 2, 'side'], [3, 2, 'side'],
+        ]) {
             if (totalOps() >= MAX_OPS || timeUp()) break;
-            const partMat = (dy === 1 && fence) ? fence : plank;
-            if (await _architectPlaceAt(bot, partMat, ox + dx, oy + dy, oz + 3, oy, dy === 2 ? 'side' : 'bottom', {
-                acceptPred: (n) => isGoodPlank(n) || (dy === 1 && Boolean(n && n.endsWith('_fence'))),
+            if (await _architectPlaceAt(bot, plank, ox + dx, oy + dy, oz + 3, oy, face, {
+                acceptPred: (n) => isGoodPlank(n),
             })) placed++;
         }
     }
@@ -8668,6 +8684,9 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
 
     let placed = 0;
     const MAX_PER_TURN = 14;
+    // V7.1 Anti-Watchdog: teto estrito de 32s em buildCivicSpace (elimina ActionWatchdogTimeout 120s!)
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 32000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     if (kind === 'plaza') {
         // 1. FONTE D'ÁGUA ORNAMENTAL 3x3 NO CENTRO (x0-1..x0+1, y0, z0-1..z0+1) — V5.0 VEDADA ANTI-VAZAMENTO!
@@ -8675,8 +8694,8 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         const rimOffsets = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
         // 1a. Limpa qualquer água vazada para fora da borda 3x3 (plug temporário com dirt/stone)
         if (fountainRimMat || dirtMat) {
-            for (let dx = -4; dx <= 4 && placed < MAX_PER_TURN; dx++) {
-                for (let dz = -4; dz <= 4 && placed < MAX_PER_TURN; dz++) {
+            for (let dx = -4; dx <= 4 && placed < MAX_PER_TURN && !timeUp(); dx++) {
+                for (let dz = -4; dz <= 4 && placed < MAX_PER_TURN && !timeUp(); dz++) {
                     if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) continue;
                     const wb = bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz));
                     if (wb && wb.name === 'water') {
@@ -8824,18 +8843,24 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             })) placed++;
         }
 
-        // 6. PISO DESENHADO CRIATIVO (y0-1): cruzeta/anel em tábuas quentes + moldura stone_bricks (substitui cobblestone monótona!)
+        // 6. PISO DESENHADO CRIATIVO (y0-1): cruzeta/anel em tábuas quentes + moldura stone_bricks (com guarda timeUp + failStreak!)
         const treeSet = new Set(treeCorners.map(([a, b]) => `${a},${b}`));
         const flowerSet = new Set(flowerSpots.map(([a, b]) => `${a},${b}`));
-        for (let dx = -5; dx <= 5 && placed < MAX_PER_TURN; dx++) {
-            for (let dz = -5; dz <= 5 && placed < MAX_PER_TURN; dz++) {
+        let floorFails = 0;
+        for (let dx = -5; dx <= 5 && placed < MAX_PER_TURN && floorFails < 4 && !timeUp(); dx++) {
+            for (let dz = -5; dz <= 5 && placed < MAX_PER_TURN && floorFails < 4 && !timeUp(); dz++) {
                 if (treeSet.has(`${dx},${dz}`) || flowerSet.has(`${dx},${dz}`)) continue;
                 const isOuterBorder = (Math.abs(dx) === 5 || Math.abs(dz) === 5);
                 const isCrossOrRing = (dx === 0 || dz === 0 || (Math.abs(dx) === 2 && Math.abs(dz) <= 2) || (Math.abs(dz) === 2 && Math.abs(dx) <= 2));
                 const desiredMat = isCrossOrRing && plank ? plank : (isOuterBorder && nobleStone ? nobleStone : (nobleStone || plank));
                 const replacePlainCobble = Boolean((isCrossOrRing && plank) || (isOuterBorder && nobleStone === 'stone_bricks'));
+                const curG = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+                if (!curG || curG.name === desiredMat) continue;
                 if (desiredMat && await _replaceGroundAt(bot, desiredMat, x0 + dx, y0 - 1, z0 + dz, replacePlainCobble)) {
                     placed++;
+                    floorFails = 0;
+                } else {
+                    floorFails++;
                 }
             }
         }
@@ -9670,9 +9695,23 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         }
     }
 
-    // 3. Se for `house` ou `library` e tiver `sand` mas pouco vidro, funde `sand -> glass` rapidamente!
-    if ((kind === 'house' || kind === 'library') && !timeUp() && countMatching((n) => n === 'glass' || n === 'glass_pane') < 6 && countMatching((n) => n === 'sand') >= 4) {
-        try { await smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))); } catch {}
+    // 3. V7.1 Vidro garantido: se faltar vidro e sand, coleta sand próxima (r=24) e funde `sand -> glass` rapidamente!
+    if ((kind === 'house' || kind === 'library') && !timeUp() && countMatching((n) => n === 'glass' || n === 'glass_pane') < 6) {
+        if (countMatching((n) => n === 'sand') < 4 && Date.now() - tStart < 14000) {
+            const nearSand = world.getNearestBlock(bot, 'sand', 24);
+            if (nearSand && !_isMainHouseProtected(nearSand.position.x, nearSand.position.z)) {
+                try {
+                    await Promise.race([
+                        collectBlock(bot, 'sand', 6),
+                        new Promise((r) => setTimeout(r, 9000)),
+                    ]);
+                    if (countMatching((n) => n === 'sand') >= 4) pulled.push('coletou(sand)');
+                } catch {}
+            }
+        }
+        if (!timeUp() && countMatching((n) => n === 'sand') >= 4) {
+            try { await smeltItem(bot, 'sand', Math.min(6, countMatching((n) => n === 'sand'))); } catch {}
+        }
     }
 
     // 3b. V6.2 SILVICULTURA SUSTENTÁVEL DE CARVALHO/BÉTULA + FLORESTA REAL (100% Survival!):
@@ -9857,8 +9896,25 @@ export async function tendTreeFarm(bot, side = 'auto') {
         try { await craftRecipe(bot, 'bone_meal', Math.min(4, countMatching((n) => n === 'bone'))); } catch {}
     }
 
-    // 2. Vai ao Bosque Comunitário escolhido
-    try { await goToPosition(bot, centerPos.x, centerPos.y, centerPos.z, 5); } catch {}
+    // 2. V7.1 Rota em 2 etapas pela Avenida pavimentada (elimina "Unable to reach -78,64,214, 75 blocks away"!)
+    const startDist = bot.entity?.position ? bot.entity.position.distanceTo(centerPos) : 0;
+    if (startDist > 40 && !timeUp()) {
+        const midX = pickSide === 'east' ? 40 : -40;
+        try {
+            await Promise.race([
+                goToPosition(bot, midX, 64, 216, 4),
+                new Promise((r) => setTimeout(r, 11000)),
+            ]);
+        } catch {}
+    }
+    if (!timeUp()) {
+        try {
+            await Promise.race([
+                goToPosition(bot, centerPos.x, centerPos.y, centerPos.z, 5),
+                new Promise((r) => setTimeout(r, 11000)),
+            ]);
+        } catch {}
+    }
     if (bot.entity?.position && bot.entity.position.distanceTo(centerPos) > 26) {
         log(bot, `TendTreeFarm(${groveLabel}): ainda longe do bosque — aproxime-se com !goToCoordinates(${centerPos.x}, ${centerPos.y}, ${centerPos.z}, 3).`);
         return false;
@@ -9881,12 +9937,13 @@ export async function tendTreeFarm(bot, side = 'auto') {
     let activeSaplings = 0;
     let grownTrees = 0;
 
-    // V7.0 A0) Varredura real de TODA a área do bosque (incluindo mudas fora da grade exata e troncos inclinados!)
+    // V7.1 A0) Varredura real de TODA a área do bosque (teto 10 toras + reserva 10s para derrubar folhas e REPLANTAR mudas!)
     const xMin = pickSide === 'east' ? 72 : -88;
     const xMax = pickSide === 'east' ? 88 : -72;
-    for (let sx = xMin; sx <= xMax && harvestedLogs < 16 && !timeUp(); sx++) {
-        for (let sz = 205; sz <= 223 && harvestedLogs < 16 && !timeUp(); sz++) {
-            for (let sy = 63; sy <= 71 && harvestedLogs < 16 && !timeUp(); sy++) {
+    const harvestDeadline = tStart + 22000;
+    for (let sx = xMin; sx <= xMax && harvestedLogs < 10 && Date.now() < harvestDeadline && !timeUp(); sx++) {
+        for (let sz = 205; sz <= 223 && harvestedLogs < 10 && Date.now() < harvestDeadline && !timeUp(); sz++) {
+            for (let sy = 63; sy <= 71 && harvestedLogs < 10 && Date.now() < harvestDeadline && !timeUp(); sy++) {
                 const lb = bot.blockAt(new Vec3(sx, sy, sz));
                 if (!lb || !lb.name.endsWith('_log')) continue;
                 grownTrees++;
@@ -9903,7 +9960,17 @@ export async function tendTreeFarm(bot, side = 'auto') {
             }
         }
     }
+    // Derruba até 4 folhas baixas acessíveis para dropar novas mudas antes de recolher e replantar!
     if (harvestedLogs > 0 && !timeUp()) {
+        let leafCut = 0;
+        for (let sx = xMin; sx <= xMax && leafCut < 4 && !timeUp(); sx += 2) {
+            for (let sz = 206; sz <= 222 && leafCut < 4 && !timeUp(); sz += 2) {
+                const lf = bot.blockAt(new Vec3(sx, 66, sz));
+                if (lf && lf.name.endsWith('_leaves') && bot.entity.position.distanceTo(lf.position) <= 4.6) {
+                    try { await bot.dig(lf, true); leafCut++; } catch {}
+                }
+            }
+        }
         try { await pickupNearbyItems(bot, 9); } catch {}
     }
 

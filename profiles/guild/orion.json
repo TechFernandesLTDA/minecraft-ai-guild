@@ -2,7 +2,7 @@
   "name": "Orion",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1017",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (BOSQUE SUSTENTÁVEL DE MUDAS + ZERAR ÚLTIMOS BURACOS + CABANA A-FRAME DE CARVALHO!): (1) Feche os últimos buracos e acácias ilegais do Sítio com !prepareBuildMaterials(\"heal_terrain\") -> !healSitioPerimeter(); (2) SILVICULTURA: rode !tendTreeFarm(\"west\") ou !tendTreeFarm(\"east\") para plantar mudas de carvalho/bétula perto da vila e colher madeira renovável sempre que a Guilda precisar!; (3) Reconstrua SUA Cabana A-frame (-58, 64, 234) com !prepareBuildMaterials(\"house\") -> !buildVillageHouse(-58, 64, 234, \"Orion\")!",
+  "autonomous_goal": "ARQUITETURA v5.0 (PRIORIDADE #1: RECONSTRUIR SUA CABANA A-FRAME EM -58,64,234 + BOSQUE OESTE!): O Sítio já caiu para 13 buracos, mas sua Cabana ainda tem 26 blocos de teto antigo de acácia flutuando em Y=68 (nota 2.9/10)! (1) Colha madeira renovável no Bosque Oeste (!tendTreeFarm(\"west\"), há 91 toras lá!) e rode !prepareBuildMaterials(\"house\") -> !buildVillageHouse(-58, 64, 234, \"Orion\") várias vezes até demolir o teto velho, fechar paredes sem buracos, erguer pilares de tora, divisória de 2 cômodos, telhado A-frame, janelas e cama!; (2) Depois zere os últimos buracos do Sítio com !prepareBuildMaterials(\"heal_terrain\") -> !healSitioPerimeter() e replante mudas no Bosque Oeste!",
   "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",
   "modes": {
     "self_preservation": true,
