@@ -2654,6 +2654,10 @@ export async function moveAway(bot, distance) {
     if (nav && !bot.modes.isOn('cheat')) {
         await nav.smartMoveAway(bot, distance);
         let new_pos = bot.entity.position;
+        if (pos.distanceTo(new_pos) < 1.5) {
+            log(bot, `Unable to move away from ${pos.floored()} (stuck/blocked after escape attempts).`);
+            return false;
+        }
         log(bot, `Moved away from ${pos.floored()} to ${new_pos.floored()}.`);
         return true;
     }
@@ -2978,13 +2982,23 @@ export async function sleepInPersonalBed(bot) {
     }
 
     log(bot, `Sleeping peacefully in my own personal bed (${spec.label}) until morning!`);
+    // V4.4 ViaProxy-safe: aguarda até 1.2s pelo sync de `bot.isSleeping` antes de checar o loop de sono
+    const syncDeadline = Date.now() + 1200;
+    while (!bot.isSleeping && Date.now() < syncDeadline) {
+        if (!isSleepableNight(bot)) break;
+        await new Promise(resolve => setTimeout(resolve, 150));
+    }
     const wakeStart = Date.now();
-    // Permanece deitado até amanhecer (cap de 42s para nunca estourar o ActionWatchdog de 65s)!
-    while (bot.isSleeping && Date.now() - wakeStart < 42000) {
+    // Permanece deitado até amanhecer (cap de 48s para nunca estourar o ActionWatchdog de 65s)!
+    while (bot.isSleeping && Date.now() - wakeStart < 48000) {
         if (!isSleepableNight(bot)) break;
         await new Promise(resolve => setTimeout(resolve, 500));
     }
-    log(bot, `Bom dia! Woke up refreshed from my personal bed (${spec.label}).`);
+    if (!isSleepableNight(bot)) {
+        log(bot, `Bom dia! Woke up refreshed from my personal bed (${spec.label}).`);
+    } else {
+        log(bot, `Still night — resting quietly in my personal bed (${spec.label}) until sunrise.`);
+    }
     return true;
 }
 

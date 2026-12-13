@@ -88,6 +88,18 @@ export class SelfPrompter {
         const MAX_NO_COMMAND = isAdaptiveMoveEnabled() ? 8 : 3;
         try {
             while (!this.interrupt && this.state === ACTIVE) {
+                // V4.4 Zero-Token Sleep Guard: se o agente já está deitado dormindo durante a noite,
+                // não dispara nenhuma chamada LLM até amanhecer (0 tokens, US$ 0.00 enquanto dorme)!
+                if (isAdaptiveMoveEnabled()) {
+                    const bot = this.agent?.bot;
+                    const tod = bot?.time?.timeOfDay ?? 0;
+                    const nightNow = (tod >= 12542 && tod <= 23458) || Boolean((bot?.thunderState || 0) > 0);
+                    if (bot?.isSleeping && nightNow) {
+                        await new Promise(r => setTimeout(r, 5000));
+                        continue;
+                    }
+                }
+
                 const inboxNote = isAdaptiveMoveEnabled() && this.agent?.drainGuildInbox
                     ? this.agent.drainGuildInbox()
                     : '';
@@ -124,9 +136,9 @@ export class SelfPrompter {
                         // (ex: Flora com 323 chamadas por Unable to reach), aumenta progressivamente o respiro!
                         const lastTurns = this.agent?.history?.turns || [];
                         const lastOut = String(lastTurns[lastTurns.length - 1]?.content || '');
-                        if (/(Unable to reach|Could not find any|ActionWatchdogTimeout|0 elementos|0 blocos)/i.test(lastOut)) {
+                        if (/(Unable to reach|Unable to move away|Could not find any|ActionWatchdogTimeout|blocked oscillatory loop|resting quietly in my personal bed|0 elementos|0 blocos)/i.test(lastOut)) {
                             fail_spin_count = Math.min(3, fail_spin_count + 1);
-                            delayMs = this.cooldown + fail_spin_count * 2500;
+                            delayMs = this.cooldown + fail_spin_count * 2600;
                         } else {
                             fail_spin_count = 0;
                         }

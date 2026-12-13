@@ -1451,8 +1451,7 @@ export class AdaptiveNavigator {
         const pos = bot.entity.position.clone();
         const wm = this._worldMem();
         const radius = Math.max(6, Math.min(64, distance));
-        let bestTarget = null;
-        let bestScore = Infinity;
+        const candidates = [];
 
         for (let idx = 0; idx < 8; idx++) {
             const ang = (idx * Math.PI) / 4;
@@ -1465,14 +1464,43 @@ export class AdaptiveNavigator {
             const blk = bot.blockAt(cand.offset(0, -1, 0));
             const waterPen = blk?.name === 'water' ? 25 : 0;
             const score = visits * 8 + hazard * 2 + waterPen;
-            if (score < bestScore) {
-                bestScore = score;
-                bestTarget = cand;
+            candidates.push({ cand, score, ang });
+        }
+        candidates.sort((a, b) => a.score - b.score);
+
+        // V4.4: Tenta até 3 direções distintas (e passo curto de 6 blocos se o alvo distante estiver cercado)
+        for (const item of candidates.slice(0, 3)) {
+            await this.navigateWaypoints(bot, item.cand.x, item.cand.y, item.cand.z, 2);
+            if (bot.entity.position.distanceTo(pos) >= 2.0) return true;
+            if (radius > 10) {
+                const sx = pos.x + Math.cos(item.ang) * 6;
+                const sz = pos.z + Math.sin(item.ang) * 6;
+                const sy = this._findWalkableSurfaceY(bot, sx, sz, pos.y);
+                await this.navigateWaypoints(bot, sx, sy, sz, 1.5);
+                if (bot.entity.position.distanceTo(pos) >= 2.0) return true;
             }
         }
 
-        if (!bestTarget) return false;
-        return await this.navigateWaypoints(bot, bestTarget.x, bestTarget.y, bestTarget.z, 2);
+        // Escape físico de última instância (pulo + avanço em direção a bloco vizinho livre)
+        try {
+            const fp = pos.floored();
+            const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+            for (const [dx, dz] of dirs) {
+                const headBlk = bot.blockAt(fp.offset(dx, 1, dz));
+                const footBlk = bot.blockAt(fp.offset(dx, 0, dz));
+                if (headBlk && headBlk.boundingBox === 'empty' && (!footBlk || footBlk.boundingBox === 'empty' || footBlk.name?.includes('slab') || footBlk.name?.includes('stairs'))) {
+                    await bot.lookAt(fp.offset(dx + 0.5, 1.2, dz + 0.5), true);
+                    bot.setControlState('forward', true);
+                    bot.setControlState('jump', true);
+                    await new Promise(r => setTimeout(r, 900));
+                    bot.clearControlStates();
+                    if (bot.entity.position.distanceTo(pos) >= 1.5) return true;
+                }
+            }
+        } catch {
+            try { bot.clearControlStates(); } catch {}
+        }
+        return bot.entity.position.distanceTo(pos) >= 1.5;
     }
 
     async smartGoToSurface(bot) {
