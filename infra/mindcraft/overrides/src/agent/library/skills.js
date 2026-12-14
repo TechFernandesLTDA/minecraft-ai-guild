@@ -2765,41 +2765,108 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         const doorCheckInterval = startDoorInterval(bot);
         let reached = false;
         try {
-            // V18.8: Resgate subterraneo limitado antes da navegacao de superficie (evita 243x "Unable to reach" preso em caverna/ravina!)
+            // V18.8 / V19.0: Resgate subterraneo + bolsao raso (y <= 62) antes da navegacao de superficie!
             const startP = bot.entity?.position;
-            if (startP && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && startP.y <= 57 && y >= 62
+            if (startP && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && startP.y <= 62 && y >= 63
                 && !bot._surfaceEscapeActive && !bot.interrupt_code && !bot._isStaleAction?.()) {
                 bot._surfaceEscapeActive = true;
                 try {
-                    const exitAnchors = [
-                        { x: -30, y: 64, z: 206 }, // Entrada da Mina Organizada Oeste
-                        { x: 6, y: 64, z: 185 },   // Topo da Escadaria Ravina Norte
-                    ].sort((a, b) =>
-                        Math.hypot(startP.x - a.x, startP.z - a.z) - Math.hypot(startP.x - b.x, startP.z - b.z)
-                    );
-                    const nearExit = exitAnchors[0];
-                    if (Math.hypot(startP.x - nearExit.x, startP.z - nearExit.z) <= 38) {
-                        let exitTimeout = false;
-                        try {
-                            await Promise.race([
-                                nav.navigateWaypoints(bot, nearExit.x, nearExit.y, nearExit.z, 2),
-                                new Promise((r) => setTimeout(() => { exitTimeout = true; r(false); }, 9000)),
-                            ]);
-                        } catch {}
-                        if (exitTimeout) {
-                            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                    if (startP.y <= 57) {
+                        const exitAnchors = [
+                            { x: -30, y: 64, z: 206 }, // Entrada da Mina Organizada Oeste
+                            { x: 6, y: 64, z: 185 },   // Topo da Escadaria Ravina Norte
+                        ].sort((a, b) =>
+                            Math.hypot(startP.x - a.x, startP.z - a.z) - Math.hypot(startP.x - b.x, startP.z - b.z)
+                        );
+                        const nearExit = exitAnchors[0];
+                        if (Math.hypot(startP.x - nearExit.x, startP.z - nearExit.z) <= 38) {
+                            let exitTimeout = false;
+                            try {
+                                await Promise.race([
+                                    nav.navigateWaypoints(bot, nearExit.x, nearExit.y, nearExit.z, 2),
+                                    new Promise((r) => setTimeout(() => { exitTimeout = true; r(false); }, 9000)),
+                                ]);
+                            } catch {}
+                            if (exitTimeout) {
+                                try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                            }
                         }
                     }
-                    if ((bot.entity?.position?.y ?? 0) <= 58 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                    if ((bot.entity?.position?.y ?? 0) <= 62.2 && !bot.interrupt_code && !bot._isStaleAction?.()) {
                         let surfTimeout = false;
                         try {
                             await Promise.race([
                                 nav.smartGoToSurface(bot),
-                                new Promise((r) => setTimeout(() => { surfTimeout = true; r(false); }, 10000)),
+                                new Promise((r) => setTimeout(() => { surfTimeout = true; r(false); }, 8500)),
                             ]);
                         } catch {}
                         if (surfTimeout) {
                             try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                        }
+                    }
+                    // V19.0 Resgate de cavidade rasa selada (y=58..62 sob piso/gramado sem abertura direta no teto, ex: -5,61,211):
+                    // Encontra coluna natural a <= 5 blocos cujo teto (y..63) tem apenas terra/pedra comum e abre passagem 1x1 subindo de volta!
+                    if ((bot.entity?.position?.y ?? 0) <= 62.2 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                        const NATURAL_CAP = new Set(['dirt', 'grass_block', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite', 'gravel', 'sand', 'stone']);
+                        const pNow = bot.entity.position.floored();
+                        const cols = [];
+                        for (let dx = -5; dx <= 5; dx++) {
+                            for (let dz = -5; dz <= 5; dz++) {
+                                cols.push([pNow.x + dx, pNow.z + dz, Math.hypot(dx, dz)]);
+                            }
+                        }
+                        cols.sort((a, b) => a[2] - b[2]);
+                        for (const [cx, cz] of cols) {
+                            if (bot.interrupt_code || bot._isStaleAction?.()) break;
+                            if (_isOfficialStructureFootprint(cx, cz)) continue;
+                            if (cx >= -14 && cx <= 4 && cz >= 216 && cz <= 230) continue; // Casa Grande
+                            if (cx >= -7 && cx <= -1 && cz >= 206 && cz <= 210) continue; // Baús/Pérgola
+                            const a64 = bot.blockAt(new Vec3(cx, 64, cz));
+                            const a65 = bot.blockAt(new Vec3(cx, 65, cz));
+                            if (!a64 || !['air', 'cave_air', 'short_grass', 'tall_grass'].includes(a64.name)) continue;
+                            if (!a65 || !['air', 'cave_air'].includes(a65.name)) continue;
+                            let standYCol = null;
+                            for (let ty = pNow.y - 1; ty <= pNow.y + 1; ty++) {
+                                const fb = bot.blockAt(new Vec3(cx, ty, cz));
+                                const b0 = bot.blockAt(new Vec3(cx, ty + 1, cz));
+                                if (fb && fb.boundingBox === 'block' && b0 && b0.boundingBox === 'empty') {
+                                    standYCol = ty + 1;
+                                    break;
+                                }
+                            }
+                            if (standYCol === null) continue;
+                            const caps = [];
+                            let validCaps = true;
+                            for (let cy = standYCol + 2; cy <= 63; cy++) {
+                                const cb = bot.blockAt(new Vec3(cx, cy, cz));
+                                if (!cb || cb.name === 'air' || cb.name === 'cave_air') continue;
+                                if (!NATURAL_CAP.has(cb.name)) { validCaps = false; break; }
+                                caps.push(cb);
+                            }
+                            if (!validCaps || caps.length === 0 || caps.length > 2) continue;
+                            try {
+                                await Promise.race([
+                                    nav.navigateWaypoints(bot, cx, standYCol, cz, 1.5, 4500),
+                                    new Promise((r) => setTimeout(r, 4500)),
+                                ]);
+                            } catch {}
+                            if (Math.hypot(bot.entity.position.x - cx, bot.entity.position.z - cz) <= 3.6) {
+                                for (const cb of caps) {
+                                    const liveCb = bot.blockAt(cb.position);
+                                    if (liveCb && NATURAL_CAP.has(liveCb.name)) {
+                                        try { await bot.tool?.equipForBlock?.(liveCb); await bot.dig(liveCb, true); } catch {}
+                                    }
+                                }
+                                try { await pickupNearbyItems(bot, 3); } catch {}
+                                try {
+                                    const stepsNeed = Math.min(3, Math.max(1, 64 - Math.floor(bot.entity.position.y)));
+                                    await Promise.race([
+                                        adaptivePillarUp(bot, stepsNeed),
+                                        new Promise((r) => setTimeout(r, 5500)),
+                                    ]);
+                                } catch {}
+                                if ((bot.entity?.position?.y ?? 0) >= 63) break;
+                            }
                         }
                     }
                 } finally {
@@ -9102,6 +9169,21 @@ function _isMainHouseProtected(x, z) {
     return x >= -24 && x <= 26 && z >= 196 && z <= 238;
 }
 
+function _isOfficialStructureFootprint(x, z) {
+    // V19.0: Protege as 5 Casas, Praça Central, Mercado, Grande Biblioteca e Mina contra demolição por `buildPavedRoad`!
+    return (
+        (x >= -45 && x <= -37 && z >= 223 && z <= 231) || // Casa Antigravity
+        (x >= -59 && x <= -51 && z >= 209 && z <= 217) || // Casa Atlas
+        (x >= -59 && x <= -51 && z >= 233 && z <= 241) || // Casa Orion
+        (x >= 57 && x <= 65 && z >= 209 && z <= 217) ||   // Casa Flora
+        (x >= 57 && x <= 65 && z >= 227 && z <= 235) ||   // Casa Iris
+        (x >= 37 && x <= 47 && z >= 211 && z <= 221) ||   // Praça Central (fonte/bancos/árvores)
+        (x >= 37 && x <= 47 && z >= 233 && z <= 239) ||   // Mercado Leste
+        (x >= -13 && x <= 1 && z >= 235 && z <= 245) ||   // Grande Biblioteca
+        (x >= -36 && x <= -28 && z >= 202 && z <= 210)    // Mina Organizada Oeste
+    );
+}
+
 async function _safePlaceAt(bot, blockName, x, y, z, standY = null, placeOn = 'bottom', lookDir = null) {
     if (!blockName) return false;
     const insideHouseWalls = (x >= -14 && x <= 4 && z >= 216 && z <= 230 && y <= 68);
@@ -10434,7 +10516,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         const sliceAllPaved = offsets.every(([ox, oz]) => {
             const bx = cx + ox;
             const bz = cz + oz;
-            if (_isMainHouseProtected(bx, bz)) return true;
+            if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) return true;
             const b = bot.blockAt(new Vec3(bx, py - 1, bz));
             const top = bot.blockAt(new Vec3(bx, py, bz));
             const cleanTop = !top || top.name === 'air' || top.name === 'cave_air' || top.name === 'short_grass' || top.name.endsWith('_fence') || top.name.endsWith('_wall') || top.name === 'lantern' || top.name === 'torch';
@@ -10445,7 +10527,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 if (placed >= MAX_PER_TURN || timeUp()) break;
                 const bx = cx + ox;
                 const bz = cz + oz;
-                if (_isMainHouseProtected(bx, bz)) continue;
+                if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) continue;
                 // Limpa pedras/entulho soltos em cima do leito (py..py+1) exceto postes oficiais
                 for (const clrY of [py, py + 1]) {
                     const ob = bot.blockAt(new Vec3(bx, clrY, bz));
@@ -10500,7 +10582,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
             const light = _pickInventoryBlock(bot, ['lantern', 'torch']);
             const lx = cx + (alongX ? 0 : -2);
             const lz = cz + (alongX ? -2 : 0);
-            if (!_isMainHouseProtected(lx, lz)) {
+            if (!_isMainHouseProtected(lx, lz) && !_isOfficialStructureFootprint(lx, lz)) {
                 if (post) {
                     await _safePlaceAt(bot, post, lx, py, lz, py);
                     await _safePlaceAt(bot, post, lx, py + 1, lz, py);
@@ -10513,7 +10595,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
             }
             const fx = cx + (alongX ? 0 : 3);
             const fz = cz + (alongX ? 3 : 0);
-            if (flower && !_isMainHouseProtected(fx, fz) && placed < MAX_PER_TURN && !timeUp()) {
+            if (flower && !_isMainHouseProtected(fx, fz) && !_isOfficialStructureFootprint(fx, fz) && placed < MAX_PER_TURN && !timeUp()) {
                 const fg = bot.blockAt(new Vec3(fx, py - 1, fz));
                 const ft = bot.blockAt(new Vec3(fx, py, fz));
                 if (fg && (fg.name === 'grass_block' || fg.name === 'dirt') && ft && ft.name === 'air') {
@@ -10727,11 +10809,14 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 }
             }
         }
-        // 1c. SÓ despeja ÁGUA no centro (x0, y0, z0) se TODOS os 8 blocos da borda + sub-bases estiverem 100% vedados!
+        // 1c. SÓ despeja ÁGUA no centro (x0, y0, z0) se TODOS os 8 blocos da borda forem blocos inteiros (nunca slab/stair/água) + drenado!
+        const isFullRimBlock = (blk) => Boolean(
+            blk && blk.boundingBox === 'block' && !blk.name.endsWith('_slab') && !blk.name.endsWith('_stairs') && blk.name !== 'water' && !blk.name.endsWith('_leaves')
+        );
         const allRimSealed = rimOffsets.every(([dx, dz]) => (
-            bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz))?.boundingBox === 'block' &&
-            bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz))?.boundingBox === 'block'
-        )) && bot.blockAt(new Vec3(x0, y0 - 1, z0))?.boundingBox === 'block';
+            isFullRimBlock(bot.blockAt(new Vec3(x0 + dx, y0, z0 + dz))) &&
+            isFullRimBlock(bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz)))
+        )) && isFullRimBlock(bot.blockAt(new Vec3(x0, y0 - 1, z0)));
         const centerBlk = bot.blockAt(new Vec3(x0, y0, z0));
         if (allRimSealed && waterBucket && centerBlk && centerBlk.name !== 'water' && placed < MAX_PER_TURN && !timeUp()) {
             if (centerBlk.name !== 'air' && centerBlk.name !== 'cave_air') {
