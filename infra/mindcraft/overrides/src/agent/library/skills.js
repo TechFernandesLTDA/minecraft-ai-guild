@@ -2765,12 +2765,53 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         const doorCheckInterval = startDoorInterval(bot);
         let reached = false;
         try {
+            // V18.8: Resgate subterraneo limitado antes da navegacao de superficie (evita 243x "Unable to reach" preso em caverna/ravina!)
+            const startP = bot.entity?.position;
+            if (startP && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && startP.y <= 57 && y >= 62
+                && !bot._surfaceEscapeActive && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                bot._surfaceEscapeActive = true;
+                try {
+                    const exitAnchors = [
+                        { x: -30, y: 64, z: 206 }, // Entrada da Mina Organizada Oeste
+                        { x: 6, y: 64, z: 185 },   // Topo da Escadaria Ravina Norte
+                    ].sort((a, b) =>
+                        Math.hypot(startP.x - a.x, startP.z - a.z) - Math.hypot(startP.x - b.x, startP.z - b.z)
+                    );
+                    const nearExit = exitAnchors[0];
+                    if (Math.hypot(startP.x - nearExit.x, startP.z - nearExit.z) <= 38) {
+                        let exitTimeout = false;
+                        try {
+                            await Promise.race([
+                                nav.navigateWaypoints(bot, nearExit.x, nearExit.y, nearExit.z, 2),
+                                new Promise((r) => setTimeout(() => { exitTimeout = true; r(false); }, 9000)),
+                            ]);
+                        } catch {}
+                        if (exitTimeout) {
+                            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                        }
+                    }
+                    if ((bot.entity?.position?.y ?? 0) <= 58 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                        let surfTimeout = false;
+                        try {
+                            await Promise.race([
+                                nav.smartGoToSurface(bot),
+                                new Promise((r) => setTimeout(() => { surfTimeout = true; r(false); }, 10000)),
+                            ]);
+                        } catch {}
+                        if (surfTimeout) {
+                            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                        }
+                    }
+                } finally {
+                    bot._surfaceEscapeActive = false;
+                }
+            }
             // V8.4: Deixa `nav.navigateWaypoints` conduzir os hops adaptativos (18m->10m) sem cortar no meio a 9s,
             // apenas contornando a Fonte da Praça Central se a linha reta atravessá-la!
-            const startP = bot.entity?.position;
-            if (startP && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && startP.y >= 56 && y >= 56) {
-                const crossesPlaza = ((startP.x < 37 && x > 47) || (startP.x > 47 && x < 37))
-                    && Math.min(startP.z, z) <= 220 && Math.max(startP.z, z) >= 212;
+            const midSurfP = bot.entity?.position;
+            if (midSurfP && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && midSurfP.y >= 56 && y >= 56) {
+                const crossesPlaza = ((midSurfP.x < 37 && x > 47) || (midSurfP.x > 47 && x < 37))
+                    && Math.min(midSurfP.z, z) <= 220 && Math.max(midSurfP.z, z) >= 212;
                 if (crossesPlaza && !bot.interrupt_code && !bot._isStaleAction?.()) {
                     let bypassTimeout = false;
                     try {
@@ -7802,9 +7843,26 @@ export async function organizeGuildDoubleChests(bot) {
      *      mantendo o Hub Comunitário da Pérgola equipado (smoker, composter e placas).
      **/
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 46000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const goQuick = async (tx, ty, tz, dist = 2, ms = 9000) => {
+        if (timeUp()) return false;
+        let timedOut = false;
+        try {
+            const ok = await Promise.race([
+                goToPosition(bot, tx, ty, tz, dist),
+                new Promise((r) => setTimeout(() => { timedOut = true; r(false); }, ms)),
+            ]);
+            return Boolean(ok);
+        } catch {
+            return false;
+        } finally {
+            if (timedOut) {
+                try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+            }
+        }
+    };
     const dec = getDecisionEngine(bot);
-    await goToPosition(bot, -4, 64, 209, 2);
+    await goQuick(-4, 64, 209, 2, 10000);
 
     // 1. Só fabrica baús se ainda faltar tanto nos baús conhecidos quanto na mochila (< 4)
     let inv = world.getInventoryCounts(bot);
@@ -7879,7 +7937,7 @@ export async function organizeGuildDoubleChests(bot) {
     });
     let realignedCount = 0;
     for (const entry of misalignedOrStray.slice(0, 8)) {
-        if (bot.interrupt_code) break;
+        if (timeUp()) break;
         const cp = entry.pos;
         const blk = bot.blockAt(cp);
         if (!blk || blk.name !== 'chest') continue;
@@ -7887,6 +7945,7 @@ export async function organizeGuildDoubleChests(bot) {
         // Se a mochila estiver quase cheia, descarrega nos baús canônicos já alinhados antes de esvaziar este baú!
         if (bot.inventory.emptySlotCount() < 8) {
             for (const bagIt of bot.inventory.items()) {
+                if (timeUp()) break;
                 if (bagIt.name === 'chest' || bagIt.name.includes('axe') || bagIt.name.includes('pickaxe') || bagIt.name.includes('sword') || bagIt.name === 'shield') continue;
                 const cat = classifyStorageCategory(bagIt.name);
                 if (cat === 'JUNK') {
@@ -7896,15 +7955,16 @@ export async function organizeGuildDoubleChests(bot) {
                 }
             }
         }
+        if (timeUp()) break;
 
-        await goToPosition(bot, cp.x, cp.y, cp.z, 2);
+        if (!(await goQuick(cp.x, cp.y, cp.z, 2, 8500))) continue;
         const cont = await openContainerSafe(bot, blk, 4200);
         let emptiedCleanly = false;
         if (cont) {
             try {
                 const itemsInside = cont.containerItems();
                 for (const it of itemsInside) {
-                    if (bot.inventory.emptySlotCount() < 1) break;
+                    if (timeUp() || bot.inventory.emptySlotCount() < 1) break;
                     try { await cont.withdraw(it.type, null, it.count); } catch {}
                 }
                 emptiedCleanly = cont.containerItems().length === 0;
@@ -7960,7 +8020,7 @@ export async function organizeGuildDoubleChests(bot) {
             doubleChestsFormed++;
         }
 
-        await goToPosition(bot, h0.x, h0.y, h0.z, 2);
+        if (!(await goQuick(h0.x, h0.y, h0.z, 2, 8500))) continue;
         const cont = await openContainerSafe(bot, chestBlk, 4200);
         if (!cont) continue;
 
@@ -8086,11 +8146,13 @@ export async function organizeGuildDoubleChests(bot) {
             if (nearComp && seedHave > 16) {
                 const toComp = Math.min(8, seedHave - 12);
                 try {
-                    await goToPosition(bot, nearComp.position.x, nearComp.position.y, nearComp.position.z, 2);
-                    await equip(bot, 'wheat_seeds');
-                    for (let c = 0; c < toComp; c++) {
-                        await bot.activateBlock(nearComp);
-                        await new Promise((r) => setTimeout(r, 90));
+                    if (await goQuick(nearComp.position.x, nearComp.position.y, nearComp.position.z, 2, 7500)) {
+                        await equip(bot, 'wheat_seeds');
+                        for (let c = 0; c < toComp; c++) {
+                            if (timeUp()) break;
+                            await bot.activateBlock(nearComp);
+                            await new Promise((r) => setTimeout(r, 90));
+                        }
                     }
                 } catch {}
             }
