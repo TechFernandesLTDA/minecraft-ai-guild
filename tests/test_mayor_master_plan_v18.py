@@ -158,6 +158,43 @@ class MayorMasterPlanV18Tests(unittest.TestCase):
         self.assertEqual(res_off["cmds"], [False, False, False])
         self.assertFalse(res_off["hasMayorInDocs"], "Legacy frozen TCC mode must NOT expose v18 adaptive commands")
 
+    def test_v18_1_dispatch_priorities_and_gather_wool_domains(self) -> None:
+        script = f"""
+        import {{ computeMasterPlanReport }} from '{(ROOT / "mindcraft/src/agent/urban_master_plan.js").as_posix()}';
+        import {{ getCommand }} from '{(ROOT / "mindcraft/src/agent/commands/index.js").as_posix()}';
+
+        const report = computeMasterPlanReport(
+            {{
+                avg_city_score: 8.02,
+                gdmc_scores: {{ overall: 7.64 }},
+                buildings: [
+                    {{ name: 'Casa Atlas (-58,64,210)', score: 8.8 }},
+                    {{ name: 'Casa Flora (58,64,210)', score: 10.0 }},
+                    {{ name: 'Praça Central (42,64,216)', score: 9.3, water: 1 }},
+                    {{ name: 'Mercado (42,64,236)', score: 5.1 }},
+                    {{ name: 'Grande Biblioteca Sítio (-6,64,240)', score: 9.8 }},
+                    {{ name: 'Casa Iris (58,64,228)', score: 10.0 }},
+                    {{ name: 'Escadaria Ravina Norte (6,64->8,185)', score: 5.2, depth_pct: 38 }},
+                ],
+                roads: [{{ paved_pct: 96 }}],
+            }},
+            {{ total_cooked_food: 16, total_smeltable_food: 10, total_iron_ingot: 0, total_coal: 4, total_cobblestone: 0 }},
+            []
+        );
+        const gatherCmd = getCommand('!gatherWoolAndSand');
+        console.log(JSON.stringify({{
+            atlasCmd: report.dispatches_by_citizen.Atlas.cmd,
+            floraCmd: report.dispatches_by_citizen.Flora.cmd,
+            bedsDomain: gatherCmd?.params?.beds_target?.domain,
+            sandDomain: gatherCmd?.params?.sand_target?.domain,
+        }}));
+        """
+        res = self._run_node(script, adaptive_move="1")
+        self.assertEqual(res["atlasCmd"], "!mineResourcesExpedition(10)")
+        self.assertEqual(res["floraCmd"], '!buildCivicSpace("market",42,64,236)')
+        self.assertEqual(res["bedsDomain"], [0, 6])
+        self.assertEqual(res["sandDomain"], [0, 65])
+
 
 if __name__ == "__main__":
     unittest.main()

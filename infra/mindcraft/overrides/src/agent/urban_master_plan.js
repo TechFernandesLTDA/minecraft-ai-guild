@@ -455,16 +455,22 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
                 : (unfinishedRoad
                     ? { cmd: '!buildPavedRoad(5,216,62,216,64)', mission: 'Eixo Leste-Oeste 5m', district: 'distrito_civico_leste' }
                     : { cmd: '!beautifyCivicDetail("auto")', mission: 'Micro-Urbanismo & Monumentos', district: 'distrito_civico_leste' }),
-        Atlas: (atlasHouse && Number(atlasHouse.score || 10) < 9.9)
+        Atlas: (atlasHouse && Number(atlasHouse.score || 10) < 8.2)
             ? { cmd: '!buildVillageHouse(-58,64,210,"Atlas")', mission: 'Concluir Casa-Oficina Atlas', district: 'bairro_residencial_oeste' }
-            : ((ledger?.total_iron_ingot || 0) < 8
-                ? { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração 3x3 de Ferro/Carvão', district: 'distrito_mineiro_oeste' }
-                : { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Escadaria Espiral Ravina Norte', district: 'mirante_ravina_norte' }),
+            : (((ledger?.total_iron_ingot || 0) < 6 || (ledger?.total_coal || 0) < 10 || (ledger?.total_cobblestone || 0) < 32)
+                ? { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração 3x3 de Ferro/Carvão/Pedra', district: 'distrito_mineiro_oeste' }
+                : (ravine && Number(ravine.score || 0) < 8.5
+                    ? { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Escadaria Espiral Ravina Norte', district: 'mirante_ravina_norte' }
+                    : ((atlasHouse && Number(atlasHouse.score || 10) < 9.9)
+                        ? { cmd: '!buildVillageHouse(-58,64,210,"Atlas")', mission: 'Concluir Casa-Oficina Atlas', district: 'bairro_residencial_oeste' }
+                        : { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração 3x3 de Ferro/Carvão/Pedra', district: 'distrito_mineiro_oeste' }))),
         Flora: ((ledger?.total_cooked_food || 0) < 8 && (ledger?.total_smeltable_food || 0) >= 8)
             ? { cmd: '!smartSmelt()', mission: 'Assar estoque alimentar da Guilda', district: 'industrial_baus' }
             : (floraHouse && Number(floraHouse.score || 10) < 9.9
                 ? { cmd: '!buildVillageHouse(58,64,210,"Flora")', mission: 'Reconstruir Chalé Jardim sem acácia', district: 'bairro_residencial_leste' }
-                : { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Paisagismo e Flores da Praça', district: 'distrito_civico_leste' }),
+                : (mkt && Number(mkt.score || 10) < 8.5 && (!plaza || Number(plaza.score || 0) >= 9.0)
+                    ? { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário, Placa & Lanternas', district: 'distrito_civico_leste' }
+                    : { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Paisagismo e Flores da Praça', district: 'distrito_civico_leste' })),
         Orion: ruinLeft > 0
             ? { cmd: '!clearVillageDebris("old_library_ruin")', mission: 'Demolição da Ruína Antiga Norte', district: 'distrito_civico_leste' }
             : (craters > 25

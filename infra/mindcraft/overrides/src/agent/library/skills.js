@@ -4445,6 +4445,8 @@ export async function gatherWoolAndSand(bot, bedsTarget = 2, sandTarget = 8, hom
             return false;
         }
     }
+    bedsTarget = Math.max(0, Math.min(5, Math.floor(Number(bedsTarget) || 0)));
+    sandTarget = Math.max(0, Math.min(24, Math.floor(Number(sandTarget) || 0)));
 
     const dec = getDecisionEngine(bot);
     const countBedSetsReady = () => {
@@ -9284,10 +9286,10 @@ async function _autoCraftHouseKit(bot, opts = {}) {
         if (!plankItem) return;
         const woodPrefix = plankItem.name.replace(/_planks$/, '');
 
-        if (!has((n) => n === 'crafting_table') && countItem((n) => n.endsWith('_planks')) >= 4) {
+        if (!nearTable && !has((n) => n === 'crafting_table') && countItem((n) => n.endsWith('_planks')) >= 4) {
             await craftRecipe(bot, 'crafting_table', 1);
         }
-        if (!has((n) => n === 'chest') && countItem((n) => n.endsWith('_planks')) >= 8) {
+        if (Boolean(opts?.wantChest) && !has((n) => n === 'chest') && !world.getNearestBlock(bot, 'chest', 10) && countItem((n) => n.endsWith('_planks')) >= 8) {
             await craftRecipe(bot, 'chest', 1);
         }
         if (!has((n) => n.endsWith('_door')) && countItem((n) => n === plankItem.name) >= 6) {
@@ -9515,6 +9517,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
             wantFurnace: true,
             wantFence: true,
             wantStoneBricks: true,
+            wantChest: true,
             preferredWood: style.wood || 'oak',
             tableSpot: new Vec3(ox + 5, oy, oz + 1),
         }),
@@ -9924,7 +9927,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                 for (const [dx, lDir] of [[0, [1, 0]], [6, [-1, 0]]]) {
                     if (totalOps() >= MAX_OPS || timeUp()) break;
                     if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + 3, oz + dz, oy, 'bottom', {
-                        acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: lDir,
+                        acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks') || n === 'acacia_stairs' || n === 'acacia_slab', lookDir: lDir,
                     })) placed++;
                 }
             }
@@ -10026,7 +10029,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                     if (wallsComplete && stairRoof && totalOps() < MAX_OPS && !timeUp()) {
                         for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
                             if (await _architectPlaceAt(bot, stairRoof, ox + side.stair4[0], oy + 4, oz + dz, standSideY, 'bottom', {
-                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: side.stair4[1],
+                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks') || n === 'acacia_stairs' || n === 'acacia_slab', lookDir: side.stair4[1],
                             })) placed++;
                             if (plank) {
                                 for (const pdx of side.plank4) {
@@ -10040,11 +10043,11 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                         for (let dz = -1; dz <= 7 && totalOps() < MAX_OPS && !timeUp(); dz++) {
                             const isOverhang = (dz === -1 || dz === 7);
                             if (await _architectPlaceAt(bot, stairRoof, ox + side.stair5[0], oy + 5, oz + dz, standSideY, isOverhang ? 'side' : 'bottom', {
-                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks'), lookDir: side.stair5[1],
+                                acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks') || n === 'acacia_stairs' || n === 'acacia_slab', lookDir: side.stair5[1],
                             })) placed++;
                             if (side.ridge && slabRidge && totalOps() < MAX_OPS && !timeUp()) {
                                 if (await _architectPlaceAt(bot, slabRidge, ox + 3, oy + 5, oz + dz, standSideY, isOverhang ? 'side' : 'bottom', {
-                                    acceptPred: isSlab, replaceUgly: true,
+                                    acceptPred: isSlab, replaceUgly: true, replacePred: (n) => n === 'acacia_slab' || n === 'acacia_planks' || n === 'acacia_stairs',
                                 })) placed++;
                             }
                         }
@@ -10052,7 +10055,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                             for (const [dx, dy, lDir] of side.gables) {
                                 if (totalOps() >= MAX_OPS || timeUp()) break;
                                 if (await _architectPlaceAt(bot, stairRoof, ox + dx, oy + dy, oz + dz, standSideY, 'side', {
-                                    acceptPred: isStair, replaceUgly: true, lookDir: lDir,
+                                    acceptPred: isStair, replaceUgly: true, replacePred: (n) => n.endsWith('_planks') || n === 'acacia_stairs' || n === 'acacia_slab', lookDir: lDir,
                                 })) placed++;
                             }
                         }
@@ -10622,16 +10625,21 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
             }
         }
         const spoutWall = _pickInventoryBlock(bot, ['cobblestone_wall', 'stone_brick_wall', 'oak_fence']);
-        if (allRimSealed && spoutWall && placed < MAX_PER_TURN && !timeUp()) {
-            if (await _architectPlaceAt(bot, spoutWall, x0, y0 + 1, z0, y0, 'side', {
+        const curSpout = bot.blockAt(new Vec3(x0, y0 + 1, z0));
+        const hasSpout = Boolean(curSpout && (curSpout.name.endsWith('_wall') || curSpout.name.endsWith('_fence')));
+        const spoutBaseSolid = bot.blockAt(new Vec3(x0, y0, z0))?.boundingBox === 'block';
+        if (allRimSealed && !hasSpout && spoutBaseSolid && spoutWall && placed < MAX_PER_TURN && !timeUp()) {
+            if (await _architectPlaceAt(bot, spoutWall, x0, y0 + 1, z0, y0, 'bottom', {
                 acceptPred: (n) => Boolean(n && (n.endsWith('_wall') || n.endsWith('_fence'))),
             })) placed++;
-            if (light && placed < MAX_PER_TURN && !timeUp()) {
-                if (await _architectPlaceAt(bot, light, x0, y0 + 2, z0, y0, 'bottom', {
-                    acceptPred: lightAcceptPred,
-                    replacePred: lightReplacePred,
-                })) placed++;
-            }
+        }
+        const curSpoutAfter = bot.blockAt(new Vec3(x0, y0 + 1, z0));
+        const spoutSolid = Boolean(curSpoutAfter && (curSpoutAfter.name.endsWith('_wall') || curSpoutAfter.name.endsWith('_fence') || curSpoutAfter.boundingBox === 'block'));
+        if (allRimSealed && spoutSolid && light && (wantLanternUpgrade || curSpoutAfter?.name?.endsWith('_fence')) && placed < MAX_PER_TURN && !timeUp()) {
+            if (await _architectPlaceAt(bot, light, x0, y0 + 2, z0, y0, 'bottom', {
+                acceptPred: lightAcceptPred,
+                replacePred: lightReplacePred,
+            })) placed++;
         }
 
         // 2. 4 BANCOS DE PRAÇA REAIS ORIENTADOS (*_stairs — 8 assentos voltados para a fonte central!)
@@ -12652,7 +12660,7 @@ export async function renovateSitioGrande(bot) {
         const lowTargets = [];
         const highTargets = [];
         for (let y = 77; y >= 64; y--) {
-            for (let x = -16; x <= 10; x++) {
+            for (let x = -16; x <= 13; x++) {
                 for (let z = 204; z <= 233; z++) {
                     const b = bot.blockAt(new Vec3(x, y, z));
                     if (!b || b.name === 'air' || b.name === 'cave_air' || b.name === 'water') continue;
@@ -12671,7 +12679,7 @@ export async function renovateSitioGrande(bot) {
                     const isPergolaSlabFloor = (x >= -10 && x <= 4 && z >= 204 && z <= 215 && y === 64 && b.name === 'oak_planks');
                     if (isPergolaSlabFloor) continue;
                     if (y >= 65 && INTRUSIVE_COL_MATS.has(b.name)) {
-                        (y >= 68 ? highTargets : lowTargets).push({ pos: b.position.clone(), y });
+                        (y >= 70 ? highTargets : lowTargets).push({ pos: b.position.clone(), y });
                     } else if (y === 64 && ['andesite', 'diorite', 'granite', 'dirt', 'acacia_planks', 'cobblestone'].includes(b.name)
                         && (z <= 215 || x >= 5 || x <= -15)) {
                         lowTargets.push({ pos: b.position.clone(), y });
@@ -12680,11 +12688,9 @@ export async function renovateSitioGrande(bot) {
             }
         }
 
-        // 2a. Demole primeiro torres acessíveis do chão (Pérgola y=64..67 e beirais externos) com teto de 4 falhas seguidas
+        // 2a. Demole primeiro torres acessíveis do chão (Pérgola y=64..69 e beirais externos) com teto de 4 falhas seguidas
         const bp = bot.entity.position;
-        const safeLowTargets = sitioPlan.mode === 'ground_only'
-            ? []
-            : lowTargets.filter(lt => !tcSitio?.isColumnProtectedForAllies(bot, lt.pos.x, lt.pos.z, 2.6).protected);
+        const safeLowTargets = lowTargets.filter(lt => !tcSitio?.isColumnProtectedForAllies(bot, lt.pos.x, lt.pos.z, 2.6).protected);
         safeLowTargets.sort((a, b) => (a.pos.distanceTo(bp) - a.y * 0.1) - (b.pos.distanceTo(bp) - b.y * 0.1));
         let lowFails = 0;
         for (const lt of safeLowTargets) {
@@ -12709,17 +12715,42 @@ export async function renovateSitioGrande(bot) {
             }
         }
 
-        // 2b. Se restarem alvos altos (Y=68..77 no telhado da Casa Grande), sobe em coluna externa limpa e caminha pelo telhado!
+        // 2b. Se restarem alvos altos (Y=70..77 no telhado da Casa Grande), agrupa cluster próximo, garante andaime e sobe ao lado do cluster!
         const safeHighTargets = sitioPlan.mode === 'ground_only'
             ? []
             : highTargets.filter(ht => !tcSitio?.isColumnProtectedForAllies(bot, ht.pos.x, ht.pos.z, 2.6).protected);
         if (safeHighTargets.length > 0 && fixed < MAX_OPS && !timeUp()) {
-            const eastHigh = safeHighTargets.filter((t) => t.pos.x >= 2);
-            const nwHigh = safeHighTargets.filter((t) => t.pos.x <= -9);
-            const anchor = eastHigh.length > 0 ? [6, 64, 220] : (nwHigh.length > 0 ? [-12, 64, 213] : [-4, 64, 213]);
-            const highestY = safeHighTargets.reduce((m, t) => Math.max(m, t.y), 71);
-            const needStandY = Math.min(73, Math.max(70, highestY - 2));
-            await navSafeRen(anchor[0], 64, anchor[2], 1.1, 6500);
+            const scafNames = ['dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite'];
+            const scafStock = () => scafNames.reduce((s, nm) => s + (world.getInventoryCounts(bot)[nm] || 0), 0);
+            if (scafStock() < 10) {
+                const sChests = _findNearbyChests(bot, 22, 3);
+                for (const ch of sChests) {
+                    if (scafStock() >= 10 || timeUp()) break;
+                    const cont = await openContainerSafe(bot, ch, 2400);
+                    if (!cont) continue;
+                    try {
+                        for (const nm of scafNames) {
+                            const hit = cont.containerItems().find(it => it.name === nm && it.count > 0);
+                            if (hit) {
+                                try { await cont.withdraw(hit.type, null, Math.min(16, hit.count)); } catch {}
+                                if (scafStock() >= 10) break;
+                            }
+                        }
+                    } finally { try { await cont.close(); } catch {} }
+                }
+            }
+            const bpNow = bot.entity.position;
+            safeHighTargets.sort((a, b) => Math.hypot(a.pos.x - bpNow.x, a.pos.z - bpNow.z) - Math.hypot(b.pos.x - bpNow.x, b.pos.z - bpNow.z));
+            const seed = safeHighTargets[0];
+            const clusterTargets = safeHighTargets.filter(t => Math.hypot(t.pos.x - seed.pos.x, t.pos.z - seed.pos.z) <= 8.5);
+            const anchor = seed.pos.z <= 218
+                ? [Math.max(-14, Math.min(4, Math.round(seed.pos.x))), 64, 213]
+                : (seed.pos.x >= 1
+                    ? [6, 64, Math.max(217, Math.min(228, Math.round(seed.pos.z)))]
+                    : [Math.max(-15, Math.min(-4, Math.round(seed.pos.x))), 64, 214]);
+            const highestY = clusterTargets.reduce((m, t) => Math.max(m, t.y), 71);
+            const needStandY = Math.min(74, Math.max(70, highestY - 2));
+            await navSafeRen(anchor[0], 64, anchor[2], 1.2, 6500);
             const y0 = Math.floor(bot.entity.position.y);
             if (y0 < needStandY && !timeUp()) {
                 const cx = Math.floor(bot.entity.position.x);
@@ -12727,21 +12758,22 @@ export async function renovateSitioGrande(bot) {
                 tcSitio?.registerScaffold(cx, y0, needStandY + 1, cz, 'sitio_roof', 110);
                 try {
                     await Promise.race([
-                        adaptivePillarUp(bot, Math.min(8, needStandY - y0)),
+                        adaptivePillarUp(bot, Math.min(9, needStandY - y0)),
                         new Promise((r) => setTimeout(r, 12000)),
                     ]);
                 } catch {}
                 const yAfter = Math.floor(bot.entity.position.y);
                 for (let sy = y0; sy < yAfter; sy++) scafPlaced.push(new Vec3(cx, sy, cz));
             }
-            safeHighTargets.sort((a, b) => a.pos.distanceTo(bot.entity.position) - b.pos.distanceTo(bot.entity.position));
             let roofFails = 0;
-            for (const ht of safeHighTargets) {
-                if (fixed >= MAX_OPS || roofFails >= 4 || timeUp()) break;
+            const remainingCluster = [...clusterTargets];
+            while (remainingCluster.length > 0 && fixed < MAX_OPS && roofFails < 6 && !timeUp()) {
+                remainingCluster.sort((a, b) => a.pos.distanceTo(bot.entity.position) - b.pos.distanceTo(bot.entity.position));
+                const ht = remainingCluster.shift();
                 const blk = bot.blockAt(ht.pos);
                 if (!blk || blk.name === 'air') continue;
-                if (bot.entity.position.distanceTo(blk.position) > 4.6) {
-                    await navSafeRen(ht.pos.x, Math.min(74, Math.max(69, ht.y)), ht.pos.z, 2.6, 3500);
+                if (bot.entity.position.distanceTo(blk.position) > 4.9) {
+                    await navSafeRen(ht.pos.x, Math.min(74, Math.max(69, ht.y)), ht.pos.z, 2.8, 3500);
                 }
                 if (bot.entity.position.distanceTo(blk.position) <= 5.2) {
                     try {
@@ -12930,7 +12962,28 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
                 (Math.abs(dx) === 6 && (dz === -2 || dz === 2))
             );
             for (let dy = 0; dy <= 2 && ops < MAX_OPS && !timeUp(); dy++) {
-                if (isDoorGap && dy <= 1) continue;
+                if (isDoorGap && dy <= 1) {
+                    if (dy === 0 && (stone || plank)) {
+                        const thr = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
+                        if (!thr || thr.name === 'air' || thr.name === 'dirt' || thr.name === 'grass_block') {
+                            if (await _replaceGroundAt(bot, stone || plank, x0 + dx, y0 - 1, z0 + dz, false)) ops++;
+                        }
+                    }
+                    const dBlk = bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz));
+                    if (dBlk && dBlk.name !== 'air' && dBlk.name !== 'cave_air' && !dBlk.name.endsWith('_door')) {
+                        try {
+                            if (bot.entity.position.distanceTo(dBlk.position) > 4.2) {
+                                await Promise.race([goToPosition(bot, x0 + dx, y0, z0 + dz - 1, 2.2), new Promise((r) => setTimeout(r, 3500))]);
+                            }
+                            if (bot.entity.position.distanceTo(dBlk.position) <= 4.8) {
+                                await bot.tool.equipForBlock(dBlk);
+                                await bot.dig(dBlk, true);
+                                ops++;
+                            }
+                        } catch {}
+                    }
+                    continue;
+                }
                 if (isWin && (dy === 1 || dy === 2)) {
                     if (glass && await _architectPlaceAt(bot, glass, x0 + dx, y0 + dy, z0 + dz, y0, 'bottom', {
                         acceptPred: isGlass, replaceUgly: true,
@@ -12946,84 +12999,14 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
         }
     }
 
-    // FASE 3: Telhado A-frame em duas águas com andaimes externos limpos (Norte z0-5 e Sul z0+5)
-    if (stairRoof && ops < MAX_OPS && !timeUp()) {
-        for (let dx = -6; dx <= 6 && ops < MAX_OPS && !timeUp(); dx++) {
-            for (const [dz, lDir] of [[-4, [0, 1]], [4, [0, -1]]]) {
-                if (ops >= MAX_OPS || timeUp()) break;
-                if (await _architectPlaceAt(bot, stairRoof, x0 + dx, y0 + 3, z0 + dz, y0, 'bottom', {
-                    acceptPred: isStair, replaceUgly: true, lookDir: lDir,
-                })) ops++;
-            }
-        }
-        const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'stone_bricks', 'oak_planks']);
-        const roofArms = [
-            { sx: x0, sz: z0 - 5, sideDzs: [[-3, 4, [0, 1]], [-2, 5, [0, 1]], [-1, 5, [0, 1]]] },
-            { sx: x0, sz: z0 + 5, sideDzs: [[3, 4, [0, -1]], [2, 5, [0, -1]], [1, 5, [0, -1]]] },
-        ];
-        if (libSlice.slice === 'east_south') roofArms.reverse();
-        if (scafMat) {
-            for (const arm of roofArms) {
-                if (ops >= MAX_OPS || timeUp()) break;
-                const needsArm = (() => {
-                    for (let dx = -6; dx <= 6; dx += 2) {
-                        for (const [dz, dy] of arm.sideDzs) {
-                            if (!isStair(bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz))?.name)) return true;
-                        }
-                    }
-                    return false;
-                })();
-                if (!needsArm) continue;
-                const colScaf = [];
-                try {
-                    try { await Promise.race([goToPosition(bot, arm.sx, y0, arm.sz, 1.1), new Promise((r) => setTimeout(r, 4500))]); } catch {}
-                    if (Math.hypot(bot.entity.position.x - arm.sx, bot.entity.position.z - arm.sz) <= 2.2) {
-                        const cxS = Math.floor(bot.entity.position.x);
-                        const czS = Math.floor(bot.entity.position.z);
-                        const yb = Math.floor(bot.entity.position.y);
-                        if (yb < y0 + 3) {
-                            tcLib?.registerScaffold(cxS, yb, y0 + 4, czS, 'library_roof', 90);
-                            try { await Promise.race([adaptivePillarUp(bot, (y0 + 3) - yb), new Promise((r) => setTimeout(r, 6000))]); } catch {}
-                            const ya = Math.floor(bot.entity.position.y);
-                            for (let py = yb; py < ya; py++) colScaf.push(new Vec3(cxS, py, czS));
-                        }
-                    }
-                    const sy = Math.round(bot.entity.position.y);
-                    for (let dx = -6; dx <= 6 && ops < MAX_OPS && !timeUp(); dx++) {
-                        for (const [dz, dy, lDir] of arm.sideDzs) {
-                            if (ops >= MAX_OPS || timeUp()) break;
-                            if (await _architectPlaceAt(bot, stairRoof, x0 + dx, y0 + dy, z0 + dz, sy, 'bottom', {
-                                acceptPred: isStair, replaceUgly: true, lookDir: lDir,
-                            })) ops++;
-                        }
-                        if (slabRidge && ops < MAX_OPS && !timeUp()) {
-                            if (await _architectPlaceAt(bot, slabRidge, x0 + dx, y0 + 6, z0, sy, 'side', {
-                                acceptPred: isSlab, replaceUgly: true,
-                            })) ops++;
-                        }
-                    }
-                } finally {
-                    for (const sp of colScaf.reverse()) {
-                        const sb = bot.blockAt(sp);
-                        if (sb && sb.name !== 'air') {
-                            try {
-                                const clr = tcLib ? await tcLib.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2600) : true;
-                                if (!clr) continue;
-                                await bot.tool.equipForBlock(sb);
-                                await bot.dig(sb, true);
-                                await new Promise((r) => setTimeout(r, 100));
-                            } catch {}
-                        }
-                    }
-                    tcLib?.releaseScaffold();
-                }
-            }
+    // FASE 3 (PRIORITÁRIA ANTES DO TELHADO ALTO): Porta dupla, 12 estantes, leitura central, lanternas, flores e placa
+    const interiorFurn = [];
+    if (doorItem) {
+        interiorFurn.push({ item: doorItem, pos: [x0, y0, z0 - 4], face: 'bottom', accept: (n) => Boolean(n && n.endsWith('_door')), lookDir: [0, 1] });
+        if ((world.getInventoryCounts(bot)[doorItem] || 0) >= 2) {
+            interiorFurn.push({ item: doorItem, pos: [x0 - 1, y0, z0 - 4], face: 'bottom', accept: (n) => Boolean(n && n.endsWith('_door')), lookDir: [0, 1] });
         }
     }
-
-    // FASE 4: Porta, 12 estantes, leitura central, lanternas, flores e placa
-    const interiorFurn = [];
-    if (doorItem) interiorFurn.push({ item: doorItem, pos: [x0, y0, z0 - 4], face: 'bottom', accept: (n) => Boolean(n && n.endsWith('_door')), lookDir: [0, 1] });
     for (const sx of [-5, -4, -3, 3, 4, 5]) {
         interiorFurn.push({ item: _pickInventoryBlock(bot, ['bookshelf', 'chiseled_bookshelf']), pos: [x0 + sx, y0, z0 + 3], face: 'bottom', accept: (n) => n === 'bookshelf' || n === 'chiseled_bookshelf' });
         interiorFurn.push({ item: _pickInventoryBlock(bot, ['bookshelf', 'chiseled_bookshelf']), pos: [x0 + sx, y0 + 1, z0 + 3], face: 'bottom', accept: (n) => n === 'bookshelf' || n === 'chiseled_bookshelf' });
@@ -13051,6 +13034,85 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
         if (await _architectPlaceAt(bot, curItem, f.pos[0], f.pos[1], f.pos[2], y0, f.face, {
             acceptPred: f.accept || null, lookDir: f.lookDir || null,
         })) ops++;
+    }
+
+    // FASE 4: Telhado A-frame em duas águas com 2 estações laterais de andaime (alcance <= 3.6m para dx=-6..+6!)
+    if (stairRoof && ops < MAX_OPS && !timeUp()) {
+        for (let dx = -6; dx <= 6 && ops < MAX_OPS && !timeUp(); dx++) {
+            for (const [dz, lDir] of [[-4, [0, 1]], [4, [0, -1]]]) {
+                if (ops >= MAX_OPS || timeUp()) break;
+                if (await _architectPlaceAt(bot, stairRoof, x0 + dx, y0 + 3, z0 + dz, y0, 'bottom', {
+                    acceptPred: isStair, replaceUgly: true, lookDir: lDir,
+                })) ops++;
+            }
+        }
+        const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'stone_bricks', 'oak_planks']);
+        const roofArms = [
+            { sz: z0 - 5, sideDzs: [[-3, 4, [0, 1]], [-2, 5, [0, 1]], [-1, 5, [0, 1]]] },
+            { sz: z0 + 5, sideDzs: [[3, 4, [0, -1]], [2, 5, [0, -1]], [1, 5, [0, -1]]] },
+        ];
+        if (libSlice.slice === 'east_south') roofArms.reverse();
+        const xStations = libSlice.slice === 'east_south' ? [[x0 + 3, 0, 6], [x0 - 3, -6, -1]] : [[x0 - 3, -6, 0], [x0 + 3, 1, 6]];
+        if (scafMat) {
+            for (const arm of roofArms) {
+                for (const [stX, dxMin, dxMax] of xStations) {
+                    if (ops >= MAX_OPS || timeUp()) break;
+                    const needsStation = (() => {
+                        for (let dx = dxMin; dx <= dxMax; dx++) {
+                            for (const [dz, dy] of arm.sideDzs) {
+                                if (!isStair(bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz))?.name)) return true;
+                            }
+                            if (slabRidge && !isSlab(bot.blockAt(new Vec3(x0 + dx, y0 + 6, z0))?.name)) return true;
+                        }
+                        return false;
+                    })();
+                    if (!needsStation) continue;
+                    const colScaf = [];
+                    try {
+                        try { await Promise.race([goToPosition(bot, stX, y0, arm.sz, 1.1), new Promise((r) => setTimeout(r, 4500))]); } catch {}
+                        if (Math.hypot(bot.entity.position.x - stX, bot.entity.position.z - arm.sz) <= 2.4) {
+                            const cxS = Math.floor(bot.entity.position.x);
+                            const czS = Math.floor(bot.entity.position.z);
+                            const yb = Math.floor(bot.entity.position.y);
+                            if (yb < y0 + 3) {
+                                tcLib?.registerScaffold(cxS, yb, y0 + 4, czS, 'library_roof', 90);
+                                try { await Promise.race([adaptivePillarUp(bot, (y0 + 3) - yb), new Promise((r) => setTimeout(r, 6000))]); } catch {}
+                                const ya = Math.floor(bot.entity.position.y);
+                                for (let py = yb; py < ya; py++) colScaf.push(new Vec3(cxS, py, czS));
+                            }
+                        }
+                        const sy = Math.round(bot.entity.position.y);
+                        for (let dx = dxMin; dx <= dxMax && ops < MAX_OPS && !timeUp(); dx++) {
+                            for (const [dz, dy, lDir] of arm.sideDzs) {
+                                if (ops >= MAX_OPS || timeUp()) break;
+                                if (await _architectPlaceAt(bot, stairRoof, x0 + dx, y0 + dy, z0 + dz, sy, 'bottom', {
+                                    acceptPred: isStair, replaceUgly: true, lookDir: lDir,
+                                })) ops++;
+                            }
+                            if (slabRidge && ops < MAX_OPS && !timeUp()) {
+                                if (await _architectPlaceAt(bot, slabRidge, x0 + dx, y0 + 6, z0, sy, 'side', {
+                                    acceptPred: isSlab, replaceUgly: true,
+                                })) ops++;
+                            }
+                        }
+                    } finally {
+                        for (const sp of colScaf.reverse()) {
+                            const sb = bot.blockAt(sp);
+                            if (sb && sb.name !== 'air') {
+                                try {
+                                    const clr = tcLib ? await tcLib.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2600) : true;
+                                    if (!clr) continue;
+                                    await bot.tool.equipForBlock(sb);
+                                    await bot.dig(sb, true);
+                                    await new Promise((r) => setTimeout(r, 100));
+                                } catch {}
+                            }
+                        }
+                        tcLib?.releaseScaffold();
+                    }
+                }
+            }
+        }
     }
 
     } finally {
