@@ -11036,15 +11036,51 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         log(bot, `BuildCivicSpace(plaza v3.0) em (${x0},${y0},${z0}): ${placed} elementos decorativos instalados (fonte, bancos, postes, flores, árvores, piso desenhado)!${hint}`);
         return placed > 0;
     } else if (kind === 'market') {
-        // V19.1 Prioridade Imediata de Mercado: instala Placa Oficial e Lanternas das Barracas ANTES que MAX_PER_TURN se esgote no piso/toldo!
-        if (signItem && placed < MAX_PER_TURN && !timeUp()) {
-            const signGround = bot.blockAt(new Vec3(x0, y0 - 1, z0 - 2));
-            if ((!signGround || signGround.boundingBox !== 'block') && (nobleStone || plank)) {
-                await _safePlaceAt(bot, nobleStone || plank, x0, y0 - 1, z0 - 2, y0, 'bottom');
+        // V19.1/V19.2 Prioridade Imediata de Mercado:
+        // 1) Instala Placa Oficial testando pontos livres caso (x0,z0-2) tenha crafting_table/baú;
+        // 2) Tapa buracos no piso periférico (x0±5, y0-1, z0±3);
+        // 3) Instala Lanternas das Barracas ANTES de gastar MAX_PER_TURN no toldo/piso!
+        const hasAnyMarketSign = (() => {
+            for (let dx = -5; dx <= 5; dx++) {
+                for (let dz = -3; dz <= 3; dz++) {
+                    for (let dy = 0; dy <= 2; dy++) {
+                        if (bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz))?.name?.endsWith('_sign')) return true;
+                    }
+                }
             }
-            if (await _architectPlaceAt(bot, signItem, x0, y0, z0 - 2, y0, 'bottom', {
-                acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
-            })) placed++;
+            return false;
+        })();
+        if (!hasAnyMarketSign && signItem && placed < MAX_PER_TURN && !timeUp()) {
+            for (const [sdx, sdz] of [[0, -2], [1, -2], [-1, -2], [0, -3], [1, -3], [-1, -3]]) {
+                const sbNow = bot.blockAt(new Vec3(x0 + sdx, y0, z0 + sdz));
+                if (sbNow && !['air', 'cave_air', 'short_grass', 'tall_grass'].includes(sbNow.name)) continue;
+                const signGround = bot.blockAt(new Vec3(x0 + sdx, y0 - 1, z0 + sdz));
+                if ((!signGround || signGround.boundingBox !== 'block') && (nobleStone || plank)) {
+                    await _safePlaceAt(bot, nobleStone || plank, x0 + sdx, y0 - 1, z0 + sdz, y0, 'bottom');
+                }
+                if (await _architectPlaceAt(bot, signItem, x0 + sdx, y0, z0 + sdz, y0, 'bottom', {
+                    acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+                })) {
+                    placed++;
+                    break;
+                }
+            }
+        }
+        // Fecha buracos do piso em todo o perímetro 11x7 (ex: HOLE(47,237..238))
+        const mktPatchMat = nobleStone || plank || dirtMat;
+        if (mktPatchMat && placed < MAX_PER_TURN && !timeUp()) {
+            for (let fx = -5; fx <= 5 && placed < MAX_PER_TURN && !timeUp(); fx++) {
+                for (let fz = -3; fz <= 3 && placed < MAX_PER_TURN && !timeUp(); fz++) {
+                    const fg = bot.blockAt(new Vec3(x0 + fx, y0 - 1, z0 + fz));
+                    if (fg && ['air', 'cave_air', 'water'].includes(fg.name)) {
+                        const sub = bot.blockAt(new Vec3(x0 + fx, y0 - 2, z0 + fz));
+                        if (sub && ['air', 'cave_air', 'water'].includes(sub.name)) {
+                            await _safePlaceAt(bot, mktPatchMat, x0 + fx, y0 - 2, z0 + fz, y0, 'bottom');
+                        }
+                        if (await _safePlaceAt(bot, mktPatchMat, x0 + fx, y0 - 1, z0 + fz, y0, 'bottom')) placed++;
+                    }
+                }
+            }
         }
         if (wantLanternUpgrade && light && !timeUp()) {
             for (const shiftX of [-3, 3]) {

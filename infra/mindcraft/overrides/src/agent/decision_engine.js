@@ -961,8 +961,25 @@ export class DecisionEngine {
         }
 
         // 1c. Melhoria #3 (GOAP Harvest Tier Precondition Gate antes de perder o minério!)
+        // V19.2: Também bloqueia !collectBlocks em blocos manufaturados de obras/casas (stone_bricks, tábuas, portas, lanternas, etc.)!
         if (commandName === '!collectBlocks' && typeof args?.[0] === 'string' && this.bot?.inventory) {
             const targetBlock = args[0];
+            if (
+                targetBlock === 'stone_bricks' || targetBlock === 'bookshelf' || targetBlock === 'lantern' ||
+                targetBlock === 'chest' || targetBlock === 'furnace' ||
+                targetBlock.endsWith('_planks') || targetBlock.endsWith('_stairs') || targetBlock.endsWith('_slab') ||
+                targetBlock.endsWith('_door') || targetBlock.endsWith('_fence') || targetBlock.endsWith('_wall')
+            ) {
+                const craftTip = targetBlock === 'stone_bricks'
+                    ? 'Asse cobblestone em !smartSmelt() e use !craftRecipe("stone_bricks", 4) ou !prepareBuildMaterials("road")!'
+                    : `Use !craftRecipe("${targetBlock}", 4) ou !prepareBuildMaterials("house") em vez de quebrar construções da vila!`;
+                return {
+                    blocked: true,
+                    reason: `[DecisionGuard] Blocked !collectBlocks("${targetBlock}"): item manufaturado/estrutural nunca deve ser minerado de casas/estradas. ${craftTip}`,
+                    args,
+                    notes,
+                };
+            }
             const minRank = HARVEST_MIN_TIER[targetBlock] || 0;
             if (minRank > 0) {
                 const bag = this._getBagCounts();
