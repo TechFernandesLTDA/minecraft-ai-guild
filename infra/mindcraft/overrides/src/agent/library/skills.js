@@ -1190,10 +1190,12 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         }
     }
 
-    // V2.2: Blindagem absoluta do Sítio Grande (x=-22..23, z=198..236, y>=64) contra caixas coladas na Casa Principal!
+    // V2.2: Blindagem absoluta do Sítio Grande (x=-22..23, z=198..236, y>=64) contra caixas coladas na Casa Principal (exceto Grande Biblioteca -13..1, z=235..245)!
+    const inGrandLibraryFootprint = (target_dest.x >= -13 && target_dest.x <= 1 && target_dest.z >= 235 && target_dest.z <= 245);
     if (
         process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
         !bot._allowSitioRenovation &&
+        !inGrandLibraryFootprint &&
         target_dest.y >= 64 &&
         target_dest.x >= -22 && target_dest.x <= 23 &&
         target_dest.z >= 198 && target_dest.z <= 236
@@ -10466,7 +10468,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     }
 
     const tStart = Date.now();
-    const maxCivicMs = kind === 'library' ? 38000 : 32000;
+    const maxCivicMs = 54000;
     const timeUp = () => Date.now() - tStart > maxCivicMs || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     const x0 = Math.floor(Number(cx));
@@ -10481,7 +10483,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         try { await ensureFullArsenalAndUpgrade(bot); } catch {}
     }
     await _ensurePlanksFromLogs(bot, 8);
-    if (!timeUp() && kind !== 'library') {
+    if (Date.now() - tStart < 22000 && kind !== 'library' && !timeUp()) {
         await Promise.race([
             _autoCraftHouseKit(bot, {
                 wantStairs: true,
@@ -10490,7 +10492,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
                 wantStoneBricks: true,
                 wantBookshelf: false,
             }),
-            new Promise((r) => setTimeout(r, 9500)),
+            new Promise((r) => setTimeout(r, 6000)),
         ]);
     }
 

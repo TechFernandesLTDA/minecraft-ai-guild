@@ -140,6 +140,13 @@ export function sanitizeLocalModelResponse(rawText) {
         /!mineResourcesExpedition\(\s*(-?\d+(?:\.\d+)?)\s*\)/gi,
         (_, steps) => `!mineResourcesExpedition(${Math.max(4, Math.min(18, Math.round(Number(steps) || 10)))})`
     );
+    // Corrige assinaturas ecoadas por modelos locais (ex: !prepareBuildMaterials(project:str)="library" ou (project:plaza))
+    text = text.replace(/!([a-zA-Z][a-zA-Z0-9_]*)\(\s*[a-zA-Z_]+:(?:str|int|float|bool|BlockName|ItemName)\s*\)\s*=\s*("[^"]*"|'[^']*'|-?\d+(?:\.\d+)?|[a-zA-Z0-9_]+)/gi, '!$1($2)');
+    text = text.replace(/!([a-zA-Z][a-zA-Z0-9_]*)\(\s*[a-zA-Z_]+:(?:str|int|float|bool|BlockName|ItemName)\s*\)/gi, '!$1()');
+    text = text.replace(/!([a-zA-Z][a-zA-Z0-9_]*)\(\s*[a-zA-Z_]+:([a-zA-Z0-9_"-]+)\s*\)/gi, (_, fn, val) => {
+        if (/^(?:str|int|float|bool)$/i.test(val)) return `!${fn}()`;
+        return /^["'-?\d]/.test(val) ? `!${fn}(${val})` : `!${fn}("${val}")`;
+    });
 
     // 6c. Auto-completa argumentos obrigatórios quando omitidos (ex: !mineResourcesExpedition -> !mineResourcesExpedition(10))
     const DEFAULT_ARGS = {
