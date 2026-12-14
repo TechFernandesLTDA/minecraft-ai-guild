@@ -933,9 +933,9 @@ export class DecisionEngine {
             const altWork = this.agent?.name === 'Orion'
                 ? 'Execute !tendTreeFarm("west"), !buildPavedRoad(-15,216,-62,216,64) ou !patrolAndLightPerimeter(-32,64,206,18)!'
                 : this.agent?.name === 'Iris'
-                    ? 'Execute !tendTreeFarm("east"), !buildGrandLibrary(-6,64,240) ou !organizeAndDeposit()!'
+                    ? 'Execute !tendTreeFarm("east"), !buildCivicSpace("market",42,64,236) ou !organizeAndDeposit()!'
                     : this.agent?.name === 'Antigravity'
-                        ? 'Execute !buildPavedRoad(5,216,62,216,64), !tendTreeFarm("auto") ou !buildGrandLibrary(-6,64,240)!'
+                        ? 'Execute !buildPavedRoad(5,216,62,216,64), !tendTreeFarm("auto") ou !buildCivicSpace("market",42,64,236)!'
                         : 'Mude de tarefa agora (ex.: !tendTreeFarm("auto"), !buildPavedRoad, !mineResourcesExpedition(8) ou !husbandryAndBreed())!';
             return {
                 blocked: true,

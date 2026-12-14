@@ -11036,6 +11036,33 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         log(bot, `BuildCivicSpace(plaza v3.0) em (${x0},${y0},${z0}): ${placed} elementos decorativos instalados (fonte, bancos, postes, flores, árvores, piso desenhado)!${hint}`);
         return placed > 0;
     } else if (kind === 'market') {
+        // V19.1 Prioridade Imediata de Mercado: instala Placa Oficial e Lanternas das Barracas ANTES que MAX_PER_TURN se esgote no piso/toldo!
+        if (signItem && placed < MAX_PER_TURN && !timeUp()) {
+            const signGround = bot.blockAt(new Vec3(x0, y0 - 1, z0 - 2));
+            if ((!signGround || signGround.boundingBox !== 'block') && (nobleStone || plank)) {
+                await _safePlaceAt(bot, nobleStone || plank, x0, y0 - 1, z0 - 2, y0, 'bottom');
+            }
+            if (await _architectPlaceAt(bot, signItem, x0, y0, z0 - 2, y0, 'bottom', {
+                acceptPred: (n) => Boolean(n && n.endsWith('_sign')),
+            })) placed++;
+        }
+        if (wantLanternUpgrade && light && !timeUp()) {
+            for (const shiftX of [-3, 3]) {
+                if (placed >= MAX_PER_TURN || timeUp()) break;
+                if (lampPost) {
+                    await _architectPlaceAt(bot, lampPost, x0 + shiftX - 2, y0, z0 - 2, y0, 'bottom', {
+                        acceptPred: (n) => Boolean(n && (n.endsWith('_fence') || n.endsWith('_wall') || n.endsWith('_log'))),
+                    });
+                    await _architectPlaceAt(bot, lampPost, x0 + shiftX - 2, y0 + 1, z0 - 2, y0, 'bottom', {
+                        acceptPred: (n) => Boolean(n && (n.endsWith('_fence') || n.endsWith('_wall') || n.endsWith('_log'))),
+                    });
+                    if (await _architectPlaceAt(bot, light, x0 + shiftX - 2, y0 + 2, z0 - 2, y0, 'bottom', {
+                        acceptPred: lightAcceptPred,
+                        replacePred: lightReplacePred,
+                    })) placed++;
+                }
+            }
+        }
         // V13.0: Poda árvore/folhas intrusas que cresceram dentro das barracas do Mercado + pavimenta corredor!
         let prunedMkt = 0;
         for (let dy = 5; dy >= 0 && prunedMkt < 14 && !timeUp(); dy--) {
@@ -13135,6 +13162,24 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
     if (_isMainHouseProtected(x0, z0)) {
         log(bot, 'BuildGrandLibrary RECUSADO dentro da Casa Grande! Use (-6, 64, 240) atrás do Sítio Grande.');
         return false;
+    }
+
+    // V19.1 Short-circuit se Grande Biblioteca já estiver 10/10 (evita desperdiçar turnos/caminhada!)
+    const libCenterLoaded = bot.blockAt(new Vec3(x0, y0, z0));
+    if (libCenterLoaded) {
+        let shelfCnt = 0;
+        for (const sx of [-5, -4, -3, 3, 4, 5]) {
+            for (const sy of [0, 1]) {
+                const sb = bot.blockAt(new Vec3(x0 + sx, y0 + sy, z0 + 3));
+                if (sb && (sb.name === 'bookshelf' || sb.name === 'chiseled_bookshelf')) shelfCnt++;
+            }
+        }
+        const hasSign = Boolean(bot.blockAt(new Vec3(x0 - 2, y0, z0 - 5))?.name?.endsWith('_sign'));
+        const hasDoor = Boolean(bot.blockAt(new Vec3(x0, y0, z0 - 4))?.name?.endsWith('_door'));
+        if (shelfCnt >= 10 && hasSign && hasDoor) {
+            log(bot, `Grande Biblioteca (${x0},${y0},${z0}) JÁ ESTÁ 10/10 CONCLUÍDA (${shelfCnt}/12 estantes, porta e placa prontas)! Redirecione para !buildCivicSpace("market",42,64,236), !buildRavineSpiralStaircase(6,64,185,8) ou !buildPavedRoad!`);
+            return false;
+        }
     }
 
     if (isAdaptiveMoveEnabled()) {

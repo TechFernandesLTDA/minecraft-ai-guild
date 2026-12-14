@@ -174,6 +174,40 @@ export function sanitizeLocalModelResponse(rawText) {
         '!goToCoordinates($1, $2, $3, 2)'
     );
 
+    // 6e. V19.1: Coloca aspas em identificadores nus de comandos conhecidos (ex: !collectBlocks(oak_log,24) -> !collectBlocks("oak_log", 24))
+    text = text.replace(/!([a-zA-Z][a-zA-Z0-9_]*)\(([^)\n]*)\)/g, (full, cmdName, argList) => {
+        if (!KNOWN_COMMANDS.has(cmdName) || !argList.trim()) return full;
+        const parts = [];
+        let cur = '';
+        let quote = null;
+        for (let i = 0; i < argList.length; i++) {
+            const ch = argList[i];
+            if (quote) {
+                cur += ch;
+                if (ch === quote && argList[i - 1] !== '\\') quote = null;
+            } else if (ch === '"' || ch === "'") {
+                quote = ch;
+                cur += ch;
+            } else if (ch === ',') {
+                parts.push(cur);
+                cur = '';
+            } else {
+                cur += ch;
+            }
+        }
+        parts.push(cur);
+        let changed = false;
+        const fixedParts = parts.map((rawPart) => {
+            const tr = rawPart.trim();
+            if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(tr) && !/^(?:true|false|null)$/i.test(tr)) {
+                changed = true;
+                return rawPart.replace(tr, `"${tr}"`);
+            }
+            return rawPart;
+        });
+        return changed ? `!${cmdName}(${fixedParts.join(',')})` : full;
+    });
+
     // 7. Compacta quebras excessivas preservando 1 linha limpa para o chat do Minecraft
     text = text.replace(/\n{2,}/g, ' ').replace(/\s+/g, ' ').trim();
 

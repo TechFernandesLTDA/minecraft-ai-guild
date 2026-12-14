@@ -633,8 +633,10 @@ export class SocietyEngine {
                     agFocus = `!prepareBuildMaterials("house") -> !buildVillageHouse(-44,64,224,"Antigravity")`;
                 } else if (unfinishedRoad) {
                     agFocus = `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,62,216,64)`;
+                } else if ((mkt?.score ?? 10) < 9.5) {
+                    agFocus = `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`;
                 } else {
-                    agFocus = `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`;
+                    agFocus = `!buildLandmark("windmill")`;
                 }
                 lines.push(`• FOCO AGORA: ${agFocus}`);
             } else if (this.name === 'Atlas' && ravine) {
