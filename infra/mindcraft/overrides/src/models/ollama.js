@@ -132,6 +132,14 @@ export function sanitizeLocalModelResponse(rawText) {
     text = text.replace(/!collectBlock\(/g, '!collectBlocks(');
     text = text.replace(/\bcollect_wood\b/gi, "!collectBlocks('oak_log', 8)");
     text = text.replace(/\bplant_sapling\b/gi, '!organizeAndDeposit()');
+    text = text.replace(
+        /!buildPavedRoad\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/gi,
+        (_, x1, y1, z1, x2, _y2, z2) => `!buildPavedRoad(${x1}, ${z1}, ${x2}, ${z2}, ${Math.round(Number(y1) || 64)})`
+    );
+    text = text.replace(
+        /!mineResourcesExpedition\(\s*(-?\d+(?:\.\d+)?)\s*\)/gi,
+        (_, steps) => `!mineResourcesExpedition(${Math.max(4, Math.min(18, Math.round(Number(steps) || 10)))})`
+    );
 
     // 6c. Auto-completa argumentos obrigatórios quando omitidos (ex: !mineResourcesExpedition -> !mineResourcesExpedition(10))
     const DEFAULT_ARGS = {

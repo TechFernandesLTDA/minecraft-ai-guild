@@ -404,7 +404,13 @@ const modes_list = [
                         if (allyNearCreeper) {
                             say(agent, `Afastando creeper de aliado na área!`);
                             execute(this, agent, async () => {
-                                await skills.avoidEnemies(agent.bot, 22);
+                                await Promise.race([
+                                    skills.avoidEnemies(agent.bot, 22),
+                                    new Promise(r => setTimeout(() => {
+                                        try { agent.bot.pvp?.stop?.(); agent.bot.pathfinder?.setGoal?.(null); agent.bot.clearControlStates?.(); } catch {}
+                                        r();
+                                    }, 16000)),
+                                ]);
                             });
                             return;
                         }
@@ -415,7 +421,13 @@ const modes_list = [
                                 agent.bot.activateItem(true);
                                 await new Promise(r => setTimeout(r, 1500));
                                 agent.bot.deactivateItem();
-                                await skills.avoidEnemies(agent.bot, 18);
+                                await Promise.race([
+                                    skills.avoidEnemies(agent.bot, 18),
+                                    new Promise(r => setTimeout(() => {
+                                        try { agent.bot.pathfinder?.setGoal?.(null); agent.bot.clearControlStates?.(); } catch {}
+                                        r();
+                                    }, 14000)),
+                                ]);
                             });
                             return;
                         }
@@ -426,14 +438,26 @@ const modes_list = [
                     if (flee) {
                         say(agent, `Evitando ${enemy.name} (sem arma, creeper ou vida crítica)!`);
                         execute(this, agent, async () => {
-                            await skills.avoidEnemies(agent.bot, 22);
+                            await Promise.race([
+                                skills.avoidEnemies(agent.bot, 22),
+                                new Promise(r => setTimeout(() => {
+                                    try { agent.bot.pvp?.stop?.(); agent.bot.pathfinder?.setGoal?.(null); agent.bot.clearControlStates?.(); } catch {}
+                                    r();
+                                }, 16000)),
+                            ]);
                         });
                         return;
                     }
                 }
                 say(agent, `Fighting ${enemy.name}!`);
                 execute(this, agent, async () => {
-                    await skills.defendSelf(agent.bot, defenseRadius);
+                    await Promise.race([
+                        skills.defendSelf(agent.bot, defenseRadius),
+                        new Promise(r => setTimeout(() => {
+                            try { agent.bot.pvp?.stop?.(); agent.bot.pathfinder?.setGoal?.(null); agent.bot.clearControlStates?.(); } catch {}
+                            r();
+                        }, 18000)),
+                    ]);
                 });
             }
         }

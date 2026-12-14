@@ -13168,13 +13168,17 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
             { sz: z0 + 5, sideDzs: [[3, 4, [0, -1]], [2, 5, [0, -1]], [1, 5, [0, -1]]] },
         ];
         if (libSlice.slice === 'east_south') roofArms.reverse();
-        const xStations = libSlice.slice === 'east_south' ? [[x0 + 3, 0, 6], [x0 - 3, -6, -1]] : [[x0 - 3, -6, 0], [x0 + 3, 1, 6]];
+        const xStations = libSlice.slice === 'east_south'
+            ? [[x0 + 3, 6, 0, -1], [x0 - 3, -6, -1, 1]]
+            : [[x0 - 3, -6, 0, 1], [x0 + 3, 6, 1, -1]];
         if (scafMat) {
             for (const arm of roofArms) {
-                for (const [stX, dxMin, dxMax] of xStations) {
+                for (const [stX, dxStart, dxEnd, dxStep] of xStations) {
                     if (ops >= MAX_OPS || timeUp()) break;
+                    const dxLo = Math.min(dxStart, dxEnd);
+                    const dxHi = Math.max(dxStart, dxEnd);
                     const needsStation = (() => {
-                        for (let dx = dxMin; dx <= dxMax; dx++) {
+                        for (let dx = dxLo; dx <= dxHi; dx++) {
                             for (const [dz, dy] of arm.sideDzs) {
                                 if (!isStair(bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz))?.name)) return true;
                             }
@@ -13198,10 +13202,21 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
                             }
                         }
                         const sy = Math.round(bot.entity.position.y);
-                        for (let dx = dxMin; dx <= dxMax && ops < MAX_OPS && !timeUp(); dx++) {
+                        // Apoio de empena nas pontas dx=+-6 (y0+3..y0+5) para permitir assentamento horizontal Survival!
+                        const gableX = dxStart;
+                        if (plank && (gableX === -6 || gableX === 6)) {
+                            for (const [gdz, gdy] of [[-3, 3], [3, 3], [-2, 4], [2, 4], [-1, 5], [1, 5], [0, 5]]) {
+                                if (ops >= MAX_OPS || timeUp()) break;
+                                if (await _architectPlaceAt(bot, plank, x0 + gableX, y0 + gdy, z0 + gdz, sy, 'bottom', {
+                                    acceptPred: isGoodPlank, replaceUgly: true,
+                                })) ops++;
+                            }
+                        }
+                        for (let dx = dxStart; dxStep > 0 ? dx <= dxEnd : dx >= dxEnd; dx += dxStep) {
+                            if (ops >= MAX_OPS || timeUp()) break;
                             for (const [dz, dy, lDir] of arm.sideDzs) {
                                 if (ops >= MAX_OPS || timeUp()) break;
-                                if (await _architectPlaceAt(bot, stairRoof, x0 + dx, y0 + dy, z0 + dz, sy, 'bottom', {
+                                if (await _architectPlaceAt(bot, stairRoof, x0 + dx, y0 + dy, z0 + dz, sy, 'side', {
                                     acceptPred: isStair, replaceUgly: true, lookDir: lDir,
                                 })) ops++;
                             }

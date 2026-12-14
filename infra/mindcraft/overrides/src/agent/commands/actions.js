@@ -776,7 +776,7 @@ export const actionsList = [
             name: '!mineResourcesExpedition',
             description: 'Resource Mining Expedition skill: equip best pickaxe/shield/torches, mine exposed diamond_ore, iron_ore, and coal_ore veins (mapping hotspots for the Guild), or descend safely in a lit staircase gallery outside village walls to discover new iron and diamond veins for continuous armor/weapon/pickaxe upgrades!',
             params: {
-                'steps': { type: 'int', description: 'Staircase descent steps when opening a new gallery (recommended: 10).', domain: [4, 20] },
+                'steps': { type: 'int', description: 'Staircase descent steps when opening a new gallery (recommended: 10).', domain: [2, 25] },
             },
             perform: runAsAction(async (agent, steps) => {
                 await skills.mineResourcesExpedition(agent.bot, steps);
