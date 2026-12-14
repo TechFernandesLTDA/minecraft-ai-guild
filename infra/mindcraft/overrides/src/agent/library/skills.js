@@ -902,7 +902,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     };
 
     const collectStart = Date.now();
-    const collectTimeUp = () => isAdaptiveMoveEnabled() && (Date.now() - collectStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.()));
+    const collectTimeUp = () => isAdaptiveMoveEnabled() && (Date.now() - collectStart > 36000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.()));
     for (let i=0; i<num; i++) {
         if (collectTimeUp()) {
             log(bot, `CollectBlock tempo limite (42s): coletados ${collected}x ${blockType}.`);
@@ -1025,11 +1025,12 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             }
             else {
                 let timerId = null;
+                const remainingMs = Math.max(4000, Math.min(14000, 48000 - (Date.now() - collectStart)));
                 try {
                     await Promise.race([
                         bot.collectBlock.collect(block),
                         new Promise((_, reject) => {
-                            timerId = setTimeout(() => reject(new Error('CollectBlockTimeout')), 18000);
+                            timerId = setTimeout(() => reject(new Error('CollectBlockTimeout')), remainingMs);
                         }),
                     ]);
                 } finally {
@@ -1044,13 +1045,16 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                         getSharedKnowledgeLedger()?.recordMaterialLearning(bot.username, blockType, 'mined', block?.position || bot.entity?.position, 1);
                     } catch {}
                 }
-                if (isWoodLog && block?.position) {
+                if (isWoodLog && block?.position && !collectTimeUp()) {
                     // Silvicultura Limpa: ao abater uma árvore, remove também os galhos/troncos superiores conectados para NUNCA deixar folhas voando!
-                    const extraLogs = await _fellRemainingCanopyLogs(bot, block.position);
-                    collected += extraLogs;
+                    const extraLogs = await Promise.race([
+                        _fellRemainingCanopyLogs(bot, block.position),
+                        new Promise((r) => setTimeout(() => r(0), 7500)),
+                    ]);
+                    collected += Number(extraLogs || 0);
                 }
             }
-            await autoLight(bot);
+            if (!collectTimeUp()) await autoLight(bot);
         }
         catch (err) {
             try { bot.pathfinder?.stop?.(); } catch {}
@@ -1497,24 +1501,18 @@ export async function equip(bot, itemName) {
             return false;
         }
     }
-    if (itemName.includes('leggings')) {
-        await bot.equip(item, 'legs');
+    const destSlot = itemName.includes('leggings') ? 'legs'
+        : itemName.includes('boots') ? 'feet'
+        : itemName.includes('helmet') ? 'head'
+        : (itemName.includes('chestplate') || itemName.includes('elytra')) ? 'torso'
+        : itemName.includes('shield') ? 'off-hand'
+        : 'hand';
+    const curIdx = destSlot === 'hand' ? bot.quickBarSlot + 36 : bot.getEquipmentDestSlot?.(destSlot);
+    const curEquipped = destSlot === 'hand' ? bot.heldItem : (curIdx != null ? bot.inventory?.slots?.[curIdx] : null);
+    if (curEquipped && curEquipped.name === itemName) {
+        return true;
     }
-    else if (itemName.includes('boots')) {
-        await bot.equip(item, 'feet');
-    }
-    else if (itemName.includes('helmet')) {
-        await bot.equip(item, 'head');
-    }
-    else if (itemName.includes('chestplate') || itemName.includes('elytra')) {
-        await bot.equip(item, 'torso');
-    }
-    else if (itemName.includes('shield')) {
-        await bot.equip(item, 'off-hand');
-    }
-    else {
-        await bot.equip(item, 'hand');
-    }
+    await bot.equip(item, destSlot);
     log(bot, `Equipped ${itemName}.`);
     return true;
 }

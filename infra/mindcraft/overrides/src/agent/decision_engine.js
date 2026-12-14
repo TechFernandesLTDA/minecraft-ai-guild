@@ -1020,7 +1020,7 @@ export class DecisionEngine {
         if (tcPre && commandName === '!clearVillageDebris' && typeof newArgs[0] === 'string') {
             const pick = tcPre.pickUnclaimedDebrisSector(
                 newArgs[0],
-                ['old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep']
+                ['plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'craters', 'global_sweep', 'old_library_ruin']
             );
             if (pick.redirected && pick.sector !== newArgs[0]) {
                 notes.push(`[TeamworkRedirect: setor ${newArgs[0]} ocupado por ${pick.blockedBy} -> ${pick.sector}]`);
