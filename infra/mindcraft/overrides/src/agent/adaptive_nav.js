@@ -1244,10 +1244,35 @@ export class AdaptiveNavigator {
             return Math.min(95, pen + hPen);
         });
         const isFallingGravityBlock = (n) => n === 'sand' || n === 'red_sand' || n === 'gravel' || (n && n.endsWith('_concrete_powder'));
+        const isProtectedWallMat = (n) => Boolean(n && (
+            n.endsWith('_planks') || n.endsWith('_log') || n.endsWith('_wood') ||
+            n === 'cobblestone' || n === 'stone_bricks' || n === 'polished_andesite'
+        ));
+        const inVillageStructureLot = (pos) => {
+            const bx = Math.floor(pos.x);
+            const bz = Math.floor(pos.z);
+            return (
+                (bx >= -15 && bx <= 5 && bz >= 215 && bz <= 231) ||   // Casa Grande
+                (bx >= 36 && bx <= 48 && bz >= 210 && bz <= 222) ||   // Praça Central
+                (bx >= -46 && bx <= -36 && bz >= 222 && bz <= 232) || // Casa Antigravity
+                (bx >= -60 && bx <= -50 && bz >= 208 && bz <= 218) || // Casa Atlas
+                (bx >= -60 && bx <= -50 && bz >= 232 && bz <= 242) || // Casa Orion
+                (bx >= 56 && bx <= 66 && bz >= 208 && bz <= 218) ||   // Casa Flora
+                (bx >= 56 && bx <= 66 && bz >= 226 && bz <= 236) ||   // Casa Iris
+                (bx >= -13 && bx <= 1 && bz >= 235 && bz <= 245) ||   // Grande Biblioteca
+                (bx >= 37 && bx <= 47 && bz >= 233 && bz <= 239)      // Mercado
+            );
+        };
         m.exclusionAreasBreak.push((block) => {
             if (!block?.position) return 0;
             const above = bot.blockAt?.(block.position.offset(0, 1, 0));
             if (above && (isFallingGravityBlock(above.name) || above.name === 'lava' || above.name === 'water')) {
+                return 100;
+            }
+            if (!(bot._inStructuredBuild > 0 || bot._allowSitioRenovation)
+                && block.position.y >= 64
+                && isProtectedWallMat(block.name)
+                && inVillageStructureLot(block.position)) {
                 return 100;
             }
             return 0;

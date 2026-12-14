@@ -288,6 +288,8 @@ export class Ollama {
 
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             const t0 = Date.now();
+            const isMemConsolidation = /Nova mem[oó]ria consolidada|Update your memory|summarize/i.test(compactSystem);
+            const effPredict = isMemConsolidation ? Math.min(numPredict, 96) : numPredict;
             try {
                 const payload = {
                     model,
@@ -297,7 +299,7 @@ export class Ollama {
                     keep_alive: keepAlive,
                     options: {
                         num_ctx: numCtx,
-                        num_predict: numPredict,
+                        num_predict: effPredict,
                         temperature,
                         repeat_penalty: 1.08,
                         top_p: 0.9,

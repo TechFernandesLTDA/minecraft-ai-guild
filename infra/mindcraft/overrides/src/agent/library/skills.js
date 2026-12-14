@@ -9020,6 +9020,8 @@ function _pickInventoryBlock(bot, preferredNames = []) {
 }
 
 function _isMainHouseProtected(x, z) {
+    // Permite explicitamente a Grande Biblioteca do Sítio (-13..1, z=235..245) atrás da Casa Grande!
+    if (x >= -13 && x <= 1 && z >= 235 && z <= 245) return false;
     // Todo o perímetro do Sítio Grande (Casa Principal, Pérgola, Jardins e Horta interna)
     return x >= -24 && x <= 26 && z >= 196 && z <= 238;
 }
@@ -10482,7 +10484,14 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
 
     const nobleStone = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite']);
     const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'acacia_planks', '*_planks']);
-    const benchStair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'acacia_stairs', '*_stairs']);
+    let benchStair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'acacia_stairs', '*_stairs']);
+    if (kind === 'plaza' && !benchStair && plank && plank !== 'acacia_planks' && (world.getInventoryCounts(bot)[plank] || 0) >= 6 && !timeUp()) {
+        try {
+            const batches = (world.getInventoryCounts(bot)[plank] || 0) >= 12 ? 2 : 1;
+            await craftRecipe(bot, `${plank.replace(/_planks$/, '')}_stairs`, batches);
+            benchStair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', '*_stairs']);
+        } catch {}
+    }
     const lampPost = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'acacia_fence', 'cobblestone_wall', '*_fence']) || _pickInventoryBlock(bot, ['*_log']);
     let light = _pickInventoryBlock(bot, ['lantern', 'torch']);
     const dirtMat = _pickInventoryBlock(bot, ['dirt', 'grass_block']);
@@ -12748,7 +12757,7 @@ export async function renovateSitioGrande(bot) {
                     const isPergolaSlabFloor = (x >= -10 && x <= 4 && z >= 204 && z <= 215 && y === 64 && b.name === 'oak_planks');
                     if (isPergolaSlabFloor) continue;
                     if (y >= 65 && INTRUSIVE_COL_MATS.has(b.name)) {
-                        (y >= 70 ? highTargets : lowTargets).push({ pos: b.position.clone(), y });
+                        (y >= 68 ? highTargets : lowTargets).push({ pos: b.position.clone(), y });
                     } else if (y === 64 && ['andesite', 'diorite', 'granite', 'dirt', 'acacia_planks', 'cobblestone'].includes(b.name)
                         && (z <= 215 || x >= 5 || x <= -15)) {
                         lowTargets.push({ pos: b.position.clone(), y });
