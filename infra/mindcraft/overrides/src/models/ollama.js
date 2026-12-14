@@ -166,6 +166,7 @@ export function sanitizeLocalModelResponse(rawText) {
         buildGrandLibrary: '(-6, 64, 240)',
         beautifyCivicDetail: '("auto")',
         mayorDispatch: '()',
+        takeFromChest: '("cobblestone", 16)',
     };
     for (const [cmd, defArgs] of Object.entries(DEFAULT_ARGS)) {
         const reEmpty = new RegExp(`!${cmd}(?:\\(\\s*\\)|(?=\\s|$|[.,;'"|)]))`, 'g');

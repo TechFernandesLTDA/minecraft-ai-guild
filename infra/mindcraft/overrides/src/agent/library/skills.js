@@ -901,14 +901,19 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         return true;
     };
 
+    const isOreQuery = isAdaptiveMoveEnabled() && (blockType.endsWith('_ore') || blocktypes.some(t => t.endsWith('_ore')));
+    if (isOreQuery && bot.collectBlock?.movements && bot.pathfinder) {
+        bot.pathfinder.thinkTimeout = Math.min(Number(bot.pathfinder.thinkTimeout || 4500), 2800);
+    }
     const collectStart = Date.now();
     const collectTimeUp = () => isAdaptiveMoveEnabled() && (Date.now() - collectStart > 36000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.()));
+    let consecutiveFails = 0;
     for (let i=0; i<num; i++) {
         if (collectTimeUp()) {
-            log(bot, `CollectBlock tempo limite (42s): coletados ${collected}x ${blockType}.`);
+            log(bot, `CollectBlock tempo limite (36s): coletados ${collected}x ${blockType}.`);
             break;
         }
-        const maxCandidates = (motorFix && (blockType === 'clay' || isWoodLog)) ? 24 : 1;
+        const maxCandidates = ((motorFix && (blockType === 'clay' || isWoodLog)) || isOreQuery) ? 24 : 1;
         let skippedBuried = false;
         let skippedUrbanTerrain = false;
         let blocks = world.getNearestBlocksWhere(bot, block => {
@@ -927,7 +932,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             if (isWoodLog && block.position && isBuiltStructureLog(block.position)) {
                 return false;
             }
-            if (motorFix && block.position && failedCoords.has(`${block.position.x},${block.position.y},${block.position.z}`)) {
+            if ((motorFix || isAdaptiveMoveEnabled()) && block.position && failedCoords.has(`${block.position.x},${block.position.y},${block.position.z}`)) {
                 return false;
             }
             if (nav && block.position && nav.getStepPenalty(block.position) >= 60) {
@@ -961,6 +966,12 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 const db = bot.entity.position.distanceTo(b.position) + Math.max(0, b.position.y - bot.entity.position.y - 3) * 6;
                 return da - db;
             });
+        }
+
+        if (isOreQuery && blocks.length > 1) {
+            const exposed = blocks.filter(b => b?.position && hasExposedFace(b.position));
+            if (exposed.length > 0) blocks = exposed;
+            blocks.sort((a, b) => bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position));
         }
 
         if (motorFix && blockType === 'clay' && blocks.length > 1) {
@@ -1040,6 +1051,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             }
             if (success) {
                 collected++;
+                consecutiveFails = 0;
                 if (isAdaptiveMoveEnabled()) {
                     try {
                         getSharedKnowledgeLedger()?.recordMaterialLearning(bot.username, blockType, 'mined', block?.position || bot.entity?.position, 1);
@@ -1060,7 +1072,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             try { bot.pathfinder?.stop?.(); } catch {}
             try { bot.stopDigging?.(); } catch {}
             bot.clearControlStates?.();
-            if (motorFix) {
+            if (motorFix || isAdaptiveMoveEnabled()) {
                 failedCoords.add(`${block.position.x},${block.position.y},${block.position.z}`);
             }
             if (nav && block.position && !bot.interrupt_code && !String(err).includes('PathStopped')) {
@@ -1071,7 +1083,9 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 break;
             }
             else {
+                consecutiveFails++;
                 log(bot, `Failed to collect ${blockType}: ${err}.`);
+                if (isAdaptiveMoveEnabled() && consecutiveFails >= 3) break;
                 continue;
             }
         }
@@ -4747,7 +4761,7 @@ export async function husbandryAndBreed(bot) {
         try { await ensureFullArsenalAndUpgrade(bot); } catch {}
     }
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const ledger = getSharedKnowledgeLedger();
     const biomeNow = world.getBiomeName(bot) || 'plains';
 
@@ -7908,7 +7922,7 @@ export async function organizeGuildDoubleChests(bot) {
      *      mantendo o Hub Comunitário da Pérgola equipado (smoker, composter e placas).
      **/
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const goQuick = async (tx, ty, tz, dist = 2, ms = 9000) => {
         if (timeUp()) return false;
         let timedOut = false;
@@ -9747,7 +9761,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     let demolished = 0;
     const MAX_OPS = 38;
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     const KEEP_FURNITURE = (n) => Boolean(
         n && (
@@ -12894,7 +12908,7 @@ export async function renovateSitioGrande(bot) {
         try { await ensureFullArsenalAndUpgrade(bot); } catch {}
     }
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 34000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const navSafeRen = async (tx, ty, tz, rad = 2.8, ms = 8500) => {
         let to = false;
         try {
@@ -13133,15 +13147,17 @@ export async function renovateSitioGrande(bot) {
             }
         }
       } finally {
+        const teardownDeadline = Date.now() + 9000;
         for (const sp of scafPlaced.reverse()) {
+            if (Date.now() > teardownDeadline || bot.interrupt_code) break;
             const sb = bot.blockAt(sp);
             if (sb && sb.name !== 'air' && sb.name !== 'cave_air') {
                 try {
-                    const clr = tcSitio ? await tcSitio.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 2600) : true;
+                    const clr = tcSitio ? await tcSitio.waitUntilColumnClearOfAllies(bot, sp.x, sp.y, sp.z, 1200) : true;
                     if (!clr) continue;
                     await bot.tool.equipForBlock(sb);
                     await bot.dig(sb, true);
-                    await new Promise((r) => setTimeout(r, 110));
+                    await new Promise((r) => setTimeout(r, 90));
                 } catch {}
             }
         }
