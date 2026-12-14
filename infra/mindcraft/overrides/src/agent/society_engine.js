@@ -617,12 +617,17 @@ export class SocietyEngine {
                 lines.push(`APOIO SUBSOLO(${minersUnderground.join(',')}): reabasteça comida/tochas na Pérgola!`);
             }
 
+            const ironWaitingForMine = (led.total_iron_ingot || 0) < 2;
+            const plazaNeedsOnlyIronLanterns = Boolean(plaza && plaza.score >= 9.0 && (plaza.water ?? 0) <= 6 && ironWaitingForMine);
+
             if (this.name === 'Antigravity' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | SÍTIO(Telh=${d.sitio_roof_debris ?? 0}, Pil/Água=${d.sitio_pillars_and_spills ?? 0})`);
                 let agFocus;
                 if (!sitioCooling && sitioIssues > 0) {
                     agFocus = `!renovateSitioGrande()`;
-                } else if (!plazaCooling && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)) {
+                } else if ((myHouse?.score ?? 10) < 8.5) {
+                    agFocus = `!prepareBuildMaterials("house") -> !buildVillageHouse(-44,64,224,"Antigravity")`;
+                } else if (!plazaCooling && !plazaNeedsOnlyIronLanterns && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)) {
                     agFocus = `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`;
                 } else if ((myHouse?.score ?? 10) < 9.9) {
                     agFocus = `!prepareBuildMaterials("house") -> !buildVillageHouse(-44,64,224,"Antigravity")`;
@@ -634,14 +639,16 @@ export class SocietyEngine {
                 lines.push(`• FOCO AGORA: ${agFocus}`);
             } else if (this.name === 'Atlas' && ravine) {
                 lines.push(`BIB-SÍTIO(${lib?.score ?? '?'}/10) | RAVINA(${ravine.score}/10)`);
-                const atFocus = (myHouse?.score ?? 10) < 9.9
-                    ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
-                    : (((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 6)
-                        ? `!smartSmelt() -> !forgeTeamGear()`
+                const atFocus = ((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 6)
+                    ? `!smartSmelt() -> !forgeTeamGear()`
+                    : ((myHouse?.score ?? 10) < 8.5
+                        ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
                         : ((led.total_iron_ingot || 0) < 8
                             ? `!mineResourcesExpedition(10) -> !smartSmelt()`
-                            : ((lib?.score ?? 10) < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
-                                : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`))));
+                            : ((myHouse?.score ?? 10) < 9.9
+                                ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
+                                : ((lib?.score ?? 10) < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
+                                    : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`)))));
                 lines.push(`• FOCO AGORA: ${atFocus}`);
             } else if (this.name === 'Flora' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10)`);
@@ -651,7 +658,7 @@ export class SocietyEngine {
                         ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,210,"Flora")`
                         : (((led.total_cooked_food || 0) < 18 && (led.total_smeltable_food || 0) >= 8)
                             ? `!smartSmelt()`
-                            : (!plazaCooling && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
+                            : (!plazaCooling && !plazaNeedsOnlyIronLanterns && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
                                 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
                                 : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`))));
                 lines.push(`• FOCO AGORA: ${flFocus}`);

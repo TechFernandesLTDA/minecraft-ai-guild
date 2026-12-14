@@ -9790,6 +9790,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
 
     // =========================================================================
     // FASE 1 PRIMEIRO (V12.3 — PRIORIDADE ANTI-FURO: primeiro o miolo 7x7 da casa, depois a saia externa!):
+    // V18.9: Na FASE 1 preenche só buracos reais (`isHole`); trocas cosméticas de piso ficam após pilares/paredes/divisória!
     // =========================================================================
     const floorFillMat = stone || plank || _pickInventoryBlock(bot, ['dirt', 'andesite']);
     const skirtFillMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'stone_bricks', 'andesite']) || floorFillMat;
@@ -9806,10 +9807,6 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                     await _safePlaceAt(bot, stone || desiredFloor, ox + dx, oy - 2, oz + dz, oy);
                 }
                 if (await _safePlaceAt(bot, desiredFloor, ox + dx, oy - 1, oz + dz, oy)) placed++;
-            } else if (isInteriorFloor && plank && (g.name === 'dirt' || g.name === 'grass_block' || g.name === 'cobblestone' || g.name === 'acacia_planks')) {
-                if (await _replaceGroundAt(bot, plank, ox + dx, oy - 1, oz + dz, true)) placed++;
-            } else if (!isInteriorFloor && dz >= 0 && stone && (g.name === 'dirt' || g.name === 'grass_block')) {
-                if (await _replaceGroundAt(bot, stone, ox + dx, oy - 1, oz + dz, false)) placed++;
             }
         }
     }
@@ -9955,6 +9952,20 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         }
     }
 
+    // V18.9: Polimento cosmético do piso (troca terra/grama/acácia restante por tábua/pedra) somente APÓS pilares, paredes e divisória!
+    for (let dx = 0; dx <= 6 && totalOps() < MAX_OPS && !timeUp(); dx++) {
+        for (let dz = 0; dz <= 6 && totalOps() < MAX_OPS && !timeUp(); dz++) {
+            const g = bot.blockAt(new Vec3(ox + dx, oy - 1, oz + dz));
+            if (!g) continue;
+            const isInteriorFloor = (dx >= 1 && dx <= 5 && dz >= 1 && dz <= 5);
+            if (isInteriorFloor && plank && (g.name === 'dirt' || g.name === 'grass_block' || g.name === 'cobblestone' || g.name === 'acacia_planks')) {
+                if (await _replaceGroundAt(bot, plank, ox + dx, oy - 1, oz + dz, true)) placed++;
+            } else if (!isInteriorFloor && dz >= 0 && stone && (g.name === 'dirt' || g.name === 'grass_block')) {
+                if (await _replaceGroundAt(bot, stone, ox + dx, oy - 1, oz + dz, false)) placed++;
+            }
+        }
+    }
+
     // =========================================================================
     // FASE 3 (V7.0) — REMOVE TETOS FLUTUANTES ANTIGOS (dy=4..6 `..AAAAA..`) COM ANDAIME
     // E CONSTRÓI TELHADO A-FRAME COMPLETO COM BEIRAL + CHAMINÉ!
@@ -10051,6 +10062,9 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
             for (let dz = 0; dz <= 6; dz++) {
                 if (!isStair(bot.blockAt(new Vec3(ox + 1, oy + 4, oz + dz))?.name)) return true;
                 if (!isStair(bot.blockAt(new Vec3(ox + 5, oy + 4, oz + dz))?.name)) return true;
+                if (!isGoodPlank(bot.blockAt(new Vec3(ox + 2, oy + 4, oz + dz))?.name)) return true;
+                if (!isGoodPlank(bot.blockAt(new Vec3(ox + 3, oy + 4, oz + dz))?.name)) return true;
+                if (!isGoodPlank(bot.blockAt(new Vec3(ox + 4, oy + 4, oz + dz))?.name)) return true;
                 if (!isStair(bot.blockAt(new Vec3(ox + 2, oy + 5, oz + dz))?.name)) return true;
                 if (!isStair(bot.blockAt(new Vec3(ox + 4, oy + 5, oz + dz))?.name)) return true;
                 if (slabRidge && !isSlab(bot.blockAt(new Vec3(ox + 3, oy + 5, oz + dz))?.name)) return true;
@@ -10071,6 +10085,9 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                     const sideNeeded = hasFloatingOldRoof || (wallsComplete && stairRoof && (() => {
                         for (let dz = 0; dz <= 6; dz++) {
                             if (!isStair(bot.blockAt(new Vec3(ox + side.stair4[0], oy + 4, oz + dz))?.name)) return true;
+                            for (const pdx of side.plank4) {
+                                if (!isGoodPlank(bot.blockAt(new Vec3(ox + pdx, oy + 4, oz + dz))?.name)) return true;
+                            }
                             if (!isStair(bot.blockAt(new Vec3(ox + side.stair5[0], oy + 5, oz + dz))?.name)) return true;
                             if (slabRidge && !isSlab(bot.blockAt(new Vec3(ox + 3, oy + 5, oz + dz))?.name)) return true;
                         }
@@ -12816,8 +12833,22 @@ export async function renovateSitioGrande(bot) {
         ]);
         const INTRUSIVE_COL_MATS = new Set([
             'dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite',
-            'acacia_planks', 'birch_planks', 'oak_planks', 'stone',
+            'acacia_planks', 'birch_planks', 'oak_planks', 'stone', 'gravel', 'sand',
         ]);
+
+        // V18.9: Tampa buracos no piso da Pérgola e acesso frontal (-9..0, y=63, z=206..216) para desobstruir os baús comunitários!
+        if (fillDirt && !timeUp()) {
+            for (let x = -9; x <= 0 && fixed < MAX_OPS && !timeUp(); x++) {
+                for (let z = 206; z <= 216 && fixed < MAX_OPS && !timeUp(); z++) {
+                    const g63 = bot.blockAt(new Vec3(x, 63, z));
+                    if (!g63 || !['air', 'cave_air', 'water'].includes(g63.name)) continue;
+                    if (bot.entity.position.distanceTo(g63.position) > 4.4) {
+                        await navSafeRen(x, 64, z, 2.4, 3800);
+                    }
+                    if (await _safePlaceAt(bot, fillDirt, x, 63, z, 64, 'bottom')) fixed++;
+                }
+            }
+        }
 
         const lowTargets = [];
         const highTargets = [];
@@ -12833,6 +12864,12 @@ export async function renovateSitioGrande(bot) {
                         }
                         continue;
                     }
+                    // Corredor de passagem frontal entre a Pérgola (z=207..210) e a porta da Casa Grande (x=-5..-4, z=217)
+                    const inFrontGateway = (x >= -6 && x <= -3 && z >= 211 && z <= 216 && y >= 64 && y <= 66);
+                    if (inFrontGateway && (b.name.endsWith('_fence') || INTRUSIVE_COL_MATS.has(b.name))) {
+                        lowTargets.push({ pos: b.position.clone(), y });
+                        continue;
+                    }
                     if (PRESERVE_PERGOLA.has(b.name) || b.name.endsWith('_sign') || b.name.endsWith('_stairs')) continue;
                     if (b.name === 'acacia_fence') {
                         lowTargets.push({ pos: b.position.clone(), y, swapOakFence: true });
@@ -12842,7 +12879,7 @@ export async function renovateSitioGrande(bot) {
                     if (isPergolaSlabFloor) continue;
                     if (y >= 65 && INTRUSIVE_COL_MATS.has(b.name)) {
                         (y >= 68 ? highTargets : lowTargets).push({ pos: b.position.clone(), y });
-                    } else if (y === 64 && ['andesite', 'diorite', 'granite', 'dirt', 'acacia_planks', 'cobblestone'].includes(b.name)
+                    } else if (y === 64 && ['andesite', 'diorite', 'granite', 'dirt', 'gravel', 'sand', 'acacia_planks', 'cobblestone'].includes(b.name)
                         && (z <= 215 || x >= 5 || x <= -15)) {
                         lowTargets.push({ pos: b.position.clone(), y });
                     }
