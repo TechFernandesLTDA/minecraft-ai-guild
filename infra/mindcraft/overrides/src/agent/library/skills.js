@@ -901,7 +901,13 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         return true;
     };
 
+    const collectStart = Date.now();
+    const collectTimeUp = () => isAdaptiveMoveEnabled() && (Date.now() - collectStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.()));
     for (let i=0; i<num; i++) {
+        if (collectTimeUp()) {
+            log(bot, `CollectBlock tempo limite (42s): coletados ${collected}x ${blockType}.`);
+            break;
+        }
         const maxCandidates = (motorFix && (blockType === 'clay' || isWoodLog)) ? 24 : 1;
         let skippedBuried = false;
         let skippedUrbanTerrain = false;
@@ -6002,25 +6008,31 @@ export async function forgeTeamGear(agent) {
      **/
     const bot = agent.bot;
     const dec = getDecisionEngine(bot);
+    const forgeStart = Date.now();
+    const forgeTimeUp = () => Date.now() - forgeStart > 52000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     bot._inForgeTeamGear = true;
     try {
     const chestMap = dec?.state?.home_chest_contents || {};
     for (const k of ['diamond', 'raw_iron', 'iron_ingot', 'leather', 'coal', 'charcoal', 'stick', 'oak_planks', 'acacia_planks', 'cobblestone']) {
+        if (forgeTimeUp()) break;
         if ((chestMap[k] || 0) > 0) {
-            try { await takeFromChest(bot, k, Math.min(chestMap[k], 28)); } catch {}
+            try { await Promise.race([takeFromChest(bot, k, Math.min(chestMap[k], 28)), new Promise((r) => setTimeout(r, 9000))]); } catch {}
         }
     }
     // Abre diretamente os Baús Duplos próximos (garante acesso a raw_iron/leather/iron mesmo logo após hot-reload)
     const directChests = _findNearbyChests(bot, 24, 5);
     const pullForgeKeys = new Set(['diamond', 'raw_iron', 'iron_ingot', 'leather', 'coal', 'charcoal', 'stick', 'oak_planks', 'cobblestone']);
+    let forgeNavFails = 0;
     for (const ch of directChests.slice(0, 4)) {
-        if (bot.interrupt_code) break;
+        if (forgeTimeUp() || forgeNavFails >= 2) break;
         const cont = await openContainerSafe(bot, ch, 3600);
-        if (!cont) continue;
+        if (!cont) { forgeNavFails++; continue; }
+        forgeNavFails = 0;
         try {
             const cItems = cont.containerItems();
             dec?.recordChestSnapshot(cItems, ch.position);
             for (const ci of cItems) {
+                if (forgeTimeUp()) break;
                 if (!ci?.name || !pullForgeKeys.has(ci.name) || ci.count <= 0) continue;
                 const already = world.getInventoryCounts(bot)[ci.name] || 0;
                 const cap = ci.name === 'cobblestone' ? 32 : 24;
@@ -6034,14 +6046,14 @@ export async function forgeTeamGear(agent) {
     }
 
     let inv = world.getInventoryCounts(bot);
-    if ((inv.raw_iron || 0) > 0) {
+    if ((inv.raw_iron || 0) > 0 && !forgeTimeUp()) {
         if ((inv.coal || 0) + (inv.charcoal || 0) <= 0) {
             const logKey = Object.keys(inv).find(k => k.endsWith('_log') && inv[k] > 0);
             if (logKey) {
                 try { await craftRecipe(bot, logKey.replace(/_log$/, '_planks'), Math.min(inv[logKey], 3)); } catch {}
             }
         }
-        try { await smeltItem(bot, 'raw_iron', inv.raw_iron); } catch {}
+        try { await Promise.race([smeltItem(bot, 'raw_iron', inv.raw_iron), new Promise((r) => setTimeout(r, 18000))]); } catch {}
         inv = world.getInventoryCounts(bot);
     }
 
@@ -10482,7 +10494,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         ]);
     }
 
-    const nobleStone = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite']);
+    const nobleStone = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite', 'diorite', 'granite']);
     const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'acacia_planks', '*_planks']);
     let benchStair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'acacia_stairs', '*_stairs']);
     if (kind === 'plaza' && !benchStair && plank && plank !== 'acacia_planks' && (world.getInventoryCounts(bot)[plank] || 0) >= 6 && !timeUp()) {
@@ -10494,7 +10506,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     }
     const lampPost = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'acacia_fence', 'cobblestone_wall', '*_fence']) || _pickInventoryBlock(bot, ['*_log']);
     let light = _pickInventoryBlock(bot, ['lantern', 'torch']);
-    const dirtMat = _pickInventoryBlock(bot, ['dirt', 'grass_block']);
+    const dirtMat = _pickInventoryBlock(bot, ['dirt', 'coarse_dirt', 'grass_block']);
     let flower = _pickInventoryBlock(bot, DECORATIVE_FLOWERS);
     const sapling = _pickInventoryBlock(bot, ORNAMENTAL_SAPLINGS);
     const waterBucket = _pickInventoryBlock(bot, ['water_bucket']);
@@ -10521,7 +10533,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         } catch {}
     }
 
-    if (!nobleStone && !plank && !benchStair && !flower && !sapling && !waterBucket && !light) {
+    if (!nobleStone && !plank && !benchStair && !flower && !sapling && !waterBucket && !light && !(kind === 'plaza' && dirtMat)) {
         log(bot, `BuildCivicSpace(${kind}): sem materiais na mochila — traga madeira, stone_bricks/cobblestone, flores, mudas (*_sapling) ou water_bucket!`);
         return false;
     }
@@ -10569,12 +10581,20 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         if (rimBuildMat && !timeUp()) {
             const floorCenter = bot.blockAt(new Vec3(x0, y0 - 1, z0));
             if (floorCenter && floorCenter.boundingBox !== 'block' && !timeUp()) {
+                const fcSub = bot.blockAt(new Vec3(x0, y0 - 2, z0));
+                if (fcSub && fcSub.boundingBox !== 'block') {
+                    await _safePlaceAt(bot, sealMat || rimBuildMat, x0, y0 - 2, z0, y0, 'bottom');
+                }
                 if (await _safePlaceAt(bot, rimBuildMat, x0, y0 - 1, z0, y0, 'bottom')) placed++;
             }
             for (const [dx, dz] of rimOffsets) {
                 if (timeUp()) break;
                 const subRim = bot.blockAt(new Vec3(x0 + dx, y0 - 1, z0 + dz));
                 if (subRim && subRim.boundingBox !== 'block' && !timeUp()) {
+                    const subSub = bot.blockAt(new Vec3(x0 + dx, y0 - 2, z0 + dz));
+                    if (subSub && subSub.boundingBox !== 'block') {
+                        await _safePlaceAt(bot, sealMat || rimBuildMat, x0 + dx, y0 - 2, z0 + dz, y0, 'bottom');
+                    }
                     if (await _safePlaceAt(bot, sealMat || rimBuildMat, x0 + dx, y0 - 1, z0 + dz, y0, 'bottom')) placed++;
                 }
                 if (await _architectPlaceAt(bot, rimBuildMat, x0 + dx, y0, z0 + dz, y0, 'bottom', {

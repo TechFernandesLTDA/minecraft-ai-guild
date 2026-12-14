@@ -448,13 +448,17 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
 
     const unfinishedRoad = roads.find(r => Number(r.paved_pct || 0) < 95.0);
     const dispatches_by_citizen = {
-        Antigravity: sitioIssues > 0
-            ? { cmd: '!renovateSitioGrande()', mission: 'Sítio Grande + Alvará Urbano', district: 'residencial_casa' }
-            : (plaza && ((plaza.water || 0) > 6 || Number(plaza.score || 0) < 9.5))
-                ? { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Praça Central 10/10', district: 'distrito_civico_leste' }
-                : (unfinishedRoad
-                    ? { cmd: '!buildPavedRoad(5,216,62,216,64)', mission: 'Eixo Leste-Oeste 5m', district: 'distrito_civico_leste' }
-                    : { cmd: '!beautifyCivicDetail("auto")', mission: 'Micro-Urbanismo & Monumentos', district: 'distrito_civico_leste' }),
+        Antigravity: (plaza && (plaza.water || 0) > 6)
+            ? { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Conter vazamento da Praça Central', district: 'distrito_civico_leste' }
+            : (antHouse && Number(antHouse.score || 10) < 9.0)
+                ? { cmd: '!buildVillageHouse(-44,64,224,"Antigravity")', mission: 'Reparar Chalé do Prefeito', district: 'bairro_residencial_oeste' }
+                : (sitioIssues > 0
+                    ? { cmd: '!renovateSitioGrande()', mission: 'Sítio Grande + Alvará Urbano', district: 'residencial_casa' }
+                    : (plaza && Number(plaza.score || 0) < 9.5)
+                        ? { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Praça Central 10/10', district: 'distrito_civico_leste' }
+                        : (unfinishedRoad
+                            ? { cmd: '!buildPavedRoad(5,216,62,216,64)', mission: 'Eixo Leste-Oeste 5m', district: 'distrito_civico_leste' }
+                            : { cmd: '!beautifyCivicDetail("auto")', mission: 'Micro-Urbanismo & Monumentos', district: 'distrito_civico_leste' })),
         Atlas: (atlasHouse && Number(atlasHouse.score || 10) < 8.2)
             ? { cmd: '!buildVillageHouse(-58,64,210,"Atlas")', mission: 'Concluir Casa-Oficina Atlas', district: 'bairro_residencial_oeste' }
             : (((ledger?.total_iron_ingot || 0) < 6 || (ledger?.total_coal || 0) < 10 || (ledger?.total_cobblestone || 0) < 32)
