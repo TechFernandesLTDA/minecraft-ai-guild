@@ -245,7 +245,7 @@ def _spawn_mindcraft() -> subprocess.Popen:
         stderr=subprocess.STDOUT,
         **popen_session_kwargs(),
     )
-    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> Ultra-Inteligência Híbrida v10.0 (Gemini 4 Neon + MiniMax M4 + Qwen4-35B-A3B)")
+    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> Modelo Local Único 100% Free: ollama/gemma4:12b (Apple Silicon MLX)")
     return proc
 
 

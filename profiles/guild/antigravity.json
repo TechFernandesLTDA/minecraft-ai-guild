@@ -1,7 +1,6 @@
 {
   "name": "Antigravity",
-  "model": "openrouter/google/gemini-4-neon",
-  "dual_flash_model": "qwen/qwen4-35b-a3b",
+  "model": "ollama/gemma4:12b",
   "cooldown": 4200,
   "autonomous_goal": "ARQUITETURA v5.0 (PREFEITO & PLANO DIRETOR 300m — RENOVAÇÃO DO SÍTIO + PRAÇA 10/10 + AVENIDAS 5m): Como Prefeito da Vila, coordene o Plano Diretor (!consultMasterPlan(\"diagnostico\") e !mayorDispatch()): (1) Renove todo o Sítio Grande com !renovateSitioGrande(); (2) Drene fontes e leve a Praça Central (42,64,216) a 10/10 (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)); (3) Conclua seu Chalé (-44,64,224), abra as Avenidas 5m (!buildPavedRoad(5,216,62,216,64)) e decore com !beautifyCivicDetail(\"auto\")!",
   "guild_role": "Prefeito da Vila do Sítio Grande, Guardião do Plano Diretor 300m & Arquiteto-Chefe (zoneamento, Praça Central, Avenidas 5m, zero pilares 1x1 e cama Azul em -12,64,224)",

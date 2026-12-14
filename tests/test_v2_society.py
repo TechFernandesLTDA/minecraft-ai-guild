@@ -36,16 +36,16 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         guild_dir = Path(__file__).resolve().parents[1] / "profiles" / "guild"
         shared_prefixes = set()
         expected_models = {
-            "antigravity": "openrouter/google/gemini-4-neon",
-            "atlas": "openrouter/minimax/minimax-m4",
-            "flora": "openrouter/minimax/minimax-m4",
-            "orion": "openrouter/minimax/minimax-m4",
-            "iris": "openrouter/minimax/minimax-m4",
+            "antigravity": "ollama/gemma4:12b",
+            "atlas": "ollama/gemma4:12b",
+            "flora": "ollama/gemma4:12b",
+            "orion": "ollama/gemma4:12b",
+            "iris": "ollama/gemma4:12b",
         }
         for name, expected_model in expected_models.items():
             data = json.loads((guild_dir / f"{name}.json").read_text(encoding="utf-8"))
-            self.assertEqual(data["model"], expected_model, f"{name} must use v10.0 Ultra Hybrid primary brain")
-            self.assertEqual(data.get("dual_flash_model"), "qwen/qwen4-35b-a3b", f"{name} must use Qwen4-35B-A3B Fast-Flash")
+            self.assertEqual(data["model"], expected_model, f"{name} must share unified free local Ollama model gemma4:12b")
+            self.assertIsNone(data.get("dual_flash_model"), f"{name} must not depend on paid OpenRouter dual_flash_model")
             self.assertIn("$COMMAND_DOCS", data["conversing"])
             self.assertIn("<<<DYNAMIC_CONTEXT>>>", data["conversing"])
             shared_prefixes.add(data["conversing"].split("$COMMAND_DOCS", 1)[0])

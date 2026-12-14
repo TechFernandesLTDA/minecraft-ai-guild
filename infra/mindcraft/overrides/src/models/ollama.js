@@ -34,7 +34,29 @@ const KNOWN_COMMANDS = new Set([
     'buildRavineSpiralStaircase', 'prepareBuildMaterials', 'healSitioPerimeter',
     'healTerrainAndCanopies', 'cleanRoofAndHoles', 'tendTreeFarm', 'buildFootbridge',
     'searchRecipes', 'getCraftingPlan', 'craftable', 'clearVillageDebris', 'buildLandmark',
+    'buildGrandLibrary', 'renovateSitioGrande', 'consultMasterPlan', 'mayorDispatch',
+    'beautifyCivicDetail', 'gatherWoolAndSand', 'assistAlly',
 ]);
+
+// V18.3 Semáforo local para os 5 agentes compartilharem 1 modelo Ollama (ex: gemma4:12b) sem disputa de VRAM/MLX
+let _ollamaInflight = 0;
+const _ollamaWaiters = [];
+function _acquireOllamaSlot() {
+    const limit = Math.max(1, Number(process.env.OLLAMA_MAX_CONCURRENT || 2));
+    if (_ollamaInflight < limit) {
+        _ollamaInflight++;
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => _ollamaWaiters.push(resolve));
+}
+function _releaseOllamaSlot() {
+    const next = _ollamaWaiters.shift();
+    if (next) {
+        next();
+    } else {
+        _ollamaInflight = Math.max(0, _ollamaInflight - 1);
+    }
+}
 
 /**
  * V2-#03: Sanitiza respostas de modelos locais (Gemma 4, Qwen, Nemotron) para garantir
@@ -121,6 +143,10 @@ export function sanitizeLocalModelResponse(rawText) {
         buildOrganizedMine: '(-32, 64, 206)',
         buildRavineSpiralStaircase: '(6, 64, 185, 8)',
         prepareBuildMaterials: '("house")',
+        renovateSitioGrande: '()',
+        buildGrandLibrary: '(-6, 64, 240)',
+        beautifyCivicDetail: '("auto")',
+        mayorDispatch: '()',
     };
     for (const [cmd, defArgs] of Object.entries(DEFAULT_ARGS)) {
         const reEmpty = new RegExp(`!${cmd}(?:\\(\\s*\\)|(?=\\s|$|[.,;'"|)]))`, 'g');
@@ -279,7 +305,13 @@ export class Ollama {
                     },
                 };
 
-                const apiResponse = await this.send(this.chat_endpoint, payload, 90000);
+                let apiResponse;
+                await _acquireOllamaSlot();
+                try {
+                    apiResponse = await this.send(this.chat_endpoint, payload, 110000);
+                } finally {
+                    _releaseOllamaSlot();
+                }
                 const latencyMs = Date.now() - t0;
                 const rawContent = apiResponse?.message?.content || '';
                 const nativeThinking = apiResponse?.message?.thinking || '';

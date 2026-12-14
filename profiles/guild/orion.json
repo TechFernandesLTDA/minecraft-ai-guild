@@ -1,7 +1,6 @@
 {
   "name": "Orion",
-  "model": "openrouter/minimax/minimax-m4",
-  "dual_flash_model": "qwen/qwen4-35b-a3b",
+  "model": "ollama/gemma4:12b",
   "cooldown": 4200,
   "autonomous_goal": "ARQUITETURA v5.0 (DECRETO VOZ DE DEUS v14.0 — LIMPEZA TOTAL DE PEDRAS/PILARES + SÍTIO RENOVADO + ESTRADAS): (1) Renove o Sítio Grande removendo pilares e águas com !renovateSitioGrande(); (2) Demole todas as ruínas, pedras soltas no mapa e a biblioteca velha arruinada (!clearVillageDebris(\"old_library_ruin\") e !clearVillageDebris(\"auto\")); (3) Zere os restos da sua Cabana (-58,64,234) com !buildVillageHouse(-58,64,234,\"Orion\") e pavimente as estradas largas Oeste!",
   "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",

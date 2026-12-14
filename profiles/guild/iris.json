@@ -1,7 +1,6 @@
 {
   "name": "Iris",
-  "model": "openrouter/minimax/minimax-m4",
-  "dual_flash_model": "qwen/qwen4-35b-a3b",
+  "model": "ollama/gemma4:12b",
   "cooldown": 4200,
   "autonomous_goal": "ARQUITETURA v5.0 (DECRETO VOZ DE DEUS v14.0 — GRANDE BIBLIOTECA ATRÁS DO SÍTIO + DEMOLIR RUÍNA VELHA + ATELIÊ 10/10): (1) Demole e recicle a ruína antiga ao norte da Praça (!clearVillageDebris(\"old_library_ruin\")); (2) Erga a Grande Biblioteca 13x9 atrás do Sítio Grande (-6,64,240) com 12 estantes (!prepareBuildMaterials(\"library\") -> !buildGrandLibrary(-6,64,240)); (3) Deixe seu Ateliê (58,64,228) e o Mercado (42,64,236) impecáveis e conecte a Alameda Sul da Biblioteca!",
   "guild_role": "Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais da Casa Grande (5 Baús Duplos 54 slots, 6/6 camas exclusivas e cama individual Magenta em -5,64,228)",
