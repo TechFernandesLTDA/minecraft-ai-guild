@@ -663,9 +663,18 @@ export class SocietyEngine {
                     ? s + Number(it?.count || 0)
                     : s;
             }, 0);
-            const activeWorkOrder = bot?._activeWorkOrder && Number(bot._activeWorkOrder.expiresAt || 0) > now
+            let activeWorkOrder = bot?._activeWorkOrder && Number(bot._activeWorkOrder.expiresAt || 0) > now
                 ? bot._activeWorkOrder
                 : null;
+            // V22.6: Auto-libera contrato de landmark já 100% concluído na auditoria 3D (ex.: Portinho Rio Sul 100%)!
+            if (activeWorkOrder && ['port', 'windmill', 'watchtower'].includes(activeWorkOrder.kind)) {
+                const lmMap = { port: 'portinho', windmill: 'moinho', watchtower: 'torre' };
+                const lmHit = (raw.landmarks || []).find((lm) => String(lm.name || '').toLowerCase().includes(lmMap[activeWorkOrder.kind]));
+                if (lmHit && Number(lmHit.progress_pct || 0) >= 98) {
+                    bot._activeWorkOrder = null;
+                    activeWorkOrder = null;
+                }
+            }
             const directBuild = (focusExpr) => {
                 // V21.5: Se há Contrato de Obra Ativo com blocos suficientes, FOCO AGORA converge 100% para o contrato ativo (zero conflito no LLM!)
                 if (activeWorkOrder && activeWorkOrder.cmd && bagBuildBlocks >= 12) {

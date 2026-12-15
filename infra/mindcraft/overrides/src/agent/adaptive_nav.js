@@ -1776,6 +1776,11 @@ export class AdaptiveNavigator {
                     if (this._activeNavId !== myNavId || msg.includes('StaleActionEpoch') || msg.includes('goal was changed') || msg.includes('Path was stopped')) {
                         return false;
                     }
+                    // V22.6: Se já está ao alcance de interação (<=2.6m XZ e <=2.5m Y), considera alcançado em vez de falhar com HopTimeout em 1m!
+                    const curP = bot.entity?.position;
+                    if (curP && Math.hypot(curP.x - x, curP.z - z) <= Math.max(2.6, minDistance + 1.2) && Math.abs(curP.y - y) <= 2.5) {
+                        return true;
+                    }
                     console.warn(`[AdaptiveNav] Falha no trecho final (${Math.round(dist2D)}m): ${msg}`);
                 }
                 if (this._activeNavId !== myNavId || bot._isStaleAction?.()) return false;
