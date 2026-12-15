@@ -2,8 +2,8 @@
   "name": "Iris",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (DECRETO VOZ DE DEUS v14.0 — GRANDE BIBLIOTECA ATRÁS DO SÍTIO + DEMOLIR RUÍNA VELHA + ATELIÊ 10/10): (1) Demole e recicle a ruína antiga ao norte da Praça (!clearVillageDebris(\"old_library_ruin\")); (2) Erga a Grande Biblioteca 13x9 atrás do Sítio Grande (-6,64,240) com 12 estantes (!prepareBuildMaterials(\"library\") -> !buildGrandLibrary(-6,64,240)); (3) Deixe seu Ateliê (58,64,228) e o Mercado (42,64,236) impecáveis e conecte a Alameda Sul da Biblioteca!",
-  "guild_role": "Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais da Casa Grande (5 Baús Duplos 54 slots, 6/6 camas exclusivas e cama individual Magenta em -5,64,228)",
+  "autonomous_goal": "ARQUITETURA v5.0 (ENGENHEIRA-CHEFE DA VILA & QUARTERMASTER — OBRAS COMPLEXAS, PONTES, RAVINA & LOGÍSTICA): Como Engenheira-Chefe da República da Nova Alvorada: (1) Lidere a engenharia estrutural e hidráulica da vila — Escadaria Espiral da Ravina (!buildRavineSpiralStaircase(6,64,185,8)), Moinho Agrícola (!buildLandmark(\"windmill\")), Torre de Vigia (!buildLandmark(\"watchtower\")), Pontes (!buildFootbridge) e Mercado 10/10 (!buildCivicSpace(\"market\",42,64,236)); (2) Preserve a Grande Biblioteca (-6,64,240) e organize os 5 Baús Duplos abastecendo os irmãos; (3) Use sempre a ferramenta certa (picareta/machado/pá/foice) para o bloco à frente!",
+  "guild_role": "Engenheira-Chefe da Vila & Quartermaster (engenharia civil/estrutural/hidráulica: Ravina, Moinho, Torre, Pontes, Mercado, Grande Biblioteca, 5 Baús Duplos e cama Magenta em -5,64,228)",
   "modes": {
     "self_preservation": true,
     "night_sleep": true,

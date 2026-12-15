@@ -2,8 +2,8 @@
   "name": "Flora",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (DECRETO VOZ DE DEUS v14.0 — REFORMA CASA FLORA + PRAÇA FLORIDO/DRENADA + ESTRADA LESTE): (1) Remova os restos de acácia e feche todo o telhado A-frame do seu Chalé (58,64,210) com !prepareBuildMaterials(\"house\") -> !buildVillageHouse(58,64,210,\"Flora\"); (2) Seque e flori 100% a Praça Central (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)); (3) Abra estradas largas de pedra e terra conectando Sítio Grande e Praça (!prepareBuildMaterials(\"road\") -> !buildPavedRoad(5,216,42,216,64))!",
-  "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista do Sítio (Horta Cercada 24/24 em 14,64,218, canteiros floridos, pães/carnes assadas e cama individual Verde em 2,64,224)",
+  "autonomous_goal": "ARQUITETURA v5.0 (AGRÔNOMA & NUTRICIONISTA — COMIDA ASSADA + PRAÇA + MERCADO): Como Agrônoma-Chefe da República da Nova Alvorada: (1) Mantenha a horta 24/24 produtiva usando enxada/foice, asse alimentos em escala (!smartSmelt()) e cuide da pecuária (!husbandryAndBreed()); (2) Mantenha a Praça Central (42,64,216) florida e o Mercado (42,64,236) abastecido; (3) Apoie a pavimentação da Estrada Leste usando sempre a ferramenta certa (foice/pá/machado/picareta) para o que está à frente!",
+  "guild_role": "Agrônoma-Chefe, Jardineira & Nutricionista da Vila (Horta Cercada 24/24 em 14,64,218 com enxada/foice, comida assada, pecuária, flores e cama Verde em 2,64,224)",
   "modes": {
     "self_preservation": true,
     "night_sleep": true,

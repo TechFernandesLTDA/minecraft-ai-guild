@@ -10,33 +10,33 @@
  */
 
 export const MAYOR_AGENT_NAME = 'Antigravity';
-export const MAYOR_TITLE = 'Prefeito da Vila do Sítio Grande & Guardião do Plano Diretor 300m';
+export const MAYOR_TITLE = 'Prefeito da República Cooperativa da Nova Alvorada & Guardião do Plano Diretor 300m';
 
 export const MUNICIPAL_SECRETARIATS = {
     Antigravity: {
         role: 'Prefeito & Arquiteto-Chefe do Plano Diretor',
         badge: 'PREFEITO',
-        focus: 'Zoneamento 300m, Praça Central, Avenidas e Inspeção Arquitetônica',
+        focus: 'Zoneamento 300m, Eficiência Evolutiva, Praça Central, Avenidas e Despachos Municipais',
     },
     Atlas: {
-        role: 'Secretário de Obras Subterrâneas, Engenharia & Metalurgia',
-        badge: 'SEC-OBRAS',
-        focus: 'Mina 3x3, Escadaria Espiral da Ravina e Arsenal de Ferro',
+        role: 'Mestre Minerador & Metalurgista da Vila',
+        badge: 'MINERADOR',
+        focus: 'Busca profunda de Ferro, Cobre, Carvão, Ouro, Redstone e Diamante; Mina 3x3 e Forja de Ferramentas/Lanternas',
     },
     Flora: {
-        role: 'Secretária de Agricultura, Parques, Jardins & Abastecimento',
+        role: 'Agrônoma-Chefe, Nutricionista & Paisagista',
         badge: 'SEC-VERDE',
-        focus: 'Horta Irrigada, Fornos Alimentares, Floricultura e Pecuária',
+        focus: 'Horta Irrigada 24/24 com Foice/Enxada, Comida Assada em Escala, Pecuária e Jardins Floridos',
     },
     Orion: {
-        role: 'Secretário de Defesa Civil, Silvicultura & Zeladoria Urbana',
-        badge: 'SEC-DEFESA',
-        focus: 'Bosques Sustentáveis, Cura de Crateras, Guarda-Corpos e Segurança',
+        role: 'Zelador-Chefe da Vila (Casas, Asfalto & Calçadas)',
+        badge: 'ZELADOR',
+        focus: 'Manutenção de TODAS as Casas 10/10 sem furos em paredes/tetos/pisos, Asfalto/Calçadas completas, Bosques e Zero Buracos',
     },
     Iris: {
-        role: 'Secretária de Cultura, Patrimônio, Grande Biblioteca & Tesouro',
-        badge: 'SEC-CULTURA',
-        focus: 'Grande Biblioteca, 5 Baús Duplos, Mercado e Vidraçaria',
+        role: 'Engenheira-Chefe da Vila & Quartermaster',
+        badge: 'ENGENHEIRA',
+        focus: 'Engenharia Civil/Estrutural/Hidráulica (Pontes, Moinho, Torre, Escadaria Ravina, Biblioteca, Mercado) e Logística de 5 Baús Duplos',
     },
 };
 

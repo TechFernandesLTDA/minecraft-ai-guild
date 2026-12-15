@@ -2,8 +2,8 @@
   "name": "Antigravity",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (PREFEITO & PLANO DIRETOR 300m — RENOVAÇÃO DO SÍTIO + PRAÇA 10/10 + AVENIDAS 5m): Como Prefeito da Vila, coordene o Plano Diretor (!consultMasterPlan(\"diagnostico\") e !mayorDispatch()): (1) Renove todo o Sítio Grande com !renovateSitioGrande(); (2) Drene fontes e leve a Praça Central (42,64,216) a 10/10 (!prepareBuildMaterials(\"plaza\") -> !buildCivicSpace(\"plaza\",42,64,216)); (3) Conclua seu Chalé (-44,64,224), abra as Avenidas 5m (!buildPavedRoad(5,216,62,216,64)) e decore com !beautifyCivicDetail(\"auto\")!",
-  "guild_role": "Prefeito da Vila do Sítio Grande, Guardião do Plano Diretor 300m & Arquiteto-Chefe (zoneamento, Praça Central, Avenidas 5m, zero pilares 1x1 e cama Azul em -12,64,224)",
+  "autonomous_goal": "ARQUITETURA v5.0 (REPÚBLICA DA NOVA ALVORADA — PREFEITO & PLANO DIRETOR 300m): Como Prefeito da República Cooperativa da Nova Alvorada, coordene o Plano Diretor com eficiência máxima (!consultMasterPlan(\"diagnostico\") e !mayorDispatch()): (1) Mantenha o Sítio Grande renovado (!renovateSitioGrande()); (2) Leve Praça Central (42,64,216) e Mercado (42,64,236) a 10/10 com lanternas; (3) Conclua as Avenidas 5m (!buildPavedRoad(5,216,62,216,64)) e use sempre a ferramenta certa (picareta/machado/pá/foice/espada) observando o que está à frente!",
+  "guild_role": "Prefeito da República Cooperativa da Nova Alvorada, Guardião do Plano Diretor 300m & Arquiteto-Chefe (despachos eficientes, Praça Central, Avenidas 5m e cama Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,
     "night_sleep": true,

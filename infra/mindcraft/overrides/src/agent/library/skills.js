@@ -8510,7 +8510,7 @@ export async function ensureFullArsenalAndUpgrade(bot, opts = {}) {
 
         const toolOrder = opts.onlyClass
             ? [opts.onlyClass]
-            : ['pickaxe', 'sword', 'axe', 'shovel', ...(bot.username === 'Flora' ? ['hoe'] : [])];
+            : ['pickaxe', 'sword', 'axe', 'shovel', 'hoe'];
 
         for (const cls of toolOrder) {
             if (timeUp()) break;
@@ -8848,8 +8848,30 @@ export async function mineResourcesExpedition(bot, steps = 10) {
     );
 
     const targetOres = hasIronOrDiamondPick
-        ? ['diamond_ore', 'deepslate_diamond_ore', 'iron_ore', 'deepslate_iron_ore', 'coal_ore']
-        : ['iron_ore', 'deepslate_iron_ore', 'coal_ore'];
+        ? [
+            'diamond_ore', 'deepslate_diamond_ore',
+            'iron_ore', 'deepslate_iron_ore',
+            'copper_ore', 'deepslate_copper_ore',
+            'gold_ore', 'deepslate_gold_ore',
+            'redstone_ore', 'deepslate_redstone_ore',
+            'lapis_ore', 'deepslate_lapis_ore',
+            'coal_ore',
+        ]
+        : [
+            'iron_ore', 'deepslate_iron_ore',
+            'copper_ore', 'deepslate_copper_ore',
+            'lapis_ore', 'coal_ore',
+        ];
+
+    const oreToDropKey = (oreName) => {
+        if (oreName.includes('diamond')) return 'diamond';
+        if (oreName.includes('iron')) return 'raw_iron';
+        if (oreName.includes('copper')) return 'raw_copper';
+        if (oreName.includes('gold')) return 'raw_gold';
+        if (oreName.includes('redstone')) return 'redstone';
+        if (oreName.includes('lapis')) return 'lapis_lazuli';
+        return 'coal';
+    };
 
     let minedOres = [];
     for (const ore of targetOres) {
@@ -8861,7 +8883,7 @@ export async function mineResourcesExpedition(bot, steps = 10) {
             const ok = await collectBlock(bot, ore, ore.includes('coal') ? 6 : 5);
             if (ok) {
                 const after = world.getInventoryCounts(bot);
-                const dropKey = ore.includes('diamond') ? 'diamond' : ore.includes('iron') ? 'raw_iron' : 'coal';
+                const dropKey = oreToDropKey(ore);
                 const delta = Math.max(1, (after[dropKey] || 0) - (before[dropKey] || 0));
                 minedOres.push(`${delta}x ${dropKey}`);
                 dec?.noteResourceHotspot(ore, found.position, delta);

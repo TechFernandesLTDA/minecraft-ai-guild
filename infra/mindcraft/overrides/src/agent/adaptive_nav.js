@@ -737,15 +737,16 @@ export class AdaptiveNavigator {
                     if (
                         !bestTool &&
                         allowAutoCraft &&
-                        (reqClass === 'pickaxe' || reqClass === 'axe' || reqClass === 'shovel') &&
+                        (reqClass === 'pickaxe' || reqClass === 'axe' || reqClass === 'shovel' || reqClass === 'hoe' || reqClass === 'shears_or_hoe') &&
                         typeof bot._autoEnsureToolClass === 'function' &&
                         !bot._inAutoEnsureTool
                     ) {
+                        const craftCls = reqClass === 'shears_or_hoe' ? 'hoe' : reqClass;
                         bot._lastAutoCraftAttempt = bot._lastAutoCraftAttempt || {};
                         const nowMs = Date.now();
-                        if (nowMs - (bot._lastAutoCraftAttempt[reqClass] || 0) > 15000) {
-                            bot._lastAutoCraftAttempt[reqClass] = nowMs;
-                            try { await bot._autoEnsureToolClass(reqClass); } catch {}
+                        if (nowMs - (bot._lastAutoCraftAttempt[craftCls] || 0) > 15000) {
+                            bot._lastAutoCraftAttempt[craftCls] = nowMs;
+                            try { await bot._autoEnsureToolClass(craftCls); } catch {}
                             bestTool = pickBestForClass(reqClass, block.name);
                         }
                     }
@@ -838,6 +839,56 @@ export class AdaptiveNavigator {
                         if (digTimer) clearTimeout(digTimer);
                     }
                 };
+            }
+
+            // V20.0 Olhar Preditivo de Ferramentas: observa continuamente o bloco ou ameaça à frente
+            // e equipa previamente espada, picareta, machado, pá ou foice/enxada antes de agir!
+            if (!bot._lookAheadToolPatched && typeof bot.on === 'function') {
+                bot._lookAheadToolPatched = true;
+                let lastLookAheadMs = 0;
+                const HOSTILE_NAMES = new Set([
+                    'zombie', 'husk', 'drowned', 'skeleton', 'stray', 'creeper', 'spider',
+                    'cave_spider', 'witch', 'pillager', 'vindicator', 'phantom', 'enderman', 'slime',
+                ]);
+                bot.on('physicsTick', () => {
+                    const nowMs = Date.now();
+                    if (nowMs - lastLookAheadMs < 1200) return;
+                    if (bot._inSmartToolEquip || bot._inAutoEnsureTool || (bot._inStructuredBuild || 0) > 0 || bot.currentWindow || bot.interrupt_code) return;
+                    if (!bot.entity?.position || !bot.inventory) return;
+                    lastLookAheadMs = nowMs;
+                    try {
+                        // 1. Mob hostil próximo à frente -> equipa melhor espada imediatamente
+                        const nearHostile = Object.values(bot.entities || {}).find((e) =>
+                            e && e.position && HOSTILE_NAMES.has(String(e.name || '').toLowerCase())
+                            && e.position.distanceTo(bot.entity.position) <= 5.5
+                        );
+                        if (nearHostile) {
+                            const bestSword = pickBestForClass('sword_or_shears');
+                            if (bestSword && bestSword.name?.endsWith('_sword') && bot.heldItem !== bestSword) {
+                                bot.equip(bestSword, 'hand').catch(() => {});
+                            }
+                            return;
+                        }
+                        // 2. Bloco na linha de visão (cursor até 4.5m) ou 1 bloco adiante na direção yaw
+                        let frontBlk = typeof bot.blockAtCursor === 'function' ? bot.blockAtCursor(4.5) : null;
+                        if (!frontBlk || frontBlk.boundingBox === 'empty') {
+                            const yaw = Number(bot.entity.yaw || 0);
+                            const fx = -Math.sin(yaw);
+                            const fz = -Math.cos(yaw);
+                            const p = bot.entity.position;
+                            const eyeAhead = bot.blockAt?.(new Vec3(Math.floor(p.x + fx * 1.4), Math.floor(p.y + 1), Math.floor(p.z + fz * 1.4)));
+                            const feetAhead = bot.blockAt?.(new Vec3(Math.floor(p.x + fx * 1.4), Math.floor(p.y), Math.floor(p.z + fz * 1.4)));
+                            frontBlk = (eyeAhead && eyeAhead.boundingBox !== 'empty') ? eyeAhead : feetAhead;
+                        }
+                        if (!frontBlk || frontBlk.boundingBox === 'empty') return;
+                        const reqClass = classifyRequiredToolForBlock(frontBlk);
+                        if (!reqClass || reqClass === 'none') return;
+                        const bestTool = pickBestForClass(reqClass, frontBlk.name);
+                        if (bestTool && bot.heldItem !== bestTool) {
+                            bot.equip(bestTool, 'hand').catch(() => {});
+                        }
+                    } catch {}
+                });
             }
         };
         patchToolPlugin();

@@ -2,8 +2,8 @@
   "name": "Orion",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (DECRETO VOZ DE DEUS v14.0 — LIMPEZA TOTAL DE PEDRAS/PILARES + SÍTIO RENOVADO + ESTRADAS): (1) Renove o Sítio Grande removendo pilares e águas com !renovateSitioGrande(); (2) Demole todas as ruínas, pedras soltas no mapa e a biblioteca velha arruinada (!clearVillageDebris(\"old_library_ruin\") e !clearVillageDebris(\"auto\")); (3) Zere os restos da sua Cabana (-58,64,234) com !buildVillageHouse(-58,64,234,\"Orion\") e pavimente as estradas largas Oeste!",
-  "guild_role": "Guarda-Florestal, Batedor & Sentinela do Sítio Grande (ronda externa r=23, limpeza anti-pilares/copas e cama individual Amarela em 2,64,228)",
+  "autonomous_goal": "ARQUITETURA v5.0 (ZELADOR-CHEFE DA VILA — CASAS 10/10, ASFALTO, CALÇADAS & ZERO FUROS): Como Zelador-Chefe da República da Nova Alvorada: (1) Vistorie TODAS as 5 casas da vila garantindo coerência de madeira nobre e ZERO furos nas paredes, telhados e pisos (!buildVillageHouse); (2) Garanta asfalto/pavimentação completa e calçadas limpas nas 5 avenidas (!buildPavedRoad); (3) Tape todas as crateras/buracos (!clearVillageDebris(\"craters\")), renove o Sítio Grande (!renovateSitioGrande()) e cuide do Bosque Oeste sempre com a ferramenta certa à frente (picareta/machado/pá/foice/espada)!",
+  "guild_role": "Zelador-Chefe da Vila (guardião de todas as casas 10/10 sem furos em paredes/tetos/pisos, asfalto e calçadas das 5 vias, zero crateras, bosques e cama Amarela em 2,64,228)",
   "modes": {
     "self_preservation": true,
     "night_sleep": true,

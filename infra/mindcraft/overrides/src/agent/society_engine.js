@@ -63,6 +63,23 @@ export const THIRTY_GOOD_PRACTICES = [
     'Pensa em escala de gerações ao abrir cada rua e plantar cada árvore.',
 ];
 
+export const SOCIETY_NAME = 'República Cooperativa da Nova Alvorada';
+
+export const SOCIETY_EFFICIENCY_CHARTER = [
+    'E-01 (Regra da Ferramenta à Frente): SEMPRE observar o bloco/alvo à frente e equipar picareta (pedra/minérios), machado (madeira), pá (terra/areia/cascalho), foice/enxada (folhas/feno/lavoura) ou espada (hostis).',
+    'E-02 (Zero Ociosidade): nenhum cidadão repete tarefa concluída (10/10); concluiu um lote, avança imediatamente para o próximo gargalo do Plano Diretor.',
+    'E-03 (Cadeia de Suprimentos Ativa): quem precisa de material solicita via rádio/baú e a Engenheira/Quartermaster abastece antes de travar a obra.',
+    'E-04 (Dever do Minerador — Atlas): manter estoque contínuo de ferro, cobre, carvão, redstone, ouro e diamante; fundir em lotes e priorizar lanternas e ferramentas de ferro/diamante.',
+    'E-05 (Dever do Zelador — Orion): vistoriar TODAS as 5 casas mantendo coerência de madeira nobre, zero furos em paredes/tetos/pisos, asfalto 100% nas 5 vias, calçadas limpas e zero crateras.',
+    'E-06 (Dever da Engenheira — Iris): liderar obras de engenharia complexa (Escadaria Ravina, Moinho, Torre de Vigia, Pontes, Mercado, Biblioteca e hidráulica) com máxima precisão estrutural.',
+    'E-07 (Dever do Prefeito — Antigravity): auditar o Plano Diretor 300m, emitir despachos de gargalo real e equilibrar as frentes de trabalho sem sobreposição.',
+    'E-08 (Dever da Agrônoma — Flora): manter comida assada >= 24 em estoque, horta 24/24 com foice/enxada, pecuária ativa e canteiros floridos.',
+    'E-09 (Evolução Contínua de Arsenal): assim que houver ferro ou diamante disponível, evoluir imediatamente picareta, machado, pá, foice e espada e descartar tiers inferiores.',
+    'E-10 (Escala & Padronização): estradas largas de 5 blocos com meio-fio de pedra, postes com lanternas espaçados e sinalização legível em cada marco.',
+    'E-11 (Ciclo Fechado de Madeira): jamais derrubar árvore sem replantar mudas no Bosque Sustentável e limpar copas flutuantes.',
+    'E-12 (Segurança & Repouso Eficiente): retornar antes do anoitecer para dormir sincronizado nas 6 camas individuais e preservar o ritmo produtivo diurno.',
+];
+
 export const SOCIETY_ERAS = [
     {
         id: 1,
@@ -76,18 +93,28 @@ export const SOCIETY_ERAS = [
     },
     {
         id: 3,
-        name: 'Era III — Indústria & Craft Avançado',
-        summary: 'Fornalhas em escala, ferro abundante, escudos e armaduras para toda a guilda, vidro e pedra lisa.',
+        name: 'Era III — Indústria, Ferro & Cobre',
+        summary: 'Fornalhas em escala, ferro e cobre abundantes, escudos, arsenal completo (picareta/machado/pá/foice/espada) e lanternas.',
     },
     {
         id: 4,
-        name: 'Era IV — Urbanismo, Estética & Escala',
-        summary: 'Iluminação espaçada sem spam, reflorestamento sustentável fora da cerca, oficinas e caminhos limpos.',
+        name: 'Era IV — Urbanismo, Asfalto & Zeladoria 10/10',
+        summary: '5 casas perfeitas 10/10 sem furos, 5 avenidas pavimentadas com calçadas, Praça e Mercado 10/10 iluminados por lanternas.',
     },
     {
         id: 5,
-        name: 'Era V — Sociedade Próspera & Autossustentável',
-        summary: 'Superávit contínuo de recursos, manutenção estética automática e expansão cooperativa contínua.',
+        name: 'Era V — Engenharia Monumental & Ravina',
+        summary: 'Escadaria Espiral da Ravina até Y=8, Moinho Agrícola, Torre de Vigia, Portinho Sul e pontes estruturais concluídas.',
+    },
+    {
+        id: 6,
+        name: 'Era VI — Mineração de Diamante & Alta Eficiência',
+        summary: 'Arsenal de diamante para toda a guilda, reservas de cobre/redstone/ouro e logística totalmente autossustentável.',
+    },
+    {
+        id: 7,
+        name: 'Era VII — Metrópole Cooperativa da Nova Alvorada',
+        summary: 'Superávit permanente, manutenção estética automática pelo Zelador e expansão contínua no raio de 300 blocos.',
     },
 ];
 
@@ -640,17 +667,16 @@ export class SocietyEngine {
                 }
                 lines.push(`• FOCO AGORA: ${agFocus}`);
             } else if (this.name === 'Atlas' && ravine) {
-                lines.push(`BIB-SÍTIO(${lib?.score ?? '?'}/10) | RAVINA(${ravine.score}/10)`);
-                const atFocus = ((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 6)
+                lines.push(`[MINERADOR] FERRO=${(led.total_iron_ingot || 0) + (led.total_raw_iron || 0)} CARV=${led.total_coal || 0} | RAVINA(${ravine.score}/10)`);
+                const atFocus = ((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 10)
                     ? `!smartSmelt() -> !forgeTeamGear()`
                     : ((myHouse?.score ?? 10) < 8.5
                         ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
-                        : ((led.total_iron_ingot || 0) < 8
-                            ? `!mineResourcesExpedition(10) -> !smartSmelt()`
-                            : ((myHouse?.score ?? 10) < 9.9
-                                ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
-                                : ((lib?.score ?? 10) < 9.5 ? `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`
-                                    : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`)))));
+                        : ((led.total_iron_ingot || 0) < 12
+                            ? `!mineResourcesExpedition(12) -> !smartSmelt()`
+                            : (ravine.score < 9.0
+                                ? `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`
+                                : `!mineResourcesExpedition(12) -> !forgeTeamGear()`)));
                 lines.push(`• FOCO AGORA: ${atFocus}`);
             } else if (this.name === 'Flora' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10)`);
@@ -665,27 +691,47 @@ export class SocietyEngine {
                                 : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`))));
                 lines.push(`• FOCO AGORA: ${flFocus}`);
             } else if (this.name === 'Orion') {
-                lines.push(`LIMPEZA: Sitio=${d.sitio_pillars_and_spills ?? 0} Ruína=${oldLibRuin} Entulho=${d.unauthorized_debris ?? 0} Crateras=${d.surface_craters ?? 0}`);
-                const orFocus = (!sitioCooling && sitioIssues > 0)
-                    ? `!renovateSitioGrande()`
-                    : ((!ruinCooling && oldLibRuin > 0)
-                        ? `!clearVillageDebris("old_library_ruin")`
+                // V20.0 Zelador-Chefe: vistoria TODAS as 5 casas (furos/tetos/coerência), asfalto/calçadas das 5 vias e limpeza!
+                const HOUSE_TARGETS = [
+                    { key: 'antigravity', cmd: '!buildVillageHouse(-44,64,224,"Antigravity")' },
+                    { key: 'atlas', cmd: '!buildVillageHouse(-58,64,210,"Atlas")' },
+                    { key: 'orion', cmd: '!buildVillageHouse(-58,64,234,"Orion")' },
+                    { key: 'flora', cmd: '!buildVillageHouse(58,64,210,"Flora")' },
+                    { key: 'iris', cmd: '!buildVillageHouse(58,64,228,"Iris")' },
+                ];
+                const damagedHouse = (raw.buildings || [])
+                    .filter((b) => String(b.name || '').startsWith('Casa ') && Number(b.score || 10) < 9.8)
+                    .sort((a, b) => Number(a.score || 10) - Number(b.score || 10))[0];
+                const damagedSpec = damagedHouse
+                    ? HOUSE_TARGETS.find((h) => String(damagedHouse.name || '').toLowerCase().includes(h.key))
+                    : null;
+                lines.push(`[ZELADOR] CasaMenor=${damagedHouse ? `${damagedHouse.name}(${damagedHouse.score}/10)` : '5/5=10/10'} | Sitio=${d.sitio_pillars_and_spills ?? 0} Crateras=${d.surface_craters ?? 0}`);
+                const orFocus = damagedSpec
+                    ? `!prepareBuildMaterials("house") -> ${damagedSpec.cmd}`
+                    : ((!sitioCooling && sitioIssues > 0)
+                        ? `!renovateSitioGrande()`
                         : ((!ruinCooling && (d.unauthorized_debris ?? 0) > 4)
                             ? `!clearVillageDebris("auto")`
-                            : ((myHouse?.score ?? 10) < 9.9
-                                ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,234,"Orion")`
-                                : ((led.total_logs || 0) < 64
-                                    ? `!tendTreeFarm("west")`
-                                    : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)` : `!buildOrganizedMine(-32,64,206)`)))));
+                            : (unfinishedRoad
+                                ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-15,216,-62,216,64)`
+                                : (((d.surface_craters ?? 0) > 20 && !ruinCooling)
+                                    ? `!clearVillageDebris("craters")`
+                                    : `!tendTreeFarm("west")`))));
                 lines.push(`• FOCO AGORA: ${orFocus}`);
             } else if (this.name === 'Iris' && lib) {
-                lines.push(`GRANDE BIB(-6,64,240): ${lib.score}/10 (${(lib.issues || []).slice(0, 2).join('; ')}) | MERC(${mkt?.score ?? '?'}/10)`);
-                const irFocus = (!ruinCooling && oldLibRuin > 0)
-                    ? `!clearVillageDebris("old_library_ruin")`
-                    : (lib.score < 9.5
-                        ? (((led.total_logs || 0) < 24) ? `!tendTreeFarm("east")` : `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`)
-                        : ((myHouse?.score ?? 10) < 9.9 ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,228,"Iris")`
-                            : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(-6,231,-6,245,64)` : `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`)));
+                // V20.0 Engenheira-Chefe da Vila: obras de engenharia (Ravina, Mercado, Moinho, Torre, Biblioteca) e logística!
+                lines.push(`[ENGENHEIRA] BIB(${lib.score}/10) | MERC(${mkt?.score ?? '?'}/10) | RAVINA(${ravine?.score ?? '?'}/10)`);
+                const irFocus = (lib.score < 9.5)
+                    ? (((led.total_logs || 0) < 24) ? `!tendTreeFarm("east")` : `!prepareBuildMaterials("library") -> !buildGrandLibrary(-6,64,240)`)
+                    : ((myHouse?.score ?? 10) < 9.8
+                        ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,228,"Iris")`
+                        : ((mkt?.score ?? 10) < 9.0 && !ironWaitingForMine
+                            ? `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`
+                            : ((ravine?.score ?? 10) < 8.5
+                                ? `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`
+                                : (unfinishedRoad
+                                    ? `!prepareBuildMaterials("road") -> !buildPavedRoad(42,210,42,238,64)`
+                                    : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill")`))));
                 lines.push(`• FOCO AGORA: ${irFocus}`);
             }
             this._archCache = lines;
@@ -701,9 +747,11 @@ export class SocietyEngine {
         const zone = pos ? getZoneAt(pos.x, pos.z) : { label: 'Sítio Grande', protected: false };
         const daySeed = Math.max(0, Number(s.day || 0));
         const cmdt = String(TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length] || '').slice(0, 72);
+        const effRule = String(SOCIETY_EFFICIENCY_CHARTER[daySeed % SOCIETY_EFFICIENCY_CHARTER.length] || '').slice(0, 96);
         const lines = [
-            `\n[SOCIEDADE AUTÔNOMA v4.3] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
+            `\n[SOCIEDADE AUTÔNOMA · ${SOCIETY_NAME} v20.0] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
             `• Voz (livre-arbítrio): ${cmdt}`,
+            `• Carta de Eficiência: ${effRule}`,
         ];
         const archBrief = this._readLiveArchitectBrief();
         if (archBrief && archBrief.length > 0) {

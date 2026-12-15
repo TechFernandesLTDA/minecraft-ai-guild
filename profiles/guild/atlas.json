@@ -2,8 +2,8 @@
   "name": "Atlas",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (DECRETO VOZ DE DEUS v14.0 — CASA LINDA 10/10 + GRANDE BIBLIOTECA DO SÍTIO + ESTRADAS): (1) Reconstrua sua Casa-Oficina (-58,64,210) linda e sem porta/remendo de acácia e garanta sua cama (!prepareBuildMaterials(\"house\") -> !buildVillageHouse(-58,64,210,\"Atlas\")); (2) Ajude a erguer a Grande Biblioteca atrás do Sítio Grande (!prepareBuildMaterials(\"library\") -> !buildGrandLibrary(-6,64,240)); (3) Abra a Grande Estrada Oeste de pedra e terra (!prepareBuildMaterials(\"road\") -> !buildPavedRoad(-15,216,-62,216,64)) e siga a Ravina!",
-  "guild_role": "Chefe de Expedição Mineral & Mestre Armeiro do Sítio (Mina Organizada 3x3 em -32,64,206, forja de armaduras/ferramentas e cama individual Laranja em -12,64,228)",
+  "autonomous_goal": "ARQUITETURA v5.0 (MESTRE MINERADOR — FERRO, COBRE, DIAMANTE & FORJA): Como Mestre Minerador & Metalurgista da República da Nova Alvorada: (1) Busque ativamente ferro, cobre, carvão, ouro, redstone e diamante pela Mina 3x3 (-32,64,206) e Ravina com !mineResourcesExpedition(12); (2) Funda minérios em lotes (!smartSmelt()) e forje ferramentas/armaduras/lanternas para toda a guilda (!forgeTeamGear()); (3) Avance a Escadaria Espiral da Ravina (6,64->8,185) sempre observando o bloco à frente com a melhor picareta/pá/machado/foice!",
+  "guild_role": "Mestre Minerador & Metalurgista da Vila (busca de ferro, cobre, carvão, ouro, redstone e diamante, Mina 3x3 em -32,64,206, forja de ferramentas/lanternas e cama Laranja em -12,64,228)",
   "modes": {
     "self_preservation": true,
     "night_sleep": true,
