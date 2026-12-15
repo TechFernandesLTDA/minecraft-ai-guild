@@ -8956,14 +8956,18 @@ export async function mineResourcesExpedition(bot, steps = 10) {
                 }
             }
         }
+        const rawOresNow = (world.getInventoryCounts(bot).raw_iron || 0) + (world.getInventoryCounts(bot).raw_copper || 0) + (world.getInventoryCounts(bot).raw_gold || 0);
+        const smeltHint = rawOresNow >= 6 ? ` | PRONTO PARA FUNDIÇÃO (${rawOresNow} minérios brutos): execute !smartSmelt()!` : '';
         log(
             bot,
-            `Mining Expedition staircase descended ${stairRes.descended} step(s) to Y=${Math.floor(bot.entity.position.y)} (stop=${stairRes.reason}) and extracted ores=[${minedOres.join(', ') || 'cobblestone/stone gallery opened'}]!`
+            `Mining Expedition staircase descended ${stairRes.descended} step(s) to Y=${Math.floor(bot.entity.position.y)} (stop=${stairRes.reason}) and extracted ores=[${minedOres.join(', ') || 'cobblestone/stone gallery opened'}]${smeltHint}!`
         );
         return stairRes.descended > 0 || minedOres.length > 0;
     }
 
-    log(bot, `Mining Expedition COMPLETE at Y=${Math.floor(bot.entity.position.y)}: extracted [${minedOres.join(', ')}]!`);
+    const rawOresEnd = (world.getInventoryCounts(bot).raw_iron || 0) + (world.getInventoryCounts(bot).raw_copper || 0) + (world.getInventoryCounts(bot).raw_gold || 0);
+    const smeltHintEnd = rawOresEnd >= 6 ? ` | PRONTO PARA FUNDIÇÃO (${rawOresEnd} minérios brutos): execute !smartSmelt()!` : '';
+    log(bot, `Mining Expedition COMPLETE at Y=${Math.floor(bot.entity.position.y)}: extracted [${minedOres.join(', ')}]${smeltHintEnd}!`);
     return minedOres.length > 0;
 }
 
@@ -10560,7 +10564,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
     };
 
     let placed = 0;
-    const MAX_PER_TURN = 36;
+    const MAX_PER_TURN = 48;
     const dx = Math.sign(ex - sx);
     const dz = Math.sign(ez - sz);
     const steps = Math.min(58, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
@@ -10597,8 +10601,9 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
             return cleanTop && b && (isAlreadyPavedName(b.name) || b.name === 'water');
         });
         if (!sliceAllPaved) {
+            let sliceReachFails = 0;
             for (const [ox, oz, band] of offsets) {
-                if (placed >= MAX_PER_TURN || timeUp()) break;
+                if (placed >= MAX_PER_TURN || timeUp() || sliceReachFails >= 2) break;
                 const bx = cx + ox;
                 const bz = cz + oz;
                 if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) continue;
@@ -10646,7 +10651,12 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 const mat = isCurb ? curb : pickTexturedRoadMat(bx, bz, band === 'spine');
                 const alreadyRoad = isAlreadyPavedName(cur.name);
                 if (mat && cur.name !== mat && (!alreadyRoad || (isCurb && mat === 'stone_bricks' && cur.name !== 'stone_bricks'))) {
-                    if (await _replaceGroundAt(bot, mat, bx, surfY, bz, isCurb && mat === 'stone_bricks')) placed++;
+                    if (await _replaceGroundAt(bot, mat, bx, surfY, bz, isCurb && mat === 'stone_bricks')) {
+                        placed++;
+                        sliceReachFails = 0;
+                    } else {
+                        sliceReachFails++;
+                    }
                 }
             }
         }
@@ -10703,7 +10713,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     }
 
     const tStart = Date.now();
-    const maxCivicMs = 54000;
+    const maxCivicMs = 70000;
     const timeUp = () => Date.now() - tStart > maxCivicMs || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     const x0 = Math.floor(Number(cx));
@@ -10800,7 +10810,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         log(bot, `[Teamwork] BuildCivicSpace(${kind}) já tem 2 construtores (${civicSlice.holder}) — colete madeira/pedra ou construa outra obra!`);
         return false;
     }
-    const MAX_PER_TURN = (kind === 'plaza' || kind === 'market') ? 18 : 14;
+    const MAX_PER_TURN = (kind === 'plaza' || kind === 'market') ? 28 : 20;
     const wantLanternUpgrade = (light === 'lantern' || light === 'soul_lantern');
     const lightAcceptPred = (n) => wantLanternUpgrade
         ? (n === 'lantern' || n === 'soul_lantern')
@@ -11926,16 +11936,21 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
             try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
         }
     };
-    await ravNavSafe(cx, yTop, cz + 6, 3, 11000);
+    // V21.5: Se já está dentro do poço da espiral (<=10m em XZ e abaixo de yTop-6), NÃO perde 11s tentando escalar até Y=64 — continua a obra de onde está!
+    const distXZ = Math.hypot(bot.entity.position.x - cx, bot.entity.position.z - cz);
+    const alreadyInSpiral = distXZ <= 10 && bot.entity.position.y < yTop - 6;
+    if (!alreadyInSpiral) {
+        await ravNavSafe(cx, yTop, cz + 6, 3, 11000);
+    }
     if (Math.hypot(bot.entity.position.x - cx, bot.entity.position.z - cz) > 22) {
         log(bot, `BuildRavineSpiralStaircase: aproxime-se da borda Norte da Ravina em (${cx}, ${yTop}, ${cz + 6}) primeiro!`);
         return false;
     }
 
     let ops = 0;
-    const MAX_OPS = 28;
+    const MAX_OPS = 42;
     const tStart = Date.now();
-    const timeUp = () => Date.now() - tStart > 44000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const timeUp = () => Date.now() - tStart > 62000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     // 1. Passarela de acesso do Sítio Grande (z=cz+7..cz+3, x=cx-1..cx+1) + Pórtico de entrada com lanternas e placa!
     for (let z = cz + 7; z >= cz + 3 && ops < MAX_OPS && !timeUp(); z--) {

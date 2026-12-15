@@ -667,11 +667,16 @@ export class SocietyEngine {
                 ? bot._activeWorkOrder
                 : null;
             const directBuild = (focusExpr) => {
+                // V21.5: Se há Contrato de Obra Ativo com blocos suficientes, FOCO AGORA converge 100% para o contrato ativo (zero conflito no LLM!)
+                if (activeWorkOrder && activeWorkOrder.cmd && bagBuildBlocks >= 12) {
+                    return activeWorkOrder.cmd;
+                }
                 if (bagBuildBlocks >= 16 && String(focusExpr || '').includes('!prepareBuildMaterials(') && String(focusExpr).includes(' -> ')) {
                     return String(focusExpr).split(' -> ').slice(1).join(' -> ');
                 }
                 return focusExpr;
             };
+            const plazaBusyByAlly = allyHasLease('civic:plaza') || allyHasLease('plaza');
             if (activeWorkOrder && activeWorkOrder.cmd && bagBuildBlocks >= 12) {
                 lines.push(`• [CONTRATO DE OBRA ATIVO: ${activeWorkOrder.kind} | ${bagBuildBlocks} blocos] TERMINE executando ${activeWorkOrder.cmd} — PROIBIDO !organizeAndDeposit ou trocar de tarefa!`);
             }
@@ -708,16 +713,19 @@ export class SocietyEngine {
                                 : `!mineResourcesExpedition(12) -> !forgeTeamGear()`)));
                 lines.push(`• FOCO AGORA: ${directBuild(atFocus)}`);
             } else if (this.name === 'Flora' && plaza) {
-                lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10)`);
+                lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10 Estoque=${led.total_market_stock || 0})`);
+                const marketEmptyNeedRestock = (led.total_market_stock || 0) === 0 && (mkt?.score ?? 10) < 9.5;
                 const flFocus = ((led.total_cooked_food || 0) < 8 && (led.total_smeltable_food || 0) >= 8)
                     ? `!smartSmelt()`
                     : ((myHouse?.score ?? 10) < 9.9
                         ? `!prepareBuildMaterials("house") -> !buildVillageHouse(58,64,210,"Flora")`
                         : (((led.total_cooked_food || 0) < 18 && (led.total_smeltable_food || 0) >= 8)
                             ? `!smartSmelt()`
-                            : (!plazaCooling && !plazaNeedsOnlyIronLanterns && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
-                                ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
-                                : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`))));
+                            : (plazaBusyByAlly && marketEmptyNeedRestock
+                                ? `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`
+                                : (!plazaCooling && !plazaNeedsOnlyIronLanterns && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
+                                    ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
+                                    : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`)))));
                 lines.push(`• FOCO AGORA: ${directBuild(flFocus)}`);
             } else if (this.name === 'Orion') {
                 // V20.0 Zelador-Chefe: vistoria TODAS as 5 casas (furos/tetos/coerência), asfalto/calçadas das 5 vias e limpeza!

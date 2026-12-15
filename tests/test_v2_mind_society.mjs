@@ -364,6 +364,32 @@ try {
         mayorMind.performVoluntaryFaithRitual('dawn_gratitude');
         assert.ok(mayorMind.state.vitals.stress < faithBefore, 'Faith ritual must lower stress');
         assert.ok(mayorMind.formatMindHUD().includes('[PREFEITO]'), 'Mayor Mind HUD must display [PREFEITO]');
+
+        // V21.5 Work-Order Lock + Auto-Conclusão (Finish-What-You-Start)
+        const { DecisionEngine } = await import('../mindcraft/src/agent/decision_engine.js');
+        const workBot = {
+            entity: { position: { x: 40, y: 64, z: 215 } },
+            inventory: { items: () => [{ name: 'oak_planks', count: 32 }, { name: 'stone_bricks', count: 24 }] },
+            _activeWorkOrder: {
+                kind: 'plaza',
+                cmd: '!buildCivicSpace("plaza",42,64,216)',
+                startedAt: Date.now(),
+                expiresAt: Date.now() + 60000,
+                executions: 0,
+            },
+        };
+        const deWork = new DecisionEngine({ name: 'Antigravity' });
+        deWork.attachBot(workBot);
+        const wDep = await deWork.evaluatePreAction('!organizeAndDeposit', []);
+        const wShare = await deWork.evaluatePreAction('!shareWithAlly', ['Flora', 'oak_planks', 12]);
+        const wGoto = await deWork.evaluatePreAction('!goToCoordinates', [42, 64, 216, 2]);
+        const wBuild = await deWork.evaluatePreAction('!buildCivicSpace', ['plaza', 42, 64, 216]);
+        assert.strictEqual(wDep.blocked, true, 'WorkOrderLock must block organizeAndDeposit');
+        assert.strictEqual(wShare.blocked, true, 'WorkOrderLock must block sharing active build material');
+        assert.strictEqual(wGoto.blocked, true, 'WorkOrderLock must block redundant goToCoordinates <=16m');
+        assert.strictEqual(wBuild.blocked, false, 'WorkOrderLock must allow executing the active build command');
+        deWork.recordPostAction('!buildCivicSpace', ['plaza', 42, 64, 216], 'Praça JÁ ESTÁ 10/10 CONCLUÍDA!', 1200, null);
+        assert.strictEqual(workBot._activeWorkOrder, null, 'recordPostAction must release WorkOrderLock on completion');
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;

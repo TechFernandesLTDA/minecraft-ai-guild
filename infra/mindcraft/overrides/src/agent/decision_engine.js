@@ -983,15 +983,35 @@ export class DecisionEngine {
                 // Materiais gastos na obra -> libera o contrato para poder reabastecer!
                 this.bot._activeWorkOrder = null;
             } else {
+                const isBuildMat = (nm) => {
+                    const s = String(nm || '');
+                    return s.endsWith('_planks') || s.endsWith('_stairs') || s.endsWith('_slab') || s.endsWith('_log') ||
+                        s === 'stone_bricks' || s === 'cobblestone' || s === 'dirt' || s === 'lantern' || s === 'torch' ||
+                        s.endsWith('_sapling');
+                };
+                const sharingBuildMat = commandName === '!shareWithAlly' && isBuildMat(args?.[1]);
+                const redundantGoto = (() => {
+                    if (commandName !== '!goToCoordinates' || !this.bot?.entity?.position) return false;
+                    const gx = Number(args?.[0]);
+                    const gz = Number(args?.[2]);
+                    if (!Number.isFinite(gx) || !Number.isFinite(gz)) return false;
+                    const d = Math.hypot(this.bot.entity.position.x - gx, this.bot.entity.position.z - gz);
+                    return d <= 16;
+                })();
                 const isDistraction = (
                     commandName === '!organizeAndDeposit' ||
                     commandName === '!equipBestFromGuildChests' ||
+                    sharingBuildMat ||
+                    redundantGoto ||
                     (commandName === '!prepareBuildMaterials' && String(args?.[0] || '') === String(activeOrder.kind))
                 );
                 if (isDistraction && buildBlocks >= 12) {
+                    const why = redundantGoto
+                        ? `você já está a <=16m do canteiro`
+                        : (sharingBuildMat ? `não doe ${args?.[1]} da sua própria obra ativa` : `PROIBIDO chamar ${commandName} antes de construir`);
                     return {
                         blocked: true,
-                        reason: `[WorkOrderLock] Contrato de Obra ATIVO (${activeOrder.kind}) com ${buildBlocks} blocos na mochila! PROIBIDO chamar ${commandName} antes de construir. Execute AGORA ${activeOrder.cmd}!`,
+                        reason: `[WorkOrderLock] Contrato de Obra ATIVO (${activeOrder.kind}) com ${buildBlocks} blocos na mochila (${why})! Execute AGORA ${activeOrder.cmd}!`,
                         args,
                         notes,
                     };
@@ -1214,6 +1234,12 @@ export class DecisionEngine {
         this.state.action_stats[commandName] = st;
         this.scheduleSave();
         try { this.agent?.team_coordinator?.onCommandCompleted?.(commandName, args, failed); } catch {}
+        // V21.5: Auto-libera Contrato de Obra Ativo se a obra reportou conclusão 10/10 ou falta total de materiais!
+        if (this.bot?._activeWorkOrder && typeof output === 'string') {
+            if (/JÁ ESTÁ 10\/10|CONCLUÍDA|sem materiais na mochila|0 blocos faltando/i.test(output)) {
+                this.bot._activeWorkOrder = null;
+            }
+        }
 
         const extraNotes = [];
         if (!deltaCheck.verified && deltaCheck.deltaNote) extraNotes.push(deltaCheck.deltaNote);
