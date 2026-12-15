@@ -101,14 +101,27 @@ export function classifyDualFlashRoute(turns, dynamicTail = '', turnCounter = 0,
 
 function buildProviderRouting(modelId, relaxed = false) {
     const id = String(modelId || '').toLowerCase();
+    if (id.includes('deepseek-v4.1-flash-1214') || id.includes('deepseek-flash-latest')) {
+        if (relaxed) {
+            return { sort: 'price', allow_fallbacks: true };
+        }
+        // V19.5 Otimização DeepSeek V4.1 Flash 1214:
+        // Fixa DeepInfra primeiro (out=$0.294/M + cache_r=$0.0029/M -> 97% off e KV-cache compartilhado entre os 5 agentes!),
+        // com failover imediato para Inferact vLLM (in=$0.018/M), Relace (cache=$0.002/M), Morph e Cohere; bloqueia endpoints >$0.50/M.
+        return {
+            order: ['DeepInfra', 'Inferact vLLM', 'Relace', 'Morph', 'Cohere'],
+            allow_fallbacks: true,
+            max_price: { prompt: 0.12, completion: 0.50 },
+        };
+    }
     if (id.includes('deepseek-v4.1-flash')) {
         if (relaxed) {
             return { sort: 'price', allow_fallbacks: true };
         }
         return {
-            order: ['Sail Research', 'Ambient', 'Cohere', 'Tenstorrent', 'DeepInfra', 'Relace'],
+            order: ['DeepInfra', 'Inferact vLLM', 'Relace', 'Cohere'],
             allow_fallbacks: true,
-            max_price: { prompt: 0.12, completion: 0.35 },
+            max_price: { prompt: 0.12, completion: 0.50 },
         };
     }
     // Fixa o provedor principal no Gemini 4 para maximizar KV-cache hit (65%+ com cache_control ephemeral!)
@@ -347,8 +360,8 @@ export class OpenRouter {
                         primaryErr = escErr;
                     }
                 }
-                // Fallback resiliente (ex: DeepSeek V4.1 Flash -> Qwen4-35B-A3B -> fallback env) se Ultra falhar ou der 402/429/503
-                const fallbackChain = [...new Set(['deepseek/deepseek-v4.1-flash-1017', this.dualFlashModel, fallbackModel].filter((m) => m && m !== activeModel))];
+                // Fallback resiliente (V19.5: Qwen4-35B-A3B -> DeepSeek 1017 -> Meta Muse Ember 1.1 Free -> fallback env)
+                const fallbackChain = [...new Set(['qwen/qwen4-35b-a3b', 'deepseek/deepseek-v4.1-flash-1017', 'meta/muse-ember-1.1:free', this.dualFlashModel, fallbackModel].filter((m) => m && m !== activeModel))];
                 for (const fb of fallbackChain) {
                     if (completion) break;
                     if (adaptiveMode && (isRetryableStatus(primaryErr) || [400, 402, 404].includes(Number(primaryErr?.status || 0)))) {

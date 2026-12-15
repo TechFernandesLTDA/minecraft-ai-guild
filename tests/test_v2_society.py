@@ -36,16 +36,16 @@ class TestV2SocietyAndLocalModel(unittest.TestCase):
         guild_dir = Path(__file__).resolve().parents[1] / "profiles" / "guild"
         shared_prefixes = set()
         expected_models = {
-            "antigravity": "ollama/gemma4:12b",
-            "atlas": "ollama/gemma4:12b",
-            "flora": "ollama/gemma4:12b",
-            "orion": "ollama/gemma4:12b",
-            "iris": "ollama/gemma4:12b",
+            "antigravity": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+            "atlas": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+            "flora": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+            "orion": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+            "iris": "openrouter/deepseek/deepseek-v4.1-flash-1214",
         }
         for name, expected_model in expected_models.items():
             data = json.loads((guild_dir / f"{name}.json").read_text(encoding="utf-8"))
-            self.assertEqual(data["model"], expected_model, f"{name} must share unified free local Ollama model gemma4:12b")
-            self.assertIsNone(data.get("dual_flash_model"), f"{name} must not depend on paid OpenRouter dual_flash_model")
+            self.assertEqual(data["model"], expected_model, f"{name} must share unified DeepSeek V4.1 Flash 1214 model")
+            self.assertIsNone(data.get("dual_flash_model"), f"{name} must stay unified on DeepSeek V4.1 Flash 1214 for shared KV-cache")
             self.assertIn("$COMMAND_DOCS", data["conversing"])
             self.assertIn("<<<DYNAMIC_CONTEXT>>>", data["conversing"])
             shared_prefixes.add(data["conversing"].split("$COMMAND_DOCS", 1)[0])

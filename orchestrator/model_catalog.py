@@ -194,7 +194,27 @@ CURATED_MODELS: list[dict[str, Any]] = [
         "price": "US$ 0,00 (Free)",
         "notes": "Arquitetura MoE rápida e gratuita no OpenRouter.",
     },
+    {
+        "id": "meta/muse-ember-1.1:free",
+        "label": "Meta Muse Ember 1.1 (GRÁTIS)",
+        "providers": ["openrouter"],
+        "tier": "free",
+        "badge": "NOVO GRÁTIS 1M",
+        "context": "1M",
+        "price": "US$ 0,00 (Free)",
+        "notes": "Modelo multimodal da Meta para alto volume de tarefas de agentes e código (Dez/2026).",
+    },
     # --- FLASH MODELS (OpenRouter) ---
+    {
+        "id": "deepseek/deepseek-v4.1-flash-1214",
+        "label": "DeepSeek V4.1 Flash 1214 (Novo)",
+        "providers": ["openrouter"],
+        "tier": "flash",
+        "badge": "TOP FLASH 1214 (KV 98% OFF)",
+        "context": "1M",
+        "price": "US$ 0,098 in / US$ 0,294 out / US$ 0,0029 cache (DeepInfra)",
+        "notes": "Versão 14/12/2026 focada em agentes, tool calling paralelo e KV-cache ultra-barato compartilhado.",
+    },
     {
         "id": "deepseek/deepseek-v4.1-flash",
         "label": "DeepSeek V4.1 Flash",
