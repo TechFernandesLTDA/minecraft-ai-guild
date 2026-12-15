@@ -976,10 +976,11 @@ export class DecisionEngine {
             : null;
         if (activeOrder && activeOrder.cmd && this.bot?.inventory) {
             const bagNow = this._getBagCounts();
+            const allowDirtInCount = activeOrder.kind === 'plaza' || activeOrder.kind === 'road';
             const buildBlocks = Object.entries(bagNow).reduce((sum, [k, v]) => (
                 k.endsWith('_planks') || k.endsWith('_stairs') || k.endsWith('_slab') || k.endsWith('_log') ||
-                k === 'stone_bricks' || k === 'cobblestone' || k === 'dirt' || k === 'lantern' || k === 'torch' ||
-                k.endsWith('_sapling')
+                k === 'stone_bricks' || k === 'cobblestone' || k === 'lantern' ||
+                (allowDirtInCount && (k === 'dirt' || k === 'torch' || k.endsWith('_sapling')))
                     ? sum + Number(v || 0)
                     : sum
             ), 0);
@@ -1241,9 +1242,9 @@ export class DecisionEngine {
         this.state.action_stats[commandName] = st;
         this.scheduleSave();
         try { this.agent?.team_coordinator?.onCommandCompleted?.(commandName, args, failed); } catch {}
-        // V21.5 / V22.2: Auto-libera Contrato de Obra Ativo se a obra reportou conclusão 10/10, 0 blocos construídos ou falta de materiais!
+        // V21.5 / V22.2 / V22.3: Auto-libera Contrato de Obra Ativo se a obra reportou conclusão 10/10, 0 blocos construídos ou falta de blocos/materiais!
         if (this.bot?._activeWorkOrder && typeof output === 'string') {
-            if (/JÁ ESTÁ 10\/10|CONCLUÍDA|sem materiais na mochila|0 blocos faltando|0 blocos\/elementos construídos|0 blocos\/postes\/flores instalados/i.test(output)) {
+            if (/JÁ ESTÁ 10\/10|CONCLUÍDA|sem materiais na mochila|sem blocos|0 blocos faltando|0 blocos\/elementos construídos|0 blocos\/postes\/flores instalados/i.test(output)) {
                 this.bot._activeWorkOrder = null;
             }
         }

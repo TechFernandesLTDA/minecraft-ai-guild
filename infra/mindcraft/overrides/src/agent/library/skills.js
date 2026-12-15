@@ -11922,9 +11922,9 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
         return false;
     }
 
-    // V9.2 Anti-Queda na Ravina: desliga sprint e limita todos os deslocamentos com setGoal(null)!
+    // V9.2 / V22.3 Anti-Queda na Ravina: desliga sprint, ativa sneak em bordas e limita todos os deslocamentos com setGoal(null)!
     const ravNavSafe = async (tx, ty, tz, rad = 2, ms = 6500) => {
-        try { bot.setControlState?.('sprint', false); } catch {}
+        try { bot.setControlState?.('sprint', false); bot.setControlState?.('sneak', true); } catch {}
         let to = false;
         try {
             await Promise.race([
@@ -11932,6 +11932,7 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
                 new Promise((r) => setTimeout(() => { to = true; r(); }, ms)),
             ]);
         } catch {}
+        try { bot.setControlState?.('sneak', false); } catch {}
         if (to) {
             try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
         }
