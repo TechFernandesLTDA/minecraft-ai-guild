@@ -1960,23 +1960,46 @@ export class AdaptiveNavigator {
         const climbed = await pillarUp(bot, Math.min(10, surfaceY - Math.floor(bot.entity.position.y)));
         if (climbed > 0 || bot.entity.position.y >= surfaceY - 1) return true;
 
-        // V22.7 Fallback Subterrâneo (100% Survival): se preso em caverna com teto sólido (pillarUp=0),
-        // tenta primeiro subir pela saída oficial da Mina (-32, 64, 206) ou escava escada segura para cima (até 6 degraus)!
+        // V22.7 / V22.8 Fallback Subterrâneo (100% Survival): se preso em caverna com teto sólido (pillarUp=0),
+        // tenta primeiro subir pela saída oficial da Mina (-32, 64, 206) com cap de 12s, e depois escava escada segura
+        // testando as 4 direções cardinais livres de lava/água (até 8 degraus por turno)!
         if (bot.entity.position.y < surfaceY - 2 && !bot.interrupt_code && !bot._isStaleAction?.()) {
-            const mineExitOk = await this.navigateWaypoints(bot, -32, 64, 206, 3);
+            let mineTo = false;
+            let mineExitOk = false;
+            try {
+                mineExitOk = await Promise.race([
+                    this.navigateWaypoints(bot, -32, 64, 206, 3),
+                    new Promise((r) => setTimeout(() => { mineTo = true; r(false); }, 12000)),
+                ]);
+            } catch {}
+            if (mineTo) {
+                try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+            }
             if (mineExitOk || bot.entity.position.y >= 62) return true;
 
-            // Escava até 6 degraus ascendentes seguros em direção à borda externa (evitando cavar direto sob a Casa Grande)
             const curP = bot.entity.position.floored();
-            const dirX = curP.x < 0 ? -1 : 1;
-            const dirZ = 0;
+            const candidateDirs = curP.x < 0
+                ? [[-1, 0], [0, -1], [0, 1], [1, 0]]
+                : [[1, 0], [0, 1], [0, -1], [-1, 0]];
+            let chosenDir = null;
+            for (const [cx, cz] of candidateDirs) {
+                let liquid = false;
+                for (let s = 1; s <= 2; s++) {
+                    for (const dy of [0, 1, 2]) {
+                        const nb = bot.blockAt(curP.offset(cx * s, s + dy, cz * s));
+                        if (nb && (nb.name === 'lava' || nb.name === 'water')) liquid = true;
+                    }
+                }
+                if (!liquid) { chosenDir = [cx, cz]; break; }
+            }
+            if (!chosenDir) chosenDir = candidateDirs[0];
+            const [dirX, dirZ] = chosenDir;
             let stepsUp = 0;
-            for (let step = 0; step < 6; step++) {
+            for (let step = 0; step < 8; step++) {
                 if (bot.interrupt_code || bot._isStaleAction?.()) break;
                 const pNow = bot.entity.position.floored();
                 if (pNow.y >= surfaceY - 1) return true;
                 const nextBase = pNow.offset(dirX, 1, dirZ);
-                // Checa segurança contra lava/água antes de cavar
                 let hazardLiquid = false;
                 for (const dy of [0, 1, 2]) {
                     const nb = bot.blockAt(nextBase.offset(0, dy, 0));

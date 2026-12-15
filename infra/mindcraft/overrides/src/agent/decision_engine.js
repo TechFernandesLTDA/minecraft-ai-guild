@@ -1066,6 +1066,23 @@ export class DecisionEngine {
             }
         }
 
+        // 1b5. V22.8 Guarda Subterrânea: se um agente não-minerador está preso abaixo de Y=52 em caverna
+        // e tenta executar comandos de superfície (baús, obras, doações), orienta subir primeiro com !goToSurface()!
+        if (
+            this.bot?.entity?.position &&
+            this.bot.entity.position.y < 52 &&
+            this.agent?.name !== 'Atlas' &&
+            this.agent?.name !== 'Iris' &&
+            ['!takeFromChest', '!giveFoodTo', '!shareWithAlly', '!buildCivicSpace', '!buildPavedRoad', '!renovateSitioGrande'].includes(commandName)
+        ) {
+            return {
+                blocked: true,
+                reason: `[DecisionGuard] Você está no subsolo (Y=${Math.floor(this.bot.entity.position.y)}) longe dos baús/obras da superfície! Execute !goToSurface() primeiro para subir!`,
+                args,
+                notes,
+            };
+        }
+
         // 1c. Melhoria #3 (GOAP Harvest Tier Precondition Gate antes de perder o minério!)
         // V19.2: Também bloqueia !collectBlocks em blocos manufaturados de obras/casas (stone_bricks, tábuas, portas, lanternas, etc.)!
         if (commandName === '!collectBlocks' && typeof args?.[0] === 'string' && this.bot?.inventory) {
