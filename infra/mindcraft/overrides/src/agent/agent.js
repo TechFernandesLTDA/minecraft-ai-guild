@@ -255,7 +255,7 @@ export class Agent {
                             this._lastPeerWakeMs[username] = nowMs;
                             const drained = this.drainGuildInbox();
                             if (drained) {
-                                this.handleMessage('system', `${drained}\nRespond to your teammate via !teamChat("...") and continue your own autonomous work with a !commandName.`);
+                                this.handleMessage('system', `${drained}\nFoque no trabalho em silêncio (NÃO tagarele no chat) e execute sua próxima !ação útil.`);
                             }
                         }
                     }
@@ -440,7 +440,27 @@ export class Agent {
         }
 
         // Handle other user messages
-        await this.history.add(source, message);
+        // V23.0 Respeito & Obediência Absoluta ao Usuário Humano:
+        // Quando um jogador humano fala, suspende qualquer WorkOrder autônomo e prioriza 100% a ordem do humano!
+        if (isAdaptiveMoveEnabled() && !self_prompt && !from_other_bot) {
+            if (this.bot) {
+                this.bot._activeWorkOrder = null;
+                this.bot._humanDirective = {
+                    player: source,
+                    text: String(message || '').slice(0, 200),
+                    ts: Date.now(),
+                    expiresAt: Date.now() + 3 * 60 * 1000,
+                };
+            }
+            const isComeHere = /\b(venham|vem|v[eê]m|venha|aqui|c[aá]|come here|follow me|me sig|siga|reunir|juntar|chega aqui)\b/i.test(String(message || ''));
+            const botY = this.bot?.entity?.position?.y ?? 64;
+            const directiveNote = isComeHere
+                ? `[ORDEM DIRETA DO HUMANO ${source} — PRIORIDADE MÁXIMA ABSOLUTA]: ${source} chamou você ("${message}"). PARE tudo o que estava fazendo! Responda em 1 frase curta e respeitosa (máx 10 palavras) e execute IMEDIATAMENTE ${botY < 56 ? `!goToSurface() e em seguida !goToPlayer("${source}", 3)` : `!goToPlayer("${source}", 3)`}!`
+                : `[ORDEM DIRETA DO HUMANO ${source} — PRIORIDADE MÁXIMA ABSOLUTA]: ${source} pediu: "${message}". Obedeça IMEDIATAMENTE antes de qualquer obra autônoma da guilda. Responda em no máximo 1 frase curta e objetiva e execute o !comando correspondente!`;
+            await this.history.add(source, `${message}\n${directiveNote}`);
+        } else {
+            await this.history.add(source, message);
+        }
         this.history.save();
 
         if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
@@ -475,7 +495,15 @@ export class Agent {
                 if (checkInterrupt()) break;
                 this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
 
-                if (settings.show_command_syntax === "full") {
+                if (isAdaptiveMoveEnabled() && self_prompt) {
+                    // V23.0 Modo Silencioso: turnos autônomos (system) executam em silêncio sem spammar o chat público!
+                } else if (isAdaptiveMoveEnabled() && !self_prompt && !from_other_bot) {
+                    // Ao responder ao jogador humano, fala apenas o texto curto/respeitoso sem sujar o chat com sintaxe !comando(...)
+                    let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                    if (pre_message.length > 0) {
+                        this.routeResponse(source, pre_message.slice(0, 140));
+                    }
+                } else if (settings.show_command_syntax === "full") {
                     this.routeResponse(source, res);
                 }
                 else if (settings.show_command_syntax === "shortened") {
@@ -518,6 +546,10 @@ export class Agent {
     async routeResponse(to_player, message) {
         if (this.shut_up) return;
         let self_prompt = to_player === 'system' || to_player === this.name;
+        // V23.0 Modo Silencioso: mensagens de turno autônomo (system) nunca poluem o chat público em modo adaptativo!
+        if (isAdaptiveMoveEnabled() && self_prompt && !this.last_sender) {
+            return;
+        }
         if (self_prompt && this.last_sender) {
             // this is for when the agent is prompted by system while still in conversation
             // so it can respond to events like death but be routed back to the last sender

@@ -3,12 +3,15 @@ import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
-import { getAdaptiveNav, getGearTierScore, swimShoreEscape } from './adaptive_nav.js';
+import { getAdaptiveNav, getGearTierScore, isAdaptiveMoveEnabled, swimShoreEscape } from './adaptive_nav.js';
 import { getDecisionEngine } from './decision_engine.js';
 import { getTeamCoordinator } from './team_coordinator.js';
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
+    // V23.0 Modo Silencioso: em modo cooperativo adaptativo, modos reflexivos (Picking up item, Fighting, Destravando...)
+    // NÃO poluem o chat público do Minecraft — ficam apenas no behavior_log interno!
+    if (isAdaptiveMoveEnabled()) return;
     if (agent.shut_up || !settings.narrate_behavior) return;
     agent.openChat(message);
 }

@@ -971,7 +971,21 @@ export class DecisionEngine {
 
         // 1b3. V21.0 Work-Order Lock (Finish-What-You-Start): enquanto o agente tem Contrato de Obra Ativo e blocos na mochila,
         // bloqueia distrações (!organizeAndDeposit, !equipBestFromGuildChests, !prepareBuildMaterials repetido) para concluir a obra!
-        const activeOrder = this.bot?._activeWorkOrder && Number(this.bot._activeWorkOrder.expiresAt || 0) > nowPre
+        // V23.0: Ordem ativa do jogador humano SEMPRE prevalece sobre qualquer WorkOrderLock!
+        const hasHumanDirective = Boolean(this.bot?._humanDirective && Number(this.bot._humanDirective.expiresAt || 0) > nowPre);
+        if (commandName === '!teamChat' && isAdaptiveMoveEnabled()) {
+            const lastChat = Number(this._lastTeamChatTs || 0);
+            if (nowPre - lastChat < 90000) {
+                return {
+                    blocked: true,
+                    reason: '[DecisionGuard] Menos conversa, mais foco! Você já usou !teamChat há menos de 90s. Execute uma ação física produtiva agora!',
+                    args,
+                    notes,
+                };
+            }
+            this._lastTeamChatTs = nowPre;
+        }
+        const activeOrder = !hasHumanDirective && this.bot?._activeWorkOrder && Number(this.bot._activeWorkOrder.expiresAt || 0) > nowPre
             ? this.bot._activeWorkOrder
             : null;
         if (activeOrder && activeOrder.cmd && this.bot?.inventory) {

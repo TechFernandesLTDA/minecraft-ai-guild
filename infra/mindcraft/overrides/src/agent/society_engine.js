@@ -686,6 +686,16 @@ export class SocietyEngine {
                 return focusExpr;
             };
             const plazaBusyByAlly = allyHasLease('civic:plaza') || allyHasLease('plaza');
+            // V23.0 Prioridade Absoluta ao Usuário Humano: enquanto há ordem direta do humano (3 min),
+            // o HUD destaca a ordem humana no topo e evita desviar o agente para obras concorrentes!
+            const humanDir = bot?._humanDirective && Number(bot._humanDirective.expiresAt || 0) > now
+                ? bot._humanDirective
+                : null;
+            if (humanDir) {
+                lines.push(`• [ORDEM ATIVA DO HUMANO ${humanDir.player} — PRIORIDADE MÁXIMA]: "${humanDir.text}" — cumpra em silêncio e com foco total antes de retomar obras!`);
+                this._archCache = lines;
+                return lines;
+            }
             if (activeWorkOrder && activeWorkOrder.cmd && bagBuildBlocks >= 12) {
                 lines.push(`• [CONTRATO DE OBRA ATIVO: ${activeWorkOrder.kind} | ${bagBuildBlocks} blocos] TERMINE executando ${activeWorkOrder.cmd} — PROIBIDO !organizeAndDeposit ou trocar de tarefa!`);
             }
