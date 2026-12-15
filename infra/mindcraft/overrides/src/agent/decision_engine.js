@@ -942,6 +942,10 @@ export class DecisionEngine {
             const altWork = safeAlts.length > 0
                 ? `Execute ${safeAlts.join(', ')}!`
                 : 'Mude completamente de tarefa ou local agora!';
+            // V22.1 Anti-Deadlock: se o comando bloqueado por oscilação é o próprio Contrato de Obra Ativo, libera o contrato!
+            if (this.bot?._activeWorkOrder?.cmd && String(this.bot._activeWorkOrder.cmd).startsWith(`${commandName}(`)) {
+                this.bot._activeWorkOrder = null;
+            }
             return {
                 blocked: true,
                 reason: `DecisionGuard blocked oscillatory loop on ${coarseSig} (failed/zero-progress ${coarseFailures.length}x in 180s). ${altWork} ${lastDiag}`.trim(),
@@ -993,8 +997,11 @@ export class DecisionEngine {
                 const redundantGoto = (() => {
                     if (commandName !== '!goToCoordinates' || !this.bot?.entity?.position) return false;
                     const gx = Number(args?.[0]);
+                    const gy = Number(args?.[1]);
                     const gz = Number(args?.[2]);
                     if (!Number.isFinite(gx) || !Number.isFinite(gz)) return false;
+                    // V22.1: checa também diferença vertical (dY <= 5) para NUNCA bloquear quem está no fundo da Ravina tentando subir!
+                    if (Number.isFinite(gy) && Math.abs(this.bot.entity.position.y - gy) > 5) return false;
                     const d = Math.hypot(this.bot.entity.position.x - gx, this.bot.entity.position.z - gz);
                     return d <= 16;
                 })();
