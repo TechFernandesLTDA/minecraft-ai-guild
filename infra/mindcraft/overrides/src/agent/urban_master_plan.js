@@ -611,11 +611,19 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
     };
 
     const coreReadyFor5x = avgCity >= 8.5 && roadAvg >= 60;
+    const completedBuildings = buildings.filter((b) => Number(b?.score || 0) >= 9.0).length;
+    const completionRatePct = buildings.length > 0 ? Math.round((completedBuildings / buildings.length) * 100) : 0;
+    const closestToTen = buildings
+        .filter((b) => Number(b?.score || 10) < 9.8)
+        .sort((a, b) => Number(b?.score || 0) - Number(a?.score || 0))[0] || null;
     const metropolitan_vision = {
         radius_blocks: METROPOLITAN_VISION_5X.radiusBlocks,
         area_multiplier: METROPOLITAN_VISION_5X.areaMultiplier,
         districts_total: MASTER_PLAN_DISTRICTS.length,
         axes_total: URBAN_STRUCTURAL_AXES.length,
+        completed_buildings: completedBuildings,
+        completion_rate_pct: completionRatePct,
+        closest_to_finish: closestToTen ? `${closestToTen.name} (${closestToTen.score}/10)` : 'Núcleo 100% concluído',
         expansion_phase: coreReadyFor5x ? 'Fase II — Expansão Metropolitana 5x (Rodovias Imperiais, Ponte Sul & Bairros Satélites)' : 'Fase I — Consolidação do Núcleo Histórico',
         next_macro_targets: [
             'Rodovia Imperial Leste (x=62->130)',

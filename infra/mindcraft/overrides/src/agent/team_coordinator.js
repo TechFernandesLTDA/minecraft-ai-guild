@@ -612,14 +612,20 @@ export class TeamCoordinator {
 
     getOpenAllySupplyRequests() {
         const nowSec = Math.floor(Date.now() / 1000);
-        const out = [];
+        const byKey = new Map();
         for (const ally of this._readAllies()) {
             for (const req of (ally.supply_requests || [])) {
                 if (!req || nowSec > (req.expires_ts || 0)) continue;
-                out.push({ ...req, allyName: ally.name, allyPos: ally.pos });
+                const k = `${ally.name}:${req.item}`;
+                const prev = byKey.get(k);
+                if (!prev || (req.ts || 0) >= (prev.ts || 0)) {
+                    byKey.set(k, { ...req, allyName: ally.name, allyPos: ally.pos });
+                }
             }
         }
-        return out;
+        return Array.from(byKey.values())
+            .sort((a, b) => (b.qty || 0) - (a.qty || 0))
+            .slice(0, 6);
     }
 
     reportDropHotspot(pos, summary = 'surplus_drops') {

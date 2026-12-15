@@ -753,6 +753,9 @@ export class WorldKnowledgeLedger {
             ].join('\n');
         }
 
+        if (q.includes('rotacao') || q.includes('agricultura') || q.includes('comida')) {
+            return 'ROTAÇÃO AGRÍCOLA METROPOLITANA: intercale fileiras de trigo + batata (assar em !smartSmelt() para 5 fome/unidade!) + cenoura + beterraba com água a <=4m, tochas noturnas e cana-de-açúcar na margem do Rio Sul (colher só Y>=65 para preservar a raiz).';
+        }
         if (BIOME_ATLAS[q] || Object.keys(BIOME_ATLAS).some(b => q.includes(b))) {
             const p = resolveBiomeProfile(q);
             return `BIOMA ${p.id} (${p.climate}, chuva=${p.rain}): árvores=[${p.trees.join(', ')}] | plantas=[${p.plants.join(', ')}] | fauna=[${p.fauna.join(', ')}] | Dica: ${p.constructionTip}`;

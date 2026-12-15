@@ -141,11 +141,17 @@ export class SelfPrompter {
                         // (ex: Flora com 323 chamadas por Unable to reach), aumenta progressivamente o respiro!
                         const lastTurns = this.agent?.history?.turns || [];
                         const lastOut = String(lastTurns[lastTurns.length - 1]?.content || '');
-                        if (/(Unable to reach|Unable to move away|Could not find any|ActionWatchdogTimeout|blocked oscillatory loop|resting quietly in my personal bed|0 elementos|0 blocos)/i.test(lastOut)) {
+                        if (/(Unable to reach|Unable to move away|Could not find any|ActionWatchdogTimeout|blocked oscillatory loop|WorkOrderLock|resting quietly in my personal bed|0 elementos|0 blocos)/i.test(lastOut)) {
                             fail_spin_count = Math.min(3, fail_spin_count + 1);
                             delayMs = this.cooldown + fail_spin_count * 2600;
                         } else {
                             fail_spin_count = 0;
+                            // V22.0 Ritmo Fluido de Obra: durante Contrato de Obra Ativo com progresso real,
+                            // reduz pausa ociosa em ~45% para terminar a obra sem perder embalo!
+                            const activeWo = this.agent?.bot?._activeWorkOrder;
+                            if (activeWo && Number(activeWo.expiresAt || 0) > Date.now()) {
+                                delayMs = Math.max(1200, Math.round(this.cooldown * 0.55));
+                            }
                         }
                     }
                     await new Promise(r => setTimeout(r, delayMs));

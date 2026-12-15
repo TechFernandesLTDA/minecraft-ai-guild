@@ -13,7 +13,7 @@
  *   3. `DecisionEngine` funde automaticamente baús e hotspots descobertos pelos aliados e
  *      exibe o quadro vivo da guilda no `TacticalHUD`.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'fs';
 import path from 'path';
 import Vec3 from 'vec3';
 import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
@@ -22,7 +22,7 @@ import { countInstalledPersonalBeds, getPersonalBedSpec, isSleepableNight, scanF
 const ACTIVE_TTL_SEC = 90;
 
 const ROLE_BY_NAME = {
-    Antigravity: 'Prefeito da Vila do Sítio Grande, Guardião do Plano Diretor 300m & Arquiteto-Chefe (coordena zoneamento, obras cívicas, estética 10/10 e cama Azul em -12,64,224)',
+    Antigravity: 'Prefeito Metropolitano 5x (700m, 25 Distritos, 8 Eixos) da República Cooperativa da Nova Alvorada & Arquiteto-Chefe (coordena zoneamento, obras cívicas, estética 10/10 e cama Azul em -12,64,224)',
     Atlas: 'Chefe de Expedição Mineral & Mestre Armeiro (Mina Organizada 3x3 em -32,64,206 com !buildOrganizedMine e forja contínua de armaduras, espadas, escudos e picaretas)',
     Flora: 'Agrônoma-Chefe, Jardineira & Nutricionista (horta cercada irrigada 24/24 em 14,64,218, canteiros floridos e pães/carnes assadas para todos)',
     Orion: 'Batedor de Recursos, Guarda-Florestal & Sentinela do Sítio (ronda externa r=23, prospecção mineral/superficial e limpeza de pilares/copas externas)',
@@ -217,6 +217,8 @@ export class GuildBoard {
     readActiveMembers(includeSelf = false) {
         if (!isAdaptiveMoveEnabled()) return [];
         const nowSec = Math.floor(Date.now() / 1000);
+        // V22.0: Cache mtime+size por arquivo — elimina readFileSync+JSON.parse redundantes com frescor 100% imediato!
+        if (!this._fileCache) this._fileCache = new Map();
         const members = [];
         try {
             if (!existsSync(this.botsRoot)) return [];
@@ -224,7 +226,15 @@ export class GuildBoard {
                 if (!fname.startsWith('guild_member_') || !fname.endsWith('.json')) continue;
                 const fpath = path.join(this.botsRoot, fname);
                 try {
-                    const data = JSON.parse(readFileSync(fpath, 'utf-8'));
+                    const st = statSync(fpath);
+                    const cached = this._fileCache.get(fpath);
+                    let data;
+                    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+                        data = cached.data;
+                    } else {
+                        data = JSON.parse(readFileSync(fpath, 'utf-8'));
+                        this._fileCache.set(fpath, { mtimeMs: st.mtimeMs, size: st.size, data });
+                    }
                     if (!data?.name) continue;
                     if (!includeSelf && data.name === this.name) continue;
                     if (nowSec - (data.updated_ts || 0) > ACTIVE_TTL_SEC) continue;

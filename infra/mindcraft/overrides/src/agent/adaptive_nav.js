@@ -82,10 +82,10 @@ export function isEdibleFoodItem(itemName) {
 }
 
 const INSTANT_BREAK_PLANT_RE = /^(?:short_grass|tall_grass|fern|large_fern|dead_bush|dandelion|poppy|cornflower|oxeye_daisy|azure_bluet|allium|blue_orchid|red_tulip|orange_tulip|white_tulip|pink_tulip|lily_of_the_valley|lilac|rose_bush|peony|sunflower|pink_petals|sugar_cane|wheat|carrots|potatoes|beetroots|fire|torch|wall_torch|soul_torch|soul_wall_torch|redstone_torch|redstone_wall_torch)$|_sapling$/;
-const PICKAXE_BLOCK_RE = /(?:stone|cobble|andesite|diorite|granite|deepslate|tuff|calcite|dripstone|basalt|blackstone|netherrack|obsidian|brick|terracotta|concrete(?!_powder)|sandstone|quartz|prismarine|furnace|smoker|blast_furnace|anvil|lantern|chain|hopper|cauldron|brewing_stand|amethyst|rail|_ore|^iron_|^gold_|^copper_|^diamond_|^emerald_|^lapis_|^redstone_|^coal_block)/;
-const SHOVEL_BLOCK_RE = /(?:^dirt$|^grass_block$|^podzol$|^mycelium$|^dirt_path$|^farmland$|^coarse_dirt$|^rooted_dirt$|^mud$|^muddy_|^sand$|^red_sand$|^gravel$|^clay$|^soul_sand$|^soul_soil$|^snow$|^snow_block$|_concrete_powder$)/;
-const AXE_BLOCK_RE = /(?:_log$|_wood$|_stem$|_hyphae$|_planks$|_fence$|_fence_gate$|_door$|_trapdoor$|_sign$|_hanging_sign$|^chest$|^trapped_chest$|^barrel$|^crafting_table$|^bookshelf$|^chiseled_bookshelf$|^lectern$|^composter$|^loom$|^cartography_table$|^fletching_table$|^smithing_table$|^ladder$|^pumpkin$|^carved_pumpkin$|^jack_o_lantern$|^melon$|^campfire$|^soul_campfire$|^note_block$|^jukebox$|_banner$|_stairs$|_slab$)/;
-const SHEARS_OR_HOE_BLOCK_RE = /_leaves$|vine$|glow_lichen$|_wool$|^hay_block$|^sponge$|^wet_sponge$|^target$|^sculk|^moss_block$|_wart_block$|^shroomlight$/;
+const PICKAXE_BLOCK_RE = /(?:stone|cobble|andesite|diorite|granite|deepslate|tuff|calcite|dripstone|basalt|blackstone|netherrack|obsidian|brick|terracotta|concrete(?!_powder)|sandstone|quartz|prismarine|furnace|smoker|blast_furnace|anvil|lantern|chain|hopper|cauldron|brewing_stand|amethyst|rail|_ore|^iron_|^gold_|^copper_|^diamond_|^emerald_|^lapis_|^redstone_|^coal_block|^crafter$|^heavy_core$|^packed_mud$|^lodestone$|^bell$)/;
+const SHOVEL_BLOCK_RE = /(?:^dirt$|^grass_block$|^podzol$|^mycelium$|^dirt_path$|^farmland$|^coarse_dirt$|^rooted_dirt$|^mud$|^muddy_|^sand$|^red_sand$|^gravel$|^clay$|^soul_sand$|^soul_soil$|^snow$|^snow_block$|^suspicious_sand$|^suspicious_gravel$|_concrete_powder$)/;
+const AXE_BLOCK_RE = /(?:_log$|_wood$|_stem$|_hyphae$|_planks$|_fence$|_fence_gate$|_door$|_trapdoor$|_sign$|_hanging_sign$|^chest$|^trapped_chest$|^barrel$|^crafting_table$|^bookshelf$|^chiseled_bookshelf$|^lectern$|^composter$|^loom$|^cartography_table$|^fletching_table$|^smithing_table$|^ladder$|^pumpkin$|^carved_pumpkin$|^jack_o_lantern$|^melon$|^campfire$|^soul_campfire$|^note_block$|^jukebox$|^mangrove_roots$|^bamboo_block$|^stripped_bamboo_block$|^bamboo_mosaic|_banner$|_stairs$|_slab$)/;
+const SHEARS_OR_HOE_BLOCK_RE = /_leaves$|vine$|glow_lichen$|_wool$|^hay_block$|^dried_kelp_block$|^sponge$|^wet_sponge$|^target$|^sculk|^moss_block$|^pale_moss_block$|^pale_hanging_moss$|_wart_block$|^shroomlight$/;
 
 export function classifyRequiredToolForBlock(block) {
     if (!block) return null;
@@ -927,11 +927,21 @@ export class AdaptiveNavigator {
             return 0;
         }
         const hazards = this._worldMem().hazards;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const effPenalty = (h) => {
+            if (!h || !h.penalty) return 0;
+            const age = h.ts ? Math.max(0, nowSec - h.ts) : 0;
+            // V22.0 Decaimento de hazards temporários (stuck/hop/path): estradas consertadas deixam de ficar bloqueadas!
+            const isTransient = h.kind === 'stuck' || h.kind === 'hop_fail' || h.kind === 'hop_stalled' || h.kind === 'path_timeout' || h.kind === 'collect_fail';
+            if (isTransient && age > 1800) return 0;
+            if (isTransient && age > 900) return Math.round(h.penalty * 0.5);
+            return h.penalty;
+        };
         const cx = Math.floor(pos.x) >> 1;
         const cy = Math.floor(pos.y) >> 1;
         const cz = Math.floor(pos.z) >> 1;
         const center = hazards[`${cx},${cy},${cz}`];
-        let total = center?.penalty || 0;
+        let total = effPenalty(center);
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const n = hazards[`${cx + dx},${cy},${cz + dz}`];
             if (n) total += Math.round(n.penalty * 0.2);

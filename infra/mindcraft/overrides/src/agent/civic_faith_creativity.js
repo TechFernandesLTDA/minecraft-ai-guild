@@ -276,6 +276,8 @@ export function inspireCreativeSpark(agentName = 'Antigravity', zoneId = 'sitio'
     const hasFlower = Object.entries(invCounts || {}).some(([k, v]) => v > 0 && /poppy|dandelion|cornflower|oxeye_daisy|flower|lilac|rose_bush/i.test(k));
     const hasLantern = (invCounts?.lantern || 0) > 0 || (invCounts?.iron_ingot || 0) >= 1;
     const hasStairs = Object.entries(invCounts || {}).some(([k, v]) => v > 0 && k.endsWith('_stairs'));
+    const hasSign = Object.entries(invCounts || {}).some(([k, v]) => v > 0 && k.endsWith('_sign'));
+    const hasSapling = Object.entries(invCounts || {}).some(([k, v]) => v > 0 && k.endsWith('_sapling'));
 
     let spark_kind = 'pocket_garden';
     let spark_label = `Jardim florido (${arch.flowers[0]}) na borda de ${zoneId}`;
@@ -288,6 +290,14 @@ export function inspireCreativeSpark(agentName = 'Antigravity', zoneId = 'sitio'
     } else if (hasStairs) {
         spark_kind = 'civic_bench';
         spark_label = `Banco de praça em madeira nobre com flor ao lado`;
+        feasible_in_bag = true;
+    } else if (hasSign) {
+        spark_kind = 'wayfinding_milestone';
+        spark_label = `Marco de sinalização metropolitana 5x em ${zoneId}`;
+        feasible_in_bag = true;
+    } else if (hasSapling) {
+        spark_kind = 'boulevard_tree_grove';
+        spark_label = `Alameda arborizada com mudas nobres em ${zoneId}`;
         feasible_in_bag = true;
     }
 

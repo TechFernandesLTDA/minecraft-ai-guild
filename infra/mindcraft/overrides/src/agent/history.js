@@ -57,6 +57,8 @@ export function compactMemoryLocally(prevMemory, turns) {
                 .replace(/^system:\s*/i, '')
                 .replace(/Action output:\s*/i, '')
                 .replace(/You have reached at[^.]*\.?/gi, '')
+                .replace(/(?:Picked up 0 items\.?\s*)+/gi, '')
+                .replace(/\s{2,}/g, ' ')
                 .trim();
             if (cleaned && !/^Pr[oó]ximo passo/i.test(cleaned)) {
                 pushFact(`Res: ${cleaned.slice(0, 95)}`);

@@ -513,7 +513,12 @@ export class AgentMind {
             this.state.milestones = this.state.milestones.slice(-24);
         }
         this.addMemory(clean, scoreMemoryImportance(clean, 'sociedade'), classifyThought(clean));
-        if (/casa|pra[cç]a|biblioteca|mercado|ravina|escadaria/i.test(clean)) {
+        // V22.0 Psicologia de Conclusão: terminar marcos reais reduz estresse e reforça o hábito de finalizar obras!
+        this.state.completed_milestones = Number(this.state.completed_milestones || 0) + 1;
+        if (this.state.vitals) {
+            this.state.vitals.stress = Math.max(0, Number((Number(this.state.vitals.stress || 0) - 0.12).toFixed(2)));
+        }
+        if (/casa|pra[cç]a|biblioteca|mercado|ravina|escadaria|estrada|rodoanel/i.test(clean)) {
             this.performVoluntaryFaithRitual('craft_dedication', clean.slice(0, 50));
         }
         this.persist(true);
