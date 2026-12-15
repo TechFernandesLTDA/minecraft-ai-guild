@@ -90,7 +90,7 @@ export class ActionManager {
     _adaptiveWatchdogMs(actionLabel) {
         if (!isAdaptiveMoveEnabled() || actionLabel === 'action:stay') return 0;
         if (this.agent?.bot?._inStructuredBuild > 0) return 135000;
-        if (/build|patrol|forge|hunt|gather|mine|cleanFloating|organizeGuild|craftGuildComfort|night_sleep|goToBed|clearVillageDebris|tendTreeFarm|healTerrain|healSitio|cleanRoof|renovateSitio|prepareBuild|smartSmelt|husbandry/i.test(actionLabel)) return 120000;
+        if (/build|patrol|forge|hunt|gather|mine|cleanFloating|organizeGuild|craftGuildComfort|night_sleep|goToBed|goToSurface|clearVillageDebris|tendTreeFarm|healTerrain|healSitio|cleanRoof|renovateSitio|prepareBuild|smartSmelt|husbandry/i.test(actionLabel)) return 120000;
         if (/Chest|viewChest|equipBest/i.test(actionLabel)) return 75000;
         if (/equip|consume|craft|useOn/i.test(actionLabel)) return 35000;
         return 65000;

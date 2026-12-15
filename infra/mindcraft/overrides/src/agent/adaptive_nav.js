@@ -1953,7 +1953,18 @@ export class AdaptiveNavigator {
         }
         if (surfaceY === null || surfaceY <= pos.y + 1) return true;
 
-        const reached = await this.navigateWaypoints(bot, pos.x, surfaceY, pos.z, 1);
+        // V22.9: Cap de 10s na navegação direta para o céu (evita consumir os 65s do watchdog antes de tentar pillarUp/escada!)
+        let directTo = false;
+        let reached = false;
+        try {
+            reached = await Promise.race([
+                this.navigateWaypoints(bot, pos.x, surfaceY, pos.z, 1),
+                new Promise((r) => setTimeout(() => { directTo = true; r(false); }, 10000)),
+            ]);
+        } catch {}
+        if (directTo) {
+            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+        }
         if (reached || bot.entity.position.y >= surfaceY - 1) return true;
 
         // Fallback direto: se preso em buraco aberto acima, sobe empilhando blocos!
@@ -2029,9 +2040,22 @@ export class AdaptiveNavigator {
                             } catch {}
                         }
                     }
-                    const moved = await this.navigateWaypoints(bot, nextBase.x, nextBase.y, nextBase.z, 1);
-                    if (moved || bot.entity.position.y > pNow.y) stepsUp++;
-                    else break;
+                    // V22.9: Subida direta de 1 degrau via lookAt + forward + jump (rápido e imune a NoPath do A* em caverna!)
+                    try {
+                        await bot.lookAt(new Vec3(nextBase.x + 0.5, nextBase.y + 0.5, nextBase.z + 0.5), true);
+                        bot.setControlState('forward', true);
+                        bot.setControlState('jump', true);
+                        await new Promise((r) => setTimeout(r, 550));
+                        bot.setControlState('jump', false);
+                        bot.setControlState('forward', false);
+                    } catch {
+                        try { bot.clearControlStates?.(); } catch {}
+                    }
+                    if (bot.entity.position.y > pNow.y || Math.hypot(bot.entity.position.x - nextBase.x, bot.entity.position.z - nextBase.z) <= 1.2) {
+                        stepsUp++;
+                    } else {
+                        break;
+                    }
                 } catch {
                     break;
                 }
