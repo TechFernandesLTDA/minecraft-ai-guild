@@ -1032,6 +1032,40 @@ export class DecisionEngine {
             }
         }
 
+        // 1b4. V22.4 Anti-Trigo-Cru: bloqueia !consume de itens não-comestíveis (ex.: wheat, seeds, sugar_cane)
+        // e orienta craft imediato de bread ou consumo de alimento real da mochila!
+        if (commandName === '!consume' && typeof args?.[0] === 'string' && this.bot?.inventory) {
+            const rawFoodArg = String(args[0]).toLowerCase();
+            if (/^(wheat|wheat_seeds|beetroot_seeds|pumpkin_seeds|melon_seeds|sugar_cane|bone_meal|hay_block)$/.test(rawFoodArg)) {
+                const bagNow = this._getBagCounts();
+                const wheatCnt = Number(bagNow.wheat || 0);
+                const realEdible = Object.keys(bagNow).find(k =>
+                    /^(cooked_|baked_potato|bread|golden_carrot|carrot|apple|sweet_berries|melon_slice|pumpkin_pie|cookie|beef|porkchop|mutton|chicken|rabbit|cod|salmon|potato|beetroot)/.test(k) && bagNow[k] > 0
+                );
+                const fixCmd = realEdible
+                    ? `!consume("${realEdible}")`
+                    : (wheatCnt >= 3 ? `!craftRecipe("bread", ${Math.min(4, Math.floor(wheatCnt / 3))})` : '!huntFoodDaytime()');
+                return {
+                    blocked: true,
+                    reason: `[DecisionGuard] "${rawFoodArg}" NÃO é comestível no Minecraft! Execute AGORA ${fixCmd} para recuperar fome/HP!`,
+                    args,
+                    notes,
+                };
+            }
+        }
+        if (commandName === '!shareWithAlly' && String(args?.[1] || '').toLowerCase() === 'wheat' && this.bot?.inventory) {
+            const bagNow = this._getBagCounts();
+            const wheatCnt = Number(bagNow.wheat || 0);
+            if (wheatCnt >= 3) {
+                return {
+                    blocked: true,
+                    reason: `[DecisionGuard] Trigo cru (wheat) não alimenta aliados! Transforme seus ${wheatCnt} trigos em pão primeiro com !craftRecipe("bread", ${Math.min(4, Math.floor(wheatCnt / 3))}) e depois doe o pão!`,
+                    args,
+                    notes,
+                };
+            }
+        }
+
         // 1c. Melhoria #3 (GOAP Harvest Tier Precondition Gate antes de perder o minério!)
         // V19.2: Também bloqueia !collectBlocks em blocos manufaturados de obras/casas (stone_bricks, tábuas, portas, lanternas, etc.)!
         if (commandName === '!collectBlocks' && typeof args?.[0] === 'string' && this.bot?.inventory) {
