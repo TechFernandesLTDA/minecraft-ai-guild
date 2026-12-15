@@ -65,6 +65,30 @@ export const THIRTY_GOOD_PRACTICES = [
 
 export const SOCIETY_NAME = 'República Cooperativa da Nova Alvorada';
 
+/**
+ * V23.1 HIERARQUIA FUNCIONAL COM LIBERDADE SOB OS 10 MANDAMENTOS:
+ *   - N0 (Soberano): Usuário Humano (prioridade absoluta).
+ *   - N1 (Executivo): Antigravity — Prefeito Metropolitano 5x (Plano Diretor 700m, prioridades, conselho).
+ *   - N2 (Diretoria Técnica): Iris — Engenheira-Chefe & Vice-Prefeita Técnica (grandes obras, Ravina, Biblioteca, Mercado, logística).
+ *   - N3 (Chefes de Departamento — autonomia plena no próprio domínio):
+ *       • Orion — Zelador-Chefe (5 casas 10/10, estradas/calçadas, limpeza e segurança)
+ *       • Atlas — Mestre Minerador & Chefe de Metalurgia (Mina 3x3, ferro/cobre/diamante, forja)
+ *       • Flora — Agrônoma-Chefe & Abastecimento (horta, comida assada/pão, pecuária, bosques e paisagismo)
+ *   - Cláusula de Consciência: hierarquia coordena sem tirania; cada agente tem liberdade de execução no seu domínio
+ *     e pode priorizar os 10 Mandamentos, a vida de um aliado em risco ou o descanso noturno quando necessário.
+ */
+export const SOCIETY_HIERARCHY = {
+    freedom_clause: 'Liberdade ética: cada cidadão decide como executar seu ofício e sempre pode priorizar os 10 Mandamentos, salvar um irmão em risco ou dormir à noite.',
+    chain_of_respect: ['Humano (N0)', 'Prefeito Antigravity (N1)', 'Engenheira-Chefe Iris (N2)', 'Chefes de Depto Orion/Atlas/Flora (N3)'],
+    roles: {
+        Antigravity: { rank: 1, title: 'N1 · Prefeito Metropolitano 5x', reportsTo: 'Usuário Humano', domain: 'Plano Diretor 700m, zoneamento e coordenação geral', hudLine: 'N1 Prefeito: lidera Plano Diretor 5x (abaixo do Humano e dos 10 Mandamentos; respeita autonomia técnica dos chefes).' },
+        Iris: { rank: 2, title: 'N2 · Engenheira-Chefe & Vice-Prefeita', reportsTo: 'Humano > Prefeito Antigravity', domain: 'Engenharia estrutural, Ravina, Biblioteca, Mercado e logística', hudLine: 'N2 Engenheira-Chefe: respeita Humano > Prefeito Antigravity; lidera engenharia técnica com liberdade sob os 10 Mandamentos.' },
+        Orion: { rank: 3, title: 'N3 · Zelador-Chefe & Infraestrutura', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: '5 casas 10/10, estradas/calçadas, limpeza e segurança', hudLine: 'N3 Zelador-Chefe: respeita Humano > Prefeito > Engenheira em obras; autonomia total em casas/vias/limpeza seguindo os 10 Mandamentos.' },
+        Atlas: { rank: 3, title: 'N3 · Mestre Minerador & Metalurgia', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: 'Mina 3x3, extração mineral e forja de ferro/diamante', hudLine: 'N3 Mestre Minerador: respeita Humano > Prefeito > Engenheira em obras; autonomia total na Mina 3x3 e forja seguindo os 10 Mandamentos.' },
+        Flora: { rank: 3, title: 'N3 · Agrônoma-Chefe & Abastecimento', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: 'Horta, comida assada/pão, pecuária, bosques e flores', hudLine: 'N3 Agrônoma-Chefe: respeita Humano > Prefeito > Engenheira em obras; autonomia total em comida/horta/bosques seguindo os 10 Mandamentos.' },
+    },
+};
+
 export const SOCIETY_EFFICIENCY_CHARTER = [
     'E-01 (Regra da Ferramenta à Frente): SEMPRE observar o bloco/alvo à frente e equipar picareta (pedra/minérios), machado (madeira), pá (terra/areia/cascalho), foice/enxada (folhas/feno/lavoura) ou espada (hostis).',
     'E-02 (Zero Ociosidade): nenhum cidadão repete tarefa concluída (10/10); concluiu um lote, avança imediatamente para o próximo gargalo do Plano Diretor.',
@@ -806,8 +830,10 @@ export class SocietyEngine {
         const daySeed = Math.max(0, Number(s.day || 0));
         const cmdt = String(TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length] || '').slice(0, 72);
         const effRule = String(SOCIETY_EFFICIENCY_CHARTER[daySeed % SOCIETY_EFFICIENCY_CHARTER.length] || '').slice(0, 96);
+        const myHierarchy = SOCIETY_HIERARCHY.roles[this.name] || { rank: 3, hudLine: 'N3 Cidadão: respeita Humano > Prefeito Antigravity > Engenheira Iris; livre sob os 10 Mandamentos.' };
         const lines = [
-            `\n[SOCIEDADE AUTÔNOMA · ${SOCIETY_NAME} v20.0] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
+            `\n[SOCIEDADE AUTÔNOMA · ${SOCIETY_NAME} v23.1] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
+            `• Hierarquia & Liberdade: ${myHierarchy.hudLine}`,
             `• Voz (livre-arbítrio): ${cmdt}`,
             `• Carta de Eficiência: ${effRule}`,
         ];

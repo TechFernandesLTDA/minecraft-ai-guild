@@ -29,6 +29,14 @@ const ROLE_BY_NAME = {
     Iris: 'Quartermaster de Baús Duplos & Guardiã das 6 Camas Individuais (5 Baús Duplos de 54 slots alinhados, 6 camas exclusivas na Casa Grande e vidros/decoração)',
 };
 
+const HIERARCHY_BY_NAME = {
+    Antigravity: { rank: 1, title: 'N1 · Prefeito Metropolitano 5x' },
+    Iris: { rank: 2, title: 'N2 · Engenheira-Chefe & Vice-Prefeita' },
+    Orion: { rank: 3, title: 'N3 · Zelador-Chefe & Infraestrutura' },
+    Atlas: { rank: 3, title: 'N3 · Mestre Minerador & Metalurgia' },
+    Flora: { rank: 3, title: 'N3 · Agrônoma-Chefe & Abastecimento' },
+};
+
 const COOKED_FOOD_KEYS = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'golden_carrot'];
 const SEED_KEYS = ['wheat_seeds', 'carrot', 'potato', 'beetroot_seeds'];
 
@@ -190,9 +198,12 @@ export class GuildBoard {
         const dec = this.agent?.decision_engine;
         const rawClaim = this.claimedTask || dec?.state?.active_mission?.slice(0, 120) || '';
         const cleanClaim = /colocar todos os baus e itens pra fora/i.test(rawClaim) ? '' : rawClaim;
+        const hInfo = HIERARCHY_BY_NAME[this.name] || { rank: 3, title: 'N3 · Cidadão Cooperativo' };
         const snapshot = {
             name: this.name,
             role: this.getRoleDescription(),
+            hierarchy_rank: hInfo.rank,
+            hierarchy_title: hInfo.title,
             updated_ts: Number((now / 1000).toFixed(3)),
             pos: pos ? { x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z) } : null,
             hp: Math.round(bot?.health ?? 20),

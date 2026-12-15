@@ -390,6 +390,15 @@ try {
         assert.strictEqual(wBuild.blocked, false, 'WorkOrderLock must allow executing the active build command');
         deWork.recordPostAction('!buildCivicSpace', ['plaza', 42, 64, 216], 'Praça JÁ ESTÁ 10/10 CONCLUÍDA!', 1200, null);
         assert.strictEqual(workBot._activeWorkOrder, null, 'recordPostAction must release WorkOrderLock on completion');
+
+        // V23.1 Hierarquia Funcional com Liberdade sob os 10 Mandamentos
+        const { SOCIETY_HIERARCHY } = await import('../mindcraft/src/agent/society_engine.js');
+        assert.strictEqual(SOCIETY_HIERARCHY.roles.Antigravity.rank, 1);
+        assert.strictEqual(SOCIETY_HIERARCHY.roles.Iris.rank, 2);
+        assert.strictEqual(SOCIETY_HIERARCHY.roles.Orion.rank, 3);
+        assert.strictEqual(SOCIETY_HIERARCHY.roles.Atlas.rank, 3);
+        assert.strictEqual(SOCIETY_HIERARCHY.roles.Flora.rank, 3);
+        assert.ok(SOCIETY_HIERARCHY.freedom_clause.includes('10 Mandamentos'));
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;
