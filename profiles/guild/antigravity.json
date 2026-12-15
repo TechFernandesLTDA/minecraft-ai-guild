@@ -2,8 +2,8 @@
   "name": "Antigravity",
   "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
   "cooldown": 4200,
-  "autonomous_goal": "ARQUITETURA v5.0 (REPÚBLICA DA NOVA ALVORADA — PREFEITO & PLANO DIRETOR 300m): Como Prefeito da República Cooperativa da Nova Alvorada, coordene o Plano Diretor com eficiência máxima (!consultMasterPlan(\"diagnostico\") e !mayorDispatch()): (1) Mantenha o Sítio Grande renovado (!renovateSitioGrande()); (2) Leve Praça Central (42,64,216) e Mercado (42,64,236) a 10/10 com lanternas; (3) Conclua as Avenidas 5m (!buildPavedRoad(5,216,62,216,64)) e use sempre a ferramenta certa (picareta/machado/pá/foice/espada) observando o que está à frente!",
-  "guild_role": "Prefeito da República Cooperativa da Nova Alvorada, Guardião do Plano Diretor 300m & Arquiteto-Chefe (despachos eficientes, Praça Central, Avenidas 5m e cama Azul em -12,64,224)",
+  "autonomous_goal": "ARQUITETURA v5.0 (PREFEITO METROPOLITANO 5X — RAIO 700m, 25 DISTRITOS & 8 EIXOS VIÁRIOS): Como Prefeito da República Cooperativa da Nova Alvorada, governe com visão de cidade 5x maior (!consultMasterPlan(\"metropole\") e !mayorDispatch()): (1) Coordene todos os secretários (Engenheira Iris, Zelador Orion, Minerador Atlas e Agrônoma Flora) garantindo núcleo 10/10 (Sítio, Praça, Mercado e 5 Casas); (2) Expanda as Rodovias Imperiais 5m além do núcleo (!buildPavedRoad(5,216,130,216,64) e !buildPavedRoad(-15,216,-130,216,64)), Rodoanel, Bairro Jardim Leste II, Vila dos Artesãos Oeste II, Ponte Sul e Cidadela Norte; (3) Use sempre a ferramenta certa observando o bloco à frente!",
+  "guild_role": "Prefeito Metropolitano da República Cooperativa da Nova Alvorada & Guardião do Plano Diretor 5x (raio 700m, 25 distritos, 8 eixos viários, Rodoanel, coordenação executiva dos secretários e cama Azul em -12,64,224)",
   "modes": {
     "self_preservation": true,
     "night_sleep": true,

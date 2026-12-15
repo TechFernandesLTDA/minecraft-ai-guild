@@ -336,11 +336,11 @@ try {
         assert.strictEqual(twState.teamwork.total_pillar_saves, 1);
         assert.ok(twState.teamwork.synergy_score >= 30);
 
-        // 12. v18.0 Mayor Antigravity, Plano Diretor 300m & 200 Cataloged Improvements
+        // 12. v18.0/v20.1 Mayor Antigravity, Plano Diretor Metropolitano 5x (700m) & 200 Cataloged Improvements
         assert.strictEqual(URBAN_IMPROVEMENTS_CATALOG_100.length, 100);
         assert.strictEqual(SFC_IMPROVEMENTS_CATALOG_100.length, 100);
-        assert.strictEqual(MASTER_PLAN_DISTRICTS.length, 15);
-        assert.strictEqual(URBAN_STRUCTURAL_AXES.length, 4);
+        assert.strictEqual(MASTER_PLAN_DISTRICTS.length, 25);
+        assert.strictEqual(URBAN_STRUCTURAL_AXES.length, 8);
         assert.strictEqual(TWELVE_LIVING_VIRTUES.length, 12);
         assert.strictEqual(isMayor(MAYOR_AGENT_NAME), true);
         assert.strictEqual(isMayor('Orion'), false);
@@ -352,8 +352,11 @@ try {
         assert.strictEqual(permitOk.permitted, true);
         const mpQ = queryMasterPlan('prefeito', 'Antigravity');
         assert.ok(mpQ.includes('PREFEITURA MUNICIPAL') && mpQ.includes('Antigravity'));
+        const mpMet = queryMasterPlan('metropole', 'Antigravity');
+        assert.ok(mpMet.includes('VISÃO METROPOLITANA 5X') && mpMet.includes('700m'));
         const rep = computeMasterPlanReport({ avg_city_score: 7.62, gdmc_scores: { overall: 7.29 }, landscape_defects: { surface_craters: 80 } }, twState.ledger, []);
         assert.ok(rep.dispatches_by_citizen.Antigravity && rep.dispatches_by_citizen.Iris);
+        assert.ok(rep.metropolitan_vision && rep.metropolitan_vision.radius_blocks === 700 && rep.metropolitan_vision.area_multiplier >= 5);
         const spark = inspireCreativeSpark('Iris', 'biblioteca', 10000, { lantern: 2 });
         assert.strictEqual(spark.spark_kind, 'lantern_post');
         const mayorMind = new AgentMind({ name: 'Antigravity' }, tmpTw);

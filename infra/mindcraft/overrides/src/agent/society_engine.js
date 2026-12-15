@@ -608,11 +608,16 @@ export class SocietyEngine {
             const oldLibRuin = d.old_library_ruin_blocks ?? 0;
             const lines = [];
             const secRole = MUNICIPAL_SECRETARIATS[this.name];
+            const mpRep = computeMasterPlanReport(raw, this.state?.ledger || {}, []);
+            const mayorOrder = mpRep.dispatches_by_citizen?.[this.name];
             if (isMayor(this.name)) {
-                const mpRep = computeMasterPlanReport(raw, this.state?.ledger || {}, []);
-                lines.push(`[PREFEITURA & PLANO DIRETOR 300m] Score=${mpRep.master_plan_score}/10 | Prioridades: ${mpRep.priority_deficits.slice(0, 2).join('; ') || 'Expansão & Beleza 10/10'}`);
+                lines.push(`[PREFEITURA METROPOLITANA 5X (Raio 700m · 25 Distritos · 8 Eixos)] Score=${mpRep.master_plan_score}/10 | ${mpRep.metropolitan_vision?.expansion_phase || 'Expansão 5x'}`);
+                lines.push(`• Prioridades: ${mpRep.priority_deficits.slice(0, 2).join('; ') || 'Expansão Rodovias Imperiais & Bairros Satélites'}`);
             } else if (secRole) {
-                lines.push(`[Secretaria ${secRole.badge}] ${secRole.focus}`);
+                lines.push(`[${secRole.badge} · Decreto do Prefeito ${MAYOR_AGENT_NAME} (Cidade 5x · 700m)] ${secRole.focus}`);
+                if (mayorOrder) {
+                    lines.push(`• Diretriz Executiva da Prefeitura: ${mayorOrder.mission} -> ${mayorOrder.cmd}`);
+                }
             }
             lines.push(`RAIO-X: Cidade=${raw.avg_city_score}/10 GDMC=${raw.gdmc_scores?.overall ?? '?'}/10 SitioEntulho=${sitioIssues} RuinaNorte=${oldLibRuin} Entulho=${d.unauthorized_debris ?? 0}`);
             if (myHouse) {

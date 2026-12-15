@@ -10,7 +10,24 @@
  */
 
 export const MAYOR_AGENT_NAME = 'Antigravity';
-export const MAYOR_TITLE = 'Prefeito da República Cooperativa da Nova Alvorada & Guardião do Plano Diretor 300m';
+export const MAYOR_TITLE = 'Prefeito Metropolitano da República Cooperativa da Nova Alvorada (Plano Diretor 5x — Raio 700m)';
+
+export const METROPOLITAN_VISION_5X = {
+    name: 'Plano Diretor Metropolitano 5x — Grande Nova Alvorada',
+    center: { x: -5, y: 64, z: 218 },
+    baseRadiusBlocks: 300,
+    radiusBlocks: 700,
+    diameterBlocks: 1400,
+    areaMultiplier: 5.44,
+    totalPlannedAreaSqBlocks: 1539380,
+    macroSectors: [
+        { id: 'nucleo_historico', radius: '0..100m', focus: 'Sítio Grande, 5 Casas 10/10, Praça Central, Mercado, Grande Biblioteca e Mina 3x3' },
+        { id: 'anel_urbano_expandido', radius: '100..250m', focus: 'Bairro Jardim Leste II, Vila dos Artesãos Oeste II, Distrito das Forjas e Fazenda Cooperativa Sul' },
+        { id: 'corredor_monumental_norte', radius: 'z=50..190', focus: 'Escadaria Espiral da Ravina (Y=8), Grande Ponte da Ravina, Cidadela da Colina Norte e Farol' },
+        { id: 'orla_comercial_sul', radius: 'z=245..420', focus: 'Portinho Sul, Ponte Monumental do Rio Sul, Grande Cais Comercial e Parque Botânico' },
+        { id: 'cinturao_metropolitano', radius: '250..700m', focus: 'Rodoanel Metropolitano, Reservas Florestais Leste/Oeste, Estações de Mineração Profunda e Torres de Fronteira' },
+    ],
+};
 
 export const MUNICIPAL_SECRETARIATS = {
     Antigravity: {
@@ -46,8 +63,10 @@ export function isMayor(agentName) {
 
 export const TOPOGRAPHIC_SURVEY_300M = {
     center: { x: -5, y: 64, z: 218 },
-    radiusBlocks: 300,
+    radiusBlocks: 700,
+    metropolitanScale: '5x',
     chunksMapped: 1101,
+    metropolitanChunksPlanned: 5980,
     zones: {
         planalto_leste: {
             minX: 28, maxX: 140, minZ: 200, maxZ: 248, baseY: 64,
@@ -105,6 +124,34 @@ export const URBAN_STRUCTURAL_AXES = [
         bounds: 'x=-26..18, z=176..208',
         width: 3,
         purpose: 'Integrar Colina Norte, Torre de Vigia (-26,67,195), Mirante e Escadaria Espiral (6,64->8,185)',
+    },
+    {
+        id: 'rodovia_imperial_leste',
+        label: 'Rodovia Imperial Leste (Expansão 5x)',
+        bounds: 'z=214..218 (x=62..260)',
+        width: 5,
+        purpose: 'Prolongar a Avenida Leste conectando o Bairro Jardim Leste II (x=120), Reserva Florestal Leste e Fronteira +260',
+    },
+    {
+        id: 'rodovia_imperial_oeste',
+        label: 'Rodovia Imperial Oeste (Expansão 5x)',
+        bounds: 'z=214..218 (x=-260..-62)',
+        width: 5,
+        purpose: 'Prolongar a Avenida Oeste ligando Vila dos Artesãos (-120), Distrito das Forjas (-140) e Fronteira -260',
+    },
+    {
+        id: 'boulevard_fluvial_sul',
+        label: 'Boulevard Fluvial & Grande Ponte Sul (Expansão 5x)',
+        bounds: 'x=8..12 (z=244..380)',
+        width: 5,
+        purpose: 'Atravessar o Rio Sul via ponte peatonal conectando Portinho, Grande Fazenda Cooperativa e Cais Comercial',
+    },
+    {
+        id: 'rodoanel_nova_alvorada',
+        label: 'Rodoanel Metropolitano da Nova Alvorada (Anel 5x)',
+        bounds: 'Anel perimetral r=160..240 ao redor de (-5,64,218)',
+        width: 5,
+        purpose: 'Interligar os 4 pontos cardeais, Torres de Fronteira e bairros satélites em escala de cidade 5x maior',
     },
 ];
 
@@ -200,6 +247,67 @@ export const MASTER_PLAN_DISTRICTS = [
         protected: false, maxHeight: 72, minSetback: 4, roadHierarchy: 'alameda_3m',
         allowedPalette: ['oak_log', 'oak_planks', 'oak_slab', 'oak_fence', 'barrel', 'lantern'],
         bannedMaterials: BANNED_NOBLE_MATS, steward: 'Iris', recommendedCmd: '!buildLandmark("port", 10, 64, 246)',
+    },
+    // --- EXPANSÃO METROPOLITANA 5X (10 NOVOS DISTRITOS — RAIO 700m) ---
+    {
+        id: 'bairro_jardim_leste_2', minX: 95, maxX: 170, minZ: 195, maxZ: 245, label: 'Expansão 5x: Bairro Jardim Leste II',
+        protected: false, maxHeight: 76, minSetback: 6, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['oak_log', 'birch_log', 'oak_planks', 'stone_bricks', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!buildPavedRoad(62, 216, 130, 216, 64)',
+    },
+    {
+        id: 'vila_artesaos_oeste_2', minX: -170, maxX: -95, minZ: 195, maxZ: 250, label: 'Expansão 5x: Vila dos Artesãos Oeste II',
+        protected: false, maxHeight: 76, minSetback: 6, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['spruce_log', 'oak_planks', 'stone_bricks', 'cobblestone', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!buildPavedRoad(-62, 216, -130, 216, 64)',
+    },
+    {
+        id: 'distrito_forjas_siderurgia', minX: -150, maxX: -90, minZ: 140, maxZ: 192, label: 'Expansão 5x: Distrito das Forjas & Siderurgia (Ferro/Cobre)',
+        protected: false, maxHeight: 78, minSetback: 5, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['stone_bricks', 'deepslate_bricks', 'blast_furnace', 'copper_block', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Atlas', recommendedCmd: '!mineResourcesExpedition(12)',
+    },
+    {
+        id: 'grande_fazenda_cooperativa_sul', minX: -40, maxX: 60, minZ: 270, maxZ: 350, label: 'Expansão 5x: Grande Fazenda Cooperativa Sul',
+        protected: false, maxHeight: 74, minSetback: 6, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['oak_log', 'farmland', 'hay_block', 'oak_fence', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Flora', recommendedCmd: '!husbandryAndBreed()',
+    },
+    {
+        id: 'cidadela_colina_norte', minX: -40, maxX: 40, minZ: 80, maxZ: 155, label: 'Expansão 5x: Cidadela & Farol da Colina Norte',
+        protected: false, maxHeight: 92, minSetback: 6, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['stone_bricks', 'oak_log', 'oak_planks', 'lantern', 'glass_pane'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!buildLandmark("watchtower", -26, 67, 195)',
+    },
+    {
+        id: 'ponte_cais_comercial_sul', minX: -5, maxX: 30, minZ: 255, maxZ: 320, label: 'Expansão 5x: Grande Ponte & Cais Comercial Sul',
+        protected: false, maxHeight: 74, minSetback: 4, roadHierarchy: 'avenida_5m',
+        allowedPalette: ['oak_log', 'oak_planks', 'oak_fence', 'stone_bricks', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Iris', recommendedCmd: '!buildFootbridge(10, 250, 10, 274, 64)',
+    },
+    {
+        id: 'reserva_florestal_leste', minX: 175, maxX: 340, minZ: 160, maxZ: 280, label: 'Expansão 5x: Reserva Florestal Sustentável Leste',
+        protected: false, maxHeight: 90, minSetback: 8, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['oak_sapling', 'birch_sapling', 'spruce_sapling', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Flora', recommendedCmd: '!tendTreeFarm("east")',
+    },
+    {
+        id: 'reserva_florestal_oeste', minX: -340, maxX: -175, minZ: 160, maxZ: 280, label: 'Expansão 5x: Reserva Florestal Sustentável Oeste',
+        protected: false, maxHeight: 90, minSetback: 8, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['oak_sapling', 'spruce_sapling', 'birch_sapling', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!tendTreeFarm("west")',
+    },
+    {
+        id: 'estacao_mineral_profunda', minX: -120, maxX: 120, minZ: 40, maxZ: 120, label: 'Expansão 5x: Estação Mineral Profunda (Cobre/Ferro/Diamante)',
+        protected: false, maxHeight: 74, minSetback: 5, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['stone_bricks', 'cobblestone_stairs', 'oak_log', 'lantern'],
+        bannedMaterials: ['acacia_planks', 'acacia_door'], steward: 'Atlas', recommendedCmd: '!mineResourcesExpedition(12)',
+    },
+    {
+        id: 'cinturao_fronteira_700m', minX: -700, maxX: 700, minZ: -480, maxZ: 920, label: 'Expansão 5x: Cinturão Metropolitano & Torres de Fronteira (Raio 700m)',
+        protected: false, maxHeight: 115, minSetback: 10, roadHierarchy: 'rodoanel_5m',
+        allowedPalette: ['stone_bricks', 'oak_log', 'cobblestone_wall', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!consultMasterPlan("metropole")',
     },
 ];
 
@@ -502,6 +610,21 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
         road_avg_pct: Number(roadAvg.toFixed(1)),
     };
 
+    const coreReadyFor5x = avgCity >= 8.5 && roadAvg >= 60;
+    const metropolitan_vision = {
+        radius_blocks: METROPOLITAN_VISION_5X.radiusBlocks,
+        area_multiplier: METROPOLITAN_VISION_5X.areaMultiplier,
+        districts_total: MASTER_PLAN_DISTRICTS.length,
+        axes_total: URBAN_STRUCTURAL_AXES.length,
+        expansion_phase: coreReadyFor5x ? 'Fase II — Expansão Metropolitana 5x (Rodovias Imperiais, Ponte Sul & Bairros Satélites)' : 'Fase I — Consolidação do Núcleo Histórico',
+        next_macro_targets: [
+            'Rodovia Imperial Leste (x=62->130)',
+            'Rodovia Imperial Oeste (x=-62->-130)',
+            'Grande Ponte & Fazenda Sul (z=250->320)',
+            'Escadaria Ravina Y=8 & Distrito das Forjas',
+        ],
+    };
+
     return {
         mayor: MAYOR_AGENT_NAME,
         master_plan_score,
@@ -509,6 +632,7 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
         district_status,
         dispatches_by_citizen,
         active_citizens: activeMembers.length,
+        metropolitan_vision,
     };
 }
 
@@ -553,8 +677,17 @@ export function queryMasterPlan(topic = 'geral', requesterName = 'Antigravity', 
         return lines.join('\n');
     }
 
+    if (/(?:metropol|5x|700|expans|rodoanel|macro)/i.test(q)) {
+        lines.push(`[VISÃO METROPOLITANA 5X — ${METROPOLITAN_VISION_5X.name}]`);
+        lines.push(`• Escala: Raio ${METROPOLITAN_VISION_5X.radiusBlocks}m (${METROPOLITAN_VISION_5X.diameterBlocks}x${METROPOLITAN_VISION_5X.diameterBlocks} = ${METROPOLITAN_VISION_5X.areaMultiplier}x a área anterior) | ${MASTER_PLAN_DISTRICTS.length} distritos | ${URBAN_STRUCTURAL_AXES.length} eixos viários`);
+        for (const ms of METROPOLITAN_VISION_5X.macroSectors) {
+            lines.push(`• [${ms.radius}] ${ms.id}: ${ms.focus}`);
+        }
+        return lines.join('\n');
+    }
+
     if (/(?:distrito|zoneamento|zona|lote)/i.test(q)) {
-        lines.push('[ZONEAMENTO DOS 15 DISTRITOS]:');
+        lines.push(`[ZONEAMENTO DOS ${MASTER_PLAN_DISTRICTS.length} DISTRITOS METROPOLITANOS (5X)]:`);
         for (const d of MASTER_PLAN_DISTRICTS) {
             lines.push(`• ${d.label} [x=${d.minX}..${d.maxX}, z=${d.minZ}..${d.maxZ}] | Resp=${d.steward} | ${d.recommendedCmd}`);
         }
@@ -576,9 +709,9 @@ export function queryMasterPlan(topic = 'geral', requesterName = 'Antigravity', 
     }
 
     const myDispatch = report.dispatches_by_citizen[requesterName] || report.dispatches_by_citizen.Antigravity;
-    lines.push(`[PLANO DIRETOR 300m — Prefeito ${MAYOR_AGENT_NAME}] Conformidade=${report.master_plan_score}/10`);
-    lines.push(`• Déficits prioritários: ${report.priority_deficits.slice(0, 4).join(' | ') || 'Todos os distritos em conformidade!'}`);
+    lines.push(`[PLANO DIRETOR METROPOLITANO 5X (Raio 700m) — Prefeito ${MAYOR_AGENT_NAME}] Conformidade=${report.master_plan_score}/10 | ${report.metropolitan_vision.expansion_phase}`);
+    lines.push(`• Déficits prioritários: ${report.priority_deficits.slice(0, 4).join(' | ') || 'Todos os distritos em conformidade — avançar Expansão 5x!'}`);
     lines.push(`• Ordem para ${requesterName}: ${myDispatch.mission} -> ${myDispatch.cmd}`);
-    lines.push('• Tópicos disponíveis: prefeito | topografia | eixos | distritos | codigo_obras | <distrito/nome>');
+    lines.push('• Tópicos disponíveis: metropole | prefeito | topografia | eixos | distritos | codigo_obras | <distrito/nome>');
     return lines.join('\n');
 }
