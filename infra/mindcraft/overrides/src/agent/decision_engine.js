@@ -1187,9 +1187,18 @@ export class DecisionEngine {
                 const inChest = chestKnown[targetItem] || 0;
                 if (inChest <= 0) {
                     const chestSummary = Object.entries(chestKnown).map(([k, v]) => `${k}:${v}`).join(', ');
+                    const isFoodReq = /^(bread|cooked_|baked_potato|carrot|apple|sweet_berries|melon_slice|pumpkin_pie|beef|porkchop|mutton|chicken|potato)/i.test(String(targetItem || ''));
+                    const altFood = isFoodReq
+                        ? Object.keys(chestKnown).find(k => chestKnown[k] > 0 && /^(bread|cooked_|baked_potato|carrot|apple|sweet_berries|melon_slice|pumpkin_pie)/i.test(k))
+                        : null;
+                    const foodHint = isFoodReq
+                        ? (altFood
+                            ? ` Pegue "${altFood}" disponível no baú ou execute !huntFoodDaytime()!`
+                            : ` NÃO repita !takeFromChest de comida vazia — execute !huntFoodDaytime() ou !husbandryAndBreed() agora!`)
+                        : '';
                     return {
                         blocked: true,
-                        reason: `DecisionGuard skipped !takeFromChest("${targetItem}") because Known Home Chest Contents has 0 ${targetItem} (chest has: ${chestSummary}). Use !viewChest only if another player added items.`,
+                        reason: `DecisionGuard skipped !takeFromChest("${targetItem}") because Known Home Chest Contents has 0 ${targetItem} (chest has: ${chestSummary}).${foodHint} Use !viewChest only if another player added items.`,
                         args: newArgs,
                         notes,
                     };
