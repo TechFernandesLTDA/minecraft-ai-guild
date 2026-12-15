@@ -944,7 +944,10 @@ def run_full_audit() -> dict[str, Any]:
     master_plan = {
         "mayor": "Antigravity",
         "score": mp_score,
-        "axes": 4,
+        "axes": 8,
+        "districts": 25,
+        "radius_blocks": 700,
+        "metropolitan_scale": "5x",
         "road_avg_pct": road_avg,
         "priority_districts": priority_districts,
     }
@@ -978,8 +981,9 @@ def main() -> int:
     mp = rep.get("master_plan", {})
     if mp:
         print(
-            f"PLANO DIRETOR (Prefeito {mp.get('mayor', 'Antigravity')}): Nota={mp.get('score', 0)}/10 | "
-            f"Eixos={mp.get('axes', 4)} (Vias={mp.get('road_avg_pct', 0)}%) | "
+            f"PLANO DIRETOR METROPOLITANO {mp.get('metropolitan_scale', '5x')} (Prefeito {mp.get('mayor', 'Antigravity')}): "
+            f"Nota={mp.get('score', 0)}/10 | Raio={mp.get('radius_blocks', 700)}m | Distritos={mp.get('districts', 25)} | "
+            f"Eixos={mp.get('axes', 8)} (Vias={mp.get('road_avg_pct', 0)}%) | "
             f"Prioridades={mp.get('priority_districts', [])}"
         )
     print(

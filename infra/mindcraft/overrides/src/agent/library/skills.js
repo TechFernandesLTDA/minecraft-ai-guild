@@ -1079,6 +1079,30 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 nav.recordHazard(block.position, 'collect_fail', 22);
             }
             if (err.name === 'NoChests') {
+                // V20.2 Smart Ore Slot Recovery (100% Survival): se o inventário encheu na mina ao coletar minério valioso,
+                // descarta 1 pilha excedente de pedra/cascalho/terra comum para abrir espaço e continuar minerando!
+                const isValuableOre = /(_ore|^ancient_debris|^raw_iron|^raw_gold|^raw_copper|^diamond|^coal|^redstone|^lapis|^emerald)/i.test(String(blockType || ''));
+                let freedSlot = false;
+                if (isAdaptiveMoveEnabled() && isValuableOre) {
+                    const junkOrder = ['gravel', 'tuff', 'diorite', 'granite', 'andesite', 'cobbled_deepslate', 'dirt', 'netherrack', 'cobblestone'];
+                    const invCounts = world.getInventoryCounts(bot) || {};
+                    for (const junkName of junkOrder) {
+                        if (junkName === 'cobblestone' && (invCounts.cobblestone || 0) <= 64) continue;
+                        const junkItem = bot.inventory?.items?.().find(it => it && it.name === junkName);
+                        if (junkItem) {
+                            try {
+                                await bot.toss(junkItem.type, null, junkItem.count);
+                                log(bot, `[MinerV20.2] Inventário cheio ao coletar ${blockType}: liberei 1 slot descartando ${junkItem.count}x ${junkName}.`);
+                                freedSlot = true;
+                                break;
+                            } catch {}
+                        }
+                    }
+                }
+                if (freedSlot && !collectTimeUp()) {
+                    consecutiveFails++;
+                    if (consecutiveFails < 3) continue;
+                }
                 log(bot, `Failed to collect ${blockType}: Inventory full, no place to deposit.`);
                 break;
             }

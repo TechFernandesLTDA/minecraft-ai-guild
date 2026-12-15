@@ -926,17 +926,22 @@ export class DecisionEngine {
         }
 
         // 1b. Melhoria #6 (Anti-Oscilação A-B-A-B com _coarseSignature em toda a janela de 180s)
+        // V20.2: Filtra o próprio comando bloqueado das sugestões alternativas para nunca sugerir o mesmo comando em loop!
         const nowPre = Date.now();
         const coarseFailures = this._recentWindow.filter(w => w.coarseSig === coarseSig && w.failed && nowPre - w.ts < 180000);
         if (coarseFailures.length >= 2) {
             const lastDiag = coarseFailures[coarseFailures.length - 1].depsHint || '';
-            const altWork = this.agent?.name === 'Orion'
-                ? 'Execute !tendTreeFarm("west"), !buildPavedRoad(-15,216,-62,216,64) ou !patrolAndLightPerimeter(-32,64,206,18)!'
+            const roleCandidates = this.agent?.name === 'Orion'
+                ? ['!tendTreeFarm("west")', '!buildPavedRoad(-15,216,-62,216,64)', '!patrolAndLightPerimeter(-32,64,206,18)', '!clearVillageDebris("craters")']
                 : this.agent?.name === 'Iris'
-                    ? 'Execute !tendTreeFarm("east"), !buildCivicSpace("market",42,64,236) ou !organizeAndDeposit()!'
+                    ? ['!tendTreeFarm("east")', '!buildCivicSpace("market",42,64,236)', '!organizeAndDeposit()', '!buildCivicSpace("plaza",42,64,216)']
                     : this.agent?.name === 'Antigravity'
-                        ? 'Execute !buildPavedRoad(5,216,62,216,64), !tendTreeFarm("auto") ou !buildCivicSpace("market",42,64,236)!'
-                        : 'Mude de tarefa agora (ex.: !tendTreeFarm("auto"), !buildPavedRoad, !mineResourcesExpedition(8) ou !husbandryAndBreed())!';
+                        ? ['!buildCivicSpace("plaza",42,64,216)', '!buildCivicSpace("market",42,64,236)', '!tendTreeFarm("auto")', '!buildPavedRoad(5,216,62,216,64)']
+                        : ['!tendTreeFarm("auto")', '!mineResourcesExpedition(8)', '!husbandryAndBreed()', '!organizeAndDeposit()'];
+            const safeAlts = roleCandidates.filter(c => !c.startsWith(`${commandName}(`) && c !== commandName).slice(0, 3);
+            const altWork = safeAlts.length > 0
+                ? `Execute ${safeAlts.join(', ')}!`
+                : 'Mude completamente de tarefa ou local agora!';
             return {
                 blocked: true,
                 reason: `DecisionGuard blocked oscillatory loop on ${coarseSig} (failed/zero-progress ${coarseFailures.length}x in 180s). ${altWork} ${lastDiag}`.trim(),
