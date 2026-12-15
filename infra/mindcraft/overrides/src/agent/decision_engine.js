@@ -1241,9 +1241,9 @@ export class DecisionEngine {
         this.state.action_stats[commandName] = st;
         this.scheduleSave();
         try { this.agent?.team_coordinator?.onCommandCompleted?.(commandName, args, failed); } catch {}
-        // V21.5: Auto-libera Contrato de Obra Ativo se a obra reportou conclusão 10/10 ou falta total de materiais!
+        // V21.5 / V22.2: Auto-libera Contrato de Obra Ativo se a obra reportou conclusão 10/10, 0 blocos construídos ou falta de materiais!
         if (this.bot?._activeWorkOrder && typeof output === 'string') {
-            if (/JÁ ESTÁ 10\/10|CONCLUÍDA|sem materiais na mochila|0 blocos faltando/i.test(output)) {
+            if (/JÁ ESTÁ 10\/10|CONCLUÍDA|sem materiais na mochila|0 blocos faltando|0 blocos\/elementos construídos|0 blocos\/postes\/flores instalados/i.test(output)) {
                 this.bot._activeWorkOrder = null;
             }
         }

@@ -8775,7 +8775,7 @@ export async function equipBestFromGuildChests(bot) {
         }
     }
 
-    if (!timeUp()) {
+    if (!bot.interrupt_code && !bot._isStaleAction?.()) {
         await Promise.race([
             _ensureBasicSurvivalTools(bot),
             new Promise((r) => setTimeout(r, 8000)),
@@ -12358,7 +12358,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         const chests = _findNearbyChests(bot, 16, 5);
         await withdrawBomFromChests(chests);
     }
-    if (!timeUp()) {
+    if (!bot.interrupt_code && !bot._isStaleAction?.()) {
         await Promise.race([
             _ensureBasicSurvivalTools(bot),
             new Promise((r) => setTimeout(r, 8000)),
