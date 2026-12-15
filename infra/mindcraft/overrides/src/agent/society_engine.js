@@ -652,6 +652,30 @@ export class SocietyEngine {
             const ironWaitingForMine = (led.total_iron_ingot || 0) < 2;
             const plazaNeedsOnlyIronLanterns = Boolean(plaza && plaza.score >= 9.0 && (plaza.water ?? 0) <= 6 && ironWaitingForMine);
 
+            // V21.0 Finish-What-You-Start: se o agente JÁ tem materiais na mochila (>=16 blocos) ou Contrato de Obra Ativo,
+            // remove o passo redundante `!prepareBuildMaterials(...) -> ` e obriga a terminar a obra antes de trocar!
+            const bagItems = bot?.inventory?.items?.() || [];
+            const bagBuildBlocks = bagItems.reduce((s, it) => {
+                const n = String(it?.name || '');
+                return (n.endsWith('_planks') || n.endsWith('_stairs') || n.endsWith('_slab') || n.endsWith('_log') ||
+                    n === 'stone_bricks' || n === 'cobblestone' || n === 'dirt' || n === 'lantern' || n === 'torch' ||
+                    n.endsWith('_sapling'))
+                    ? s + Number(it?.count || 0)
+                    : s;
+            }, 0);
+            const activeWorkOrder = bot?._activeWorkOrder && Number(bot._activeWorkOrder.expiresAt || 0) > now
+                ? bot._activeWorkOrder
+                : null;
+            const directBuild = (focusExpr) => {
+                if (bagBuildBlocks >= 16 && String(focusExpr || '').includes('!prepareBuildMaterials(') && String(focusExpr).includes(' -> ')) {
+                    return String(focusExpr).split(' -> ').slice(1).join(' -> ');
+                }
+                return focusExpr;
+            };
+            if (activeWorkOrder && activeWorkOrder.cmd && bagBuildBlocks >= 12) {
+                lines.push(`• [CONTRATO DE OBRA ATIVO: ${activeWorkOrder.kind} | ${bagBuildBlocks} blocos] TERMINE executando ${activeWorkOrder.cmd} — PROIBIDO !organizeAndDeposit ou trocar de tarefa!`);
+            }
+
             if (this.name === 'Antigravity' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | SÍTIO(Telh=${d.sitio_roof_debris ?? 0}, Pil/Água=${d.sitio_pillars_and_spills ?? 0})`);
                 let agFocus;
@@ -670,7 +694,7 @@ export class SocietyEngine {
                 } else {
                     agFocus = `!buildLandmark("windmill")`;
                 }
-                lines.push(`• FOCO AGORA: ${agFocus}`);
+                lines.push(`• FOCO AGORA: ${directBuild(agFocus)}`);
             } else if (this.name === 'Atlas' && ravine) {
                 lines.push(`[MINERADOR] FERRO=${(led.total_iron_ingot || 0) + (led.total_raw_iron || 0)} CARV=${led.total_coal || 0} | RAVINA(${ravine.score}/10)`);
                 const atFocus = ((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 10)
@@ -682,7 +706,7 @@ export class SocietyEngine {
                             : (ravine.score < 9.0
                                 ? `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`
                                 : `!mineResourcesExpedition(12) -> !forgeTeamGear()`)));
-                lines.push(`• FOCO AGORA: ${atFocus}`);
+                lines.push(`• FOCO AGORA: ${directBuild(atFocus)}`);
             } else if (this.name === 'Flora' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10)`);
                 const flFocus = ((led.total_cooked_food || 0) < 8 && (led.total_smeltable_food || 0) >= 8)
@@ -694,7 +718,7 @@ export class SocietyEngine {
                             : (!plazaCooling && !plazaNeedsOnlyIronLanterns && (plaza.score < 9.8 || (plaza.water ?? 0) > 6)
                                 ? `!prepareBuildMaterials("plaza") -> !buildCivicSpace("plaza",42,64,216)`
                                 : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`))));
-                lines.push(`• FOCO AGORA: ${flFocus}`);
+                lines.push(`• FOCO AGORA: ${directBuild(flFocus)}`);
             } else if (this.name === 'Orion') {
                 // V20.0 Zelador-Chefe: vistoria TODAS as 5 casas (furos/tetos/coerência), asfalto/calçadas das 5 vias e limpeza!
                 const HOUSE_TARGETS = [
@@ -722,7 +746,7 @@ export class SocietyEngine {
                                 : (((d.surface_craters ?? 0) > 20 && !ruinCooling)
                                     ? `!clearVillageDebris("craters")`
                                     : `!tendTreeFarm("west")`))));
-                lines.push(`• FOCO AGORA: ${orFocus}`);
+                lines.push(`• FOCO AGORA: ${directBuild(orFocus)}`);
             } else if (this.name === 'Iris' && lib) {
                 // V20.0 Engenheira-Chefe da Vila: obras de engenharia (Ravina, Mercado, Moinho, Torre, Biblioteca) e logística!
                 lines.push(`[ENGENHEIRA] BIB(${lib.score}/10) | MERC(${mkt?.score ?? '?'}/10) | RAVINA(${ravine?.score ?? '?'}/10)`);
@@ -737,7 +761,7 @@ export class SocietyEngine {
                                 : (unfinishedRoad
                                     ? `!prepareBuildMaterials("road") -> !buildPavedRoad(42,210,42,238,64)`
                                     : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill")`))));
-                lines.push(`• FOCO AGORA: ${irFocus}`);
+                lines.push(`• FOCO AGORA: ${directBuild(irFocus)}`);
             }
             this._archCache = lines;
             return lines;

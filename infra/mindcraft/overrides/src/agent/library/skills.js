@@ -8981,6 +8981,22 @@ export async function organizeAndDeposit(bot) {
     const ESSENTIAL_SUFFIXES = ['_pickaxe', '_sword', '_axe', '_shovel', '_hoe', '_helmet', '_chestplate', '_leggings', '_boots', 'shield', '_bed', 'water_bucket'];
 
     const isEssential = (name) => ESSENTIAL_SUFFIXES.some((s) => name === s || name.endsWith(s));
+    // V21.0 Finish-What-You-Start: se o agente tem Contrato de Obra Ativo, NUNCA deposita os materiais da obra de volta no baú!
+    const activeOrder = bot?._activeWorkOrder && Number(bot._activeWorkOrder.expiresAt || 0) > Date.now()
+        ? bot._activeWorkOrder
+        : null;
+    const isActiveBuildMaterial = (name) => {
+        if (!activeOrder || !name) return false;
+        return (
+            name.endsWith('_planks') || name.endsWith('_stairs') || name.endsWith('_slab') ||
+            name.endsWith('_fence') || name.endsWith('_wall') || name.endsWith('_log') ||
+            name.endsWith('_sapling') || name.endsWith('_sign') || name.endsWith('_door') ||
+            name === 'stone_bricks' || name === 'cobblestone' || name === 'polished_andesite' ||
+            name === 'dirt' || name === 'lantern' || name === 'torch' ||
+            name === 'bookshelf' || name === 'chiseled_bookshelf' || name === 'glass' || name === 'glass_pane' ||
+            DECORATIVE_FLOWERS.includes(name)
+        );
+    };
 
     if (isAdaptiveMoveEnabled()) {
         try { await ensureFullArsenalAndUpgrade(bot); } catch {}
@@ -9038,7 +9054,7 @@ export async function organizeAndDeposit(bot) {
         try { await _restockPersonalRationsAndTools(bot, container, 16); } catch {}
         const curItems = bot.inventory.items();
         for (const it of curItems) {
-            if (!it?.name || isEssential(it.name)) continue;
+            if (!it?.name || isEssential(it.name) || isActiveBuildMaterial(it.name)) continue;
             if (JUNK_ITEMS.has(it.name) && it.name !== 'wheat_seeds') continue;
             const keep = KEEP_MIN[it.name] || (EDIBLE_RATIONS_PRIORITY.includes(it.name) ? 8 : 0);
             const toDeposit = it.count - keep;
@@ -12655,12 +12671,48 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         }
     }
 
+    // V21.0 Finish-What-You-Start: registra Contrato de Obra Ativo no bot para impedir distrações antes de terminar a obra!
+    const botAgentName = String(bot?._agent?.name || bot?.username || '');
+    const WORK_ORDER_CMD_BY_KIND = {
+        plaza: '!buildCivicSpace("plaza",42,64,216)',
+        market: '!buildCivicSpace("market",42,64,236)',
+        ravine_stairs: '!buildRavineSpiralStaircase(6,64,185,8)',
+        library: '!buildGrandLibrary(-6,64,240)',
+        road: botAgentName === 'Orion'
+            ? '!buildPavedRoad(-15,216,-62,216,64)'
+            : (botAgentName === 'Flora' ? '!buildPavedRoad(5,216,42,216,64)' : '!buildPavedRoad(5,216,62,216,64)'),
+        house: botAgentName === 'Antigravity' ? '!buildVillageHouse(-44,64,224,"Antigravity")'
+            : botAgentName === 'Atlas' ? '!buildVillageHouse(-58,64,210,"Atlas")'
+            : botAgentName === 'Orion' ? '!buildVillageHouse(-58,64,234,"Orion")'
+            : botAgentName === 'Flora' ? '!buildVillageHouse(58,64,210,"Flora")'
+            : botAgentName === 'Iris' ? '!buildVillageHouse(58,64,228,"Iris")'
+            : '!buildVillageHouse(-44,64,224,"Antigravity")',
+        windmill: '!buildLandmark("windmill")',
+        watchtower: '!buildLandmark("watchtower")',
+        port: '!buildLandmark("port")',
+    };
+    const totalPreparedBlocks = countMatching((n) =>
+        n.endsWith('_planks') || n.endsWith('_stairs') || n.endsWith('_slab') || n.endsWith('_log') ||
+        n === 'stone_bricks' || n === 'cobblestone' || n === 'dirt' || n === 'lantern' || n === 'torch' ||
+        DECORATIVE_FLOWERS.includes(n) || n.endsWith('_sapling')
+    );
+    const workCmd = WORK_ORDER_CMD_BY_KIND[kind] || null;
+    if (workCmd && (stillMissing.length === 0 || totalPreparedBlocks >= 12)) {
+        bot._activeWorkOrder = {
+            kind,
+            cmd: workCmd,
+            startedAt: Date.now(),
+            expiresAt: Date.now() + 6 * 60 * 1000,
+            executions: 0,
+        };
+    }
+
     log(
         bot,
         `PrepareBuildMaterials(${kind}) v4.0: retirados=[${pulled.join(', ') || 'usando estoque da mochila'}] | ` +
         (stillMissing.length === 0
-            ? 'PRONTO PARA OBRA! Execute agora seu comando de construção!'
-            : `Ainda faltam: [${stillMissing.join(', ')}] (use !tendTreeFarm() para colher/plantar no Bosque Sustentável ou minere na Mina 3x3).`)
+            ? `PRONTO PARA OBRA (${totalPreparedBlocks} blocos)! Contrato de Obra ATIVO: execute AGORA ${workCmd || 'seu comando de construção'} (NÃO chame !organizeAndDeposit antes de construir!).`
+            : `Ainda faltam: [${stillMissing.join(', ')}] (use !tendTreeFarm() para colher/plantar no Bosque Sustentável ou minere na Mina 3x3${workCmd && totalPreparedBlocks >= 12 ? `, ou já avance a obra com ${workCmd}` : ''}).`)
     );
     return pulled.length > 0 || stillMissing.length === 0;
 }

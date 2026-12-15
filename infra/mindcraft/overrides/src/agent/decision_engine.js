@@ -965,6 +965,45 @@ export class DecisionEngine {
             }
         }
 
+        // 1b3. V21.0 Work-Order Lock (Finish-What-You-Start): enquanto o agente tem Contrato de Obra Ativo e blocos na mochila,
+        // bloqueia distrações (!organizeAndDeposit, !equipBestFromGuildChests, !prepareBuildMaterials repetido) para concluir a obra!
+        const activeOrder = this.bot?._activeWorkOrder && Number(this.bot._activeWorkOrder.expiresAt || 0) > nowPre
+            ? this.bot._activeWorkOrder
+            : null;
+        if (activeOrder && activeOrder.cmd && this.bot?.inventory) {
+            const bagNow = this._getBagCounts();
+            const buildBlocks = Object.entries(bagNow).reduce((sum, [k, v]) => (
+                k.endsWith('_planks') || k.endsWith('_stairs') || k.endsWith('_slab') || k.endsWith('_log') ||
+                k === 'stone_bricks' || k === 'cobblestone' || k === 'dirt' || k === 'lantern' || k === 'torch' ||
+                k.endsWith('_sapling')
+                    ? sum + Number(v || 0)
+                    : sum
+            ), 0);
+            if (buildBlocks < 6) {
+                // Materiais gastos na obra -> libera o contrato para poder reabastecer!
+                this.bot._activeWorkOrder = null;
+            } else {
+                const isDistraction = (
+                    commandName === '!organizeAndDeposit' ||
+                    commandName === '!equipBestFromGuildChests' ||
+                    (commandName === '!prepareBuildMaterials' && String(args?.[0] || '') === String(activeOrder.kind))
+                );
+                if (isDistraction && buildBlocks >= 12) {
+                    return {
+                        blocked: true,
+                        reason: `[WorkOrderLock] Contrato de Obra ATIVO (${activeOrder.kind}) com ${buildBlocks} blocos na mochila! PROIBIDO chamar ${commandName} antes de construir. Execute AGORA ${activeOrder.cmd}!`,
+                        args,
+                        notes,
+                    };
+                }
+                const orderCmdName = String(activeOrder.cmd).split('(')[0];
+                if (commandName === orderCmdName) {
+                    activeOrder.executions = Number(activeOrder.executions || 0) + 1;
+                    activeOrder.expiresAt = Math.max(activeOrder.expiresAt, nowPre + 4 * 60 * 1000);
+                }
+            }
+        }
+
         // 1c. Melhoria #3 (GOAP Harvest Tier Precondition Gate antes de perder o minério!)
         // V19.2: Também bloqueia !collectBlocks em blocos manufaturados de obras/casas (stone_bricks, tábuas, portas, lanternas, etc.)!
         if (commandName === '!collectBlocks' && typeof args?.[0] === 'string' && this.bot?.inventory) {
