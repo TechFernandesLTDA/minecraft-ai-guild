@@ -1958,7 +1958,64 @@ export class AdaptiveNavigator {
 
         // Fallback direto: se preso em buraco aberto acima, sobe empilhando blocos!
         const climbed = await pillarUp(bot, Math.min(10, surfaceY - Math.floor(bot.entity.position.y)));
-        return climbed > 0;
+        if (climbed > 0 || bot.entity.position.y >= surfaceY - 1) return true;
+
+        // V22.7 Fallback Subterrâneo (100% Survival): se preso em caverna com teto sólido (pillarUp=0),
+        // tenta primeiro subir pela saída oficial da Mina (-32, 64, 206) ou escava escada segura para cima (até 6 degraus)!
+        if (bot.entity.position.y < surfaceY - 2 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+            const mineExitOk = await this.navigateWaypoints(bot, -32, 64, 206, 3);
+            if (mineExitOk || bot.entity.position.y >= 62) return true;
+
+            // Escava até 6 degraus ascendentes seguros em direção à borda externa (evitando cavar direto sob a Casa Grande)
+            const curP = bot.entity.position.floored();
+            const dirX = curP.x < 0 ? -1 : 1;
+            const dirZ = 0;
+            let stepsUp = 0;
+            for (let step = 0; step < 6; step++) {
+                if (bot.interrupt_code || bot._isStaleAction?.()) break;
+                const pNow = bot.entity.position.floored();
+                if (pNow.y >= surfaceY - 1) return true;
+                const nextBase = pNow.offset(dirX, 1, dirZ);
+                // Checa segurança contra lava/água antes de cavar
+                let hazardLiquid = false;
+                for (const dy of [0, 1, 2]) {
+                    const nb = bot.blockAt(nextBase.offset(0, dy, 0));
+                    if (nb && (nb.name === 'lava' || nb.name === 'water')) hazardLiquid = true;
+                }
+                if (hazardLiquid) break;
+                try {
+                    // Abre cabeça atual (y+2) e o degrau à frente (y+1 e y+2)
+                    for (const targetPos of [pNow.offset(0, 2, 0), nextBase, nextBase.offset(0, 1, 0)]) {
+                        const b = bot.blockAt(targetPos);
+                        if (b && b.boundingBox === 'block' && b.diggable && b.name !== 'bedrock') {
+                            try { await bot.tool?.equipForBlock?.(b); } catch {}
+                            await bot.dig(b, true);
+                        }
+                    }
+                    // Garante piso sólido sob o próximo degrau
+                    const floorB = bot.blockAt(nextBase.offset(0, -1, 0));
+                    if (floorB && floorB.boundingBox !== 'block') {
+                        const filler = bot.inventory?.items?.().find(it => ['cobblestone', 'dirt', 'cobbled_deepslate', 'andesite', 'stone'].includes(it.name));
+                        if (filler) {
+                            try {
+                                await bot.equip(filler, 'hand');
+                                const ref = bot.blockAt(pNow.offset(0, -1, 0));
+                                if (ref && ref.boundingBox === 'block') {
+                                    await bot.placeBlock(ref, new Vec3(dirX, 0, dirZ));
+                                }
+                            } catch {}
+                        }
+                    }
+                    const moved = await this.navigateWaypoints(bot, nextBase.x, nextBase.y, nextBase.z, 1);
+                    if (moved || bot.entity.position.y > pNow.y) stepsUp++;
+                    else break;
+                } catch {
+                    break;
+                }
+            }
+            return stepsUp > 0 || bot.entity.position.y >= surfaceY - 1;
+        }
+        return false;
     }
 
     // ------------------------------------------------- Bandit UCB1 Anti-Stuck
