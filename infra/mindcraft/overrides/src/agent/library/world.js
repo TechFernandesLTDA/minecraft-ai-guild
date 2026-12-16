@@ -1,6 +1,7 @@
 import pf from 'mineflayer-pathfinder';
 import * as mc from '../../utils/mcdata.js';
 import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
+import { computeOptimalLightSpacing, hasNearbyLightSourceManhattan } from '../civilization_architecture_v25.js';
 
 
 export function getNearestFreeSpace(bot, size=1, distance=8) {
@@ -464,6 +465,28 @@ export async function isClearPath(bot, target) {
 export function shouldPlaceTorch(bot) {
     if (!bot.modes.isOn('torch_placing') || bot.interrupt_code) return false;
     const pos = getPosition(bot);
+    if (isAdaptiveMoveEnabled()) {
+        // V25.0 Física Matemática Manhattan (Block Light >= 1) & Proteção Estética de Pisos Nobres:
+        //   - Subsolo (y < 58): espaçamento ótimo Manhattan = 9 blocos (economiza ~45% de tochas sem spawn!);
+        //   - Superfície (y >= 58): espaçamento Manhattan = 11 blocos e PROIBIDO cravar tochas soltas sobre
+        //     pavimento nobre de estradas, praça ou interior de casas (onde a luz vem de postes/lanternas!).
+        const block = bot.blockAt(pos);
+        const has_torch = bot.inventory?.findInventoryItem?.('torch');
+        if (!has_torch || block?.name !== 'air') return false;
+        const ground = bot.blockAt(pos.offset(0, -1, 0));
+        if (!ground || ground.boundingBox !== 'block') return false;
+        if (pos.y >= 58) {
+            const gn = String(ground.name || '');
+            const isNoblePavedOrFloor = (
+                gn === 'stone_bricks' || gn === 'dirt_path' || gn === 'polished_andesite' ||
+                gn === 'gravel' || gn.endsWith('_planks') || gn.endsWith('_stairs') || gn.endsWith('_slab')
+            );
+            if (isNoblePavedOrFloor) return false;
+        }
+        const minSpacing = computeOptimalLightSpacing(pos.y < 58 ? 'mine_3x3' : 'perimeter_grid', 'torch');
+        if (hasNearbyLightSourceManhattan(bot, pos, minSpacing)) return false;
+        return true;
+    }
     // TODO: check light level instead of nearby torches, block.light is broken
     let nearest_torch = getNearestBlock(bot, 'torch', 6);
     if (!nearest_torch)

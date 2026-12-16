@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import path from 'path';
 import { MAYOR_AGENT_NAME, MAYOR_TITLE, MUNICIPAL_SECRETARIATS, isMayor, computeMasterPlanReport } from './urban_master_plan.js';
 import { computeCivicIndices, evaluateCitizenHonors, formatMayorProclamation } from './civic_faith_creativity.js';
+import { evaluateGrandCivilizationGoals, SOCIETY_ROUNDS_V25 } from './civilization_architecture_v25.js';
 
 export const TEN_COMMANDMENTS = [
     '1. Honra a tua vida e o teu descanso (come antes de enfraquecer e dorme na tua cama ao anoitecer).',
@@ -740,6 +741,21 @@ export class SocietyEngine {
                 if (collab && collab.cmd) {
                     lines.push(`• [COLABORAÇÃO POR EXCEDENTE (${collab.ally})]: ${collab.cmd} (ajuda próxima sem perder autonomia!)`);
                 }
+            }
+
+            // V25.0 (10 Rodadas de Sociedade): avalia Grandes Objetivos Civilizatórios (0-100%) e destaca a meta comum!
+            const grandGoalsRep = evaluateGrandCivilizationGoals(raw, led, this.name);
+            this.state.grand_goals = {
+                overall_pct: grandGoalsRep.overall_civilization_pct,
+                completed_count: grandGoalsRep.completed_goals_count,
+                total_goals: grandGoalsRep.total_goals,
+                active_id: grandGoalsRep.active_goal?.id || '',
+                active_name: grandGoalsRep.active_goal?.name || '',
+                active_pct: grandGoalsRep.active_goal?.progress_pct || 0,
+                society_rounds_active: SOCIETY_ROUNDS_V25.length,
+            };
+            if (grandGoalsRep.active_goal) {
+                lines.push(`• Grande Objetivo [${grandGoalsRep.completed_goals_count}/${grandGoalsRep.total_goals} · Civ=${grandGoalsRep.overall_civilization_pct}%]: ${grandGoalsRep.active_goal.name} (${grandGoalsRep.active_goal.progress_pct}%) -> Sua parte: ${grandGoalsRep.active_goal.myContributionCmd}`);
             }
 
             if (this.name === 'Antigravity' && plaza) {

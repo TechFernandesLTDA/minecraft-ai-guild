@@ -453,6 +453,41 @@ try {
         const rescueCollab = helperTc.findBestCollaborativeAction({ bread: 8 }, { x: 8, y: 64, z: 216 });
         assert.ok(rescueCollab && rescueCollab.kind === 'vital_food_rescue' && rescueCollab.ally === 'Orion');
         assert.strictEqual(allyTc.autoResolveSatisfiedSupplyRequests({ oak_planks: 12 }), 1);
+
+        // V25.0: 310 Referenciais Web + 10 Rodadas Sociais (Grandes Objetivos) + 30 Rodadas de Construção & Física Manhattan de Tochas
+        const {
+            WEB_REFERENCE_CATALOG_300,
+            queryReferenceCatalog,
+            SOCIETY_ROUNDS_V25,
+            GRAND_CIVILIZATION_GOALS,
+            evaluateGrandCivilizationGoals,
+            BUILDING_ROUNDS_V25,
+            computeOptimalLightSpacing,
+            computeZigZagLampOffset,
+            isStaggeredDiamondGridNode,
+            hasNearbyLightSourceManhattan,
+        } = await import('../mindcraft/src/agent/civilization_architecture_v25.js');
+        assert.ok(WEB_REFERENCE_CATALOG_300.length >= 300, `Expected >= 300 web references, got ${WEB_REFERENCE_CATALOG_300.length}`);
+        assert.strictEqual(SOCIETY_ROUNDS_V25.length, 10, 'Expected 10 society rounds');
+        assert.strictEqual(GRAND_CIVILIZATION_GOALS.length, 10, 'Expected 10 grand civilization goals');
+        assert.strictEqual(BUILDING_ROUNDS_V25.length, 30, 'Expected 30 building/architecture/lighting rounds');
+        assert.ok(queryReferenceCatalog('Grian', 4).includes('REF-'));
+        const grandEval = evaluateGrandCivilizationGoals({ avg_city_score: 8.9, buildings: [{ name: 'Casa Antigravity', score: 10 }] }, { total_cooked_food: 10 }, 'Atlas');
+        assert.ok(grandEval.active_goal && grandEval.active_goal.myContributionCmd);
+        assert.strictEqual(computeOptimalLightSpacing('mine_3x3', 'torch'), 9);
+        assert.strictEqual(computeOptimalLightSpacing('mine_3x3', 'lantern'), 10);
+        assert.strictEqual(computeZigZagLampOffset(0), -2);
+        assert.strictEqual(computeZigZagLampOffset(1), 2);
+        assert.strictEqual(isStaggeredDiamondGridNode(0, 0, 10), true);
+        const fakeLitBot = {
+            findBlocks: () => [{ x: 4, y: 64, z: 3 }],
+        };
+        assert.strictEqual(hasNearbyLightSourceManhattan(fakeLitBot, { x: 0, y: 64, z: 0 }, 9), true);
+        assert.strictEqual(hasNearbyLightSourceManhattan(fakeLitBot, { x: 0, y: 64, z: 0 }, 5), false);
+        const roofCodex = getSharedKnowledgeLedger(tmpTw).queryCodex('telhados', 'Antigravity');
+        const torchCodex = getSharedKnowledgeLedger(tmpTw).queryCodex('tochas', 'Orion');
+        assert.ok(roofCodex.includes('ENGENHARIA DE TELHADOS V25.0'));
+        assert.ok(torchCodex.includes('FÍSICA DE ILUMINAÇÃO & ESPAÇAMENTO MANHATTAN V25.0'));
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;

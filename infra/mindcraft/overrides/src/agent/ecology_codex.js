@@ -13,6 +13,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'path';
 import minecraftData from 'minecraft-data';
 import { isAdaptiveMoveEnabled } from './adaptive_nav.js';
+import {
+    WEB_REFERENCE_CATALOG_300,
+    queryReferenceCatalog,
+    BUILDING_ROUNDS_V25,
+    SOCIETY_ROUNDS_V25,
+    LIGHTING_PHYSICS_V25,
+} from './civilization_architecture_v25.js';
 
 // ---------------------------------------------------------------------------
 // RODADA 1 — BIOMAS & ESTRATOS GEOLÓGICOS Y
@@ -762,6 +769,30 @@ export class WorldKnowledgeLedger {
             ].join('\n');
         }
 
+        // V25.0: Acesso direto aos 310 Referenciais Web, 10 Rodadas Sociais e 30 Rodadas de Construção & Iluminação!
+        if (q.includes('referencia') || q.includes('catalogo') || q.includes('300')) {
+            return queryReferenceCatalog(q.replace(/referencias?|catalogo|300/g, '').trim(), 6);
+        }
+        if (q.includes('telhado') || q.includes('roof') || q.includes('beiral') || q.includes('a-frame')) {
+            const rules = BUILDING_ROUNDS_V25.filter((r) => r.category === 'telhados').map((r) => `  * [${r.id}] ${r.title}: ${r.rule}`).join('\n');
+            return `ENGENHARIA DE TELHADOS V25.0 (${WEB_REFERENCE_CATALOG_300.length} refs):\n${rules}\n${queryReferenceCatalog('roof_architecture', 3)}`;
+        }
+        if (q.includes('tocha') || q.includes('lanterna') || q.includes('espacamento') || q.includes('luz')) {
+            const rules = BUILDING_ROUNDS_V25.filter((r) => r.category === 'tochas').map((r) => `  * [${r.id}] ${r.title}: ${r.rule}`).join('\n');
+            return `FÍSICA DE ILUMINAÇÃO & ESPAÇAMENTO MANHATTAN V25.0 (Mina=${LIGHTING_PHYSICS_V25.optimalSpacing.mine_3x3}m, RuaZigZag=${LIGHTING_PHYSICS_V25.optimalSpacing.road_5m_zigzag}m, Malha=${LIGHTING_PHYSICS_V25.optimalSpacing.plaza_open}m):\n${rules}`;
+        }
+        if (q.includes('rua') || q.includes('estrada') || q.includes('avenida') || q.includes('ponte')) {
+            const rules = BUILDING_ROUNDS_V25.filter((r) => r.category === 'ruas').map((r) => `  * [${r.id}] ${r.title}: ${r.rule}`).join('\n');
+            return `ENGENHARIA VIÁRIA V25.0:\n${rules}\n${queryReferenceCatalog('roads_bridges', 3)}`;
+        }
+        if (q.includes('decoracao') || q.includes('paisagismo') || q.includes('jardim') || q.includes('praca')) {
+            const rules = BUILDING_ROUNDS_V25.filter((r) => r.category === 'decoracao').map((r) => `  * [${r.id}] ${r.title}: ${r.rule}`).join('\n');
+            return `DECORAÇÃO & PAISAGISMO V25.0:\n${rules}\n${queryReferenceCatalog('decoration_plazas', 3)}`;
+        }
+        if (q.includes('sociedade') || q.includes('grandes_objetivos') || q.includes('civilizacao')) {
+            const sLines = SOCIETY_ROUNDS_V25.map((s) => `  * [${s.id}] ${s.title}: ${s.focus}`).join('\n');
+            return `10 RODADAS DE VIVÊNCIA EM SOCIEDADE V25.0:\n${sLines}`;
+        }
         if (q.includes('estrutura') || q.includes('engenharia') || q.includes('boas_praticas') || q.includes('fundacao') || q.includes('drenagem') || q.includes('iluminacao')) {
             return [
                 'CODEX RODADA 5 — ESTRUTURA, ENGENHARIA & BOAS PRÁTICAS SURVIVAL:',
