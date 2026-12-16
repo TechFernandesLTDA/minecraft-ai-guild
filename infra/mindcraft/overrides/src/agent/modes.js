@@ -107,6 +107,31 @@ const modes_list = [
             }
             else if (Date.now() - bot.lastDamageTime < 3000 && (bot.health < 5 || bot.lastDamageTaken >= bot.health)) {
                 const nav = getAdaptiveNav(bot);
+                const curActNow = String(agent.actions?.currentActionLabel || '');
+                const closeHostileAny = world.getNearestEntityWhere(bot, e => mc.isHostile(e), 8);
+                // V25.4: Jamais interromper craft de comida, consumo ou subida à superfície por tick de fome (sem monstro hostil perto)!
+                if (nav && !closeHostileAny && /craftRecipe|consume|goToSurface|pillarUp|goToBed/i.test(curActNow)) {
+                    return;
+                }
+                if (nav && !closeHostileAny && bot.food <= 6) {
+                    const foods = ['cooked_porkchop', 'cooked_beef', 'cooked_mutton', 'cooked_chicken', 'bread', 'baked_potato', 'golden_carrot', 'carrot', 'apple'];
+                    const food = bot.inventory.items().find(it => foods.includes(it.name));
+                    const bagCounts = world.getInventoryCounts(bot);
+                    if (food || ((bagCounts.wheat || 0) >= 3 && (bagCounts.crafting_table || 0) >= 1)) {
+                        execute(this, agent, async () => {
+                            if (food) {
+                                try { await skills.consume(bot, food.name); } catch {}
+                            } else {
+                                try {
+                                    if (await skills.craftRecipe(bot, 'bread', 1)) {
+                                        await skills.consume(bot, 'bread');
+                                    }
+                                } catch {}
+                            }
+                        });
+                        return;
+                    }
+                }
                 if (nav && nav.isProtectedHomeBlock(bot.entity.position)) {
                     // Dentro de casa fechada, correr 20m bate na parede! Termina o combate se armado e come logo em seguida.
                     const hasWeapon = bot.inventory.items().some(

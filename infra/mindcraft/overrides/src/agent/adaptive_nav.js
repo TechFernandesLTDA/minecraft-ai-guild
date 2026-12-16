@@ -231,12 +231,42 @@ export async function pillarUp(bot, height = 3) {
     const pillarT0 = Date.now();
     try {
         for (let step = 0; step < blocksToUp; step++) {
-            if (bot.interrupt_code || bot._isStaleAction?.() || Date.now() - pillarT0 > 36000) break;
+            if (bot.interrupt_code || bot._isStaleAction?.() || Date.now() - pillarT0 > 42000) break;
             const placeItem = bot.inventory.items().find(it => PILLAR_ITEMS.includes(it.name));
             if (!placeItem) break;
 
-            const curFloor = bot.entity.position.floored();
+            let curFloor = bot.entity.position.floored();
             if (isProtectedMansionAbove(curFloor.offset(0, 2, 0))) break;
+
+            // V25.4: Se estiver sem picareta e o teto imediato y+2 for minério/ardósia dura (hardness>=3.0, 15s na mão),
+            // verifica se há coluna vizinha a 1 bloco já aberta em y..y+2 para desviar instantaneamente sem perder 15s!
+            const hasPickNow = (bot.inventory?.items?.() || []).some(i => i.name?.endsWith('_pickaxe'));
+            const curCeil = bot.blockAt(curFloor.offset(0, 2, 0));
+            if (!hasPickNow && curCeil && curCeil.boundingBox === 'block' && (curCeil.hardness ?? 1.5) >= 2.9) {
+                for (const [sdx, sdz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                    const f0 = bot.blockAt(curFloor.offset(sdx, -1, sdz));
+                    const b0 = bot.blockAt(curFloor.offset(sdx, 0, sdz));
+                    const b1 = bot.blockAt(curFloor.offset(sdx, 1, sdz));
+                    const b2 = bot.blockAt(curFloor.offset(sdx, 2, sdz));
+                    if (
+                        f0?.boundingBox === 'block' &&
+                        b0 && (b0.name === 'air' || b0.name === 'cave_air') &&
+                        b1 && (b1.name === 'air' || b1.name === 'cave_air') &&
+                        b2 && ((b2.name === 'air' || b2.name === 'cave_air') || (b2.diggable && (b2.hardness ?? 1.5) < 2.0))
+                    ) {
+                        try {
+                            await bot.lookAt(new Vec3(curFloor.x + sdx + 0.5, bot.entity.position.y + 1.6, curFloor.z + sdz + 0.5), true);
+                            bot.setControlState('forward', true);
+                            await sleep(360);
+                            bot.setControlState('forward', false);
+                            curFloor = bot.entity.position.floored();
+                        } catch {
+                            try { bot.clearControlStates(); } catch {}
+                        }
+                        break;
+                    }
+                }
+            }
 
             // V25.2: Centraliza o agente em (x+0.5, z+0.5) para a hitbox +-0.30 NUNCA bater na quina de blocos vizinhos ao pular em poço 1x1!
             const cx = curFloor.x + 0.5;
@@ -298,7 +328,7 @@ export async function pillarUp(bot, height = 3) {
                     blockedCeil = true;
                     break;
                 }
-                if (Date.now() - pillarT0 > 36000) {
+                if (Date.now() - pillarT0 > 42000) {
                     blockedCeil = true;
                     break;
                 }
@@ -914,8 +944,8 @@ export class AdaptiveNavigator {
                             new Promise((_, reject) => {
                                 digTimer = setTimeout(() => {
                                     try { bot.stopDigging?.(); } catch {}
-                                    reject(new Error('DigTimeout(14s)'));
-                                }, 14000);
+                                    reject(new Error('DigTimeout(20.5s)'));
+                                }, 20500);
                             }),
                         ]);
                     } finally {
