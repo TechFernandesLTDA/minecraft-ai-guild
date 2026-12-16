@@ -308,6 +308,20 @@ export async function pillarUp(bot, height = 3) {
             if (blockedCeil) break;
 
             const footPos = bot.entity.position.floored();
+            // V25.3: Se houver tocha, estalactite, placa de pressão ou flor ocupando o bloco dos pés (ex.: torch em (-12,36,225)),
+            // o Minecraft recusa placeBlock naquele espaço! Quebra instantaneamente (0.05s) antes de pular!
+            const footOcc = bot.blockAt(footPos);
+            if (
+                footOcc &&
+                footOcc.name !== 'air' &&
+                footOcc.name !== 'cave_air' &&
+                footOcc.name !== 'void_air' &&
+                footOcc.name !== 'water' &&
+                footOcc.name !== 'lava' &&
+                footOcc.diggable
+            ) {
+                try { await bot.dig(footOcc, true); } catch {}
+            }
             const supportBlock = bot.blockAt(footPos.offset(0, -1, 0));
             if (!supportBlock || supportBlock.boundingBox !== 'block') break;
 
@@ -2021,6 +2035,17 @@ export class AdaptiveNavigator {
             }
         }
         if (surfaceY === null || surfaceY <= pos.y + 1) return true;
+
+        // V25.3: Se está sem picareta no subsolo mas JÁ carrega crafting_table portátil + gravetos + pedra na mochila,
+        // forja stone_pickaxe em 1s no próprio nicho antes de cavar (acelera a subida em 12x: 0.6s vs 7.5s por pedra)!
+        try {
+            const itemsNow = bot.inventory?.items?.() || [];
+            const hasPick = itemsNow.some(i => i.name?.endsWith('_pickaxe'));
+            const hasPortableTbl = itemsNow.some(i => i.name === 'crafting_table');
+            if (!hasPick && hasPortableTbl && typeof bot._autoEnsureToolClass === 'function' && !bot._inAutoEnsureTool) {
+                await bot._autoEnsureToolClass('pickaxe');
+            }
+        } catch {}
 
         // V25.1: Impede que bot.dig tente caminhar até crafting_table subterrânea inacessível durante fuga de caverna!
         const prevNoAutoCraft = bot._inAutoEnsureTool;

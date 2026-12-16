@@ -177,9 +177,46 @@ export async function craftRecipe(bot, itemName, num=1) {
         recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
         if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
 
-        // Look for crafting table (smart anti-crowd selector or known POI)
-        craftingTable = selectSmartStation(bot, 'crafting_table', smartCraft ? 28 : craftingTableRange);
-        if (!craftingTable && nav) {
+        const tryPlacePortableTable = async () => {
+            if (!(world.getInventoryCounts(bot)['crafting_table'] > 0)) return null;
+            let pos = world.getNearestFreeSpace(bot, 1, 6);
+            if (pos) {
+                await placeBlock(bot, 'crafting_table', pos.x, pos.y, pos.z);
+                const tbl = world.getNearestBlock(bot, 'crafting_table', 6);
+                if (tbl) return tbl;
+            }
+            // V25.3 Fallback em caverna estreita (1x2): procura qualquer célula de ar a <=2m encostada em bloco sólido
+            // (ex.: nicho (-13,37,225) ao lado da cabeça) onde getNearestFreeSpace exige 2 blocos livres e falha!
+            const p0 = bot.entity.position.floored();
+            for (const dy of [0, 1, -1, 2]) {
+                for (let dx = -2; dx <= 2; dx++) {
+                    for (let dz = -2; dz <= 2; dz++) {
+                        if (dx === 0 && dz === 0 && (dy === 0 || dy === 1)) continue;
+                        if (Math.hypot(dx, dy, dz) > 2.6) continue;
+                        const cand = p0.offset(dx, dy, dz);
+                        const cb = bot.blockAt(cand);
+                        if (!cb || (cb.name !== 'air' && cb.name !== 'cave_air')) continue;
+                        const hasSolidAdj = [[0,-1,0],[0,1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]].some(([ox,oy,oz]) => {
+                            const nb = bot.blockAt(cand.offset(ox, oy, oz));
+                            return nb && nb.boundingBox === 'block';
+                        });
+                        if (!hasSolidAdj) continue;
+                        const ok = await placeBlock(bot, 'crafting_table', cand.x, cand.y, cand.z);
+                        const tbl = world.getNearestBlock(bot, 'crafting_table', 6);
+                        if (ok && tbl) return tbl;
+                    }
+                }
+            }
+            return null;
+        };
+
+        // Se o agente está no subsolo (Y<58) E já carrega uma crafting_table portátil na mochila, só reutiliza bancada existente se já estiver a <=4.5m!
+        const hasPortableTable = world.getInventoryCounts(bot)['crafting_table'] > 0;
+        const maxSearchDist = (smartCraft && hasPortableTable && (bot.entity?.position?.y ?? 64) < 58)
+            ? 4.5
+            : (smartCraft ? 28 : craftingTableRange);
+        craftingTable = selectSmartStation(bot, 'crafting_table', maxSearchDist);
+        if (!craftingTable && nav && !(hasPortableTable && (bot.entity?.position?.y ?? 64) < 58)) {
             const poi = nav.getPoi('crafting_table');
             if (poi && bot.entity.position.distanceTo(new Vec3(poi.x, poi.y, poi.z)) <= 40) {
                 await goToPosition(bot, poi.x, poi.y, poi.z, 3);
@@ -188,13 +225,8 @@ export async function craftRecipe(bot, itemName, num=1) {
         }
         if (craftingTable === null){
             // Try to place crafting table
-            let hasTable = world.getInventoryCounts(bot)['crafting_table'] > 0;
-            if (hasTable) {
-                let pos = world.getNearestFreeSpace(bot, 1, 6);
-                if (pos) {
-                    await placeBlock(bot, 'crafting_table', pos.x, pos.y, pos.z);
-                    craftingTable = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
-                }
+            if (hasPortableTable) {
+                craftingTable = await tryPlacePortableTable();
                 if (craftingTable) {
                     recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
                     placedTable = true;
@@ -245,8 +277,21 @@ export async function craftRecipe(bot, itemName, num=1) {
                 ]);
             } catch {}
             if (bot.entity.position.distanceTo(craftingTable.position) > 5.2) {
-                log(bot, `Crafting table at (${craftingTable.position.x},${craftingTable.position.y},${craftingTable.position.z}) unreachable right now — aborting cleanly.`);
-                return false;
+                // V25.3: Se a bancada distante estiver inacessível atrás de parede, coloca a própria crafting_table da mochila no ato!
+                let rescued = false;
+                if (world.getInventoryCounts(bot)['crafting_table'] > 0) {
+                    const localTbl = await tryPlacePortableTable();
+                    if (localTbl && bot.entity.position.distanceTo(localTbl.position) <= 5.2) {
+                        craftingTable = localTbl;
+                        recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
+                        placedTable = true;
+                        rescued = Boolean(recipes && recipes.length > 0);
+                    }
+                }
+                if (!rescued) {
+                    log(bot, `Crafting table at (${craftingTable.position.x},${craftingTable.position.y},${craftingTable.position.z}) unreachable right now — aborting cleanly.`);
+                    return false;
+                }
             }
         } else {
             await goToNearestBlock(bot, 'crafting_table', tableDist, craftingTableRange);

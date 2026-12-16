@@ -1103,7 +1103,7 @@ export class DecisionEngine {
             '!takeFromChest', '!giveFoodTo', '!shareWithAlly', '!buildCivicSpace', '!buildPavedRoad',
             '!renovateSitioGrande', '!buildVillageHouse', '!buildGrandLibrary', '!buildLandmark',
             '!tendTreeFarm', '!clearVillageDebris', '!prepareBuildMaterials', '!huntFoodDaytime',
-            '!husbandryAndBreed', '!organizeAndDeposit', '!equipBestFromGuildChests',
+            '!husbandryAndBreed', '!organizeAndDeposit', '!equipBestFromGuildChests', '!forgeTeamGear',
         ];
         if (
             isAdaptiveMoveEnabled() &&
