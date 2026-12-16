@@ -610,6 +610,84 @@ export class TeamCoordinator {
         this._flushSnapshot();
     }
 
+    /**
+     * V24.0 RODADA 3 — Auto-resolução de pedidos satisfeitos:
+     * Limpa automaticamente pedidos de suprimento quando o próprio agente já obteve o item na mochila,
+     * evitando que aliados interrompam suas tarefas para entregar algo que não falta mais.
+     */
+    autoResolveSatisfiedSupplyRequests(bagCounts = {}) {
+        if (!this._supplyRequests || this._supplyRequests.length === 0) return 0;
+        const before = this._supplyRequests.length;
+        this._supplyRequests = this._supplyRequests.filter((req) => {
+            if (!req?.item) return false;
+            const have = Number(bagCounts[req.item] || 0);
+            return have < Math.max(1, Number(req.qty || 1));
+        });
+        const cleared = before - this._supplyRequests.length;
+        if (cleared > 0) this._flushSnapshot();
+        return cleared;
+    }
+
+    /**
+     * V24.0 RODADA 3 — Colaboração Inteligente por Excedente & Proximidade:
+     * Identifica oportunidades de alto impacto para ajudar um aliado próximo SEM sacrificar a própria autonomia.
+     */
+    findBestCollaborativeAction(bagCounts = {}, myPos = null) {
+        if (!this.isEnabled()) return null;
+        this.autoResolveSatisfiedSupplyRequests(bagCounts);
+        const allies = this._readAllies();
+        if (allies.length === 0) return null;
+
+        const READY_FOODS = ['bread', 'cooked_beef', 'cooked_porkchop', 'cooked_mutton', 'cooked_chicken', 'baked_potato', 'golden_carrot', 'carrot'];
+        const myTotalFood = READY_FOODS.reduce((s, k) => s + Number(bagCounts[k] || 0), 0);
+        const bestFoodKey = READY_FOODS.find((k) => Number(bagCounts[k] || 0) >= 3);
+
+        // 1. Socorro vital próximo (<= 28m): aliado em HP<=8 ou Food<=6 e temos excedente real (>= 6 comidas prontas)
+        if (myTotalFood >= 6 && bestFoodKey) {
+            for (const ally of allies) {
+                if ((ally.hp ?? 20) > 8 && (ally.food ?? 20) > 6) continue;
+                const dist = (myPos && ally.pos)
+                    ? Math.hypot((myPos.x || 0) - (ally.pos.x || 0), (myPos.z || 0) - (ally.pos.z || 0))
+                    : 20;
+                if (dist <= 28) {
+                    const giveQty = Math.min(3, Math.floor(Number(bagCounts[bestFoodKey]) / 2));
+                    if (giveQty >= 1) {
+                        return {
+                            kind: 'vital_food_rescue',
+                            ally: ally.name,
+                            item: bestFoodKey,
+                            qty: giveQty,
+                            cmd: `!shareWithAlly("${ally.name}", "${bestFoodKey}", ${giveQty})`,
+                        };
+                    }
+                }
+            }
+        }
+
+        // 2. Suprimento de obra por excedente real (<= 40m): temos >= 2x o pedido e sobram >= 16 unidades para nós
+        for (const req of this.getOpenAllySupplyRequests()) {
+            const have = Number(bagCounts[req.item] || 0);
+            const want = Math.max(1, Number(req.qty || 1));
+            if (have < Math.max(want + 16, want * 2)) continue;
+            const dist = (myPos && req.allyPos)
+                ? Math.hypot((myPos.x || 0) - (req.allyPos.x || 0), (myPos.z || 0) - (req.allyPos.z || 0))
+                : 25;
+            if (dist <= 40) {
+                const shareQty = Math.min(want, have - 16);
+                if (shareQty >= 2) {
+                    return {
+                        kind: 'surplus_supply_match',
+                        ally: req.allyName,
+                        item: req.item,
+                        qty: shareQty,
+                        cmd: `!shareWithAlly("${req.allyName}", "${req.item}", ${shareQty})`,
+                    };
+                }
+            }
+        }
+        return null;
+    }
+
     getOpenAllySupplyRequests() {
         const nowSec = Math.floor(Date.now() / 1000);
         const byKey = new Map();

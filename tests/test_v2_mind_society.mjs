@@ -392,13 +392,67 @@ try {
         assert.strictEqual(workBot._activeWorkOrder, null, 'recordPostAction must release WorkOrderLock on completion');
 
         // V23.1 Hierarquia Funcional com Liberdade sob os 10 Mandamentos
-        const { SOCIETY_HIERARCHY } = await import('../mindcraft/src/agent/society_engine.js');
+        const { SOCIETY_HIERARCHY, ENGINEERING_BEST_PRACTICES } = await import('../mindcraft/src/agent/society_engine.js');
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Antigravity.rank, 1);
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Iris.rank, 2);
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Orion.rank, 3);
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Atlas.rank, 3);
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Flora.rank, 3);
         assert.ok(SOCIETY_HIERARCHY.freedom_clause.includes('10 Mandamentos'));
+        assert.ok(Array.isArray(ENGINEERING_BEST_PRACTICES) && ENGINEERING_BEST_PRACTICES.length >= 6);
+
+        // V24.0 Rodada 1: Conhecimento estrutural & kits de boas práticas
+        const { getSharedKnowledgeLedger, STRUCTURAL_BEST_PRACTICES } = await import('../mindcraft/src/agent/ecology_codex.js');
+        const { recommendStructuralKit } = await import('../mindcraft/src/agent/crafting_encyclopedia.js');
+        assert.ok(STRUCTURAL_BEST_PRACTICES.charcoalBootstrap.includes('charcoal'));
+        const codexRes = getSharedKnowledgeLedger(tmpTw).queryCodex('estrutura', 'Iris');
+        assert.ok(codexRes.includes('BOAS PRÁTICAS SURVIVAL'));
+        const kit = recommendStructuralKit('house', { oak_log: 30, cobblestone: 40, iron_ingot: 2, coal: 4, sand: 10 }, {});
+        assert.strictEqual(kit.project, 'house');
+        assert.ok(kit.craftableNow.length > 0 || kit.ready.length > 0);
+
+        // V24.0 Rodada 2 & 3: Pre-gates preditivos, Macro-Skill Routing, Telemetria e Colaboração por Excedente
+        const emptyBot = {
+            entity: { position: { x: 0, y: 64, z: 215 } },
+            inventory: { items: () => [] },
+        };
+        const deV24 = new DecisionEngine({ name: 'Atlas' });
+        deV24.attachBot(emptyBot);
+        const noPickMine = await deV24.evaluatePreAction('!mineResourcesExpedition', [10]);
+        assert.strictEqual(noPickMine.blocked, true, 'Must block mining expedition without pickaxe or wood');
+
+        // Macro-skill routing: 2x !collectBlocks("oak_log") -> redireciona para !tendTreeFarm("auto")
+        const logBot = {
+            entity: { position: { x: 10, y: 64, z: 215 } },
+            inventory: { items: () => [{ name: 'stone_axe', count: 1 }] },
+        };
+        const deMacro = new DecisionEngine({ name: 'Orion' });
+        deMacro.attachBot(logBot);
+        deMacro.recordPostAction('!collectBlocks', ['oak_log', 4], 'Collected 4 oak_log.', 1500, null);
+        deMacro.recordPostAction('!collectBlocks', ['oak_log', 4], 'Collected 4 oak_log.', 1400, null);
+        const macroRedir = await deMacro.evaluatePreAction('!collectBlocks', ['oak_log', 4]);
+        assert.strictEqual(macroRedir.blocked, true);
+        assert.ok(macroRedir.reason.includes('!tendTreeFarm("auto")'));
+        const effRep = deMacro.getSkillEfficiencyReport();
+        assert.strictEqual(effRep['!collectBlocks'].calls, 2);
+
+        // Colaboração inteligente por excedente & auto-limpeza de supply_request satisfeito
+        const allyAgent = { name: 'Orion', bot: { health: 5, food: 4, entity: { position: { x: 5, y: 64, z: 215 } }, inventory: { items: () => [] } } };
+        const allyGb = new GuildBoard(allyAgent, tmpTw);
+        const allyTc = new TeamCoordinator(allyAgent, tmpTw);
+        allyAgent.guild_board = allyGb;
+        allyAgent.team_coordinator = allyTc;
+        allyTc.postSupplyRequest('oak_planks', 8, 'house');
+        allyGb.publishSnapshot(true);
+
+        const helperAgent = { name: 'Flora', bot: { health: 20, food: 20, entity: { position: { x: 8, y: 64, z: 216 } }, inventory: { items: () => [] } } };
+        const helperGb = new GuildBoard(helperAgent, tmpTw);
+        const helperTc = new TeamCoordinator(helperAgent, tmpTw);
+        helperAgent.guild_board = helperGb;
+        helperAgent.team_coordinator = helperTc;
+        const rescueCollab = helperTc.findBestCollaborativeAction({ bread: 8 }, { x: 8, y: 64, z: 216 });
+        assert.ok(rescueCollab && rescueCollab.kind === 'vital_food_rescue' && rescueCollab.ally === 'Orion');
+        assert.strictEqual(allyTc.autoResolveSatisfiedSupplyRequests({ oak_planks: 12 }), 1);
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;

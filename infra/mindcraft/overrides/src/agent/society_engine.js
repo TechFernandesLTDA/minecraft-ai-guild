@@ -89,6 +89,15 @@ export const SOCIETY_HIERARCHY = {
     },
 };
 
+export const ENGINEERING_BEST_PRACTICES = [
+    'BP-01 (Fundação Selada): nivele e sele Y-1 em pedra antes de erguer paredes, vias ou fontes 3x3.',
+    'BP-02 (Paleta Tripartida): alicerce em stone_bricks, pilares em tora nobre, paredes claras e telhado em *_stairs.',
+    'BP-03 (Autonomia Térmica): sem carvão mineral, queime toras excedentes dos Bosques em charcoal (1 tora -> 8 fundições!).',
+    'BP-04 (Macro-Skills > Micro-Passos): prefira skills compostos (!tendTreeFarm, !smartSmelt, !buildCivicSpace, !mineResourcesExpedition) em vez de micro-ações soltas.',
+    'BP-05 (Independência Responsável): resolva ferramentas básicas, pão e combustível por conta própria antes de pedir socorro no rádio.',
+    'BP-06 (Colaboração por Excedente): compartilhe sobras reais nos Baús Duplos ou com aliados próximos em risco sem abandonar obras ativas.',
+];
+
 export const SOCIETY_EFFICIENCY_CHARTER = [
     'E-01 (Regra da Ferramenta à Frente): SEMPRE observar o bloco/alvo à frente e equipar picareta (pedra/minérios), machado (madeira), pá (terra/areia/cascalho), foice/enxada (folhas/feno/lavoura) ou espada (hostis).',
     'E-02 (Zero Ociosidade): nenhum cidadão repete tarefa concluída (10/10); concluiu um lote, avança imediatamente para o próximo gargalo do Plano Diretor.',
@@ -722,6 +731,15 @@ export class SocietyEngine {
             }
             if (activeWorkOrder && activeWorkOrder.cmd && bagBuildBlocks >= 12) {
                 lines.push(`• [CONTRATO DE OBRA ATIVO: ${activeWorkOrder.kind} | ${bagBuildBlocks} blocos] TERMINE executando ${activeWorkOrder.cmd} — PROIBIDO !organizeAndDeposit ou trocar de tarefa!`);
+            } else if (this.agent?.team_coordinator?.findBestCollaborativeAction) {
+                const bagMap = {};
+                for (const it of bagItems) {
+                    if (it?.name) bagMap[it.name] = (bagMap[it.name] || 0) + (it.count || 0);
+                }
+                const collab = this.agent.team_coordinator.findBestCollaborativeAction(bagMap, bot?.entity?.position || null);
+                if (collab && collab.cmd) {
+                    lines.push(`• [COLABORAÇÃO POR EXCEDENTE (${collab.ally})]: ${collab.cmd} (ajuda próxima sem perder autonomia!)`);
+                }
             }
 
             if (this.name === 'Antigravity' && plaza) {
@@ -831,11 +849,12 @@ export class SocietyEngine {
         const cmdt = String(TEN_COMMANDMENTS[daySeed % TEN_COMMANDMENTS.length] || '').slice(0, 72);
         const effRule = String(SOCIETY_EFFICIENCY_CHARTER[daySeed % SOCIETY_EFFICIENCY_CHARTER.length] || '').slice(0, 96);
         const myHierarchy = SOCIETY_HIERARCHY.roles[this.name] || { rank: 3, hudLine: 'N3 Cidadão: respeita Humano > Prefeito Antigravity > Engenheira Iris; livre sob os 10 Mandamentos.' };
+        const bpRule = String(ENGINEERING_BEST_PRACTICES[daySeed % ENGINEERING_BEST_PRACTICES.length] || '').slice(0, 100);
         const lines = [
-            `\n[SOCIEDADE AUTÔNOMA · ${SOCIETY_NAME} v23.1] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
+            `\n[SOCIEDADE AUTÔNOMA · ${SOCIETY_NAME} v24.0] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
             `• Hierarquia & Liberdade: ${myHierarchy.hudLine}`,
             `• Voz (livre-arbítrio): ${cmdt}`,
-            `• Carta de Eficiência: ${effRule}`,
+            `• Carta & Boas Práticas: ${effRule} | ${bpRule}`,
         ];
         const archBrief = this._readLiveArchitectBrief();
         if (archBrief && archBrief.length > 0) {

@@ -1137,6 +1137,90 @@ export class DecisionEngine {
             }
         }
 
+        // 1c2. V24.0 RODADA 2 — Prevenção Preditiva de Mineração sem Picareta & SmartSmelt Vazio:
+        if (isAdaptiveMoveEnabled() && (commandName === '!mineResourcesExpedition' || commandName === '!buildOrganizedMine') && this.bot?.inventory) {
+            const bag = this._getBagCounts();
+            const haveRank = this._getBestPickaxeRank(bag);
+            const woodEquiv = Object.entries(bag).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v * 4 : (k.endsWith('_planks') ? v : 0)), 0);
+            if (haveRank === 0 && woodEquiv < 5) {
+                return {
+                    blocked: true,
+                    reason: '[DecisionGuard] Nunca desça à Mina 3x3 sem picareta nem madeira para fabricar uma! Execute !equipBestFromGuildChests() ou !tendTreeFarm("auto") primeiro!',
+                    args,
+                    notes,
+                };
+            }
+        }
+        if (isAdaptiveMoveEnabled() && commandName === '!smartSmelt' && this.bot?.inventory) {
+            const bag = this._getBagCounts();
+            const chestKnown = this.state.home_chest_contents || {};
+            const hasKnownChests = Object.keys(chestKnown).length > 0;
+            if (hasKnownChests) {
+                const SMELTABLES = ['raw_iron', 'raw_copper', 'raw_gold', 'porkchop', 'beef', 'mutton', 'chicken', 'cod', 'salmon', 'potato', 'sand', 'cobblestone', 'clay_ball'];
+                const totalSmeltable = SMELTABLES.reduce((s, k) => s + (bag[k] || 0) + (chestKnown[k] || 0), 0);
+                const totalLogs = Object.entries({ ...bag }).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v : 0), 0)
+                    + Object.entries(chestKnown).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v : 0), 0);
+                if (totalSmeltable === 0 && totalLogs === 0) {
+                    const nextAct = this.agent?.name === 'Flora' ? '!huntFoodDaytime()' : '!tendTreeFarm("auto") ou !mineResourcesExpedition(8)';
+                    return {
+                        blocked: true,
+                        reason: `[DecisionGuard] !smartSmelt() pulado: 0 itens fundíveis e 0 toras na mochila/baús conhecidos. Execute ${nextAct} primeiro!`,
+                        args,
+                        notes,
+                    };
+                }
+            }
+        }
+
+        // 1c3. V24.0 RODADA 3 — Eficiência de Skills (Macro-Skill Routing) & Auto-Pão Independente:
+        if (isAdaptiveMoveEnabled() && this.bot?.inventory) {
+            const bag = this._getBagCounts();
+            try { this.agent?.team_coordinator?.autoResolveSatisfiedSupplyRequests?.(bag); } catch {}
+
+            // Macro-Skill 1: 2x+ !collectBlocks em toras -> !tendTreeFarm("auto") (colhe + copa limpa + replanta + ilumina em 1 skill!)
+            if (commandName === '!collectBlocks' && typeof args?.[0] === 'string' && args[0].endsWith('_log')) {
+                const recentLogMicro = this._recentWindow.slice(-5).filter(
+                    w => w.cmd === '!collectBlocks' && String(w.sig || '').includes('_log') && nowPre - w.ts < 120000
+                );
+                if (recentLogMicro.length >= 2) {
+                    return {
+                        blocked: true,
+                        reason: '[SkillEfficiency] Mais eficiência: em vez de repetir !collectBlocks em árvores soltas, execute o macro-skill !tendTreeFarm("auto") (colhe toras, limpa folhas, replanta mudas e ilumina em 1 turno)!',
+                        args,
+                        notes,
+                    };
+                }
+            }
+            // Macro-Skill 2: 2x+ !smeltItem unitário -> !smartSmelt() em lote com auto-charcoal!
+            if (commandName === '!smeltItem') {
+                const recentSmeltMicro = this._recentWindow.slice(-5).filter(
+                    w => w.cmd === '!smeltItem' && nowPre - w.ts < 120000
+                );
+                if (recentSmeltMicro.length >= 2) {
+                    return {
+                        blocked: true,
+                        reason: '[SkillEfficiency] Mais eficiência: substitua múltiplos !smeltItem unitários pelo macro-skill !smartSmelt() (funde lotes inteiros e gera carvão vegetal renovável automaticamente)!',
+                        args,
+                        notes,
+                    };
+                }
+            }
+            // Macro-Skill 3: 3x+ !placeBlockAt manual em coordenadas de via/praça -> usar !buildPavedRoad / !buildCivicSpace!
+            if (commandName === '!placeBlockAt') {
+                const recentPlaceMicro = this._recentWindow.slice(-5).filter(
+                    w => w.cmd === '!placeBlockAt' && nowPre - w.ts < 120000
+                );
+                if (recentPlaceMicro.length >= 3) {
+                    return {
+                        blocked: true,
+                        reason: '[SkillEfficiency] Mais eficiência: evite construir bloco a bloco com !placeBlockAt repetido! Use os macro-skills estruturais (!buildVillageHouse, !buildPavedRoad, !buildCivicSpace ou !buildRavineSpiralStaircase) que instalam dezenas de blocos validados por turno!',
+                        args,
+                        notes,
+                    };
+                }
+            }
+        }
+
         // 2. Auto-upgrade de ferramenta em `!craftRecipe` e desconflito cooperativo (TW-18)
         let newArgs = Array.isArray(args) ? [...args] : [];
         const tcPre = this.agent?.team_coordinator;
@@ -1322,6 +1406,15 @@ export class DecisionEngine {
                 this.bot._activeWorkOrder = null;
             }
         }
+
+        // V24.0 RODADA 3 — Telemetria de Eficiência de Skills (sucesso, duração média e zero-delta):
+        if (!this.state.skill_stats) this.state.skill_stats = {};
+        const sk = this.state.skill_stats[commandName] || { calls: 0, successes: 0, zeroDelta: 0, totalMs: 0 };
+        sk.calls += 1;
+        if (!failed) sk.successes += 1;
+        if (!deltaCheck.verified) sk.zeroDelta += 1;
+        sk.totalMs += Math.max(0, Math.round(dtMs || 0));
+        this.state.skill_stats[commandName] = sk;
 
         const extraNotes = [];
         if (!deltaCheck.verified && deltaCheck.deltaNote) extraNotes.push(deltaCheck.deltaNote);
@@ -1781,5 +1874,23 @@ export class DecisionEngine {
             }
         } catch {}
         return lines.join('\n');
+    }
+
+    /**
+     * V24.0 RODADA 3 — Relatório estruturado de eficiência de skills:
+     */
+    getSkillEfficiencyReport() {
+        const stats = this.state.skill_stats || {};
+        const out = {};
+        for (const [cmd, s] of Object.entries(stats)) {
+            const calls = Math.max(1, Number(s.calls || 0));
+            out[cmd] = {
+                calls: Number(s.calls || 0),
+                successRatePct: Math.round((Number(s.successes || 0) / calls) * 100),
+                zeroDeltaRatePct: Math.round((Number(s.zeroDelta || 0) / calls) * 100),
+                avgMs: Math.round(Number(s.totalMs || 0) / calls),
+            };
+        }
+        return out;
     }
 }

@@ -578,11 +578,13 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
                         : { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração 3x3 de Ferro/Carvão/Pedra', district: 'distrito_mineiro_oeste' }))),
         Flora: ((ledger?.total_cooked_food || 0) < 8 && (ledger?.total_smeltable_food || 0) >= 8)
             ? { cmd: '!smartSmelt()', mission: 'Assar estoque alimentar da Guilda', district: 'industrial_baus' }
-            : (floraHouse && Number(floraHouse.score || 10) < 9.9
-                ? { cmd: '!buildVillageHouse(58,64,210,"Flora")', mission: 'Reconstruir Chalé Jardim sem acácia', district: 'bairro_residencial_leste' }
-                : (mkt && Number(mkt.score || 10) < 8.5 && (!plaza || Number(plaza.score || 0) >= 9.0)
-                    ? { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário, Placa & Lanternas', district: 'distrito_civico_leste' }
-                    : { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Paisagismo e Flores da Praça', district: 'distrito_civico_leste' })),
+            : ((ledger?.total_cooked_food || 0) < 6
+                ? { cmd: '!huntFoodDaytime()', mission: 'Abastecimento Alimentar de Emergência', district: 'agro_horta' }
+                : (floraHouse && Number(floraHouse.score || 10) < 9.9
+                    ? { cmd: '!buildVillageHouse(58,64,210,"Flora")', mission: 'Reconstruir Chalé Jardim sem acácia', district: 'bairro_residencial_leste' }
+                    : (mkt && Number(mkt.score || 10) < 8.5 && (!plaza || Number(plaza.score || 0) >= 9.0)
+                        ? { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário, Placa & Lanternas', district: 'distrito_civico_leste' }
+                        : { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Paisagismo e Flores da Praça', district: 'distrito_civico_leste' }))),
         Orion: ruinLeft > 0
             ? { cmd: '!clearVillageDebris("old_library_ruin")', mission: 'Demolição da Ruína Antiga Norte', district: 'distrito_civico_leste' }
             : (craters > 25
@@ -594,7 +596,11 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
             ? { cmd: '!buildGrandLibrary(-6,64,240)', mission: 'Grande Biblioteca 13x9 & Estantes', district: 'grande_biblioteca_sitio' }
             : (irisHouse && Number(irisHouse.score || 10) < 9.9
                 ? { cmd: '!buildVillageHouse(58,64,228,"Iris")', mission: 'Ateliê Envidraçado sem acácia', district: 'bairro_residencial_leste' }
-                : { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário & Lanternas', district: 'distrito_civico_leste' }),
+                : ((mkt && Number(mkt.score || 10) < 9.0 && (ledger?.total_iron_ingot || 0) >= 1)
+                    ? { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário & Lanternas', district: 'distrito_civico_leste' }
+                    : ((ravine && Number(ravine.score || 0) < 9.5)
+                        ? { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Concluir Escadaria Ravina Y=8', district: 'mirante_ravina_norte' }
+                        : { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário & Lanternas', district: 'distrito_civico_leste' }))),
     };
 
     const district_status = {

@@ -9091,15 +9091,23 @@ export async function smartSmelt(bot) {
     const SMELT_PRIORITY = [
         'raw_iron', 'raw_copper', 'raw_gold',
         'porkchop', 'beef', 'mutton', 'chicken', 'cod', 'salmon', 'potato',
-        'acacia_log', 'sand', 'cobblestone', 'clay_ball',
+        'acacia_log', 'oak_log', 'birch_log', 'spruce_log', 'sand', 'cobblestone', 'clay_ball',
     ];
+    const LOG_FUEL_CANDIDATES = ['acacia_log', 'oak_log', 'birch_log', 'spruce_log'];
     const tStart = Date.now();
     const pickSmeltCandidate = (cnts) => {
         const coalHave = (cnts.coal || 0) + (cnts.charcoal || 0);
-        if (coalHave < 4 && (cnts.acacia_log || 0) >= 4) {
-            return { item: 'acacia_log', count: Math.min(cnts.acacia_log, 6) };
+        // V24.0 RODADA 3 (Autossuficiência Térmica): produz charcoal renovável a partir de qualquer tora excedente quando falta carvão!
+        if (coalHave < 4) {
+            for (const logKey of LOG_FUEL_CANDIDATES) {
+                const lQty = cnts[logKey] || 0;
+                if (lQty >= 3) {
+                    return { item: logKey, count: Math.min(lQty - 1, 6) };
+                }
+            }
         }
         for (const candidate of SMELT_PRIORITY) {
+            if (LOG_FUEL_CANDIDATES.includes(candidate) && coalHave >= 8) continue;
             const qty = cnts[candidate] || 0;
             if (qty > 0) return { item: candidate, count: Math.min(qty, 8) };
         }
@@ -9132,9 +9140,10 @@ export async function smartSmelt(bot) {
                 await _restockPersonalRationsAndTools(bot, cont, 16);
                 const cItems = cont.containerItems();
                 const needMoreCharcoal = ((world.getInventoryCounts(bot).coal || 0) + (world.getInventoryCounts(bot).charcoal || 0)) < 4;
-                if (!picked || (needMoreCharcoal && !(world.getInventoryCounts(bot).acacia_log >= 4))) {
+                const hasLogsInBag = LOG_FUEL_CANDIDATES.some((lk) => (world.getInventoryCounts(bot)[lk] || 0) >= 3);
+                if (!picked || (needMoreCharcoal && !hasLogsInBag)) {
                     const orderList = needMoreCharcoal
-                        ? ['raw_iron', 'potato', 'porkchop', 'beef', 'mutton', 'chicken', 'acacia_log', 'raw_copper', 'sand']
+                        ? ['acacia_log', 'oak_log', 'birch_log', 'spruce_log', 'raw_iron', 'potato', 'porkchop', 'beef', 'mutton', 'chicken', 'raw_copper', 'sand']
                         : SMELT_PRIORITY;
                     for (const cand of orderList) {
                         const hit = cItems.find((it) => it.name === cand && it.count > 0);
@@ -9159,6 +9168,23 @@ export async function smartSmelt(bot) {
             picked = pickSmeltCandidate(counts);
             hasFuel = countFuel(counts);
             if (picked && hasFuel > 0) break;
+        }
+    }
+
+    // V24.0 Bootstrap de Ignição Autônoma: se vai assar toras em charcoal (ou minério) e não tem coal/charcoal/planks soltas,
+    // converte 1 tora extra em 4 tábuas de ignição para iniciar a fornalha sem depender de ninguém!
+    counts = world.getInventoryCounts(bot);
+    const nonLogFuel = (counts.coal || 0) + (counts.charcoal || 0)
+        + Object.entries(counts).reduce((s, [k, v]) => s + (k.endsWith('_planks') ? v : 0), 0);
+    if (nonLogFuel === 0) {
+        const spareLog = LOG_FUEL_CANDIDATES.find((lk) => (counts[lk] || 0) >= (picked?.item === lk ? 2 : 1));
+        if (spareLog) {
+            try {
+                await craftRecipe(bot, `${spareLog.replace(/_log$/, '')}_planks`, 1);
+                counts = world.getInventoryCounts(bot);
+                picked = pickSmeltCandidate(counts) || picked;
+                hasFuel = countFuel(counts);
+            } catch {}
         }
     }
 

@@ -283,6 +283,15 @@ export function resolveBiomeProfile(biomeName) {
 // RODADA 2 — CIÊNCIA DE MATERIAIS, TERMODINÂMICA & CADEIAS DE VALOR
 // ---------------------------------------------------------------------------
 
+export const STRUCTURAL_BEST_PRACTICES = {
+    foundations: 'Selo de Fundação (Y-1): nunca assente paredes ou fontes sobre ar/água/grama; sele primeiro o subpiso em stone_bricks ou cobblestone antes de subir paredes.',
+    tripartitePalette: 'Paleta Tripartida (Escola DaviGamer/GDMC): base/alicerce em pedra (stone_bricks/cobblestone), pilares estruturais em tora (oak_log/spruce_log), vedação clara (oak_planks/birch_planks) e telhado A-frame em escadas (*_stairs) com beiral de 1 bloco.',
+    antiSpawnLighting: 'Malha Anti-Spawn: postes com lanternas a cada 7 blocos nas avenidas de 5m; em minas 3x3, tocha à direita na descida a cada 6 blocos (na volta, tocha à esquerda aponta a saída!).',
+    safeHydraulics: 'Hidráulica Contida: fontes 3x3 exigem piso inferior + 8 bordas seladas antes de verter water_bucket no centro único (0,0) — zero transbordamento!',
+    modularStorage: 'Logística 54-Slots: 5 Baús Duplos separados por domínio (Madeiras, Alvenaria/Pedras, Minérios/Metalurgia, Alimentos/Sementes, Arsenal/Armaduras) com espaço livre de 1 bloco acima da tampa.',
+    charcoalBootstrap: 'Autonomia Térmica 5.3x: sem carvão mineral, converta 1 tora em 4 tábuas de ignição e asse mais 4 toras em 4 charcoal -> combustível renovável para fundir 32 itens!',
+};
+
 export const MATERIAL_SCIENCE = {
     stone_bricks: { blastResistance: 6.0, flammable: false, gravity: false, bestTool: 'pickaxe', role: 'Alvenaria nobre para fundações, estradas e muralhas duráveis.' },
     cobblestone: { blastResistance: 6.0, flammable: false, gravity: false, bestTool: 'pickaxe', role: 'Base estrutural resistente a Creepers e matéria-prima de ferramentas, fornalhas e stone.' },
@@ -753,6 +762,17 @@ export class WorldKnowledgeLedger {
             ].join('\n');
         }
 
+        if (q.includes('estrutura') || q.includes('engenharia') || q.includes('boas_praticas') || q.includes('fundacao') || q.includes('drenagem') || q.includes('iluminacao')) {
+            return [
+                'CODEX RODADA 5 — ESTRUTURA, ENGENHARIA & BOAS PRÁTICAS SURVIVAL:',
+                `- ${STRUCTURAL_BEST_PRACTICES.foundations}`,
+                `- ${STRUCTURAL_BEST_PRACTICES.tripartitePalette}`,
+                `- ${STRUCTURAL_BEST_PRACTICES.antiSpawnLighting}`,
+                `- ${STRUCTURAL_BEST_PRACTICES.safeHydraulics}`,
+                `- ${STRUCTURAL_BEST_PRACTICES.modularStorage}`,
+                `- ${STRUCTURAL_BEST_PRACTICES.charcoalBootstrap}`,
+            ].join('\n');
+        }
         if (q.includes('rotacao') || q.includes('agricultura') || q.includes('comida')) {
             return 'ROTAÇÃO AGRÍCOLA METROPOLITANA: intercale fileiras de trigo + batata (assar em !smartSmelt() para 5 fome/unidade!) + cenoura + beterraba com água a <=4m, tochas noturnas e cana-de-açúcar na margem do Rio Sul (colher só Y>=65 para preservar a raiz).';
         }

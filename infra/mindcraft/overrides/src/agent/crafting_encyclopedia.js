@@ -795,3 +795,48 @@ export function formatDetailedGuildCraftingPlan(targetItem, count = 1, invCounts
     }
     return lines.join('\n');
 }
+
+/**
+ * V24.0 RODADA 1 — Kits Estruturais Padronizados & Boas Práticas de Engenharia:
+ * Recomenda o kit completo de construção/engenharia por projeto e verifica prontidão via AutoCraft DAG.
+ */
+export const STRUCTURAL_PROJECT_KITS = {
+    house: { label: 'Chalé A-Frame 2 Cômodos', items: { oak_planks: 48, oak_stairs: 32, stone_bricks: 24, oak_door: 1, glass_pane: 8, lantern: 2, oak_sign: 1 } },
+    plaza: { label: 'Praça Cívica & Fonte 3x3', items: { stone_bricks: 36, oak_stairs: 8, oak_fence: 8, lantern: 4, oak_sign: 1 } },
+    market: { label: 'Mercado Comunitário', items: { oak_planks: 24, oak_fence: 12, chest: 4, lantern: 2, oak_sign: 2 } },
+    road: { label: 'Avenida 5m com Meio-Fio & Postes', items: { stone_bricks: 32, cobblestone: 32, oak_fence: 8, lantern: 4 } },
+    ravine_stairs: { label: 'Escadaria Espiral da Ravina', items: { stone_bricks: 32, cobblestone_stairs: 24, oak_fence: 16, lantern: 4 } },
+    mine: { label: 'Mina Organizada 3x3', items: { stone_pickaxe: 2, torch: 24, oak_fence: 8, chest: 2, furnace: 2 } },
+};
+
+export function recommendStructuralKit(projectKind = 'house', invCounts = {}, chestCounts = {}) {
+    const key = String(projectKind || 'house').toLowerCase().trim();
+    const spec = STRUCTURAL_PROJECT_KITS[key] || STRUCTURAL_PROJECT_KITS.house;
+    const ready = [];
+    const craftableNow = [];
+    const missingBase = {};
+    for (const [item, qty] of Object.entries(spec.items)) {
+        const have = (invCounts[item] || 0) + (chestCounts[item] || 0);
+        if (have >= qty) {
+            ready.push(`${qty}x ${item}`);
+            continue;
+        }
+        const need = qty - have;
+        const p = planRecursiveCraft(item, need, invCounts, chestCounts);
+        if (p.ok) {
+            craftableNow.push(`${need}x ${item}`);
+        } else {
+            for (const [m, mq] of Object.entries(p.missing || {})) {
+                missingBase[m] = (missingBase[m] || 0) + mq;
+            }
+        }
+    }
+    return {
+        project: key,
+        label: spec.label,
+        allReadyOrCraftable: Object.keys(missingBase).length === 0,
+        ready,
+        craftableNow,
+        missingBase,
+    };
+}
