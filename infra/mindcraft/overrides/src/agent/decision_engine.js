@@ -1097,7 +1097,8 @@ export class DecisionEngine {
         // (não-minerador de dia, OU qualquer agente à noite / com HP<=6 / fome<=6) e tenta comando de superfície,
         // redireciona limpo para !goToSurface() (que jamais é bloqueado pelo LoopBreaker!).
         const isMinerDayShift = (this.agent?.name === 'Atlas' || this.agent?.name === 'Iris') &&
-            !isNightNow && (this.bot?.health ?? 20) > 6 && (this.bot?.food ?? 20) > 6;
+            !isNightNow && (this.bot?.health ?? 20) > 6 && (this.bot?.food ?? 20) > 6 &&
+            this._getBestPickaxeRank(this._getBagCounts()) > 0;
         const SURFACE_ONLY_CMDS = [
             '!takeFromChest', '!giveFoodTo', '!shareWithAlly', '!buildCivicSpace', '!buildPavedRoad',
             '!renovateSitioGrande', '!buildVillageHouse', '!buildGrandLibrary', '!buildLandmark',
@@ -1165,9 +1166,12 @@ export class DecisionEngine {
             const haveRank = this._getBestPickaxeRank(bag);
             const woodEquiv = Object.entries(bag).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v * 4 : (k.endsWith('_planks') ? v : 0)), 0);
             if (haveRank === 0 && woodEquiv < 5) {
+                const subHint = curBotY < 56
+                    ? 'Execute !goToSurface() primeiro para subir à superfície e depois !equipBestFromGuildChests() ou !tendTreeFarm("auto")!'
+                    : 'Execute !equipBestFromGuildChests() ou !tendTreeFarm("auto") primeiro!';
                 return {
                     blocked: true,
-                    reason: '[DecisionGuard] Nunca desça à Mina 3x3 sem picareta nem madeira para fabricar uma! Execute !equipBestFromGuildChests() ou !tendTreeFarm("auto") primeiro!',
+                    reason: `[DecisionGuard] Nunca desça à Mina 3x3 sem picareta nem madeira para fabricar uma! ${subHint}`,
                     args,
                     notes,
                 };

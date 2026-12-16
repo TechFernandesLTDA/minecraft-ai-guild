@@ -2610,6 +2610,16 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
     const nav = getAdaptiveNav(bot);
     if (nav) {
         if (bot._isStaleAction?.()) return false;
+        // V25.2: Se o agente está preso em caverna profunda (Y<54) e o destino é na superfície (Y>=58),
+        // executa automaticamente smartGoToSurface primeiro antes do deslocamento horizontal!
+        if (bot.entity?.position && bot.entity.position.y < 54 && Number(y) >= 58 && !bot._inSurfacePreClimb) {
+            bot._inSurfacePreClimb = true;
+            try {
+                await nav.smartGoToSurface(bot);
+            } catch {} finally {
+                bot._inSurfacePreClimb = false;
+            }
+        }
         // Travessia Indoor <-> Outdoor: impede que GoalNear(baú/fornalha/cama, 2..4) pare do lado de fora da parede!
         const botPos = bot.entity?.position;
         const destVec = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));

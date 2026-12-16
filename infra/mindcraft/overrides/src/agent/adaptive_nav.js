@@ -210,7 +210,7 @@ export function computePathWithinBudget(bot, movements, goal, budgetMs = 220) {
 }
 
 export async function pillarUp(bot, height = 3) {
-    const blocksToUp = Math.max(1, Math.min(16, Math.floor(height)));
+    const blocksToUp = Math.max(1, Math.min(24, Math.floor(height)));
     let climbed = 0;
     bot.pathfinder.stop();
     bot.clearControlStates();
@@ -221,58 +221,127 @@ export async function pillarUp(bot, height = 3) {
         tc.registerScaffold(basePos.x, basePos.y, basePos.y + blocksToUp + 1, basePos.z, 'pillarUp', 95);
     }
 
-    for (let step = 0; step < blocksToUp; step++) {
-        if (bot.interrupt_code) break;
-        const placeItem = bot.inventory.items().find(it => PILLAR_ITEMS.includes(it.name));
-        if (!placeItem) break;
+    const isProtectedMansionAbove = (p) => (
+        process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+        p && p.x >= -21 && p.x <= 22 && p.y >= 61 && p.y <= 82 && p.z >= 192 && p.z <= 236
+    );
 
-        // TW-10: Evita pular/escavar se houver outro agente imediatamente acima na coluna
-        const curFloor = bot.entity.position.floored();
-        const allyOverhead = Object.entries(bot.players || {}).some(([uname, pl]) => {
-            if (!uname || uname === bot.username || !pl?.entity?.position) return false;
-            const ap = pl.entity.position;
-            return Math.hypot(ap.x - (curFloor.x + 0.5), ap.z - (curFloor.z + 0.5)) <= 1.25
-                && ap.y >= curFloor.y + 1.0 && ap.y <= curFloor.y + 3.0;
-        });
-        if (allyOverhead) break;
+    const prevNoAutoCraft = bot._inAutoEnsureTool;
+    bot._inAutoEnsureTool = true;
+    const pillarT0 = Date.now();
+    try {
+        for (let step = 0; step < blocksToUp; step++) {
+            if (bot.interrupt_code || bot._isStaleAction?.() || Date.now() - pillarT0 > 36000) break;
+            const placeItem = bot.inventory.items().find(it => PILLAR_ITEMS.includes(it.name));
+            if (!placeItem) break;
 
-        // Limpa obstrução imediatamente acima da cabeça (folhas, terra, etc.)
-        const headAbove = bot.blockAt(bot.entity.position.floored().offset(0, 2, 0));
-        if (headAbove && headAbove.name !== 'air' && headAbove.name !== 'cave_air' && headAbove.diggable) {
-            await bot.tool.equipForBlock(headAbove);
-            try { await bot.dig(headAbove); } catch {}
-        }
+            const curFloor = bot.entity.position.floored();
+            if (isProtectedMansionAbove(curFloor.offset(0, 2, 0))) break;
 
-        const footPos = bot.entity.position.floored();
-        const supportBlock = bot.blockAt(footPos.offset(0, -1, 0));
-        if (!supportBlock || supportBlock.boundingBox !== 'block') break;
-
-        await bot.equip(placeItem, 'hand');
-        await bot.look(bot.entity.yaw, -Math.PI / 2, true);
-
-        const startY = bot.entity.position.y;
-        bot.setControlState('jump', true);
-        let placed = false;
-        const t0 = Date.now();
-        while (Date.now() - t0 < 950) {
-            await sleep(45);
-            if (bot.entity.position.y - startY >= 1.05) {
+            // V25.2: Centraliza o agente em (x+0.5, z+0.5) para a hitbox +-0.30 NUNCA bater na quina de blocos vizinhos ao pular em poço 1x1!
+            const cx = curFloor.x + 0.5;
+            const cz = curFloor.z + 0.5;
+            if (Math.hypot(bot.entity.position.x - cx, bot.entity.position.z - cz) > 0.16) {
                 try {
-                    await bot.placeBlock(supportBlock, new Vec3(0, 1, 0));
-                    placed = true;
-                } catch {}
+                    await bot.lookAt(new Vec3(cx, bot.entity.position.y + 1.6, cz), true);
+                    bot.setControlState('sneak', true);
+                    bot.setControlState('forward', true);
+                    const centerT0 = Date.now();
+                    while (Date.now() - centerT0 < 240 && Math.hypot(bot.entity.position.x - cx, bot.entity.position.z - cz) > 0.14) {
+                        await sleep(25);
+                    }
+                    bot.setControlState('forward', false);
+                    bot.setControlState('sneak', false);
+                } catch {
+                    try { bot.clearControlStates(); } catch {}
+                }
+            }
+
+            // TW-10: Evita pular/escavar se houver outro agente imediatamente acima na coluna
+            const allyOverhead = Object.entries(bot.players || {}).some(([uname, pl]) => {
+                if (!uname || uname === bot.username || !pl?.entity?.position) return false;
+                const ap = pl.entity.position;
+                return Math.hypot(ap.x - cx, ap.z - cz) <= 1.25
+                    && ap.y >= curFloor.y + 1.0 && ap.y <= curFloor.y + 3.0;
+            });
+            if (allyOverhead) break;
+
+            // Verifica lava/água logo acima antes de quebrar o teto
+            const above3 = bot.blockAt(curFloor.offset(0, 3, 0));
+            const above2Center = bot.blockAt(curFloor.offset(0, 2, 0));
+            if (
+                (above2Center && (above2Center.name === 'lava' || above2Center.name === 'water')) ||
+                (above3 && (above3.name === 'lava' || above3.name === 'water'))
+            ) {
+                break;
+            }
+
+            // Limpa qualquer bloco de teto em y+2 que intercepte a AABB +-0.30 real do jogador
+            const px = bot.entity.position.x;
+            const pz = bot.entity.position.z;
+            const seenCeil = new Set();
+            let blockedCeil = false;
+            for (const [ox, oz] of [[0, 0], [-0.29, -0.29], [-0.29, 0.29], [0.29, -0.29], [0.29, 0.29]]) {
+                const bx = Math.floor(px + ox);
+                const bz = Math.floor(pz + oz);
+                const key = `${bx},${curFloor.y + 2},${bz}`;
+                if (seenCeil.has(key)) continue;
+                seenCeil.add(key);
+                const headBlk = bot.blockAt(new Vec3(bx, curFloor.y + 2, bz));
+                if (!headBlk || headBlk.name === 'air' || headBlk.name === 'cave_air' || headBlk.boundingBox !== 'block') continue;
+                if (!headBlk.diggable || headBlk.name === 'bedrock' || isProtectedMansionAbove(headBlk.position)) {
+                    blockedCeil = true;
+                    break;
+                }
+                const aboveHead = bot.blockAt(new Vec3(bx, curFloor.y + 3, bz));
+                if (aboveHead && (aboveHead.name === 'lava' || aboveHead.name === 'water')) {
+                    blockedCeil = true;
+                    break;
+                }
+                if (Date.now() - pillarT0 > 36000) {
+                    blockedCeil = true;
+                    break;
+                }
+                try { await bot.tool?.equipForBlock?.(headBlk); } catch {}
+                try { await bot.dig(headBlk, true); } catch {}
+            }
+            if (blockedCeil) break;
+
+            const footPos = bot.entity.position.floored();
+            const supportBlock = bot.blockAt(footPos.offset(0, -1, 0));
+            if (!supportBlock || supportBlock.boundingBox !== 'block') break;
+
+            const freshPlaceItem = bot.inventory.items().find(it => PILLAR_ITEMS.includes(it.name));
+            if (!freshPlaceItem) break;
+            await bot.equip(freshPlaceItem, 'hand');
+            await bot.look(bot.entity.yaw, -Math.PI / 2, true);
+
+            const startY = bot.entity.position.y;
+            bot.setControlState('jump', true);
+            let placed = false;
+            const t0 = Date.now();
+            while (Date.now() - t0 < 950) {
+                await sleep(20);
+                if (bot.entity.position.y - startY >= 1.01) {
+                    try {
+                        await bot.placeBlock(supportBlock, new Vec3(0, 1, 0));
+                        placed = true;
+                    } catch {}
+                    if (placed) break;
+                }
+            }
+            bot.setControlState('jump', false);
+            await sleep(140);
+            if (placed || bot.entity.position.y >= startY + 0.85) {
+                climbed++;
+            } else {
                 break;
             }
         }
-        bot.setControlState('jump', false);
-        await sleep(180);
-        if (placed || bot.entity.position.y >= startY + 0.85) {
-            climbed++;
-        } else {
-            break;
-        }
+        return climbed;
+    } finally {
+        bot._inAutoEnsureTool = prevNoAutoCraft;
     }
-    return climbed;
 }
 
 export async function staircaseDown(bot, depth = 6) {
@@ -1972,9 +2041,18 @@ export class AdaptiveNavigator {
             }
             if (reached || bot.entity.position.y >= surfaceY - 1) return true;
 
-            // 2. Fallback direto: se preso em poço aberto para o céu, sobe empilhando blocos!
-            const climbed = await pillarUp(bot, Math.min(12, surfaceY - Math.floor(bot.entity.position.y)));
-            if (climbed > 0 && bot.entity.position.y >= surfaceY - 1) return true;
+            // 2. V25.2 Subida Vertical 1x1 Centralizada (3x mais rápida que escada diagonal quando sem picareta!):
+            // Se estiver sob a Casa Grande, sobe verticalmente até Y=58 (5m abaixo do piso da Casa Grande) e depois sai na horizontal;
+            // fora da Casa Grande, sobe direto até surfaceY!
+            const inCasaXZNow = pos.x >= -23 && pos.x <= 24 && pos.z >= 189 && pos.z <= 239;
+            const maxVerticalTargetY = inCasaXZNow ? Math.min(58, surfaceY) : surfaceY;
+            const verticalSpan = maxVerticalTargetY - Math.floor(bot.entity.position.y);
+            let climbed = 0;
+            if (verticalSpan >= 1) {
+                climbed = await pillarUp(bot, Math.min(20, verticalSpan));
+            }
+            if (bot.entity.position.y >= surfaceY - 1) return true;
+            if (climbed >= 3 && Date.now() - escapeT0 > 28000) return true;
 
             // 3. V25.1 Fuga Subterrânea Robusta (100% Survival):
             // Só tenta a saída da Mina Oeste (-32,64,206) se estiver realmente perto dela (<=22m);
