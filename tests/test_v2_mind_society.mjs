@@ -488,6 +488,27 @@ try {
         const torchCodex = getSharedKnowledgeLedger(tmpTw).queryCodex('tochas', 'Orion');
         assert.ok(roofCodex.includes('ENGENHARIA DE TELHADOS V25.0'));
         assert.ok(torchCodex.includes('FÍSICA DE ILUMINAÇÃO & ESPAÇAMENTO MANHATTAN V25.0'));
+
+        // V25.1 Anti-Deadlock Subterrâneo & Noturno: !goToSurface jamais é bloqueado abaixo de Y=60, nem !goToBed à noite
+        const caveBot = {
+            health: 2,
+            food: 2,
+            time: { timeOfDay: 14000 },
+            entity: { position: { x: -12, y: 36, z: 226 } },
+            inventory: { items: () => [] },
+        };
+        const deCave = new DecisionEngine({ name: 'Antigravity' });
+        deCave.attachBot(caveBot);
+        deCave.recordPostAction('!goToSurface', [], 'Could not reach the surface directly.', 5000, null);
+        deCave.recordPostAction('!goToSurface', [], 'Could not reach the surface directly.', 5000, null);
+        deCave.recordPostAction('!goToSurface', [], 'Could not reach the surface directly.', 5000, null);
+        const surfAllowed = await deCave.evaluatePreAction('!goToSurface', []);
+        assert.strictEqual(surfAllowed.blocked, false, '!goToSurface must never be blocked by LoopBreaker/OscillatoryLoop while underground');
+        const bedAllowed = await deCave.evaluatePreAction('!goToBed', []);
+        assert.strictEqual(bedAllowed.blocked, false, '!goToBed must never be blocked at night');
+        const surfRedirect = await deCave.evaluatePreAction('!buildCivicSpace', ['plaza', 42, 64, 216]);
+        assert.strictEqual(surfRedirect.blocked, true, 'Surface-only build commands must redirect underground bot to !goToSurface');
+        assert.ok(surfRedirect.reason.includes('!goToSurface()'));
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;

@@ -911,8 +911,19 @@ export class DecisionEngine {
         const coarseSig = this._coarseSignature(commandName, args);
         const notes = [];
 
+        const curBotY = this.bot?.entity?.position?.y ?? 64;
+        const curTimeOfDay = this.bot?.time?.timeOfDay ?? 6000;
+        const isNightNow = curTimeOfDay >= 12542 && curTimeOfDay <= 23458;
+        // V25.1 Anti-Deadlock Subterrâneo & Noturno: NUNCA bloquear !goToSurface quando abaixo da superfície
+        // nem !goToBed durante a noite nos guardas 1a/1b (evita deadlock entre LoopBreaker e Guarda Subterrânea!).
+        const exemptRecoveryCmd = isAdaptiveMoveEnabled() && (
+            (commandName === '!goToSurface' && curBotY < 60) ||
+            (commandName === '!goToBed' && isNightNow) ||
+            (commandName === '!moveAway' && curBotY < 58)
+        );
+
         // 1a. LoopBreaker exato: 2 falhas consecutivas com exatamente a mesma assinatura
-        if (this._recentWindow.length >= 2) {
+        if (!exemptRecoveryCmd && this._recentWindow.length >= 2) {
             const a = this._recentWindow[this._recentWindow.length - 1];
             const b = this._recentWindow[this._recentWindow.length - 2];
             if (a.sig === sig && b.sig === sig && a.failed && b.failed && Date.now() - a.ts < 90000) {
@@ -928,7 +939,9 @@ export class DecisionEngine {
         // 1b. Melhoria #6 (Anti-Oscilação A-B-A-B com _coarseSignature em toda a janela de 180s)
         // V20.2: Filtra o próprio comando bloqueado das sugestões alternativas para nunca sugerir o mesmo comando em loop!
         const nowPre = Date.now();
-        const coarseFailures = this._recentWindow.filter(w => w.coarseSig === coarseSig && w.failed && nowPre - w.ts < 180000);
+        const coarseFailures = exemptRecoveryCmd
+            ? []
+            : this._recentWindow.filter(w => w.coarseSig === coarseSig && w.failed && nowPre - w.ts < 180000);
         if (coarseFailures.length >= 2) {
             const lastDiag = coarseFailures[coarseFailures.length - 1].depsHint || '';
             const roleCandidates = this.agent?.name === 'Orion'
@@ -1080,14 +1093,23 @@ export class DecisionEngine {
             }
         }
 
-        // 1b5. V22.8 Guarda Subterrânea: se um agente não-minerador está preso abaixo de Y=52 em caverna
-        // e tenta executar comandos de superfície (baús, obras, doações), orienta subir primeiro com !goToSurface()!
+        // 1b5. V22.8 / V25.1 Guarda Subterrânea: se um agente está preso abaixo de Y=54 em caverna
+        // (não-minerador de dia, OU qualquer agente à noite / com HP<=6 / fome<=6) e tenta comando de superfície,
+        // redireciona limpo para !goToSurface() (que jamais é bloqueado pelo LoopBreaker!).
+        const isMinerDayShift = (this.agent?.name === 'Atlas' || this.agent?.name === 'Iris') &&
+            !isNightNow && (this.bot?.health ?? 20) > 6 && (this.bot?.food ?? 20) > 6;
+        const SURFACE_ONLY_CMDS = [
+            '!takeFromChest', '!giveFoodTo', '!shareWithAlly', '!buildCivicSpace', '!buildPavedRoad',
+            '!renovateSitioGrande', '!buildVillageHouse', '!buildGrandLibrary', '!buildLandmark',
+            '!tendTreeFarm', '!clearVillageDebris', '!prepareBuildMaterials', '!huntFoodDaytime',
+            '!husbandryAndBreed', '!organizeAndDeposit', '!equipBestFromGuildChests',
+        ];
         if (
+            isAdaptiveMoveEnabled() &&
             this.bot?.entity?.position &&
-            this.bot.entity.position.y < 52 &&
-            this.agent?.name !== 'Atlas' &&
-            this.agent?.name !== 'Iris' &&
-            ['!takeFromChest', '!giveFoodTo', '!shareWithAlly', '!buildCivicSpace', '!buildPavedRoad', '!renovateSitioGrande'].includes(commandName)
+            this.bot.entity.position.y < 54 &&
+            !isMinerDayShift &&
+            SURFACE_ONLY_CMDS.includes(commandName)
         ) {
             return {
                 blocked: true,

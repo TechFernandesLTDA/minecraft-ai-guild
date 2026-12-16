@@ -3436,14 +3436,26 @@ export async function sleepInPersonalBed(bot) {
     };
 
     if (bot.entity?.position && bot.entity.position.y < 58) {
-        let surfTo = false;
-        try {
-            await Promise.race([
-                goToSurface(bot),
-                new Promise((r) => setTimeout(() => { surfTo = true; r(); }, 14000)),
-            ]);
-        } catch {}
-        if (surfTo) getAdaptiveNav(bot)?.cancelActiveNav(bot);
+        // V25.1: Dá orçamento real (até 44s / 2 ciclos de escada) para quem está em caverna profunda (ex.: Y=36)
+        // chegar até a superfície Y>=58 antes de tentar caminhar até a cama na Casa Grande!
+        const surfDeadline = Date.now() + 44000;
+        for (let surfRound = 0; surfRound < 2; surfRound++) {
+            if (!bot.entity?.position || bot.entity.position.y >= 58) break;
+            const remMs = surfDeadline - Date.now();
+            if (remMs < 4000 || bot.interrupt_code || bot._isStaleAction?.()) break;
+            let surfTo = false;
+            try {
+                await Promise.race([
+                    goToSurface(bot),
+                    new Promise((r) => setTimeout(() => { surfTo = true; r(); }, remMs)),
+                ]);
+            } catch {}
+            if (surfTo) getAdaptiveNav(bot)?.cancelActiveNav(bot);
+        }
+        if (bot.entity?.position && bot.entity.position.y < 57) {
+            log(bot, `Subi na caverna até Y=${Math.floor(bot.entity.position.y)} rumo à minha cama ${spec.label}; concluindo saída à superfície.`);
+            return true;
+        }
     }
 
     await navBedSafe(spec.stand.x, spec.stand.y, spec.stand.z, 1.0, 26000);
@@ -3532,8 +3544,8 @@ export async function sleepInPersonalBed(bot) {
         await new Promise(resolve => setTimeout(resolve, 150));
     }
     const wakeStart = Date.now();
-    // V13.1 Anti-Watchdog Estrito: teto máximo global < 95s (nunca atinge ActionWatchdogTimeout 120s!)
-    const sleepBudgetMs = Math.max(6000, Math.min(46000, 92000 - (Date.now() - tBedStart)));
+    // V25.1: Teto enxuto de 20s por turno na cama (o skip vanilla leva ~5.1s quando >=50% dormem; evita parecer congelado!)
+    const sleepBudgetMs = Math.max(6000, Math.min(20000, 88000 - (Date.now() - tBedStart)));
     while (Date.now() - wakeStart < sleepBudgetMs && !bot.interrupt_code && !bot._isStaleAction?.()) {
         if (!isSleepableNight(bot)) break;
         const nearOwnBed = bot.entity?.position ? bot.entity.position.distanceTo(spec.head) <= 3.0 : false;
@@ -8558,6 +8570,21 @@ export async function ensureFullArsenalAndUpgrade(bot, opts = {}) {
                 targetItem = `wooden_${cls}`;
             }
             if (!targetItem) continue;
+
+            // V25.1: Quando acionado reflexivamente de dentro de bot.dig (opts.onlyClass), SÓ forja se já houver
+            // crafting_table na mochila, madeira suficiente (4+ tábuas) para criar bancada 2x2 no ato, ou bancada a <=4.5m!
+            // Jamais abandona a escavação atual para tentar caminhar 14-32m através de paredes de caverna!
+            if (opts.onlyClass) {
+                const woodForTable = planks + logs * 4;
+                const extraWoodNeeded = targetItem.startsWith('wooden_') ? cost : 0;
+                const nearReachableTable = bot.findBlock?.({
+                    matching: (b) => b && b.name === 'crafting_table',
+                    maxDistance: 4.5,
+                });
+                if ((inv.crafting_table || 0) < 1 && woodForTable < (4 + extraWoodNeeded) && !nearReachableTable) {
+                    continue;
+                }
+            }
 
             try {
                 const ok = await craftRecipe(bot, targetItem, 1);

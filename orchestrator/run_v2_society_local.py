@@ -71,6 +71,11 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
     rcon_pw = _read_rcon_password(COOP_DIR)
     if _is_port_open("127.0.0.1", COOP_PORT):
         _log(f"Reutilizando servidor Minecraft 26.4 já ativo em localhost:{COOP_PORT}")
+        try:
+            with RconClient("127.0.0.1", RCON_PORT, passwd=rcon_pw, timeout=5) as c:
+                c.run("gamerule players_sleeping_percentage 50")
+        except Exception:
+            pass
         return None, rcon_pw
 
     (COOP_DIR / "eula.txt").write_text("eula=true\n", encoding="utf-8")
@@ -132,6 +137,7 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
         with RconClient("127.0.0.1", RCON_PORT, passwd=rcon_pw, timeout=5) as c:
             c.run("gamerule keepInventory true")
             c.run("gamerule keep_inventory true")
+            c.run("gamerule players_sleeping_percentage 50")
             c.run("setworldspawn -5 64 211")
             c.run("op Renan_kakinho")
     except Exception as exc:

@@ -1953,116 +1953,192 @@ export class AdaptiveNavigator {
         }
         if (surfaceY === null || surfaceY <= pos.y + 1) return true;
 
-        // V22.9: Cap de 10s na navegação direta para o céu (evita consumir os 65s do watchdog antes de tentar pillarUp/escada!)
-        let directTo = false;
-        let reached = false;
+        // V25.1: Impede que bot.dig tente caminhar até crafting_table subterrânea inacessível durante fuga de caverna!
+        const prevNoAutoCraft = bot._inAutoEnsureTool;
+        bot._inAutoEnsureTool = true;
+        const escapeT0 = Date.now();
         try {
-            reached = await Promise.race([
-                this.navigateWaypoints(bot, pos.x, surfaceY, pos.z, 1),
-                new Promise((r) => setTimeout(() => { directTo = true; r(false); }, 10000)),
-            ]);
-        } catch {}
-        if (directTo) {
-            try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
-        }
-        if (reached || bot.entity.position.y >= surfaceY - 1) return true;
-
-        // Fallback direto: se preso em buraco aberto acima, sobe empilhando blocos!
-        const climbed = await pillarUp(bot, Math.min(10, surfaceY - Math.floor(bot.entity.position.y)));
-        if (climbed > 0 || bot.entity.position.y >= surfaceY - 1) return true;
-
-        // V22.7 / V22.8 Fallback Subterrâneo (100% Survival): se preso em caverna com teto sólido (pillarUp=0),
-        // tenta primeiro subir pela saída oficial da Mina (-32, 64, 206) com cap de 12s, e depois escava escada segura
-        // testando as 4 direções cardinais livres de lava/água (até 8 degraus por turno)!
-        if (bot.entity.position.y < surfaceY - 2 && !bot.interrupt_code && !bot._isStaleAction?.()) {
-            let mineTo = false;
-            let mineExitOk = false;
+            // 1. Tentativa rápida (5.5s) de rota A* direta se houver abertura/escada próxima
+            let directTo = false;
+            let reached = false;
             try {
-                mineExitOk = await Promise.race([
-                    this.navigateWaypoints(bot, -32, 64, 206, 3),
-                    new Promise((r) => setTimeout(() => { mineTo = true; r(false); }, 12000)),
+                reached = await Promise.race([
+                    this.navigateWaypoints(bot, pos.x, surfaceY, pos.z, 1),
+                    new Promise((r) => setTimeout(() => { directTo = true; r(false); }, 5500)),
                 ]);
             } catch {}
-            if (mineTo) {
+            if (directTo) {
                 try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
             }
-            if (mineExitOk || bot.entity.position.y >= 62) return true;
+            if (reached || bot.entity.position.y >= surfaceY - 1) return true;
 
-            const curP = bot.entity.position.floored();
-            const candidateDirs = curP.x < 0
-                ? [[-1, 0], [0, -1], [0, 1], [1, 0]]
-                : [[1, 0], [0, 1], [0, -1], [-1, 0]];
-            let chosenDir = null;
-            for (const [cx, cz] of candidateDirs) {
-                let liquid = false;
-                for (let s = 1; s <= 2; s++) {
-                    for (const dy of [0, 1, 2]) {
-                        const nb = bot.blockAt(curP.offset(cx * s, s + dy, cz * s));
-                        if (nb && (nb.name === 'lava' || nb.name === 'water')) liquid = true;
-                    }
-                }
-                if (!liquid) { chosenDir = [cx, cz]; break; }
-            }
-            if (!chosenDir) chosenDir = candidateDirs[0];
-            const [dirX, dirZ] = chosenDir;
-            let stepsUp = 0;
-            for (let step = 0; step < 8; step++) {
-                if (bot.interrupt_code || bot._isStaleAction?.()) break;
-                const pNow = bot.entity.position.floored();
-                if (pNow.y >= surfaceY - 1) return true;
-                const nextBase = pNow.offset(dirX, 1, dirZ);
-                let hazardLiquid = false;
-                for (const dy of [0, 1, 2]) {
-                    const nb = bot.blockAt(nextBase.offset(0, dy, 0));
-                    if (nb && (nb.name === 'lava' || nb.name === 'water')) hazardLiquid = true;
-                }
-                if (hazardLiquid) break;
-                try {
-                    // Abre cabeça atual (y+2) e o degrau à frente (y+1 e y+2)
-                    for (const targetPos of [pNow.offset(0, 2, 0), nextBase, nextBase.offset(0, 1, 0)]) {
-                        const b = bot.blockAt(targetPos);
-                        if (b && b.boundingBox === 'block' && b.diggable && b.name !== 'bedrock') {
-                            try { await bot.tool?.equipForBlock?.(b); } catch {}
-                            await bot.dig(b, true);
-                        }
-                    }
-                    // Garante piso sólido sob o próximo degrau
-                    const floorB = bot.blockAt(nextBase.offset(0, -1, 0));
-                    if (floorB && floorB.boundingBox !== 'block') {
-                        const filler = bot.inventory?.items?.().find(it => ['cobblestone', 'dirt', 'cobbled_deepslate', 'andesite', 'stone'].includes(it.name));
-                        if (filler) {
-                            try {
-                                await bot.equip(filler, 'hand');
-                                const ref = bot.blockAt(pNow.offset(0, -1, 0));
-                                if (ref && ref.boundingBox === 'block') {
-                                    await bot.placeBlock(ref, new Vec3(dirX, 0, dirZ));
-                                }
-                            } catch {}
-                        }
-                    }
-                    // V22.9: Subida direta de 1 degrau via lookAt + forward + jump (rápido e imune a NoPath do A* em caverna!)
+            // 2. Fallback direto: se preso em poço aberto para o céu, sobe empilhando blocos!
+            const climbed = await pillarUp(bot, Math.min(12, surfaceY - Math.floor(bot.entity.position.y)));
+            if (climbed > 0 && bot.entity.position.y >= surfaceY - 1) return true;
+
+            // 3. V25.1 Fuga Subterrânea Robusta (100% Survival):
+            // Só tenta a saída da Mina Oeste (-32,64,206) se estiver realmente perto dela (<=22m);
+            // caso contrário, escava escadaria contínua (até 14 degraus / 36s) sem auto-craft, rotacionando direção em retries
+            // e saindo da projeção da Casa Grande antes de romper Y>=59!
+            if (bot.entity.position.y < surfaceY - 1 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                const distMine = Math.hypot(bot.entity.position.x - (-32), bot.entity.position.z - 206);
+                const attemptNum = (bot._surfaceEscapeAttempt = (bot._surfaceEscapeAttempt || 0) + 1);
+                if (distMine <= 22 && attemptNum % 2 === 1) {
+                    let mineTo = false;
+                    let mineExitOk = false;
                     try {
-                        await bot.lookAt(new Vec3(nextBase.x + 0.5, nextBase.y + 0.5, nextBase.z + 0.5), true);
-                        bot.setControlState('forward', true);
-                        bot.setControlState('jump', true);
-                        await new Promise((r) => setTimeout(r, 550));
-                        bot.setControlState('jump', false);
-                        bot.setControlState('forward', false);
-                    } catch {
-                        try { bot.clearControlStates?.(); } catch {}
+                        mineExitOk = await Promise.race([
+                            this.navigateWaypoints(bot, -32, 64, 206, 3),
+                            new Promise((r) => setTimeout(() => { mineTo = true; r(false); }, 5500)),
+                        ]);
+                    } catch {}
+                    if (mineTo) {
+                        try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
                     }
-                    if (bot.entity.position.y > pNow.y || Math.hypot(bot.entity.position.x - nextBase.x, bot.entity.position.z - nextBase.z) <= 1.2) {
-                        stepsUp++;
-                    } else {
-                        break;
+                    if (mineExitOk || bot.entity.position.y >= 62) return true;
+                }
+
+                const curP = bot.entity.position.floored();
+                const inCasaGrandeXZ = (x, z) => x >= -23 && x <= 24 && z >= 189 && z <= 239;
+                let baseDirs;
+                if (inCasaGrandeXZ(curP.x, curP.z)) {
+                    // Prioriza a borda mais próxima para sair de baixo da Casa Grande antes de chegar ao piso Y=63
+                    const exits = [
+                        { d: [-1, 0], dist: curP.x - (-24) },
+                        { d: [0, 1], dist: 240 - curP.z },
+                        { d: [1, 0], dist: 25 - curP.x },
+                        { d: [0, -1], dist: curP.z - 188 },
+                    ].sort((a, b) => a.dist - b.dist);
+                    baseDirs = exits.map(e => e.d);
+                } else {
+                    baseDirs = curP.x < 0
+                        ? [[-1, 0], [0, -1], [0, 1], [1, 0]]
+                        : [[1, 0], [0, 1], [0, -1], [-1, 0]];
+                }
+                const rot = (attemptNum - 1) % baseDirs.length;
+                const candidateDirs = [...baseDirs.slice(rot), ...baseDirs.slice(0, rot)];
+
+                const findFillerItem = () => bot.inventory?.items?.().find(it => (
+                    ['cobblestone', 'cobbled_deepslate', 'dirt', 'coarse_dirt', 'rooted_dirt', 'stone',
+                     'andesite', 'diorite', 'granite', 'tuff', 'gravel', 'sand', 'sandstone', 'netherrack'].includes(it.name) ||
+                    it.name?.endsWith('_planks')
+                ));
+
+                const hasFiller = Boolean(findFillerItem());
+                let chosenDir = null;
+                for (const [cx, cz] of candidateDirs) {
+                    let liquid = false;
+                    for (let s = 1; s <= 2; s++) {
+                        for (const dy of [-1, 0, 1, 2]) {
+                            const nb = bot.blockAt(curP.offset(cx * s, s + dy, cz * s));
+                            if (nb && (nb.name === 'lava' || nb.name === 'water')) liquid = true;
+                        }
                     }
-                } catch {
+                    if (liquid) continue;
+                    if (!hasFiller) {
+                        const stepBlk = bot.blockAt(curP.offset(cx, 0, cz));
+                        const flatFloor = bot.blockAt(curP.offset(cx, -1, cz));
+                        if (stepBlk?.boundingBox !== 'block' && flatFloor?.boundingBox !== 'block') continue;
+                    }
+                    chosenDir = [cx, cz];
                     break;
                 }
+                if (!chosenDir) chosenDir = candidateDirs[0];
+                const [dirX, dirZ] = chosenDir;
+
+                const startY = bot.entity.position.y;
+                let stepsMoved = 0;
+                for (let step = 0; step < 14; step++) {
+                    if (bot.interrupt_code || bot._isStaleAction?.() || Date.now() - escapeT0 > 38000) break;
+                    const pNow = bot.entity.position.floored();
+                    if (pNow.y >= surfaceY - 1) return true;
+
+                    // Se chegou a Y>=58 ainda sob a Casa Grande, avança na horizontal (dy=0) até sair da cerca antes de subir Y=59..64!
+                    const underCasaFloor = pNow.y >= 58 && inCasaGrandeXZ(pNow.x, pNow.z);
+                    let stepDy = underCasaFloor ? 0 : 1;
+                    let nextBase = pNow.offset(dirX, stepDy, dirZ);
+
+                    let hazardLiquid = false;
+                    for (const dy of [-1, 0, 1, 2]) {
+                        const nb = bot.blockAt(nextBase.offset(0, dy, 0));
+                        if (nb && (nb.name === 'lava' || nb.name === 'water')) hazardLiquid = true;
+                    }
+                    if (hazardLiquid) break;
+
+                    try {
+                        // Se queremos subir (stepDy=1), mas o bloco de degrau à frente é ar e não temos filler,
+                        // verifica se há piso plano (caverna aberta) para caminhar 1 bloco até encontrar a parede sólida!
+                        if (stepDy === 1) {
+                            const frontStepBlk = bot.blockAt(pNow.offset(dirX, 0, dirZ));
+                            const frontFlatFloor = bot.blockAt(pNow.offset(dirX, -1, dirZ));
+                            if (frontStepBlk && frontStepBlk.boundingBox !== 'block' && !findFillerItem() && frontFlatFloor?.boundingBox === 'block') {
+                                stepDy = 0;
+                                nextBase = pNow.offset(dirX, 0, dirZ);
+                            }
+                        }
+
+                        const blocksToClear = stepDy === 1
+                            ? [pNow.offset(0, 2, 0), nextBase, nextBase.offset(0, 1, 0)]
+                            : [nextBase, nextBase.offset(0, 1, 0)];
+                        for (const targetPos of blocksToClear) {
+                            if (Date.now() - escapeT0 > 38000) break;
+                            const b = bot.blockAt(targetPos);
+                            if (b && b.boundingBox === 'block' && b.diggable && b.name !== 'bedrock') {
+                                try { await bot.tool?.equipForBlock?.(b); } catch {}
+                                await bot.dig(b, true);
+                            }
+                        }
+
+                        // Garante piso sólido sob nextBase
+                        const floorB = bot.blockAt(nextBase.offset(0, -1, 0));
+                        if (floorB && floorB.boundingBox !== 'block') {
+                            const filler = findFillerItem();
+                            if (filler) {
+                                try {
+                                    await bot.equip(filler, 'hand');
+                                    const ref = stepDy === 1 ? bot.blockAt(pNow.offset(0, -1, 0)) : bot.blockAt(pNow.offset(0, -1, 0));
+                                    if (ref && ref.boundingBox === 'block') {
+                                        await bot.lookAt(ref.position.offset(0.5 + dirX * 0.4, 0.5, 0.5 + dirZ * 0.4), true);
+                                        await bot.placeBlock(ref, new Vec3(dirX, stepDy === 1 ? 0 : 0, dirZ));
+                                    }
+                                } catch {}
+                            }
+                        }
+
+                        // Avança fisicamente para nextBase
+                        try {
+                            await bot.lookAt(new Vec3(nextBase.x + 0.5, nextBase.y + 0.5, nextBase.z + 0.5), true);
+                            bot.setControlState('forward', true);
+                            if (stepDy === 1) bot.setControlState('jump', true);
+                            await new Promise((r) => setTimeout(r, stepDy === 1 ? 650 : 420));
+                            bot.setControlState('jump', false);
+                            bot.setControlState('forward', false);
+                        } catch {
+                            try { bot.clearControlStates?.(); } catch {}
+                        }
+
+                        if (
+                            bot.entity.position.y > pNow.y + 0.4 ||
+                            Math.hypot(bot.entity.position.x - (nextBase.x + 0.5), bot.entity.position.z - (nextBase.z + 0.5)) <= 0.95
+                        ) {
+                            stepsMoved++;
+                        } else {
+                            break;
+                        }
+                    } catch {
+                        break;
+                    }
+                }
+                if (bot.entity.position.y >= startY + 2) {
+                    // Se a direção atual está funcionando e ganhando altura, mantém a mesma direção na próxima chamada!
+                    bot._surfaceEscapeAttempt = Math.max(0, attemptNum - 1);
+                }
+                return stepsMoved > 0 || bot.entity.position.y >= surfaceY - 1;
             }
-            return stepsUp > 0 || bot.entity.position.y >= surfaceY - 1;
+            return false;
+        } finally {
+            bot._inAutoEnsureTool = prevNoAutoCraft;
         }
-        return false;
     }
 
     // ------------------------------------------------- Bandit UCB1 Anti-Stuck
