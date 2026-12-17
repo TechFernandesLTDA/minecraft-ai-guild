@@ -139,9 +139,6 @@ with Client('127.0.0.1', RCON_PORT, passwd=_read_rcon_password(COOP_DIR), timeou
       exit 1
     fi
     rcon_cmd="$*"
-    ssh "$SSH_HOST" "
-      cd '${REMOTE_DIR}' && .venv/bin/python - -c '' 2>/dev/null || true
-    " >/dev/null 2>&1 || true
     ssh "$SSH_HOST" "cd '${REMOTE_DIR}' && RCON_CMD=$(printf '%q' "$rcon_cmd") .venv/bin/python -c '
 import os
 from rcon.source import Client
