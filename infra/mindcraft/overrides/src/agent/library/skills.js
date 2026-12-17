@@ -13466,24 +13466,89 @@ export async function renovateSitioGrande(bot) {
                 }
             }
         }
-        // Reconstrói beiral/anéis do telhado da Casa Grande (x=-13..3, z=217..229, y=69..71) de baixo para cima!
+        // Reconstrói beiral/anéis e fecha as 4 faixas abertas do telhado da Casa Grande (z=219, 221, 225, 227 + z=230)!
         const roofMat = roofStair || roofSlab;
         if (roofMat && fixed < MAX_OPS && !timeUp()) {
-            for (let ring = 0; ring <= 2 && fixed < MAX_OPS && !timeUp(); ring++) {
-                const ry = 69 + ring;
-                const rx1 = -13 + ring, rx2 = 3 - ring;
-                const rz1 = 217 + ring, rz2 = 229 - ring;
-                for (let rx = rx1; rx <= rx2 && fixed < MAX_OPS && !timeUp(); rx++) {
-                    for (let rz = rz1; rz <= rz2 && fixed < MAX_OPS && !timeUp(); rz++) {
-                        if (rx > rx1 && rx < rx2 && rz > rz1 && rz < rz2 && ring < 2) continue;
-                        const cur = bot.blockAt(new Vec3(rx, ry, rz));
-                        if (!cur || cur.name !== 'air') continue;
-                        const standZ = rz <= 223 ? 215 : 231;
-                        if (bot.entity.position.distanceTo(new Vec3(rx, ry, rz)) > 4.6) {
-                            await navSafeRen(rx, 64, standZ, 2.2, 3500);
-                        }
-                        if (await _safePlaceAt(bot, roofMat, rx, ry, rz, 64, 'bottom')) fixed++;
+            const sitioRoofTargets = [];
+            const sitioRows = [
+                { z: 219, y: 69, mat: roofStair || roofMat },
+                { z: 221, y: 71, mat: roofStair || roofMat },
+                { z: 225, y: 71, mat: roofStair || roofMat },
+                { z: 227, y: 69, mat: roofStair || roofMat },
+                { z: 230, y: 69, mat: roofStair || roofMat },
+            ];
+            for (const row of sitioRows) {
+                for (let rx = -13; rx <= 3; rx++) {
+                    const cur = bot.blockAt(new Vec3(rx, row.y, row.z));
+                    const above = bot.blockAt(new Vec3(rx, row.y + 1, row.z));
+                    if (cur && cur.name === 'air' && (!above || above.name === 'air')) {
+                        sitioRoofTargets.push({ x: rx, y: row.y, z: row.z, mat: row.mat });
                     }
+                }
+            }
+            if (sitioRoofTargets.length > 0) {
+                // Estações de andaime controladas nas fachadas Norte (z=215), Sul (z=231) e interior (y=68) para alcançar Y=69..71!
+                const roofScafCols = [];
+                const scafBlock = _pickInventoryBlock(bot, ['dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'oak_planks']);
+                const stations = [
+                    { sx: -9, sz: 216, targetY: 68, zMin: 218, zMax: 222 },
+                    { sx: -1, sz: 216, targetY: 68, zMin: 218, zMax: 222 },
+                    { sx: -9, sz: 230, targetY: 68, zMin: 224, zMax: 230 },
+                    { sx: -1, sz: 230, targetY: 68, zMin: 224, zMax: 230 },
+                ];
+                try {
+                    for (const st of stations) {
+                        if (fixed >= MAX_OPS || timeUp()) break;
+                        const localTargets = sitioRoofTargets.filter(
+                            (t) => t.z >= st.zMin && t.z <= st.zMax && Math.abs(t.x - st.sx) <= 5
+                        );
+                        if (!localTargets.length) continue;
+                        await navSafeRen(st.sx, 64, st.sz, 1.4, 5500);
+                        const yBefore = Math.floor(bot.entity.position.y);
+                        if (scafBlock && yBefore < st.targetY && Math.hypot(bot.entity.position.x - st.sx, bot.entity.position.z - st.sz) <= 3.0) {
+                            const cxS = Math.floor(bot.entity.position.x);
+                            const czS = Math.floor(bot.entity.position.z);
+                            tcSitio?.registerScaffold(cxS, yBefore, st.targetY + 1, czS, 'sitio_roof_seal', 85);
+                            try {
+                                await Promise.race([
+                                    adaptivePillarUp(bot, Math.min(5, st.targetY - yBefore)),
+                                    new Promise((r) => setTimeout(r, 6500)),
+                                ]);
+                            } catch {}
+                            const yAfter = Math.floor(bot.entity.position.y);
+                            for (let sy = yBefore; sy < yAfter; sy++) roofScafCols.push(new Vec3(cxS, sy, czS));
+                        }
+                        const standY = Math.floor(bot.entity.position.y);
+                        for (const t of localTargets) {
+                            if (fixed >= MAX_OPS || timeUp()) break;
+                            const cur = bot.blockAt(new Vec3(t.x, t.y, t.z));
+                            if (!cur || cur.name !== 'air') continue;
+                            if (await _safePlaceAt(bot, t.mat, t.x, t.y, t.z, standY, 'side')) {
+                                fixed++;
+                            } else if (await _safePlaceAt(bot, t.mat, t.x, t.y, t.z, standY, 'bottom')) {
+                                fixed++;
+                            }
+                        }
+                        // Desmonta o andaime desta estação antes de ir para a próxima
+                        for (const sp of roofScafCols.splice(0).reverse()) {
+                            const sb = bot.blockAt(sp);
+                            if (sb && sb.name !== 'air') {
+                                try {
+                                    await bot.tool.equipForBlock(sb);
+                                    await bot.dig(sb, true);
+                                    await new Promise((r) => setTimeout(r, 80));
+                                } catch {}
+                            }
+                        }
+                    }
+                } finally {
+                    for (const sp of roofScafCols.reverse()) {
+                        const sb = bot.blockAt(sp);
+                        if (sb && sb.name !== 'air') {
+                            try { await bot.tool.equipForBlock(sb); await bot.dig(sb, true); } catch {}
+                        }
+                    }
+                    tcSitio?.releaseScaffold();
                 }
             }
         }
@@ -13525,7 +13590,7 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
         return false;
     }
 
-    // V19.1 Short-circuit se Grande Biblioteca já estiver 10/10 (evita desperdiçar turnos/caminhada!)
+    // V38.1 Short-circuit SOMENTE se a Grande Biblioteca tiver estantes, porta, placa E telhado 100% fechado!
     const libCenterLoaded = bot.blockAt(new Vec3(x0, y0, z0));
     if (libCenterLoaded) {
         let shelfCnt = 0;
@@ -13535,10 +13600,21 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
                 if (sb && (sb.name === 'bookshelf' || sb.name === 'chiseled_bookshelf')) shelfCnt++;
             }
         }
+        let libRoofMissing = 0;
+        for (let dx = -5; dx <= 5; dx++) {
+            for (let dz = -3; dz <= 3; dz++) {
+                let covered = false;
+                for (let dy = 3; dy <= 6; dy++) {
+                    const rb = bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz));
+                    if (rb && rb.name !== 'air' && rb.name !== 'cave_air') { covered = true; break; }
+                }
+                if (!covered) libRoofMissing++;
+            }
+        }
         const hasSign = Boolean(bot.blockAt(new Vec3(x0 - 2, y0, z0 - 5))?.name?.endsWith('_sign'));
         const hasDoor = Boolean(bot.blockAt(new Vec3(x0, y0, z0 - 4))?.name?.endsWith('_door'));
-        if (shelfCnt >= 10 && hasSign && hasDoor) {
-            log(bot, `Grande Biblioteca (${x0},${y0},${z0}) JÁ ESTÁ 10/10 CONCLUÍDA (${shelfCnt}/12 estantes, porta e placa prontas)! Redirecione para !buildCivicSpace("market",42,64,236), !buildRavineSpiralStaircase(6,64,185,8) ou !buildPavedRoad!`);
+        if (shelfCnt >= 10 && hasSign && hasDoor && libRoofMissing === 0) {
+            log(bot, `Grande Biblioteca (${x0},${y0},${z0}) JÁ ESTÁ 10/10 CONCLUÍDA (${shelfCnt}/12 estantes, telhado 100% fechado, porta e placa prontas)! Redirecione para !buildCivicSpace("market",42,64,236), !buildRavineSpiralStaircase(6,64,185,8) ou !buildPavedRoad!`);
             return false;
         }
     }
@@ -13573,8 +13649,27 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
     const stone = _pickInventoryBlock(bot, ['stone_bricks', 'cobblestone', 'polished_andesite', 'andesite']);
     const logMat = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'birch_log', '*_log']);
     const plank = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', '*_planks']);
-    const stairRoof = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs', '*_stairs']);
-    const slabRidge = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'cobblestone_slab', '*_slab']) || stairRoof;
+    let stairRoof = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs', '*_stairs']);
+    let slabRidge = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'cobblestone_slab', '*_slab']) || stairRoof;
+    if ((!stairRoof || !slabRidge) && !timeUp()) {
+        const lChests = _findNearbyChests(bot, 38, 4);
+        for (const ch of lChests) {
+            if (timeUp()) break;
+            const cont = await openContainerSafe(bot, ch, 2400);
+            if (!cont) continue;
+            try {
+                for (const rnm of ['oak_stairs', 'oak_slab', 'spruce_stairs', 'spruce_slab', 'oak_planks']) {
+                    const hit = cont.containerItems().find(it => it.name === rnm && it.count > 0);
+                    if (hit) {
+                        try { await cont.withdraw(hit.type, null, Math.min(48, hit.count)); } catch {}
+                    }
+                }
+            } finally { try { await cont.close(); } catch {} }
+            stairRoof = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'birch_stairs', 'cobblestone_stairs', '*_stairs']);
+            slabRidge = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'cobblestone_slab', '*_slab']) || stairRoof;
+            if (stairRoof && slabRidge) break;
+        }
+    }
     const glass = _pickInventoryBlock(bot, ['glass_pane', 'glass']);
     doorItem = doorItem || _pickInventoryBlock(bot, ['oak_door', 'spruce_door', 'birch_door', '*_door']);
     let light = _pickInventoryBlock(bot, ['lantern', 'torch']);
@@ -13588,8 +13683,8 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
         } catch {}
     }
 
-    if (!plank && !stone && !logMat) {
-        log(bot, 'BuildGrandLibrary: sem madeira nem pedra na mochila — rode !prepareBuildMaterials("library") primeiro!');
+    if (!plank && !stone && !logMat && !stairRoof && !slabRidge) {
+        log(bot, 'BuildGrandLibrary: sem madeira, escadas, lajes nem pedra na mochila — rode !prepareBuildMaterials("library") primeiro!');
         return false;
     }
 
@@ -13756,6 +13851,7 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
         }
         const scafMat = _pickInventoryBlock(bot, ['dirt', 'cobblestone', 'stone_bricks', 'oak_planks']);
         const roofArms = [
+            { sz: z0, sideDzs: [[-2, 5, [0, 1]], [-1, 5, [0, 1]], [1, 5, [0, -1]], [2, 5, [0, -1]]] },
             { sz: z0 - 5, sideDzs: [[-3, 4, [0, 1]], [-2, 5, [0, 1]], [-1, 5, [0, 1]]] },
             { sz: z0 + 5, sideDzs: [[3, 4, [0, -1]], [2, 5, [0, -1]], [1, 5, [0, -1]]] },
         ];

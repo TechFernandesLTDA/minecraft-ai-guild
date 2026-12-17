@@ -602,15 +602,28 @@ def audit_structure(
             score = max(0.0, score - 1.0)
             issues.append(f"sobras de acácia ({acacia_remnants} blocos — reconstruir com madeira nobre)")
     elif kind == "grand_library":
+        # Checa cobertura real coluna-a-coluna no miolo do telhado da Grande Biblioteca (x=-11..-1, z=237..243, y=67..71)
+        lib_roof_holes = 0
+        for lx in range(min_x + 2, max_x - 1):
+            for lz in range(min_z + 2, max_z - 1):
+                if not any(reader.get_block(lx, ly, lz) not in AIR_LIKE for ly in range(y_floor + 3, y_top + 1)):
+                    lib_roof_holes += 1
         score += min(2.5, (wood_walls + log_pillars) / 22.0)
-        score += 2.0 if stair_roof >= 24 else (1.0 if stair_roof >= 8 else (0.5 if flat_roof >= 18 else 0.0))
+        if stair_roof >= 24 and lib_roof_holes == 0:
+            score += 2.0
+        elif stair_roof >= 24 and lib_roof_holes <= 8:
+            score += 1.2
+        elif stair_roof >= 8:
+            score += 0.6
         score += 2.5 if bookshelves >= 10 else (1.5 if bookshelves >= 6 else (0.6 if bookshelves >= 2 else 0.0))
         score += 1.0 if doors >= 1 else 0.0
         score += 1.0 if windows >= 4 else (0.5 if windows >= 2 else 0.0)
         score += 1.0 if (lanterns >= 3 or torches >= 4) else 0.0
         if bookshelves < 10:
             issues.append(f"poucas estantes ({bookshelves}/10 bookshelf)")
-        if stair_roof < 24:
+        if lib_roof_holes > 0:
+            issues.append(f"telhado da Grande Biblioteca com {lib_roof_holes} vãos abertos")
+        elif stair_roof < 24:
             issues.append(f"telhado da Grande Biblioteca incompleto ({stair_roof}/24 escadas)")
         if doors == 0:
             issues.append("sem porta")
