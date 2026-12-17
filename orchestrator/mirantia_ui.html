@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v39.0 — Observatório Vivo Multi-Câmeras 24/7 com Quadro Kanban do Prefeito Antigravity, Monitor 3D dos Telhados, Multi-Pedidos Humanos REQ-xx, PiP 3D, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v40.0 — Observatório Vivo Multi-Câmeras 24/7 com Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, Monitor 3D dos Telhados, Alertas Vitais, PiP 3D, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -2216,7 +2216,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Quadro Kanban do Prefeito (Backlog v39.0)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v40.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2230,8 +2230,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v39.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Quadro Kanban Vivo do Prefeito Antigravity, Fila Multi-Pedidos Humanos (REQ-xx), Monitor 3D de Telhados, Janela 3D PiP, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM.<br />
+        <strong>Mirantia 3D v40.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Monitor 3D de Telhados com barras de progresso, Alertas Vitais 1-clique, Janela 3D PiP, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2428,6 +2428,7 @@
         }
         const fp = latestState.frostpunk || {};
         const personalHouses = latestState.sacred_charter?.personal_houses || [];
+        const sprintBeacons = latestState.mayor_backlog?.sprint_beacons_3d || [];
         const resolvedDirectorCam = latestState.director?.currentCamId || 'drone_orbit_center';
         const buildSyncMsg = (effectiveCam) => ({
           type: 'mirantia_sync',
@@ -2440,6 +2441,7 @@
           generatorLevel: fp.generator?.level ?? 2,
           districts: fp.districts || [],
           personalHouses,
+          sprintBeacons,
           vitals,
         });
 
@@ -3717,25 +3719,46 @@
             ? Math.max(0, Math.min(100, Math.round(((77 - Number(libHoles)) / 77) * 100)))
             : null;
 
+          const gm = mb.grandmaster_guild_stats || {};
+          const lowHp = Array.isArray(gm.low_hp_citizens) ? gm.low_hp_citizens : [];
+          const lowHpBanner = lowHp.length
+            ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;margin-bottom:6px;border-radius:8px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.4);">
+                <span style="font-size:10.5px;color:#fca5a5;font-weight:700;">Alerta Vital: ${lowHp.map((c) => `${escapeHtml(c.name)} (${c.hp}/20 HP)`).join(', ')}</span>
+                <button type="button" class="mini-btn" data-jump-cam="agent_3p_${escapeHtml(lowHp[0].name)}" style="border-color:rgba(248,113,113,.6);color:#fecaca;">Acompanhar</button>
+              </div>
+            `
+            : '';
+
+          const renderRoofBar = (pct, sealed) => `
+            <div style="width:100%;height:5px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:2px;">
+              <div style="width:${pct ?? 0}%;height:100%;background:${sealed ? '#10b981' : 'linear-gradient(90deg,#f59e0b,#38bdf8)'};border-radius:999px;transition:width .4s ease;"></div>
+            </div>
+          `;
+
           const roofCardsHtml = `
+            ${lowHpBanner}
             <div class="fp-card" style="margin-bottom:6px;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
-                <strong style="font-size:11.5px;color:#38bdf8;">Monitor 3D dos Telhados &amp; Sprint do Prefeito</strong>
+                <strong style="font-size:11.5px;color:#38bdf8;">Monitor 3D dos Telhados &amp; Sprint</strong>
                 <span class="fp-pill" style="border-color:rgba(56,189,248,.35);color:#38bdf8;">${mb.done_count} OK · ${mb.in_progress_count} Curso · ${mb.open_count} Fila</span>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
-                <button type="button" class="quick-btn" data-jump-cam="static_sitio_patio" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:3px;">
+                <button type="button" class="quick-btn" data-jump-cam="static_sitio_patio" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:3px;border-color:${Number(sitioHoles ?? 1) === 0 ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.35)'};">
                   <span style="font-size:10.5px;color:var(--text-primary);font-weight:700;">Sítio Grande ${sitioPct !== null ? `${sitioPct}%` : '--'}</span>
-                  <span style="font-size:10px;color:${Number(sitioHoles || 0) === 0 ? 'var(--emerald)' : '#fbbf24'};">${sitioHoles !== null && sitioHoles !== undefined ? `${sitioHoles} vãos abertos` : 'Auditando...'}</span>
+                  <span style="font-size:10px;color:${Number(sitioHoles ?? 1) === 0 ? 'var(--emerald)' : '#fbbf24'};">${sitioHoles !== null && sitioHoles !== undefined ? (Number(sitioHoles) === 0 ? '100% SELADO' : `${sitioHoles} vãos abertos`) : 'Auditando...'}</span>
+                  ${renderRoofBar(sitioPct, Number(sitioHoles ?? 1) === 0)}
                 </button>
-                <button type="button" class="quick-btn" data-jump-cam="static_biblioteca" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:3px;">
+                <button type="button" class="quick-btn" data-jump-cam="static_biblioteca" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:3px;border-color:${Number(libHoles ?? 1) === 0 ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.35)'};">
                   <span style="font-size:10.5px;color:var(--text-primary);font-weight:700;">Biblioteca ${libPct !== null ? `${libPct}%` : '--'}</span>
-                  <span style="font-size:10px;color:${Number(libHoles || 0) === 0 ? 'var(--emerald)' : '#fbbf24'};">${libHoles !== null && libHoles !== undefined ? `${libHoles} vãos abertos` : 'Auditando...'}</span>
+                  <span style="font-size:10px;color:${Number(libHoles ?? 1) === 0 ? 'var(--emerald)' : '#fbbf24'};">${libHoles !== null && libHoles !== undefined ? (Number(libHoles) === 0 ? '100% SELADO' : `${libHoles} vãos abertos`) : 'Auditando...'}</span>
+                  ${renderRoofBar(libPct, Number(libHoles ?? 1) === 0)}
                 </button>
               </div>
               <div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">
-                <span>Pedidos Humanos (REQ): <strong style="color:#f472b6;">${mb.human_requests_open ?? 0}</strong></span>
-                <span>Rebalanceados pelo Prefeito: <strong style="color:#10b981;">${mb.rebalanced_total ?? 0}</strong></span>
+                <span>Grão-Mestres Nv.100+: <strong style="color:#fbbf24;">${gm.grandmasters_count ?? 0}/${gm.total_citizens ?? 5}</strong></span>
+                <span>Pedidos REQ: <strong style="color:#f472b6;">${mb.human_requests_open ?? 0}</strong></span>
+                <span>Rebal.: <strong style="color:#10b981;">${mb.rebalanced_total ?? 0}</strong></span>
               </div>
             </div>
           `;

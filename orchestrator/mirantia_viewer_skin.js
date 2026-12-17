@@ -27,6 +27,7 @@
   let generatorLevel = 2;
   let districtsData = [];
   let personalHousesData = [];
+  let sprintBeaconsData = [];
   let pendingPhotoCapture = false;
   let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, thought, speech }
 
@@ -47,6 +48,7 @@
       if (typeof d.generatorLevel === 'number') generatorLevel = d.generatorLevel;
       if (Array.isArray(d.districts)) districtsData = d.districts;
       if (Array.isArray(d.personalHouses)) personalHousesData = d.personalHouses;
+      if (Array.isArray(d.sprintBeacons)) sprintBeaconsData = d.sprintBeacons;
       if (d.vitals && typeof d.vitals === 'object') {
         agentVitals = d.vitals;
       }
@@ -865,6 +867,69 @@
             hEntry.sprite.material.needsUpdate = true;
             if (oldMap && oldMap.dispose) oldMap.dispose();
             hEntry.sig = hSig;
+          }
+        }
+      }
+
+      // v40.0: Faróis Holográficos 3D das Obras do Sprint (Esmeralda = 100% Selada | Âmbar = Em Construção)
+      if (Array.isArray(sprintBeaconsData)) {
+        for (const sb of sprintBeaconsData) {
+          if (!sb || !sb.id || !Array.isArray(sb.coords)) continue;
+          const bKey = `sprint_${sb.id}`;
+          const isSealed = sb.status === 'sealed';
+          const bSig = `${sb.pct}|${sb.status}|${sb.holes}`;
+          let bEntry = fx.districtPins.get(bKey);
+          if (!bEntry) {
+            const beamGeo = new THREE.CylinderGeometry(0.14, 0.28, 7.5, 10, 1, true);
+            const beamMat = new THREE.MeshBasicMaterial({
+              color: isSealed ? 0x10b981 : 0xf59e0b,
+              transparent: true,
+              opacity: isSealed ? 0.22 : 0.28,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            });
+            const beam = new THREE.Mesh(beamGeo, beamMat);
+            beam.userData.isMirantiaAux = true;
+            beam.position.set(sb.coords[0], sb.coords[1] - 1.5, sb.coords[2]);
+            origAdd.call(fx.districtsGroup, beam);
+
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+            sp.userData.isMirantiaAux = true;
+            sp.scale.set(4.1, 0.96, 1);
+            sp.position.set(sb.coords[0], sb.coords[1] + 2.6, sb.coords[2]);
+            sp.renderOrder = 955;
+            origAdd.call(fx.districtsGroup, sp);
+            bEntry = { sprite: sp, beam, sig: '' };
+            fx.districtPins.set(bKey, bEntry);
+          }
+          if (bEntry.sig !== bSig) {
+            bEntry.beam.material.color.setHex(isSealed ? 0x10b981 : 0xf59e0b);
+            bEntry.beam.material.opacity = isSealed ? 0.20 : 0.28;
+            const c = document.createElement('canvas');
+            c.width = 400;
+            c.height = 92;
+            const cx = c.getContext('2d');
+            drawRoundedRect(cx, 8, 8, 384, 76, 18);
+            cx.fillStyle = isSealed ? 'rgba(6, 36, 26, 0.90)' : 'rgba(28, 18, 6, 0.88)';
+            cx.fill();
+            cx.lineWidth = 3;
+            cx.strokeStyle = isSealed ? '#10b981' : '#f59e0b';
+            cx.stroke();
+            cx.font = '800 17px system-ui, sans-serif';
+            cx.fillStyle = isSealed ? '#34d399' : '#fbbf24';
+            cx.textAlign = 'center';
+            cx.textBaseline = 'middle';
+            const statusTxt = isSealed
+              ? `${String(sb.label).toUpperCase()} · 100% SELADO`
+              : `${String(sb.label).toUpperCase()} · ${sb.pct}%${sb.holes != null ? ` (${sb.holes} vãos)` : ''}`;
+            cx.fillText(statusTxt, 200, 46);
+            const tex = new THREE.Texture(c);
+            tex.needsUpdate = true;
+            const oldMap = bEntry.sprite.material.map;
+            bEntry.sprite.material.map = tex;
+            bEntry.sprite.material.needsUpdate = true;
+            if (oldMap && oldMap.dispose) oldMap.dispose();
+            bEntry.sig = bSig;
           }
         }
       }

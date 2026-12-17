@@ -706,9 +706,64 @@ function buildLiveMirantiaState(bot) {
             .filter((i) => i.status === 'done')
             .sort((a, b) => Number(b.completed_at || 0) - Number(a.completed_at || 0));
 
+        const sitioHolesLive = mgmt?.roof_status?.sitio_roof_holes ?? auditRaw.landscape_defects?.sitio_roof_holes ?? auditRaw.defects?.sitio_roof_holes ?? null;
+        const libHolesLive = mgmt?.roof_status?.library_roof_holes ?? auditRaw.landscape_defects?.library_roof_holes ?? auditRaw.defects?.library_roof_holes ?? null;
+        const sitioPctLive = sitioHolesLive !== null ? Math.max(0, Math.min(100, Math.round(((64 - Number(sitioHolesLive)) / 64) * 100))) : 0;
+        const libPctLive = libHolesLive !== null ? Math.max(0, Math.min(100, Math.round(((77 - Number(libHolesLive)) / 77) * 100))) : 0;
+        const plazaScoreLive = Number((architecturePayload.buildings || []).find((b) => /pra[cç]a/i.test(b.name || ''))?.score ?? 7.1);
+        const marketScoreLive = Number((architecturePayload.buildings || []).find((b) => /mercado/i.test(b.name || ''))?.score ?? 5.5);
+
+        const sprintBeacons3d = [
+            {
+                id: 'beacon_sitio_roof',
+                label: 'Telhado Sítio Grande',
+                owner: mgmt?.sprint_by_citizen?.Iris?.id === 'MB-01' ? 'Iris' : 'Guilda',
+                coords: [-5, 73.5, 222],
+                pct: sitioPctLive,
+                holes: sitioHolesLive,
+                status: sitioHolesLive === 0 ? 'sealed' : 'building',
+                cam_id: 'static_sitio_patio',
+            },
+            {
+                id: 'beacon_library_roof',
+                label: 'Telhado Biblioteca',
+                owner: mgmt?.sprint_by_citizen?.Orion?.id === 'MB-03' ? 'Orion' : 'Iris',
+                coords: [-6, 73.5, 240],
+                pct: libPctLive,
+                holes: libHolesLive,
+                status: libHolesLive === 0 ? 'sealed' : 'building',
+                cam_id: 'static_biblioteca',
+            },
+            {
+                id: 'beacon_plaza',
+                label: 'Praça Central',
+                owner: 'Flora',
+                coords: [42, 71.5, 216],
+                pct: Math.round(plazaScoreLive * 10),
+                holes: null,
+                status: plazaScoreLive >= 9.0 ? 'sealed' : 'building',
+                cam_id: 'static_praca',
+            },
+            {
+                id: 'beacon_market',
+                label: 'Mercado da Vila',
+                owner: 'Orion',
+                coords: [42, 71.5, 236],
+                pct: Math.round(marketScoreLive * 10),
+                holes: null,
+                status: marketScoreLive >= 9.0 ? 'sealed' : 'building',
+                cam_id: 'static_mercado',
+            },
+        ];
+
+        const grandmastersCount = agents.filter((a) => Number(a.wisdom_level || 0) >= 100).length;
+        const lowHpCitizens = agents
+            .filter((a) => a.online && Number(a.hp ?? 20) <= 10)
+            .map((a) => ({ name: a.name, hp: Math.round(Number(a.hp ?? 20)), color: a.color }));
+
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '39.0',
+            version: '40.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -718,10 +773,19 @@ function buildLiveMirantiaState(bot) {
             p0_counts: mgmt?.p0_counts || {},
             sprint_by_citizen: mgmt?.sprint_by_citizen || {},
             roof_status: {
-                sitio_roof_holes: mgmt?.roof_status?.sitio_roof_holes ?? auditRaw.landscape_defects?.sitio_roof_holes ?? auditRaw.defects?.sitio_roof_holes ?? null,
-                library_roof_holes: mgmt?.roof_status?.library_roof_holes ?? auditRaw.landscape_defects?.library_roof_holes ?? auditRaw.defects?.library_roof_holes ?? null,
+                sitio_roof_holes: sitioHolesLive,
+                library_roof_holes: libHolesLive,
                 sitio_total_slots: 64,
                 library_total_slots: 77,
+                sitio_pct: sitioPctLive,
+                library_pct: libPctLive,
+            },
+            sprint_beacons_3d: sprintBeacons3d,
+            grandmaster_guild_stats: {
+                grandmasters_count: grandmastersCount,
+                total_citizens: agents.length,
+                avg_wisdom: Math.round(avgWisdomNow),
+                low_hp_citizens: lowHpCitizens,
             },
             human_requests: freshHumanReqs.slice(0, 8).map((i) => ({
                 id: i.id, title: i.title, owner: i.owner, priority: i.priority, status: i.status, created_by: i.created_by,
@@ -740,7 +804,7 @@ function buildLiveMirantiaState(bot) {
     } catch {}
 
     cachedStatePayload = {
-        version: 'v39.0',
+        version: 'v40.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
