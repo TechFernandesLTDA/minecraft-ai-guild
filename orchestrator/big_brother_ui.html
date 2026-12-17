@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Big Brother IA 24/7 · República Cooperativa da Nova Alvorada (Minecraft 26.4)</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg-app: light-dark(#f4f6fb, #090d16);
+      --bg-surface: light-dark(#ffffff, #101726);
+      --bg-elevated: light-dark(#eef2f9, #172033);
+      --bg-chip: light-dark(#e3e9f4, #1e2a42);
+      --text-primary: light-dark(#0f172a, #eef2ff);
+      --text-secondary: light-dark(#334155, #b6c2dc);
+      --text-muted: light-dark(#64748b, #7e8ca8);
+      --border-subtle: light-dark(rgba(15, 23, 42, 0.12), rgba(148, 163, 184, 0.16));
+      --border-strong: light-dark(rgba(37, 99, 235, 0.45), rgba(56, 189, 248, 0.55));
+      --accent: light-dark(#0284c7, #38bdf8);
+      --accent-soft: light-dark(rgba(2, 132, 199, 0.12), rgba(56, 189, 248, 0.16));
+      --live-red: #ef4444;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --violet: #a855f7;
+      --rational: #38bdf8;
+      --creative: #c084fc;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    @supports not (color: light-dark(black, white)) {
+      :root {
+        --bg-app: #090d16;
+        --bg-surface: #101726;
+        --bg-elevated: #172033;
+        --bg-chip: #1e2a42;
+        --text-primary: #eef2ff;
+        --text-secondary: #b6c2dc;
+        --text-muted: #7e8ca8;
+        --border-subtle: rgba(148, 163, 184, 0.16);
+        --border-strong: rgba(56, 189, 248, 0.55);
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.16);
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: grid;
+      height: 100dvh;
+      grid-template-columns: minmax(0, 1fr) 390px;
+      grid-template-rows: 58px minmax(0, 1fr) auto;
+      grid-template-areas:
+        "topbar topbar"
+        "stage sidebar"
+        "dock sidebar";
+      gap: 10px;
+      padding: 10px;
+      overflow: hidden;
+    }
+
+    @media (max-width: 1080px) {
+      .app-shell {
+        height: auto;
+        min-height: 100dvh;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(380px, 56dvh) auto auto;
+        grid-template-areas:
+          "topbar"
+          "stage"
+          "dock"
+          "sidebar";
+        overflow: visible;
+      }
+    }
+
+    /* Top Broadcast Header */
+    .topbar {
+      grid-area: topbar;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      font-weight: 700;
+      font-size: 0.74rem;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--live-red);
+      box-shadow: 0 0 10px var(--live-red);
+      animation: pulseLive 1.5s infinite ease-in-out;
+    }
+
+    @keyframes pulseLive {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.3); opacity: 0.55; }
+    }
+
+    .brand-titles {
+      min-width: 0;
+    }
+
+    .brand-titles h1 {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-titles p {
+      margin: 1px 0 0;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .top-metrics {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .metric-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .metric-chip strong {
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+    }
+
+    .action-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 140ms ease, background 140ms ease;
+      white-space: nowrap;
+    }
+
+    .action-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--accent-soft);
+    }
+
+    .action-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    /* Main 3D Stage */
+    .stage-wrap {
+      grid-area: stage;
+      position: relative;
+      background: #05080f;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      min-height: 320px;
+    }
+
+    .viewport-grid {
+      display: grid;
+      width: 100%;
+      height: 100%;
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr;
+      gap: 2px;
+      background: rgba(148, 163, 184, 0.2);
+    }
+
+    .viewport-grid.mosaic {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+
+    .monitor-slot {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: #060913;
+      overflow: hidden;
+    }
+
+    .viewport-grid.mosaic .monitor-slot {
+      cursor: pointer;
+      outline: 2px solid transparent;
+      outline-offset: -2px;
+    }
+
+    .viewport-grid.mosaic .monitor-slot.selected-slot {
+      outline-color: var(--accent);
+    }
+
+    .monitor-slot iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+
+    .slot-badge-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      background: rgba(9, 13, 22, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #f8fafc;
+      font-size: 0.75rem;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .slot-badge-tag {
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(56, 189, 248, 0.22);
+      color: #7dd3fc;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 0.69rem;
+    }
+
+    .chyron-bar {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(9, 13, 22, 0.82);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #f1f5f9;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .chyron-main {
+      min-width: 0;
+    }
+
+    .chyron-kicker {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #38bdf8;
+    }
+
+    .chyron-headline {
+      margin-top: 2px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chyron-sub {
+      font-size: 0.73rem;
+      color: #94a3b8;
+      font-family: var(--font-mono);
+      white-space: nowrap;
+    }
+
+    /* Camera Switcher Dock */
+    .camera-dock {
+      grid-area: dock;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      max-height: 205px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+    }
+
+    .dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dock-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .dock-hint {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    .cam-buttons-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 6px;
+    }
+
+    .cam-btn {
+      appearance: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+
+    .cam-btn:hover {
+      border-color: var(--border-strong);
+    }
+
+    .cam-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .cam-code {
+      flex-shrink: 0;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-chip);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      font-weight: 700;
+    }
+
+    .cam-label {
+      font-size: 0.76rem;
+      font-weight: 600;
+      line-height: 1.2;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Right Telemetry Sidebar */
+    .sidebar {
+      grid-area: sidebar;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+    }
+
+    .panel-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 0;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .agent-card {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 175px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      transition: border-color 140ms ease;
+    }
+
+    .agent-card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .agent-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .agent-id {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      flex-shrink: 0;
+    }
+
+    .status-dot.offline {
+      background: var(--text-muted);
+    }
+
+    .agent-name {
+      font-weight: 700;
+      font-size: 0.86rem;
+    }
+
+    .agent-role {
+      font-size: 0.71rem;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .agent-cam-btns {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .mini-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-chip);
+      color: var(--text-primary);
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mini-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .vitals-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+    }
+
+    .bicameral-bar-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .bicameral-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.69rem;
+      color: var(--text-muted);
+    }
+
+    .bicameral-track {
+      display: flex;
+      height: 6px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--bg-chip);
+    }
+
+    .hemi-rational {
+      background: var(--rational);
+      height: 100%;
+    }
+
+    .hemi-creative {
+      background: var(--creative);
+      height: 100%;
+    }
+
+    .agent-line {
+      font-size: 0.74rem;
+      line-height: 1.35;
+      color: var(--text-secondary);
+    }
+
+    .agent-line strong {
+      color: var(--text-primary);
+    }
+
+    .dream-box {
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(168, 85, 247, 0.1);
+      border: 1px solid rgba(168, 85, 247, 0.28);
+      font-size: 0.72rem;
+      line-height: 1.35;
+      color: var(--text-secondary);
+    }
+
+    .backlog-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .backlog-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.73rem;
+    }
+
+    .backlog-id {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--amber);
+      margin-right: 5px;
+    }
+
+    .backlog-owner {
+      flex-shrink: 0;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-chip);
+      font-size: 0.68rem;
+      color: var(--text-secondary);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <span class="live-pill"><span class="live-dot"></span>AO VIVO 24/7</span>
+        <div class="brand-titles">
+          <h1>Big Brother IA · República Cooperativa da Nova Alvorada</h1>
+          <p id="subStatusLine">Minecraft 26.4 · 5 Cidadãos Autônomos com Cérebro Bicameral, Memórias e Sonhos REM · Somente Visualização</p>
+        </div>
+      </div>
+      <div class="top-metrics">
+        <span class="metric-chip" id="dayNightChip">Dia <strong>--</strong></span>
+        <span class="metric-chip" id="eraChip">Sociedade <strong>--%</strong></span>
+        <span class="metric-chip" id="backlogChip">Obras <strong>--/--</strong></span>
+        <span class="metric-chip" id="freeRatioChip">IA Free <strong>--</strong></span>
+        <button type="button" class="action-btn" id="btnToggleMosaic" title="Alternar entre 1 Câmera Cinema e Mosaico 2x2 com 4 Câmeras 3D ao vivo (Tecla M)">Mosaico 2x2 (4 Câmeras)</button>
+        <button type="button" class="action-btn" id="btnFullscreen" title="Tela cheia">Tela Cheia</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap" id="stageWrap">
+      <div class="viewport-grid" id="viewportGrid"></div>
+      <div class="chyron-bar" id="chyronBar">
+        <div class="chyron-main">
+          <div class="chyron-kicker" id="chyronKicker">TV 24H · AUTO-DIRETOR BBB</div>
+          <div class="chyron-headline" id="chyronHeadline">Conectando ao Observador_AGY em /gamemode spectator...</div>
+        </div>
+        <div class="chyron-sub" id="chyronSub">OCI sa-saopaulo-1 · 100% Survival</div>
+      </div>
+    </main>
+
+    <section class="camera-dock" aria-label="Central de Câmeras">
+      <div class="dock-header">
+        <div class="dock-tabs" id="dockTabs">
+          <button type="button" class="tab-btn active" data-group="all">Todas (22)</button>
+          <button type="button" class="tab-btn" data-group="tv">TV 24h &amp; Livre</button>
+          <button type="button" class="tab-btn" data-group="agents_3p">Agentes 3ª Pessoa (5)</button>
+          <button type="button" class="tab-btn" data-group="agents_1p">Olhos 1ª Pessoa POV (5)</button>
+          <button type="button" class="tab-btn" data-group="moving">Drones em Movimento (2)</button>
+          <button type="button" class="tab-btn" data-group="static">CFTV Fixas da Cidade (8)</button>
+        </div>
+        <span class="dock-hint" id="activeSlotHint">Atalhos: [A] Auto-Diretor · [M] Mosaico 2x2 · [1-5] Agentes · [F] Voo Livre 3D</span>
+      </div>
+      <div class="cam-buttons-grid" id="camButtonsGrid"></div>
+    </section>
+
+    <aside class="sidebar" aria-label="Raio-X dos Cérebros, Sonhos e Pendências">
+      <div class="panel-section">
+        <h2 class="section-title">
+          <span>5 Cidadãos · Cérebros &amp; Sonhos REM</span>
+          <span id="onlineCountLabel">0/5 online</span>
+        </h2>
+        <div id="agentsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="section-title">
+          <span>Pendências da Cidade (CityBacklog)</span>
+          <span id="citizenTasksBadge">+0 criadas por eles</span>
+        </h2>
+        <div class="backlog-list" id="backlogContainer"></div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="section-title">
+          <span>Sabedoria Coletiva Descoberta</span>
+        </h2>
+        <div class="backlog-list" id="wisdomContainer"></div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    (() => {
+      const clientId = 'c_' + Math.random().toString(36).slice(2, 10);
+      let isMosaic = false;
+      let selectedSlot = 0;
+      let activeGroupFilter = 'all';
+      let camerasCatalog = [];
+      let latestState = null;
+
+      // Estado das 4 telas (slot 0 é a principal no modo Cinema; slots 0..3 no Mosaico 2x2)
+      const slots = [
+        { idx: 0, camId: 'auto_director', isFreecam: false },
+        { idx: 1, camId: 'agent_3p_Antigravity', isFreecam: false },
+        { idx: 2, camId: 'agent_3p_Iris', isFreecam: false },
+        { idx: 3, camId: 'static_praca_mercado', isFreecam: false },
+      ];
+
+      const viewportGrid = document.getElementById('viewportGrid');
+      const camButtonsGrid = document.getElementById('camButtonsGrid');
+      const btnToggleMosaic = document.getElementById('btnToggleMosaic');
+      const btnFullscreen = document.getElementById('btnFullscreen');
+      const chyronBar = document.getElementById('chyronBar');
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function getCamMeta(camId) {
+        return camerasCatalog.find((c) => c.id === camId) || {
+          id: camId,
+          badge: 'CAM',
+          label: camId,
+          desc: '',
+        };
+      }
+
+      function buildViewerUrl(slotIdx, camId) {
+        const slotKey = `${clientId}:${slotIdx}`;
+        return `/viewer/?slotKey=${encodeURIComponent(slotKey)}&cam=${encodeURIComponent(camId)}`;
+      }
+
+      function renderViewports() {
+        viewportGrid.classList.toggle('mosaic', isMosaic);
+        chyronBar.style.display = isMosaic ? 'none' : 'flex';
+        const visibleCount = isMosaic ? 4 : 1;
+
+        while (viewportGrid.children.length > visibleCount) {
+          viewportGrid.removeChild(viewportGrid.lastElementChild);
+        }
+
+        for (let i = 0; i < visibleCount; i++) {
+          let slotEl = viewportGrid.children[i];
+          const st = slots[i];
+          const meta = getCamMeta(st.camId);
+          if (!slotEl) {
+            slotEl = document.createElement('div');
+            slotEl.className = 'monitor-slot';
+            slotEl.dataset.slot = String(i);
+            slotEl.addEventListener('click', () => {
+              if (!isMosaic) return;
+              selectedSlot = i;
+              updateSlotOutlines();
+              renderCameraButtons();
+            });
+
+            const overlay = document.createElement('div');
+            overlay.className = 'slot-badge-overlay';
+            overlay.innerHTML = `<span class="slot-badge-tag">TELA ${i + 1} · ${escapeHtml(meta.badge)}</span><span class="slot-title">${escapeHtml(meta.label)}</span>`;
+
+            const iframe = document.createElement('iframe');
+            iframe.title = `Câmera 3D ${i + 1}`;
+            iframe.src = buildViewerUrl(i, st.camId);
+            st.isFreecam = st.camId === 'freecam';
+
+            slotEl.appendChild(overlay);
+            slotEl.appendChild(iframe);
+            viewportGrid.appendChild(slotEl);
+          } else {
+            const overlay = slotEl.querySelector('.slot-badge-overlay');
+            if (overlay) {
+              overlay.innerHTML = `<span class="slot-badge-tag">${isMosaic ? `TELA ${i + 1} · ` : ''}${escapeHtml(meta.badge)}</span><span>${escapeHtml(meta.label)}</span>`;
+            }
+          }
+        }
+        updateSlotOutlines();
+      }
+
+      function updateSlotOutlines() {
+        Array.from(viewportGrid.children).forEach((el, idx) => {
+          el.classList.toggle('selected-slot', isMosaic && idx === selectedSlot);
+        });
+        const hint = document.getElementById('activeSlotHint');
+        if (hint) {
+          hint.textContent = isMosaic
+            ? `Controlando TELA ${selectedSlot + 1} do Mosaico (clique em qualquer tela para trocar)`
+            : 'Atalhos: [A] Auto-Diretor · [M] Mosaico 2x2 · [1-5] Agentes · [F] Voo Livre 3D';
+        }
+      }
+
+      async function selectCamera(camId, targetSlot = selectedSlot) {
+        const idx = isMosaic ? targetSlot : 0;
+        const st = slots[idx];
+        const prevFreecam = st.isFreecam;
+        const nextFreecam = camId === 'freecam';
+        st.camId = camId;
+        st.isFreecam = nextFreecam;
+
+        const slotKey = `${clientId}:${idx}`;
+        try {
+          await fetch('/api/bbb/camera', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slotKey, camId }),
+          });
+        } catch {}
+
+        const slotEl = viewportGrid.children[idx];
+        if (slotEl) {
+          if (prevFreecam !== nextFreecam) {
+            const iframe = slotEl.querySelector('iframe');
+            if (iframe) iframe.src = buildViewerUrl(idx, camId);
+          }
+          const meta = getCamMeta(camId);
+          const overlay = slotEl.querySelector('.slot-badge-overlay');
+          if (overlay) {
+            overlay.innerHTML = `<span class="slot-badge-tag">${isMosaic ? `TELA ${idx + 1} · ` : ''}${escapeHtml(meta.badge)}</span><span>${escapeHtml(meta.label)}</span>`;
+          }
+        }
+        renderCameraButtons();
+        updateChyron();
+      }
+
+      function renderCameraButtons() {
+        if (!camerasCatalog.length) return;
+        const activeCamId = slots[isMosaic ? selectedSlot : 0].camId;
+        const filtered = camerasCatalog.filter((c) => {
+          if (activeGroupFilter === 'all') return true;
+          if (activeGroupFilter === 'tv') return c.group === 'tv' || c.group === 'interactive';
+          return c.group === activeGroupFilter;
+        });
+
+        camButtonsGrid.innerHTML = filtered.map((c) => `
+          <button type="button" class="cam-btn ${c.id === activeCamId ? 'active' : ''}" data-cam="${escapeHtml(c.id)}" title="${escapeHtml(c.desc || c.label)}">
+            <span class="cam-code">${escapeHtml(c.badge)}</span>
+            <span class="cam-label">${escapeHtml(c.label)}</span>
+          </button>
+        `).join('');
+
+        camButtonsGrid.querySelectorAll('.cam-btn').forEach((btn) => {
+          btn.addEventListener('click', () => selectCamera(btn.dataset.cam));
+        });
+      }
+
+      function updateChyron() {
+        if (!latestState) return;
+        const activeCamId = slots[0].camId;
+        const meta = getCamMeta(activeCamId);
+        const kicker = document.getElementById('chyronKicker');
+        const headline = document.getElementById('chyronHeadline');
+        const sub = document.getElementById('chyronSub');
+
+        if (activeCamId === 'auto_director' && latestState.director) {
+          const dirCam = getCamMeta(latestState.director.currentCamId);
+          kicker.textContent = `AUTO-DIRETOR TV 24H · CORTE EM ${dirCam.badge} (${dirCam.label})`;
+          headline.textContent = latestState.director.headline || meta.desc;
+        } else if (meta.agent) {
+          const ag = (latestState.agents || []).find((a) => a.name === meta.agent);
+          kicker.textContent = `${meta.badge} · ${meta.label}`;
+          headline.textContent = ag
+            ? `${ag.action}${ag.thought ? ' — "' + ag.thought.slice(0, 110) + '"' : ''}`
+            : (meta.desc || meta.label);
+        } else {
+          kicker.textContent = `${meta.badge} · ${meta.label}`;
+          headline.textContent = meta.desc || 'Transmissão 3D em tempo real da República Cooperativa da Nova Alvorada';
+        }
+
+        sub.textContent = `${latestState.is_night ? 'Noite (Sonhos REM)' : 'Dia Solar'} · Dia MC ${latestState.mc_day} · Plano Diretor ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+      }
+
+      function renderSidebar(state) {
+        const dayChip = document.getElementById('dayNightChip');
+        const eraChip = document.getElementById('eraChip');
+        const backlogChip = document.getElementById('backlogChip');
+        const freeChip = document.getElementById('freeRatioChip');
+
+        dayChip.innerHTML = `${state.is_night ? 'Noite' : 'Dia'} <strong>#${state.mc_day}</strong>`;
+        eraChip.innerHTML = `Sociedade <strong>${state.society?.era_pct ?? 0}%</strong>`;
+        backlogChip.innerHTML = `Obras <strong>${state.backlog?.done_count ?? 0}/${(state.backlog?.done_count ?? 0) + (state.backlog?.open_count ?? 0)}</strong>`;
+
+        const totalCalls = state.router_economics?.recent_window_calls || 0;
+        const freeCalls = state.router_economics?.free_zero_cost_calls || 0;
+        freeChip.innerHTML = totalCalls > 0
+          ? `IA $0 Free <strong>${freeCalls}/${totalCalls}</strong>`
+          : `IA Híbrida <strong>Free + DeepSeek</strong>`;
+
+        const agents = state.agents || [];
+        const onlineCount = agents.filter((a) => a.online).length;
+        document.getElementById('onlineCountLabel').textContent = `${onlineCount}/${agents.length} online`;
+
+        const agentsContainer = document.getElementById('agentsContainer');
+        agentsContainer.innerHTML = agents.map((a) => {
+          const rPct = Math.max(10, Math.min(90, a.rational_pct || 50));
+          const cPct = 100 - rPct;
+          const dreamHtml = a.dream && a.dream.narrative
+            ? `<div class="dream-box"><strong>Sonho REM:</strong> ${escapeHtml(a.dream.narrative.slice(0, 125))}${a.dream.aspiration ? `<br/><em>Meta ao acordar:</em> ${escapeHtml(a.dream.aspiration.slice(0, 95))}` : ''}</div>`
+            : '';
+          const lessonHtml = a.lesson
+            ? `<div class="agent-line"><strong>Aprendizado:</strong> ${escapeHtml(a.lesson.slice(0, 110))}</div>`
+            : '';
+          return `
+            <article class="agent-card">
+              <div class="agent-top">
+                <div class="agent-id">
+                  <span class="status-dot ${a.online ? '' : 'offline'}"></span>
+                  <span class="agent-name">${escapeHtml(a.name)}</span>
+                  <span class="agent-role">Nv.${a.wisdom_level} · ${escapeHtml(a.mood)}</span>
+                </div>
+                <div class="agent-cam-btns">
+                  <button type="button" class="mini-btn" data-follow="agent_3p_${escapeHtml(a.name)}">3ª Pessoa</button>
+                  <button type="button" class="mini-btn" data-follow="agent_1p_${escapeHtml(a.name)}">POV 1ªP</button>
+                </div>
+              </div>
+              <div class="vitals-row">
+                <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20</span>
+                <span>(${a.pos.x}, ${a.pos.y}, ${a.pos.z})</span>
+              </div>
+              <div class="bicameral-bar-wrap">
+                <div class="bicameral-labels">
+                  <span>Racional ${rPct}%</span>
+                  <span>${escapeHtml(a.brain_mode)}</span>
+                  <span>Criativo ${cPct}%</span>
+                </div>
+                <div class="bicameral-track">
+                  <div class="hemi-rational" style="width:${rPct}%"></div>
+                  <div class="hemi-creative" style="width:${cPct}%"></div>
+                </div>
+              </div>
+              <div class="agent-line"><strong>Ação:</strong> ${escapeHtml(a.action)}</div>
+              ${a.thought ? `<div class="agent-line"><strong>Pensamento:</strong> "${escapeHtml(a.thought.slice(0, 120))}"</div>` : ''}
+              ${dreamHtml}
+              ${lessonHtml}
+            </article>
+          `;
+        }).join('');
+
+        agentsContainer.querySelectorAll('[data-follow]').forEach((btn) => {
+          btn.addEventListener('click', () => selectCamera(btn.dataset.follow));
+        });
+
+        document.getElementById('citizenTasksBadge').textContent = `+${state.backlog?.citizen_created ?? 0} criadas por eles`;
+        const backlogContainer = document.getElementById('backlogContainer');
+        const topOpen = state.backlog?.top_open || [];
+        backlogContainer.innerHTML = topOpen.length
+          ? topOpen.map((item) => `
+              <div class="backlog-item">
+                <div><span class="backlog-id">${escapeHtml(item.id)}</span>${escapeHtml(item.title)}</div>
+                <span class="backlog-owner">${escapeHtml(item.owner || 'Guilda')}</span>
+              </div>
+            `).join('')
+          : '<div class="backlog-item">Todas as pendências prioritárias foram concluídas!</div>';
+
+        const wisdomContainer = document.getElementById('wisdomContainer');
+        const wisdom = state.collective_wisdom || [];
+        wisdomContainer.innerHTML = wisdom.length
+          ? wisdom.map((w) => `
+              <div class="backlog-item">
+                <div><span class="backlog-id">${escapeHtml(w.author || 'Guilda')}</span>${escapeHtml(w.insight || w.rule || '')}</div>
+              </div>
+            `).join('')
+          : '<div class="backlog-item">Acumulando descobertas causais e sonhos coletivos dos cidadãos...</div>';
+      }
+
+      async function pollState() {
+        try {
+          const res = await fetch('/api/bbb/state', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          latestState = data;
+          if (!camerasCatalog.length && Array.isArray(data.cameras)) {
+            camerasCatalog = data.cameras;
+            renderViewports();
+            renderCameraButtons();
+          }
+          renderSidebar(data);
+          updateChyron();
+        } catch {}
+      }
+
+      // Tabs de filtro de câmeras
+      document.getElementById('dockTabs').querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.getElementById('dockTabs').querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          activeGroupFilter = btn.dataset.group || 'all';
+          renderCameraButtons();
+        });
+      });
+
+      btnToggleMosaic.addEventListener('click', () => {
+        isMosaic = !isMosaic;
+        btnToggleMosaic.classList.toggle('active', isMosaic);
+        btnToggleMosaic.textContent = isMosaic ? 'Voltar p/ 1 Câmera Cinema' : 'Mosaico 2x2 (4 Câmeras)';
+        selectedSlot = 0;
+        renderViewports();
+        renderCameraButtons();
+      });
+
+      btnFullscreen.addEventListener('click', () => {
+        const el = document.documentElement;
+        if (!document.fullscreenElement) {
+          el.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      });
+
+      window.addEventListener('keydown', (ev) => {
+        if (ev.target && ['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) return;
+        const k = ev.key.toLowerCase();
+        if (k === 'a') selectCamera('auto_director');
+        else if (k === 'm') btnToggleMosaic.click();
+        else if (k === 'f') selectCamera('freecam');
+        else if (k === 'd') selectCamera('drone_orbit_center');
+        else if (['1', '2', '3', '4', '5'].includes(k)) {
+          const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+          const prefix = ev.shiftKey ? 'agent_1p_' : 'agent_3p_';
+          selectCamera(prefix + names[Number(k) - 1]);
+        }
+      });
+
+      pollState();
+      setInterval(pollState, 2200);
+    })();
+  </script>
+</body>
+</html>

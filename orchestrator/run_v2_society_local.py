@@ -25,6 +25,7 @@ from rcon.source import Client as RconClient
 
 from .config import ROOT, api_key
 from .toolchain import (
+    ensure_mindcraft,
     ensure_minecraft_server_jar,
     ensure_viaproxy_jar,
     find_or_install_java,
@@ -39,6 +40,7 @@ COOP_PORT = 25555
 VIAPROXY_PORT = 25554
 RCON_PORT = 25556
 MINDSERVER_PORT = 8055
+BIG_BROTHER_PORT = int(os.environ.get("BIG_BROTHER_PORT", "8088"))
 GUILD_ORDER = ("Antigravity", "Atlas", "Flora", "Orion", "Iris")
 
 COOP_DIR = ROOT / "runs" / "coop_26_3" / "server"
@@ -79,7 +81,9 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
         return None, rcon_pw
 
     (COOP_DIR / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    local_only = os.environ.get("MINECRAFT_LOCAL_ONLY", "0") == "1"
     props = {
+        "server-ip": "127.0.0.1" if local_only else "",
         "server-port": str(COOP_PORT),
         "online-mode": "false",
         "enforce-secure-profile": "false",
@@ -109,11 +113,12 @@ def _ensure_server() -> tuple[subprocess.Popen | None, str]:
     bundler_cache.mkdir(parents=True, exist_ok=True)
     srv_jar = ensure_minecraft_server_jar("26.4")
 
+    xmx_mb = int(os.environ.get("MINECRAFT_XMX_MB", "3072"))
     srv_log = LIVE_DIR / "server.log"
     srv_fh = srv_log.open("wb")
     proc = subprocess.Popen(
         [
-            str(java25), "-Xms1024M", "-Xmx3072M", "-XX:+UseG1GC",
+            str(java25), "-Xms1024M", f"-Xmx{xmx_mb}M", "-XX:+UseG1GC",
             f"-DbundlerRepoDir={bundler_cache}",
             "-jar", str(srv_jar), "nogui",
         ],
@@ -179,6 +184,8 @@ def _ensure_viaproxy() -> subprocess.Popen | None:
 
 
 def _spawn_mindcraft() -> subprocess.Popen:
+    if not (ROOT / "mindcraft" / "node_modules").is_dir():
+        ensure_mindcraft(progress_cb=_log)
     sync_mindcraft_overrides()
     node_bin = str(require_node_binary())
     profile_files = [ROOT / "profiles" / "guild" / f"{name.lower()}.json" for name in GUILD_ORDER]
@@ -252,7 +259,37 @@ def _spawn_mindcraft() -> subprocess.Popen:
         stderr=subprocess.STDOUT,
         **popen_session_kwargs(),
     )
-    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> OpenRouter DeepSeek V4.1 Flash 1214 (DeepInfra KV-cache compartilhado + fallback Qwen4/Muse Free)")
+    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> OpenRouter SmartFree + DeepSeek V4.1 Flash 1214")
+    return proc
+
+
+def _spawn_big_brother() -> subprocess.Popen | None:
+    if os.environ.get("DISABLE_BIG_BROTHER", "0") == "1":
+        return None
+    if _is_port_open("127.0.0.1", BIG_BROTHER_PORT):
+        _log(f"Reutilizando Central Big Brother 3D já ativa na porta {BIG_BROTHER_PORT}")
+        return None
+    node_bin = str(require_node_binary())
+    bb_script = ROOT / "orchestrator" / "big_brother_hub.mjs"
+    if not bb_script.exists():
+        return None
+    LIVE_DIR.mkdir(parents=True, exist_ok=True)
+    bb_log = LIVE_DIR / "big_brother.log"
+    bb_fh = bb_log.open("ab")
+    env = os.environ.copy()
+    env["BIG_BROTHER_PORT"] = str(BIG_BROTHER_PORT)
+    env["VIAPROXY_HOST"] = "127.0.0.1"
+    env["VIAPROXY_PORT"] = str(VIAPROXY_PORT)
+    proc = subprocess.Popen(
+        [node_bin, str(bb_script)],
+        cwd=str(ROOT),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=bb_fh,
+        stderr=subprocess.STDOUT,
+        **popen_session_kwargs(),
+    )
+    _log(f"Central Web 3D Big Brother Multi-Câmeras iniciada (PID={proc.pid}) na porta {BIG_BROTHER_PORT}")
     return proc
 
 
@@ -265,6 +302,7 @@ def main() -> int:
     srv_proc, rcon_pw = _ensure_server()
     vp_proc = _ensure_viaproxy()
     mc_proc = _spawn_mindcraft()
+    bb_proc = _spawn_big_brother()
 
     stop_requested = False
 
@@ -286,6 +324,8 @@ def main() -> int:
             if srv_proc is not None and srv_proc.poll() is not None:
                 _log(f"Servidor Minecraft encerrou (exit={srv_proc.returncode}) — reiniciando servidor + ViaProxy + MindCraft em 5s...")
                 terminate_process_tree(mc_proc)
+                if bb_proc is not None:
+                    terminate_process_tree(bb_proc)
                 if vp_proc is not None:
                     terminate_process_tree(vp_proc)
                 time.sleep(5.0)
@@ -293,6 +333,7 @@ def main() -> int:
                     srv_proc, rcon_pw = _ensure_server()
                     vp_proc = _ensure_viaproxy()
                     mc_proc = _spawn_mindcraft()
+                    bb_proc = _spawn_big_brother()
                     last_boot_ts = time.time()
             elif RELOAD_TRIGGER.exists():
                 try:
@@ -310,6 +351,11 @@ def main() -> int:
                 if not stop_requested:
                     mc_proc = _spawn_mindcraft()
                     last_boot_ts = time.time()
+            elif bb_proc is not None and bb_proc.poll() is not None:
+                _log(f"Big Brother Hub encerrou (exit={bb_proc.returncode}) — reiniciando em 4s...")
+                time.sleep(4.0)
+                if not stop_requested:
+                    bb_proc = _spawn_big_brother()
             elif (now_ts - last_boot_ts) > 180 and (now_ts - last_health_check_ts) > 60:
                 last_health_check_ts = now_ts
                 bots_dir = ROOT / "mindcraft" / "bots"
@@ -330,6 +376,8 @@ def main() -> int:
                     mc_proc = _spawn_mindcraft()
                     last_boot_ts = time.time()
     finally:
+        if bb_proc is not None:
+            terminate_process_tree(bb_proc)
         terminate_process_tree(mc_proc)
         try:
             with RconClient("127.0.0.1", RCON_PORT, passwd=rcon_pw, timeout=5) as c:

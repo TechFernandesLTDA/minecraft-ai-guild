@@ -33,5 +33,6 @@ infra/server/world/
 infra/server/logs/
 infra/server/*.jar
 
-# artefatos de análise gerados
+# artefatos de análise gerados e snapshots remotos
 analysis/out/
+backups/

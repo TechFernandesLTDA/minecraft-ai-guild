@@ -1,0 +1,515 @@
+/**
+ * Big Brother 3D Multi-Camera Hub (`Observador_AGY` Live Broadcast Server v28.0).
+ *
+ * Conecta 1 único agente espectador invisível (`Observador_AGY` em `/gamemode spectator`)
+ * no centro da cidade e serve:
+ *   - `/`           -> Central Web 3D Big Brother Multi-Câmeras (15 câmeras ao vivo, Mosaico 2x2,
+ *                      Auto-Diretor de TV 24h, POV 1ª/3ª pessoa dos 5 cidadãos, Drones em movimento,
+ *                      CFTV estático, Voo Livre 3D no browser e Raio-X de Cérebros/Sonhos/Pendências);
+ *   - `/viewer/`    -> Cliente WebGL Three.js (`prismarine-viewer`) controlado em tempo real por slot;
+ *   - `/api/bbb/*`  -> Estado ao vivo dos 5 cérebros bicamerais, sonhos REM, sabedoria coletiva e troca de câmera.
+ *
+ * 100% Somente-Leitura para visitantes públicos: zero risco de griefing e zero necessidade de GPU na VM OCI!
+ */
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+const MINDCRAFT_DIR = path.join(ROOT, 'mindcraft');
+const BOTS_DIR = path.join(MINDCRAFT_DIR, 'bots');
+const LIVE_DIR = path.join(ROOT, 'runs', 'v2_society_live');
+const require = createRequire(path.join(MINDCRAFT_DIR, 'package.json'));
+
+const express = require('express');
+const compression = require('compression');
+const socketio = require('socket.io');
+const mineflayer = require('mineflayer');
+const { Vec3 } = require('vec3');
+const { WorldView } = require('prismarine-viewer/viewer');
+
+const PORT = Number(process.env.BIG_BROTHER_PORT || 8088);
+const VIAPROXY_HOST = process.env.VIAPROXY_HOST || '127.0.0.1';
+const VIAPROXY_PORT = Number(process.env.VIAPROXY_PORT || 25554);
+const SPECTATOR_NAME = 'Observador_AGY';
+const GUILD_NAMES = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+
+export const CAMERA_CATALOG = [
+    { id: 'auto_director', group: 'tv', badge: 'TV 24H', label: 'Auto-Diretor BBB (Corte Inteligente)', desc: 'Corta automaticamente para a melhor ação, obra, socorro ou hora do sono' },
+    { id: 'agent_3p_Antigravity', group: 'agents_3p', agent: 'Antigravity', badge: 'CAM 01', label: 'Antigravity · 3ª Pessoa (Prefeito)', desc: 'Segue o Prefeito pelas avenidas, praça e obras urbanas' },
+    { id: 'agent_3p_Iris', group: 'agents_3p', agent: 'Iris', badge: 'CAM 02', label: 'Iris · 3ª Pessoa (Engenheira)', desc: 'Segue a Engenheira-Chefe nos telhados, Biblioteca e Mercado' },
+    { id: 'agent_3p_Orion', group: 'agents_3p', agent: 'Orion', badge: 'CAM 03', label: 'Orion · 3ª Pessoa (Zelador)', desc: 'Segue o Zelador limpando copas flutuantes, gramados e luzes' },
+    { id: 'agent_3p_Flora', group: 'agents_3p', agent: 'Flora', badge: 'CAM 04', label: 'Flora · 3ª Pessoa (Chef & Horta)', desc: 'Segue a Agrônoma na horta, fornos, rebanho e jardins' },
+    { id: 'agent_3p_Atlas', group: 'agents_3p', agent: 'Atlas', badge: 'CAM 05', label: 'Atlas · 3ª Pessoa (Minerador)', desc: 'Segue o Mestre Minerador na Mina 3x3, forja e Ravina' },
+    { id: 'agent_1p_Antigravity', group: 'agents_1p', agent: 'Antigravity', badge: 'POV 01', label: 'Olhos de Antigravity (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa do Prefeito' },
+    { id: 'agent_1p_Iris', group: 'agents_1p', agent: 'Iris', badge: 'POV 02', label: 'Olhos de Iris (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa da Engenheira-Chefe' },
+    { id: 'agent_1p_Orion', group: 'agents_1p', agent: 'Orion', badge: 'POV 03', label: 'Olhos de Orion (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa do Zelador' },
+    { id: 'agent_1p_Flora', group: 'agents_1p', agent: 'Flora', badge: 'POV 04', label: 'Olhos de Flora (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa da Agrônoma' },
+    { id: 'agent_1p_Atlas', group: 'agents_1p', agent: 'Atlas', badge: 'POV 05', label: 'Olhos de Atlas (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa do Minerador' },
+    { id: 'drone_orbit_center', group: 'moving', badge: 'DRONE 1', label: 'Drone Orbital 360° (Centro Cívico)', desc: 'Voo circular suave sobre o Sítio Grande, Biblioteca e Praça' },
+    { id: 'drone_avenue_sweep', group: 'moving', badge: 'DRONE 2', label: 'Drone Travessia Leste-Oeste', desc: 'Traveling aéreo contínuo pelos bairros Oeste, Centro e Leste' },
+    { id: 'static_sitio_patio', group: 'static', badge: 'FIXA 01', label: 'Casa Grande & Pátio de Fornalhas', cam: [-4, 71, 201], target: [-5, 65, 219] },
+    { id: 'static_dormitorio_sonhos', group: 'static', badge: 'FIXA 02', label: 'Dormitório das 6 Camas (Sonhos REM)', cam: [-1, 66.2, 219.5], target: [-8, 64.2, 225.5] },
+    { id: 'static_biblioteca', group: 'static', badge: 'FIXA 03', label: 'Grande Biblioteca Traseira', cam: [-16, 72, 249], target: [-6, 66, 240] },
+    { id: 'static_praca_mercado', group: 'static', badge: 'FIXA 04', label: 'Praça Cívica & Mercado Leste', cam: [30, 76, 206], target: [43, 65, 225] },
+    { id: 'static_casas_leste', group: 'static', badge: 'FIXA 05', label: 'Bairro Leste (Casas Flora & Iris)', cam: [48, 74, 220], target: [61, 66, 220] },
+    { id: 'static_casas_oeste', group: 'static', badge: 'FIXA 06', label: 'Bairro Oeste & Portal da Mina', cam: [-30, 76, 214], target: [-52, 65, 222] },
+    { id: 'static_ravina_espiral', group: 'static', badge: 'FIXA 07', label: 'Escadaria Espiral da Ravina Norte', cam: [1, 72, 193], target: [6, 48, 184] },
+    { id: 'static_portinho_sul', group: 'static', badge: 'FIXA 08', label: 'Portinho Rio Sul & Panorâmica', cam: [10, 72, 262], target: [2, 65, 238] },
+    { id: 'freecam', group: 'interactive', badge: 'LIVRE 3D', label: 'Voo Livre Interativo (Mouse / Toque)', desc: 'Gire, dê zoom e navegue livremente em 3D pelo mapa no seu navegador' },
+];
+
+function lookAtToYawPitch(camPos, targetPos) {
+    const dx = targetPos.x - camPos.x;
+    const dy = targetPos.y - (camPos.y + 1.6);
+    const dz = targetPos.z - camPos.z;
+    const horiz = Math.max(0.001, Math.hypot(dx, dz));
+    const yaw = Math.atan2(-dx, -dz);
+    const pitch = Math.atan2(dy, horiz);
+    return { yaw, pitch };
+}
+
+function readJsonSafe(filePath, fallback = {}) {
+    try {
+        if (fs.existsSync(filePath)) {
+            return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        }
+    } catch {}
+    return fallback;
+}
+
+function readTailJsonl(filePath, limit = 2) {
+    try {
+        if (!fs.existsSync(filePath)) return [];
+        const lines = fs.readFileSync(filePath, 'utf8').trim().split('\n').filter(Boolean);
+        return lines.slice(-limit).map((l) => {
+            try { return JSON.parse(l); } catch { return null; }
+        }).filter(Boolean);
+    } catch {
+        return [];
+    }
+}
+
+async function runRconCommand(cmd) {
+    const { execFile } = await import('node:child_process');
+    const pyBin = path.join(ROOT, '.venv', 'bin', 'python');
+    return new Promise((resolve) => {
+        execFile(pyBin, ['-c', `
+from rcon.source import Client as RconClient
+from orchestrator.run_v2_society_local import COOP_DIR, RCON_PORT, _read_rcon_password
+pw = _read_rcon_password(COOP_DIR)
+with RconClient('127.0.0.1', RCON_PORT, passwd=pw, timeout=4) as c:
+    print(c.run(${JSON.stringify(cmd)}))
+`], { cwd: ROOT, timeout: 6000 }, (_err, stdout) => {
+            resolve(String(stdout || '').trim());
+        });
+    });
+}
+
+// Estado global do Auto-Diretor BBB
+const directorState = {
+    currentCamId: 'drone_orbit_center',
+    headline: 'Sobrevoando a República Cooperativa da Nova Alvorada ao vivo',
+    lastSwitchMs: 0,
+    cycleIdx: 0,
+};
+
+let cachedStatePayload = null;
+let cachedStateTs = 0;
+
+function getLiveAgentPositionAndLook(bot, agentName) {
+    if (bot?.entities) {
+        for (const e of Object.values(bot.entities)) {
+            if (e && e.type === 'player' && e.username === agentName && e.position) {
+                return {
+                    pos: e.position,
+                    yaw: typeof e.yaw === 'number' ? e.yaw : 0,
+                    pitch: typeof e.pitch === 'number' ? e.pitch : -0.1,
+                    liveEntity: true,
+                };
+            }
+        }
+    }
+    const mem = readJsonSafe(path.join(BOTS_DIR, `guild_member_${agentName}.json`), {});
+    if (mem?.pos && typeof mem.pos.x === 'number') {
+        return {
+            pos: new Vec3(mem.pos.x, mem.pos.y, mem.pos.z),
+            yaw: 0,
+            pitch: -0.12,
+            liveEntity: false,
+        };
+    }
+    return { pos: new Vec3(-4, 64, 215), yaw: 0, pitch: -0.12, liveEntity: false };
+}
+
+function buildLiveBbbState(bot) {
+    const now = Date.now();
+    if (cachedStatePayload && now - cachedStateTs < 1200) {
+        return cachedStatePayload;
+    }
+    const society = readJsonSafe(path.join(BOTS_DIR, 'society_state.json'), {});
+    const backlog = readJsonSafe(path.join(BOTS_DIR, 'city_backlog.json'), { items: [] });
+    const collective = readJsonSafe(path.join(BOTS_DIR, 'collective_knowledge.json'), { entries: [] });
+    const usageTail = readTailJsonl(path.join(LIVE_DIR, 'openrouter_usage.jsonl'), 25);
+
+    let freeCount = 0;
+    let totalCallsWindow = usageTail.length;
+    for (const u of usageTail) {
+        if (String(u?.model || '').includes(':free') || u?.model === 'openrouter/free' || Number(u?.cost_usd) === 0) {
+            freeCount++;
+        }
+    }
+
+    const tod = bot?.time?.timeOfDay ?? 6000;
+    const isNight = tod >= 12542 && tod <= 23458;
+    const mcDay = Math.floor((bot?.time?.age ?? 0) / 24000);
+
+    const agents = GUILD_NAMES.map((name) => {
+        const member = readJsonSafe(path.join(BOTS_DIR, `guild_member_${name}.json`), {});
+        const life = readJsonSafe(path.join(BOTS_DIR, `mind_life_${name}.json`), {});
+        const brain = readJsonSafe(path.join(BOTS_DIR, `brain_${name}.json`), {});
+        const thoughts = readTailJsonl(path.join(BOTS_DIR, `mind_thoughts_${name}.jsonl`), 1);
+        const livePose = getLiveAgentPositionAndLook(bot, name);
+        const hemi = brain.hemispheres || {};
+        const lastDream = brain.active_dream_seed || (brain.dreams || []).slice(-1)[0] || null;
+        const lastMem = (brain.long_term_memories || []).slice(-1)[0]?.summary || '';
+        const lastLesson = (brain.causal_lessons || []).slice(-1)[0]?.rule || '';
+
+        return {
+            name,
+            archetype: brain.archetype || '',
+            online: (Math.floor(now / 1000) - Number(member.updated_ts || member.ts || 0)) <= 180 || livePose.liveEntity,
+            hp: member.hp ?? member.health ?? 20,
+            food: member.food ?? 20,
+            action: member.current_action || 'Vivendo na vila',
+            pos: {
+                x: Math.round(livePose.pos.x),
+                y: Math.round(livePose.pos.y),
+                z: Math.round(livePose.pos.z),
+            },
+            mood: life.mood || 'focado',
+            desire: life.dominant_desire || 'construir_sociedade',
+            sleeps: life.nights_slept || 0,
+            wisdom_level: brain.wisdom_level || 1,
+            xp: brain.xp_total || 0,
+            rational_pct: Math.round(Number(hemi.rational_weight ?? 0.5) * 100),
+            creative_pct: Math.round(Number(hemi.creative_weight ?? 0.5) * 100),
+            brain_mode: hemi.mode || 'equilibrio_bicameral',
+            thought: thoughts[0]?.text || '',
+            dream: lastDream ? {
+                narrative: lastDream.narrative || '',
+                aspiration: lastDream.morning_aspiration || '',
+            } : null,
+            memory: lastMem,
+            lesson: lastLesson,
+        };
+    });
+
+    // Atualiza corte do Auto-Diretor BBB a cada 16s
+    if (now - directorState.lastSwitchMs > 16000) {
+        directorState.lastSwitchMs = now;
+        directorState.cycleIdx = (directorState.cycleIdx + 1) % 8;
+        if (isNight && directorState.cycleIdx % 2 === 0) {
+            directorState.currentCamId = 'static_dormitorio_sonhos';
+            directorState.headline = `Noite do Dia ${mcDay} · Moradores recolhidos nas camas individuais (Ciclo de Sonhos REM)`;
+        } else {
+            const injured = agents.find((a) => a.online && a.hp <= 8);
+            if (injured && directorState.cycleIdx % 3 === 0) {
+                directorState.currentCamId = `agent_3p_${injured.name}`;
+                directorState.headline = `ALERTA DE SOBREVIVÊNCIA · ${injured.name} com HP ${injured.hp}/20 (${injured.brain_mode})`;
+            } else {
+                const sequence = [
+                    ['agent_3p_Antigravity', 'Acompanhando o Prefeito Antigravity na coordenação urbana'],
+                    ['drone_orbit_center', 'Drone 360° sobre o Sítio Grande, Praça Cívica e Grande Biblioteca'],
+                    ['agent_3p_Iris', 'Engenheira-Chefe Iris trabalhando na arquitetura e telhados'],
+                    ['static_praca_mercado', 'Movimento ao vivo na Praça Cívica e Mercado Leste'],
+                    ['agent_3p_Orion', 'Zelador Orion cuidando das matas, gramados e iluminação'],
+                    ['drone_avenue_sweep', 'Travessia Aérea pelo Eixo Leste-Oeste da cidade'],
+                    ['agent_3p_Flora', 'Chef & Agrônoma Flora cuidando da alimentação da comunidade'],
+                    ['agent_3p_Atlas', 'Mestre Minerador Atlas entre a forja, Mina 3x3 e Ravina'],
+                ];
+                const pick = sequence[directorState.cycleIdx % sequence.length];
+                directorState.currentCamId = pick[0];
+                directorState.headline = pick[1];
+            }
+        }
+    }
+
+    const items = Array.isArray(backlog.items) ? backlog.items : [];
+    const openItems = items.filter((i) => i.status !== 'done');
+    const doneItems = items.filter((i) => i.status === 'done');
+
+    cachedStatePayload = {
+        ts: now,
+        mc_day: mcDay,
+        time_of_day: tod,
+        is_night: isNight,
+        spectator_connected: Boolean(bot?.entity),
+        director: { ...directorState },
+        society: {
+            era_name: society.era_name || 'Sociedade Cooperativa Viva',
+            era_pct: society.era_progress_pct ?? 0,
+            orders_done: society.completed_orders_count ?? 0,
+            master_plan_score: society.mayor?.master_plan_score ?? 8.16,
+            synergy_pct: society.teamwork?.synergy_score ?? 75,
+            ledger: society.ledger || {},
+        },
+        backlog: {
+            open_count: openItems.length,
+            done_count: doneItems.length,
+            citizen_created: backlog.citizen_created_total || 0,
+            top_open: openItems.slice(0, 8).map((i) => ({
+                id: i.id,
+                title: i.title,
+                owner: i.owner,
+                priority: i.priority,
+                status: i.status,
+            })),
+        },
+        collective_wisdom: (collective.entries || []).slice(-5).reverse(),
+        router_economics: {
+            recent_window_calls: totalCallsWindow,
+            free_zero_cost_calls: freeCount,
+        },
+        cameras: CAMERA_CATALOG,
+        agents,
+    };
+    cachedStateTs = now;
+    return cachedStatePayload;
+}
+
+function computeCameraPose(bot, camId, nowMs) {
+    let resolvedId = camId || 'auto_director';
+    if (resolvedId === 'auto_director') {
+        buildLiveBbbState(bot);
+        resolvedId = directorState.currentCamId || 'drone_orbit_center';
+    }
+    if (resolvedId === 'freecam') {
+        return { freecam: true, pos: new Vec3(0, 66, 218) };
+    }
+
+    if (resolvedId.startsWith('agent_1p_')) {
+        const name = resolvedId.replace('agent_1p_', '');
+        const p = getLiveAgentPositionAndLook(bot, name);
+        return {
+            pos: new Vec3(p.pos.x, p.pos.y, p.pos.z),
+            yaw: p.yaw,
+            pitch: p.pitch,
+        };
+    }
+
+    if (resolvedId.startsWith('agent_3p_')) {
+        const name = resolvedId.replace('agent_3p_', '');
+        const p = getLiveAgentPositionAndLook(bot, name);
+        const t = nowMs / 1000;
+        // Leve respiração orbital suave atrás/acima do agente para nunca ficar travado dentro de parede
+        const angle = p.yaw + Math.sin(t * 0.25) * 0.35;
+        const dist = 5.2;
+        const camPos = new Vec3(
+            p.pos.x + Math.sin(angle) * dist,
+            p.pos.y + 2.8,
+            p.pos.z + Math.cos(angle) * dist
+        );
+        const target = new Vec3(p.pos.x, p.pos.y + 1.25, p.pos.z);
+        const { yaw, pitch } = lookAtToYawPitch(camPos, target);
+        return { pos: camPos, yaw, pitch };
+    }
+
+    if (resolvedId === 'drone_orbit_center') {
+        const t = nowMs / 1000;
+        const angle = t * 0.09; // 1 volta suave a cada ~70s
+        const rad = 52;
+        const camPos = new Vec3(
+            Math.cos(angle) * rad,
+            84 + Math.sin(t * 0.18) * 4,
+            218 + Math.sin(angle) * rad
+        );
+        const target = new Vec3(2, 65, 220);
+        const { yaw, pitch } = lookAtToYawPitch(camPos, target);
+        return { pos: camPos, yaw, pitch };
+    }
+
+    if (resolvedId === 'drone_avenue_sweep') {
+        const t = nowMs / 1000;
+        const sweepX = Math.sin(t * 0.08) * 66; // Varre suavemente x=-66 .. +66
+        const camPos = new Vec3(sweepX, 76, 202);
+        const target = new Vec3(sweepX * 0.75, 65, 222);
+        const { yaw, pitch } = lookAtToYawPitch(camPos, target);
+        return { pos: camPos, yaw, pitch };
+    }
+
+    const staticSpec = CAMERA_CATALOG.find((c) => c.id === resolvedId && c.cam && c.target);
+    if (staticSpec) {
+        const camPos = new Vec3(staticSpec.cam[0], staticSpec.cam[1], staticSpec.cam[2]);
+        const target = new Vec3(staticSpec.target[0], staticSpec.target[1], staticSpec.target[2]);
+        const { yaw, pitch } = lookAtToYawPitch(camPos, target);
+        return { pos: camPos, yaw, pitch };
+    }
+
+    const defCam = new Vec3(-4, 74, 200);
+    const defTgt = new Vec3(-4, 66, 220);
+    return { pos: defCam, ...lookAtToYawPitch(defCam, defTgt) };
+}
+
+async function startHub() {
+    const app = express();
+    app.use(compression());
+    app.use(express.json());
+
+    const server = http.createServer(app);
+    const io = socketio(server, { path: '/viewer/socket.io' });
+
+    const viewerPublicDir = path.join(MINDCRAFT_DIR, 'node_modules', 'prismarine-viewer', 'public');
+    app.use('/viewer', express.static(viewerPublicDir, { maxAge: '1h' }));
+
+    const uiHtmlPath = path.join(__dirname, 'big_brother_ui.html');
+    app.get('/', (_req, res) => {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.sendFile(uiHtmlPath);
+    });
+
+    let activeBot = null;
+    // Mapa slotKey (ex: "client123:0") -> camId
+    const slotCameraMap = new Map();
+    const activeSockets = new Set();
+
+    app.get('/api/bbb/state', (_req, res) => {
+        res.json(buildLiveBbbState(activeBot));
+    });
+
+    app.post('/api/bbb/camera', (req, res) => {
+        const slotKey = String(req.body?.slotKey || 'default:0');
+        const camId = String(req.body?.camId || 'auto_director');
+        slotCameraMap.set(slotKey, camId);
+        res.json({ ok: true, slotKey, camId });
+    });
+
+    io.on('connection', (socket) => {
+        const referer = String(socket.handshake?.headers?.referer || '');
+        let slotKey = 'default:0';
+        let initialCam = 'auto_director';
+        try {
+            const u = new URL(referer, 'http://localhost');
+            slotKey = u.searchParams.get('slotKey') || 'default:0';
+            initialCam = u.searchParams.get('cam') || slotCameraMap.get(slotKey) || 'auto_director';
+            slotCameraMap.set(slotKey, initialCam);
+        } catch {}
+
+        socket._bbbSlotKey = slotKey;
+        socket._bbbFreecamSent = false;
+        activeSockets.add(socket);
+
+        const attachWorldToSocket = (bot) => {
+            if (!bot?.entity || socket._bbbWorldAttached) return;
+            socket._bbbWorldAttached = true;
+            socket.emit('version', bot.version);
+            const anchorPos = new Vec3(0, 74, 218);
+            const worldView = new WorldView(bot.world, 7, anchorPos, socket);
+            socket._bbbWorldView = worldView;
+            worldView.init(anchorPos).catch(() => {});
+            worldView.listenToBot(bot);
+        };
+
+        if (activeBot?.entity) {
+            attachWorldToSocket(activeBot);
+        }
+
+        socket.on('disconnect', () => {
+            activeSockets.delete(socket);
+            if (socket._bbbWorldView && activeBot) {
+                try { socket._bbbWorldView.removeListenersFromBot(activeBot); } catch {}
+            }
+        });
+    });
+
+    // Loop de transmissão de câmeras 3D a 14 FPS para todos os telespectadores conectados
+    setInterval(() => {
+        if (!activeBot?.entity || activeSockets.size === 0) return;
+        const nowMs = Date.now();
+        for (const socket of activeSockets) {
+            if (!socket._bbbWorldAttached) {
+                socket._bbbWorldAttached = true;
+                socket.emit('version', activeBot.version);
+                const anchorPos = new Vec3(0, 74, 218);
+                const worldView = new WorldView(activeBot.world, 7, anchorPos, socket);
+                socket._bbbWorldView = worldView;
+                worldView.init(anchorPos).catch(() => {});
+                worldView.listenToBot(activeBot);
+            }
+            const camId = slotCameraMap.get(socket._bbbSlotKey) || 'auto_director';
+            const pose = computeCameraPose(activeBot, camId, nowMs);
+            if (pose.freecam) {
+                if (!socket._bbbFreecamSent) {
+                    socket._bbbFreecamSent = true;
+                    socket.emit('position', { pos: pose.pos, addMesh: false });
+                }
+            } else {
+                socket._bbbFreecamSent = false;
+                socket.emit('position', {
+                    pos: pose.pos,
+                    yaw: pose.yaw,
+                    pitch: pose.pitch,
+                    addMesh: false,
+                });
+            }
+        }
+    }, 75);
+
+    // Conector resiliente do Observador_AGY (reconecta sozinho se o servidor reiniciar)
+    const connectSpectatorBot = () => {
+        console.log(`[BigBrotherHub] Conectando câmera central ${SPECTATOR_NAME} em ${VIAPROXY_HOST}:${VIAPROXY_PORT}...`);
+        const bot = mineflayer.createBot({
+            host: VIAPROXY_HOST,
+            port: VIAPROXY_PORT,
+            username: SPECTATOR_NAME,
+            version: '1.21.4',
+            auth: 'offline',
+            checkTimeoutInterval: 60000,
+        });
+
+        bot.once('spawn', async () => {
+            activeBot = bot;
+            await runRconCommand(`gamemode spectator ${SPECTATOR_NAME}`);
+            await runRconCommand(`tp ${SPECTATOR_NAME} 0 78 218`);
+            console.log(`[BigBrotherHub] ${SPECTATOR_NAME} online em /gamemode spectator em (0, 78, 218)!`);
+        });
+
+        // Mantém os chunks de toda a vila (leste, centro e oeste) sempre aquecidos na memória do Observador
+        const patrolPoints = [[0, 78, 218], [40, 78, 220], [-40, 78, 220], [0, 78, 218]];
+        let pIdx = 0;
+        const patrolTimer = setInterval(async () => {
+            if (activeBot !== bot || !bot.entity) return;
+            const pt = patrolPoints[pIdx % patrolPoints.length];
+            pIdx++;
+            await runRconCommand(`tp ${SPECTATOR_NAME} ${pt[0]} ${pt[1]} ${pt[2]}`);
+        }, 25000);
+
+        const onEnd = () => {
+            clearInterval(patrolTimer);
+            if (activeBot === bot) activeBot = null;
+            for (const s of activeSockets) {
+                s._bbbWorldAttached = false;
+            }
+            setTimeout(connectSpectatorBot, 5000);
+        };
+        bot.once('end', onEnd);
+        bot.once('error', (err) => {
+            console.warn('[BigBrotherHub] Aviso conexão bot:', err?.message || err);
+        });
+    };
+
+    const BIND_HOST = process.env.BIG_BROTHER_BIND_HOST || (process.env.MINECRAFT_LOCAL_ONLY === '1' ? '127.0.0.1' : '0.0.0.0');
+    server.listen(PORT, BIND_HOST, () => {
+        console.log(`[BigBrotherHub] Central Web 3D Big Brother Multi-Câmeras ativa em http://${BIND_HOST}:${PORT}`);
+        connectSpectatorBot();
+    });
+}
+
+startHub().catch((err) => {
+    console.error('[BigBrotherHub] Erro fatal:', err);
+    process.exit(1);
+});
