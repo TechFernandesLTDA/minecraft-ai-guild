@@ -3918,7 +3918,7 @@
           backlogContainer.querySelectorAll('[data-jump-cam]').forEach((btn) => {
             btn.addEventListener('click', () => {
               const cid = btn.getAttribute('data-jump-cam');
-              if (cid) selectCameraForSlot(activeSlot, cid);
+              if (cid) selectCamera(cid);
             });
           });
         } else {
