@@ -985,9 +985,10 @@
           val.line.visible = false;
         }
       }
+    }
 
-      // v44.0: Renderização 3D Real dos Telhados de Escadas (*_stairs) via InstancedMesh
-      // Corrige a invisibilidade de *_stairs do protocolo 26.4 no prismarine-viewer!
+    function syncStairsOverlay(fx) {
+      // v44.2: Renderização 3D Real dos Telhados de Escadas (*_stairs) via InstancedMesh — SEMPRE ativa (independe de Térmico 3D)!
       if (Array.isArray(stairsOverlayData) && stairsOverlayData.length > 0) {
         const first = stairsOverlayData[0];
         const last = stairsOverlayData[stairsOverlayData.length - 1];
@@ -1179,8 +1180,11 @@
       const shouldCheckPlates = now - lastPlateSyncMs > 1100;
       if (shouldCheckPlates) {
         lastPlateSyncMs = now;
-        if (worldFxState && thermalOverlay) {
-          syncDistrictPins(worldFxState);
+        if (worldFxState) {
+          syncStairsOverlay(worldFxState);
+          if (thermalOverlay) {
+            syncDistrictPins(worldFxState);
+          }
         }
       }
 
