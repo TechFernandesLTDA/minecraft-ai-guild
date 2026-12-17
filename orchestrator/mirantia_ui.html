@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v45.0 — Observatório Vivo Multi-Câmeras 24/7 com Telhados 3D Pixel-Art de Tábuas (*_stairs), Recordes da Civilização Viva, Controle de Camadas 3D, Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, PiP 3D e Altar dos 10 Mandamentos + Fé, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v46.0 — Observatório Vivo Multi-Câmeras 24/7 100% Minecraft Vanilla Nativo com Telhados 3D Pixel-Art (*_stairs), Quadro Kanban do Prefeito Antigravity, Conselho 5/5, Altar dos 10 Mandamentos + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1978,9 +1978,9 @@
           <span id="lblHudMode">Estúdio</span>
         </button>
 
-        <button type="button" class="action-btn active" id="btnThermalOverlay" title="Alternar Zona Térmica 3D da Lareira Central, Neve Frostpunk e Hologramas dos 6 Distritos (Tecla W)">
+        <button type="button" class="action-btn active" id="btnThermalOverlay" title="Alternar Mapa 3D dos 6 Distritos, Faróis de Obras e Trilhas dos Cidadãos (Tecla W)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
-          <span class="hide-short">Térmico 3D</span>
+          <span class="hide-short">Mapa 3D</span>
         </button>
 
         <button type="button" class="action-btn active" id="btnLayers3d" title="Alternar Camadas 3D (Faróis de Obras, Arcos de Cooperação e Brasões das Casas · Tecla V)">
@@ -2029,7 +2029,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v45 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v46 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2120,7 +2120,7 @@
           <button type="button" class="tab-btn" data-group="moving">Drones (2)</button>
           <button type="button" class="tab-btn" data-group="static">Mirantes (8)</button>
         </div>
-        <span class="dock-hint" id="activeSlotHint">[Clique 3D no Cidadão] Seguir · [P] Foto HD · [L] Conselho · [S] Sonhos · [O] Cidade · [W] Térmico 3D</span>
+        <span class="dock-hint" id="activeSlotHint">[Clique 3D no Cidadão] Seguir · [P] Foto HD · [L] Conselho · [S] Sonhos · [O] Cidade · [W] Mapa 3D</span>
       </div>
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
@@ -2221,7 +2221,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Quadro Kanban do Prefeito (Backlog v45.0)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v46.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2235,8 +2235,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v45.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Textura Pixel-Art de Tábuas nos Telhados 3D (*_stairs), Recordes da Civilização Viva, Controle de Camadas 3D (Tecla V), Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Janela 3D PiP, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v46.0 — 100% Minecraft Vanilla Nativo · TECHFERNANDES</strong><br />
+        Observatório multiagente com clima e tempo 100% nativos do Minecraft, Telhados 3D Pixel-Art (*_stairs), Quadro Kanban do Prefeito Antigravity, Conselho 5/5, Altar dos 10 Mandamentos + Fé, Janela 3D PiP e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3219,13 +3219,11 @@
         const fpChip = document.getElementById('frostpunkChip');
         const fpChipLabel = document.getElementById('frostpunkChipLabel');
         if (fp && fpChip && fpChipLabel) {
-          const tempC = fp.weather?.temp_c ?? 16;
-          const tempStr = tempC > 0 ? `+${tempC}°C` : `${tempC}°C`;
-          const genLvl = fp.generator?.level ?? 2;
+          const wLabel = fp.weather?.label || 'Dia Claro';
           const hopePct = fp.metrics?.hope_pct ?? 78;
-          fpChip.classList.toggle('is-cold', Boolean(fp.weather?.is_cold));
+          fpChip.classList.toggle('is-cold', false);
           fpChip.classList.toggle('is-storm', Boolean(fp.weather?.is_storm));
-          fpChipLabel.innerHTML = `${escapeHtml(tempStr)} · Lar.<strong>Nv.${genLvl}</strong> · Esp.<strong>${hopePct}%</strong>`;
+          fpChipLabel.innerHTML = `${escapeHtml(wLabel)} · Esp.<strong>${hopePct}%</strong>`;
         }
 
         const fpContainer = document.getElementById('frostpunkStewardshipContainer');
@@ -3776,7 +3774,7 @@
           const stormBanner = ms.weather_storm_alert
             ? `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;margin-bottom:6px;border-radius:8px;background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.45);">
-                <span style="font-size:10.5px;color:#7dd3fc;font-weight:700;">Tempestade Ártica (${ms.weather_temp_c}°C) · Vigília Térmica Ativa</span>
+                <span style="font-size:10.5px;color:#7dd3fc;font-weight:700;">Tempestade com Raios Nativa do Minecraft</span>
                 <span class="fp-pill" style="border-color:rgba(56,189,248,.4);color:#bae6fd;">Sinergia ${ms.synergy_pct ?? 90}%</span>
               </div>
             `

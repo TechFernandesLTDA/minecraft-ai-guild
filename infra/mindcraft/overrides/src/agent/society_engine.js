@@ -588,7 +588,7 @@ export class SocietyEngine {
             const mayorProclaim = formatMayorProclamation(currentDay, eraObj.name, mpReport);
             const fpSnap = this.state.frostpunk;
             const councilLawStr = fpSnap?.last_council_session
-                ? ` | Salão do Conselho (5/5): ${fpSnap.last_council_session.law_title} [Clima ${fpSnap.weather.label} ${fpSnap.weather.temp_c}°C · Lareira Nv.${fpSnap.generator.level} · Esperança ${fpSnap.metrics.hope_pct}%]`
+                ? ` | Salão do Conselho (5/5): ${fpSnap.last_council_session.law_title} [Clima Vanilla: ${fpSnap.weather.label} · Fornalhas Nv.${fpSnap.generator.level} · Esperança ${fpSnap.metrics.hope_pct}%]`
                 : '';
             const mb = this.state.mayor_backlog;
             const sprintStr = mb

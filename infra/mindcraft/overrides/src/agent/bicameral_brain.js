@@ -471,7 +471,7 @@ export class BicameralBrain {
 
             // 2. Semente base determinística imediata (garante sonho mesmo sem rede / 0ms de bloqueio)
             const theme = this.profile.dreamThemes[Math.abs(mcDay) % this.profile.dreamThemes.length];
-            let dreamNarrative = `Sonhei com ${theme} aquecido pela Lareira Central após ${weatherLabel}, caminhando ao lado de ${socialFavorite} sob a virtude da ${virtue} e a luz da Voz do Alto.`;
+            let dreamNarrative = `Sonhei com ${theme} sob o céu vivo (${weatherLabel}) da vila do Sítio Grande, caminhando ao lado de ${socialFavorite} na virtude da ${virtue} e sob a luz da Voz do Alto.`;
             let morningAspiration = `Transformar meu sonho em realidade sob a lei "${councilLaw}": ${this.profile.creativeFocus.split(',')[0]} com técnica limpa.`;
 
             // 3. Se houver gerador `:free` do OpenRouter anexado, enriquece o sonho com criatividade LLM gratuita ($0.00)!

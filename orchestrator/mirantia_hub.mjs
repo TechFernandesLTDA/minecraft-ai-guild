@@ -18,7 +18,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { AGENT_VISUAL_PROFILES, ensureAllAgentSkins } from './agent_skins.mjs';
-import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship } from '../infra/mindcraft/overrides/src/agent/frostpunk_stewardship.js';
+import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship, computeWeatherForecast, VANILLA_MINECRAFT_ROUNDS_V46 } from '../infra/mindcraft/overrides/src/agent/frostpunk_stewardship.js';
 import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES } from '../infra/mindcraft/overrides/src/agent/society_engine.js';
 import { getSharedCityBacklog, TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 } from '../infra/mindcraft/overrides/src/agent/city_backlog.js';
 
@@ -601,6 +601,14 @@ function buildLiveMirantiaState(bot) {
             });
         }
         frostpunkSnapshot = fpEngine.getPublicSnapshot();
+        // VN-R08 (v46.0): Injeta o clima 100% nativo do servidor Minecraft real (bot.isRaining / bot.thunderState + timeOfDay)
+        const nativeWeatherLive = computeWeatherForecast(mcDay, tod, {
+            isRaining: Boolean(bot?.isRaining),
+            isThundering: Number(bot?.thunderState || 0) > 0,
+        });
+        if (frostpunkSnapshot) {
+            frostpunkSnapshot.weather = nativeWeatherLive;
+        }
         const DISTRICT_SPATIAL_MAP = {
             dist_hearth_housing:  { cam_id: 'static_sitio_patio', coords: [-4, 76, 214], color: '#fbbf24' },
             dist_food_horta:      { cam_id: 'static_casas_leste', coords: [56, 75, 214], color: '#f472b6' },
@@ -797,7 +805,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '45.0',
+            version: '46.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -820,11 +828,13 @@ function buildLiveMirantiaState(bot) {
                 library_sealed: libHolesLive === 0,
                 sitio_sealed: sitioHolesLive === 0,
                 all_grandmasters: grandmastersCount >= 5,
-                weather_storm_alert: Number(frostpunkSnapshot?.weather?.temp_c ?? 12) <= -15,
-                weather_temp_c: Number(frostpunkSnapshot?.weather?.temp_c ?? 12),
+                weather_storm_alert: Boolean(bot?.thunderState > 0),
+                weather_label: frostpunkSnapshot?.weather?.label || 'Dia Claro',
+                weather_temp_c: Number(frostpunkSnapshot?.weather?.temp_c ?? 22),
                 city_score: Number(architecturePayload.avg_city_score ?? 8.85),
                 synergy_pct: Number(society.teamwork?.synergy_score ?? 75),
             },
+            vanilla_rounds_v46: VANILLA_MINECRAFT_ROUNDS_V46,
             civilization_records: {
                 sleeps_total: sleepsTotal,
                 dreams_total: dreamsTotal,
@@ -912,7 +922,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v45.0',
+        version: 'v46.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -1091,7 +1101,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=48"></script>
+    <script src="/mirantia-viewer-skin.js?v=49"></script>
     <script src="index.js"></script>
   </body>
 </html>`;

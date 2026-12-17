@@ -13,6 +13,19 @@ import path from 'path';
 
 const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo));
 
+export const VANILLA_MINECRAFT_ROUNDS_V46 = Object.freeze([
+    { round: 1, code: 'VN-R01', title: 'Clima & Tempo 100% Nativos do Minecraft Vanilla (Zero Nevasca Falsa)' },
+    { round: 2, code: 'VN-R02', title: 'Desbloqueio do Cérebro Bicameral Diurno (Saída Imediata para Obras)' },
+    { round: 3, code: 'VN-R03', title: 'Fornalhas & Fogueira Comunitária Vanilla (Sem Paralisia Térmica)' },
+    { round: 4, code: 'VN-R04', title: 'Prioridade de Trabalho Diurno Livre no Backlog do Prefeito' },
+    { round: 5, code: 'VN-R05', title: 'Sonhos REM 100% Nativos do Mundo Minecraft (Sol, Chuva, Obras & Fé)' },
+    { round: 6, code: 'VN-R06', title: 'Salão do Conselho 5/5 & 12 Leis Cívicas Adaptadas ao Survival Vanilla' },
+    { round: 7, code: 'VN-R07', title: 'Remoção de Neve Artificial & Anéis Térmicos Falsos no Viewer 3D' },
+    { round: 8, code: 'VN-R08', title: 'HUD & Topbar 100% Minecraft Vanilla no Mirantia 3D (Relógio Solar + Chuva Real)' },
+    { round: 9, code: 'VN-R09', title: 'Liberação Imediata dos 5 Cidadãos no Servidor Live via Voz do Alto' },
+    { round: 10, code: 'VN-R10', title: 'Validação Integral (Seção 18 + 45 Testes Python) & Deploy Zero-Downtime' },
+]);
+
 export const FROSTPUNK_10_EVOLUTION_ROUNDS = [
     { round: 1, code: 'FP-R01', title: 'Lareira Central da Alvorada (Gerador Térmico Nv.1-4 & Autonomia de Combustível)' },
     { round: 2, code: 'FP-R02', title: 'Termômetros Sociais Vivos (Esperança, Descontentamento, Confiança & Tensão)' },
@@ -203,59 +216,85 @@ export const BOOK_OF_LAWS = [
 ];
 
 /**
- * Rodada 6 (FP-R06): Ciclo Climático & Barômetro de Frostpunk (5 estágios determinísticos por Dia/Hora MC).
+ * VN-R01 (v46.0): Clima & Tempo 100% Nativos do Minecraft Vanilla.
+ * Usa exclusivamente o ciclo solar real (timeOfDay) e o clima real do servidor (chuva/trovoada nativa),
+ * sem jamais simular nevascas artificiais nem temperaturas negativas falsas em planície!
  */
-export function computeWeatherForecast(mcDay = 0, timeOfDay = 6000) {
-    const cycle = Math.abs(Number(mcDay || 0)) % 5;
-    const isNight = timeOfDay >= 12542 && timeOfDay <= 23458;
-    const isDusk = timeOfDay >= 11200 && timeOfDay < 12542;
+export function computeWeatherForecast(mcDay = 0, timeOfDay = 6000, nativeWeather = null) {
+    const tod = ((Number(timeOfDay || 0) % 24000) + 24000) % 24000;
+    const isNight = tod >= 12542 && tod <= 23458;
+    const isDusk = tod >= 11200 && tod < 12542;
+    const isDawn = tod < 1500 || tod > 23458;
+    const isRaining = Boolean(nativeWeather?.isRaining);
+    const isThundering = Boolean(nativeWeather?.isThundering);
 
-    const stages = [
-        { id: 'clear_warm', label: 'Sol da Alvorada', tempC: 20, severity: 0, advice: 'Clima ideal para grandes obras externas, pavimentação e colheitas.' },
-        { id: 'breeze_mild', label: 'Brisa das Colinas', tempC: 12, severity: 1, advice: 'Excelente para expedições de madeira, mineração e reforma de telhados.' },
-        { id: 'cold_front', label: 'Frente Fria do Norte', tempC: 0, severity: 2, advice: 'Reforce carvão na Lareira Central e estoque de comida assada nos baús.' },
-        { id: 'frost_watch', label: 'Vigília de Geada', tempC: -12, severity: 3, advice: 'Evite cavernas fundas ao entardecer; confira tetos, lanternas e camas.' },
-        { id: 'dawn_storm', label: 'Tempestade Branca da Alvorada', tempC: -28, severity: 4, advice: 'ALERTA FROSTPUNK: priorize Lareira acesa, comida quente, socorro mútuo e abrigo seguro à noite!' },
-    ];
+    let stageId = 'vanilla_day';
+    let label = 'Dia Claro';
+    let severity = 0;
+    let advice = 'Clima nativo do Minecraft: dia limpo para construir telhados, estradas, fazendas e explorar minas!';
 
-    const base = stages[cycle];
-    const nightDrop = isNight ? -8 : (isDusk ? -4 : 0);
-    const nextStage = stages[(cycle + 1) % 5];
+    if (isThundering) {
+        stageId = 'vanilla_thunder';
+        label = 'Tempestade com Raios';
+        severity = 2;
+        advice = 'Trovoada nativa do Minecraft: redobre atenção com mobs e abrigue-se se o HP estiver baixo.';
+    } else if (isRaining) {
+        stageId = 'vanilla_rain';
+        label = isNight ? 'Chuva Noturna' : 'Chuva Nativa';
+        severity = 1;
+        advice = 'Chuva nativa do Minecraft: obras seguem normalmente; ótimo momento para fechar telhados e cultivar.';
+    } else if (isNight) {
+        stageId = 'vanilla_night';
+        label = 'Noite Estrelada';
+        severity = 0;
+        advice = 'Noite nativa do Minecraft: dormir nas camas pessoais para amanhecer seguro e consolidar sonhos REM.';
+    } else if (isDawn) {
+        stageId = 'vanilla_dawn';
+        label = 'Amanhecer';
+        severity = 0;
+        advice = 'Nascer do sol no Sítio Grande: hora da Assembleia da Alvorada e de sair para as obras do Sprint!';
+    } else if (isDusk) {
+        stageId = 'vanilla_dusk';
+        label = 'Entardecer';
+        severity = 0;
+        advice = 'Pôr do sol nativo: concluir o bloco atual e retornar à superfície antes do anoitecer.';
+    }
 
     return {
-        stage_id: base.id,
-        label: isNight && base.severity >= 3 ? `${base.label} (Noite Glacial)` : base.label,
-        temp_c: base.tempC + nightDrop,
-        severity: base.severity,
-        is_storm: base.severity >= 4,
-        is_cold: (base.tempC + nightDrop) <= -4,
-        next_day_label: nextStage.label,
-        next_day_temp_c: nextStage.tempC,
-        advice: base.advice,
+        stage_id: stageId,
+        label,
+        temp_c: isNight ? 18 : 22,
+        severity,
+        is_storm: isThundering,
+        is_raining: isRaining,
+        is_cold: false,
+        is_native_vanilla: true,
+        next_day_label: 'Amanhecer Nativo',
+        next_day_temp_c: 22,
+        advice,
     };
 }
 
 /**
- * Rodada 1 (FP-R01): Lareira Central / Gerador Térmico do Sítio Grande.
+ * VN-R03: Fogueira & Fornalhas Comunitárias Vanilla do Sítio Grande (sem crise térmica artificial).
  */
 export function computeCentralGeneratorState(ledger = {}, weather = {}) {
     const coal = Number(ledger.total_coal || 0);
     const logs = Number(ledger.total_logs || 0);
     const cooked = Number(ledger.total_cooked_food || 0);
     const fuelUnits = coal * 2 + Math.floor(logs * 0.75);
-    const demandMultiplier = 1 + Number(weather.severity || 0) * 0.25;
-    const autonomyDays = Number((fuelUnits / Math.max(4, 8 * demandMultiplier)).toFixed(1));
+    const autonomyDays = Number((fuelUnits / 6).toFixed(1));
 
     let level = 1;
-    let status = 'Brasa Mínima';
-    let heatZoneC = 14;
+    let status = 'Fornalhas em Repouso';
+    let heatZoneC = 20;
     if (fuelUnits >= 40 && cooked >= 12) {
         level = 4;
-        status = 'Sobrecarga Serena · Chama Plena';
-        heatZoneC = 26;
+        status = 'Forja & Cozinha em Abundância';
+        heatZoneC = 24;
     } else if (fuelUnits >= 20) {
         level = 3;
-        status = 'Lareira Aquecida & Forjas Ativas';
+        status = 'Fornalhas & Tochas Abastecidas';
         heatZoneC = 22;
     } else if (fuelUnits >= 8) {
         level = 2;

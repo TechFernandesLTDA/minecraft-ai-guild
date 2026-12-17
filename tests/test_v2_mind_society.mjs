@@ -583,18 +583,26 @@ try {
         // V32.0: 10 Rodadas Frostpunk 1 & 2 + Preservação Integral de Fé, Mandamentos, Assembleias e Sonhos REM
         const {
             FROSTPUNK_10_EVOLUTION_ROUNDS,
+            VANILLA_MINECRAFT_ROUNDS_V46,
             BOOK_OF_LAWS,
             COUNCIL_FACTIONS_BY_AGENT,
             computeWeatherForecast,
             FrostpunkStewardshipEngine,
         } = await import('../mindcraft/src/agent/frostpunk_stewardship.js');
         assert.strictEqual(FROSTPUNK_10_EVOLUTION_ROUNDS.length, 10, 'Must expose all 10 Frostpunk 1 & 2 evolution rounds');
+        assert.strictEqual(VANILLA_MINECRAFT_ROUNDS_V46.length, 10, 'Must expose all 10 Vanilla Minecraft v46.0 rounds (VN-R01..VN-R10)');
         assert.strictEqual(BOOK_OF_LAWS.length, 12, 'Must expose all 12 ethical laws under the 10 Commandments');
         assert.strictEqual(Object.keys(COUNCIL_FACTIONS_BY_AGENT).length, 5, 'Must map all 5 citizens to Council currents');
 
-        const stormForecast = computeWeatherForecast(4, 6000);
-        assert.strictEqual(stormForecast.temp_c, -28, 'Day 4 cycle must trigger -28C Whiteout Dawn Storm');
-        assert.strictEqual(stormForecast.is_storm, true);
+        // VN-R01: Clima 100% nativo do Minecraft Vanilla (zero nevasca sintética / temperatura negativa falsa)
+        const clearVanilla = computeWeatherForecast(4, 6000);
+        assert.strictEqual(clearVanilla.is_native_vanilla, true, 'Weather must be 100% native Vanilla Minecraft');
+        assert.strictEqual(clearVanilla.is_cold, false, 'Must never invent artificial freezing weather on plains');
+        assert.strictEqual(clearVanilla.is_storm, false, 'Clear Minecraft day must not trigger artificial storm');
+        assert.strictEqual(clearVanilla.severity, 0);
+        const thunderVanilla = computeWeatherForecast(4, 6000, { isRaining: true, isThundering: true });
+        assert.strictEqual(thunderVanilla.is_storm, true, 'Real Minecraft thunderstorm must be detected natively');
+        assert.strictEqual(thunderVanilla.severity, 2);
 
         const tmpFp = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-v32-fp-'));
         try {

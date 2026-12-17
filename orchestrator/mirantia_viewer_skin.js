@@ -1137,13 +1137,13 @@
       const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameMs) / 1000));
       lastFrameMs = now;
 
-      const isStormOrCold = weatherTempC <= 0;
+      const isStormOrCold = false; // VN-R07 (v46.0): Clima 100% nativo do Minecraft Vanilla (zero nevasca falsa!)
 
       if (scene && scene.background && scene.background.isColor) {
         const tod = ((currentTod % 24000) + 24000) % 24000;
         let nightFactor = 0;
-        const activeDaySky = isStormOrCold && weatherSeverity >= 3 ? skyFrostDay : skyDay;
-        const baseNightSky = isStormOrCold ? skyFrostNight : skyNight;
+        const activeDaySky = skyDay;
+        const baseNightSky = skyNight;
         const targetNightColor = nightVisionBoost ? skyNightBoost : baseNightSky;
         if (tod >= 13500 && tod <= 22500) {
           nightFactor = 1;
@@ -1193,32 +1193,12 @@
         fx.starPoints.material.opacity = starAlpha;
         fx.nightLanternsGroup.visible = thermalOverlay && (todNorm >= 12100 || todNorm <= 400);
 
-        fx.hearthGroup.visible = thermalOverlay;
+        // VN-R07 (v46.0): Desativa anel térmico falso e neve artificial em planície — mantém distritos, obras e trilhas 3D!
+        fx.hearthGroup.visible = false;
         fx.districtsGroup.visible = thermalOverlay;
         fx.trailsGroup.visible = thermalOverlay;
-        if (thermalOverlay) {
-          const targetRadius = 10 + Math.max(1, Math.min(4, generatorLevel)) * 3.8;
-          const pulse = 1 + Math.sin(now * 0.0032) * 0.035;
-          fx.zoneRing.scale.set(targetRadius * pulse, targetRadius * pulse, 1);
-          fx.coreRing.rotation.z = now * 0.0008;
-          const hearthHex = generatorLevel >= 3 ? 0xf97316 : (generatorLevel >= 2 ? 0xfbbf24 : 0x38bdf8);
-          fx.zoneRing.material.color.setHex(hearthHex);
-
-          const eAttr = fx.emberPoints.geometry.getAttribute('position');
-          const eArr = eAttr.array;
-          for (let i = 0; i < fx.emberSeeds.length; i++) {
-            const seed = fx.emberSeeds[i];
-            let y = eArr[i * 3 + 1] + dt * (1.2 + generatorLevel * 0.45);
-            if (y > 9.5) y = 0.2;
-            eArr[i * 3] = Math.cos(now * 0.0018 + seed + y * 0.5) * (1.1 + y * 0.14);
-            eArr[i * 3 + 1] = y;
-            eArr[i * 3 + 2] = Math.sin(now * 0.0018 + seed + y * 0.5) * (1.1 + y * 0.14);
-          }
-          eAttr.needsUpdate = true;
-        }
-
-        const showSnow = thermalOverlay && isStormOrCold;
-        fx.snowPoints.visible = showSnow;
+        fx.snowPoints.visible = false;
+        const showSnow = false;
         if (showSnow) {
           const sAttr = fx.snowPoints.geometry.getAttribute('position');
           const sArr = sAttr.array;
