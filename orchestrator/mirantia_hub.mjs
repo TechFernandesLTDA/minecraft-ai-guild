@@ -789,7 +789,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '41.0',
+            version: '42.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -808,6 +808,15 @@ function buildLiveMirantiaState(bot) {
             },
             sprint_beacons_3d: sprintBeacons3d,
             social_links_3d: socialLinks3d.slice(0, 6),
+            city_milestones: {
+                library_sealed: libHolesLive === 0,
+                sitio_sealed: sitioHolesLive === 0,
+                all_grandmasters: grandmastersCount >= 5,
+                weather_storm_alert: Number(frostpunkSnapshot?.weather?.temp_c ?? 12) <= -15,
+                weather_temp_c: Number(frostpunkSnapshot?.weather?.temp_c ?? 12),
+                city_score: Number(architecturePayload.avg_city_score ?? 8.85),
+                synergy_pct: Number(society.teamwork?.synergy_score ?? 75),
+            },
             grandmaster_guild_stats: {
                 grandmasters_count: grandmastersCount,
                 total_citizens: agents.length,
@@ -831,7 +840,7 @@ function buildLiveMirantiaState(bot) {
     } catch {}
 
     cachedStatePayload = {
-        version: 'v41.0',
+        version: 'v42.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',

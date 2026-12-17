@@ -29,6 +29,7 @@
   let personalHousesData = [];
   let sprintBeaconsData = [];
   let socialLinksData = [];
+  let layerPrefs = { beacons: true, coop: true, houses: true };
   let pendingPhotoCapture = false;
   let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, thought, speech }
 
@@ -51,6 +52,13 @@
       if (Array.isArray(d.personalHouses)) personalHousesData = d.personalHouses;
       if (Array.isArray(d.sprintBeacons)) sprintBeaconsData = d.sprintBeacons;
       if (Array.isArray(d.socialLinks)) socialLinksData = d.socialLinks;
+      if (d.layerPrefs && typeof d.layerPrefs === 'object') {
+        layerPrefs = {
+          beacons: d.layerPrefs.beacons !== false,
+          coop: d.layerPrefs.coop !== false,
+          houses: d.layerPrefs.houses !== false,
+        };
+      }
       if (d.vitals && typeof d.vitals === 'object') {
         agentVitals = d.vitals;
       }
@@ -846,6 +854,7 @@
             hEntry = { sprite: sp, sig: '' };
             fx.districtPins.set(hKey, hEntry);
           }
+          hEntry.sprite.visible = Boolean(layerPrefs.houses);
           if (hEntry.sig !== hSig) {
             const c = document.createElement('canvas');
             c.width = 360;
@@ -904,6 +913,8 @@
             bEntry = { sprite: sp, beam, sig: '' };
             fx.districtPins.set(bKey, bEntry);
           }
+          bEntry.sprite.visible = Boolean(layerPrefs.beacons);
+          bEntry.beam.visible = Boolean(layerPrefs.beacons);
           if (bEntry.sig !== bSig) {
             bEntry.beam.material.color.setHex(isSealed ? 0x10b981 : 0xf59e0b);
             bEntry.beam.material.opacity = isSealed ? 0.20 : 0.28;
@@ -936,9 +947,9 @@
         }
       }
 
-      // v41.0: Arcos Parabólicos 3D de Cooperação & Apoio Fraterno entre Cidadãos Próximos
+      // v41.0 / v42.0: Arcos Parabólicos 3D de Cooperação & Apoio Fraterno entre Cidadãos Próximos
       const activeArcKeys = new Set();
-      if (Array.isArray(socialLinksData)) {
+      if (layerPrefs.coop && Array.isArray(socialLinksData)) {
         for (const lnk of socialLinksData) {
           if (!lnk || !lnk.id || !Array.isArray(lnk.from_pos) || !Array.isArray(lnk.to_pos)) continue;
           const aKey = `coop_arc_${lnk.id}`;

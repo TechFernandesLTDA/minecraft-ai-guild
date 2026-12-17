@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v41.0 — Observatório Vivo Multi-Câmeras 24/7 com Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, Monitor 3D dos Telhados, Alertas Vitais, PiP 3D, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v42.0 — Observatório Vivo Multi-Câmeras 24/7 com Controle de Camadas 3D, Alerta Ártico Frostpunk, Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, PiP 3D e Altar dos 10 Mandamentos + Fé, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1983,6 +1983,11 @@
           <span class="hide-short">Térmico 3D</span>
         </button>
 
+        <button type="button" class="action-btn active" id="btnLayers3d" title="Alternar Camadas 3D (Faróis de Obras, Arcos de Cooperação e Brasões das Casas · Tecla V)">
+          <svg class="ico" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          <span class="hide-short" id="lblLayers3d">Camadas 3D</span>
+        </button>
+
         <button type="button" class="action-btn" id="btnNightVision" title="Clarear visão 3D durante a noite sem alterar o ciclo real dos agentes (Tecla N)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg>
           <span class="hide-short">Luz</span>
@@ -2216,7 +2221,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Quadro Kanban do Prefeito (Backlog v41.0)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v42.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2230,8 +2235,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v41.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Monitor 3D de Telhados, Alertas Vitais 1-clique, Janela 3D PiP, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM.<br />
+        <strong>Mirantia 3D v42.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Controle de Camadas 3D (Tecla V), Selo Climático Ártico Frostpunk, Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Janela 3D PiP, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2299,6 +2304,29 @@
       const btnNightVision = document.getElementById('btnNightVision');
       const btnThermalOverlay = document.getElementById('btnThermalOverlay');
       const btnPhotoMode = document.getElementById('btnPhotoMode');
+      const btnLayers3d = document.getElementById('btnLayers3d');
+      const lblLayers3d = document.getElementById('lblLayers3d');
+      const LAYER_PRESETS = [
+        { name: 'Camadas 3D', beacons: true, coop: true, houses: true },
+        { name: 'Só Obras', beacons: true, coop: false, houses: false },
+        { name: 'Só Coop', beacons: false, coop: true, houses: false },
+        { name: 'Limpo 3D', beacons: false, coop: false, houses: false },
+      ];
+      let layerPresetIdx = 0;
+      try {
+        const savedL = Number(localStorage.getItem('mirantia_layer_preset_v42') || '0');
+        if (savedL >= 0 && savedL < LAYER_PRESETS.length) layerPresetIdx = savedL;
+      } catch {}
+      function cycleLayers3d() {
+        layerPresetIdx = (layerPresetIdx + 1) % LAYER_PRESETS.length;
+        try { localStorage.setItem('mirantia_layer_preset_v42', String(layerPresetIdx)); } catch {}
+        const preset = LAYER_PRESETS[layerPresetIdx];
+        if (lblLayers3d) lblLayers3d.textContent = preset.name;
+        btnLayers3d?.classList.toggle('active', preset.beacons || preset.coop || preset.houses);
+        syncViewportsPostMessage();
+      }
+      if (lblLayers3d) lblLayers3d.textContent = LAYER_PRESETS[layerPresetIdx].name;
+      btnLayers3d?.addEventListener('click', cycleLayers3d);
       const btnPipMode = document.getElementById('btnPipMode');
       const pipFloatingWin = document.getElementById('pipFloatingWin');
       const btnFullscreenSim = document.getElementById('btnFullscreenSim');
@@ -2444,6 +2472,7 @@
           personalHouses,
           sprintBeacons,
           socialLinks,
+          layerPrefs: LAYER_PRESETS[layerPresetIdx],
           vitals,
         });
 
@@ -3722,6 +3751,15 @@
             : null;
 
           const gm = mb.grandmaster_guild_stats || {};
+          const ms = mb.city_milestones || {};
+          const stormBanner = ms.weather_storm_alert
+            ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;margin-bottom:6px;border-radius:8px;background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.45);">
+                <span style="font-size:10.5px;color:#7dd3fc;font-weight:700;">Tempestade Ártica (${ms.weather_temp_c}°C) · Vigília Térmica Ativa</span>
+                <span class="fp-pill" style="border-color:rgba(56,189,248,.4);color:#bae6fd;">Sinergia ${ms.synergy_pct ?? 90}%</span>
+              </div>
+            `
+            : '';
           const lowHp = Array.isArray(gm.low_hp_citizens) ? gm.low_hp_citizens : [];
           const lowHpBanner = lowHp.length
             ? `
@@ -3739,6 +3777,7 @@
           `;
 
           const roofCardsHtml = `
+            ${stormBanner}
             ${lowHpBanner}
             <div class="fp-card" style="margin-bottom:6px;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
@@ -4167,6 +4206,7 @@
         else if (k === 'i') togglePipWindow();
         else if (k === 'n') btnNightVision.click();
         else if (k === 'w') btnThermalOverlay?.click();
+        else if (k === 'v') cycleLayers3d();
         else if (k === 'p') request3dPhotoSnapshot();
         else if (k === 'f') selectCamera('freecam');
         else if (k === 'd') selectCamera('drone_orbit_center');
