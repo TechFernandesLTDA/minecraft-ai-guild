@@ -718,8 +718,8 @@ function buildLiveMirantiaState(bot) {
             p0_counts: mgmt?.p0_counts || {},
             sprint_by_citizen: mgmt?.sprint_by_citizen || {},
             roof_status: {
-                sitio_roof_holes: mgmt?.roof_status?.sitio_roof_holes ?? auditRaw.defects?.sitio_roof_holes ?? null,
-                library_roof_holes: mgmt?.roof_status?.library_roof_holes ?? auditRaw.defects?.library_roof_holes ?? null,
+                sitio_roof_holes: mgmt?.roof_status?.sitio_roof_holes ?? auditRaw.landscape_defects?.sitio_roof_holes ?? auditRaw.defects?.sitio_roof_holes ?? null,
+                library_roof_holes: mgmt?.roof_status?.library_roof_holes ?? auditRaw.landscape_defects?.library_roof_holes ?? auditRaw.defects?.library_roof_holes ?? null,
                 sitio_total_slots: 64,
                 library_total_slots: 77,
             },

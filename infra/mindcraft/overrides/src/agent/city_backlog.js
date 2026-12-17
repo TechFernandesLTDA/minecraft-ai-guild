@@ -602,7 +602,7 @@ export class CityBacklogEngine {
             library_score: null,
         };
         if (auditRaw && typeof auditRaw === 'object') {
-            const defects = auditRaw.defects || {};
+            const defects = auditRaw.landscape_defects || auditRaw.defects || {};
             const buildings = Array.isArray(auditRaw.buildings) ? auditRaw.buildings : [];
             const sitioBld = buildings.find((b) => /s[ií]tio grande/i.test(String(b.name || '')));
             const libBld = buildings.find((b) => /grande biblioteca/i.test(String(b.name || '')));
