@@ -123,15 +123,48 @@ const directorState = {
 
 let cachedStatePayload = null;
 let cachedStateTs = 0;
+const liveChatFeed = [];
+const latestChatByAgent = new Map();
+
+function cleanDialogueText(rawMsg) {
+    return String(rawMsg || '')
+        .replace(/![a-zA-Z0-9_]+(\([^)]*\))?/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function recordChatMessage(username, message) {
+    if (!username || username === SPECTATOR_NAME || username === 'Server') return;
+    const clean = cleanDialogueText(message);
+    if (!clean || clean.length < 2) return;
+    const vis = AGENT_VISUAL_PROFILES[username] || {};
+    const entry = {
+        ts: Date.now(),
+        speaker: username,
+        role: vis.role || 'Visitante',
+        color: vis.color || '#38bdf8',
+        text: clean.slice(0, 180),
+    };
+    if (liveChatFeed.length && liveChatFeed[0].speaker === entry.speaker && liveChatFeed[0].text === entry.text) {
+        return;
+    }
+    liveChatFeed.unshift(entry);
+    if (liveChatFeed.length > 25) liveChatFeed.length = 25;
+    latestChatByAgent.set(username, entry);
+}
 
 function getLiveAgentPositionAndLook(bot, agentName) {
     if (bot?.entities) {
         for (const e of Object.values(bot.entities)) {
             if (e && e.type === 'player' && e.username === agentName && e.position) {
+                const held = e.heldItem?.name || e.equipment?.[0]?.name || '';
+                const offhand = e.equipment?.[1]?.name || '';
                 return {
                     pos: e.position,
                     yaw: typeof e.yaw === 'number' ? e.yaw : 0,
                     pitch: typeof e.pitch === 'number' ? e.pitch : -0.1,
+                    heldItem: held,
+                    offhandItem: offhand,
                     liveEntity: true,
                 };
             }
@@ -143,10 +176,12 @@ function getLiveAgentPositionAndLook(bot, agentName) {
             pos: new Vec3(mem.pos.x, mem.pos.y, mem.pos.z),
             yaw: 0,
             pitch: -0.12,
+            heldItem: mem.held_item || '',
+            offhandItem: '',
             liveEntity: false,
         };
     }
-    return { pos: new Vec3(-4, 64, 215), yaw: 0, pitch: -0.12, liveEntity: false };
+    return { pos: new Vec3(-4, 64, 215), yaw: 0, pitch: -0.12, heldItem: '', offhandItem: '', liveEntity: false };
 }
 
 function buildLiveMirantiaState(bot) {
@@ -183,17 +218,21 @@ function buildLiveMirantiaState(bot) {
         const lastLesson = (brain.causal_lessons || []).slice(-1)[0]?.rule || '';
 
         const vis = AGENT_VISUAL_PROFILES[name] || {};
+        const lastChat = latestChatByAgent.get(name);
+        const recentBubble = lastChat && (now - lastChat.ts <= 18000) ? lastChat.text : '';
         return {
             name,
             role: vis.role || 'Cidadão',
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=29`,
-            avatar_url: `/skins/${name}_avatar.png?v=29`,
+            skin_url: `/skins/${name}.png?v=30`,
+            avatar_url: `/skins/${name}_avatar.png?v=30`,
             archetype: brain.archetype || '',
             online: (Math.floor(now / 1000) - Number(member.updated_ts || member.ts || 0)) <= 180 || livePose.liveEntity,
             hp: member.hp ?? member.health ?? 20,
             food: member.food ?? 20,
+            held_item: livePose.heldItem || member.held_item || '',
+            offhand_item: livePose.offhandItem || '',
             action: member.current_action || 'Vivendo na vila',
             pos: {
                 x: Math.round(livePose.pos.x),
@@ -209,12 +248,19 @@ function buildLiveMirantiaState(bot) {
             creative_pct: Math.round(Number(hemi.creative_weight ?? 0.5) * 100),
             brain_mode: hemi.mode || 'equilibrio_bicameral',
             thought: thoughts[0]?.text || '',
+            speech_bubble: recentBubble,
             dream: lastDream ? {
                 narrative: lastDream.narrative || '',
                 aspiration: lastDream.morning_aspiration || '',
             } : null,
             memory: lastMem,
             lesson: lastLesson,
+            memories_list: (brain.long_term_memories || []).slice(-5).reverse().map((m) => m.summary || '').filter(Boolean),
+            lessons_list: (brain.causal_lessons || []).slice(-6).reverse().map((l) => l.rule || '').filter(Boolean),
+            dreams_list: (brain.dreams || []).slice(-4).reverse().map((d) => ({
+                narrative: d.narrative || '',
+                aspiration: d.morning_aspiration || '',
+            })),
         };
     });
 
@@ -253,6 +299,7 @@ function buildLiveMirantiaState(bot) {
     const doneItems = items.filter((i) => i.status === 'done');
 
     cachedStatePayload = {
+        version: 'v30.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -272,8 +319,11 @@ function buildLiveMirantiaState(bot) {
             orders_done: society.completed_orders_count ?? 0,
             master_plan_score: society.mayor?.master_plan_score ?? 8.16,
             synergy_pct: society.teamwork?.synergy_score ?? 75,
+            bottlenecks: society.bottlenecks || [],
+            emergencies: society.emergencies || [],
             ledger: society.ledger || {},
         },
+        chat_feed: liveChatFeed.slice(0, 18),
         backlog: {
             open_count: openItems.length,
             done_count: doneItems.length,
@@ -401,7 +451,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=29"></script>
+    <script src="/mirantia-viewer-skin.js?v=30"></script>
     <script src="index.js"></script>
   </body>
 </html>`;
@@ -581,6 +631,10 @@ async function startHub() {
 
         bot.on('login', () => {
             bot.physicsEnabled = false;
+        });
+
+        bot.on('chat', (username, message) => {
+            recordChatMessage(username, message);
         });
 
         bot.once('spawn', async () => {

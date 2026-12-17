@@ -1,13 +1,14 @@
 /**
- * Mirantia 3D WebGL Enhancer — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v30.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
- *   2. Substitui o texto preto padrão por Crachás Flutuantes 3D HD com cargo, cor oficial e barra de HP;
- *   3. Anima braços e pernas (`THREE.Skeleton` bones) suavemente conforme cada agente caminha ou trabalha;
+ *   2. Renderiza Crachás Flutuantes 3D HD com cargo, cor oficial, item equipado na mão e barra de HP,
+ *      além de Balões de Fala 3D dinâmicos acima da cabeça sempre que o agente fala no chat;
+ *   3. Anima braços e pernas (`THREE.Skeleton` bones) conforme cada agente caminha ou trabalha;
  *   4. Oculta a malha interna do próprio agente apenas quando a câmera está em POV 1ª pessoa dele;
- *   5. Sincroniza iluminação atmosférica 3D (amanhecer, sol pleno, pôr do sol e luar visível) com o relógio do servidor.
+ *   5. Sincroniza iluminação atmosférica 3D com o relógio do servidor + suporte a Visão Noturna Clara.
  */
 (() => {
   const AGENT_META = {
@@ -21,7 +22,8 @@
   const urlParams = new URLSearchParams(window.location.search);
   let activeCamId = urlParams.get('cam') || 'auto_director';
   let currentTod = 6000;
-  let agentVitals = {}; // name -> { hp, action }
+  let nightVisionBoost = false;
+  let agentVitals = {}; // name -> { hp, heldItem, speech }
 
   window.addEventListener('message', (ev) => {
     const d = ev.data;
@@ -29,13 +31,13 @@
     if (d.type === 'mirantia_sync') {
       if (typeof d.camId === 'string') activeCamId = d.camId;
       if (typeof d.timeOfDay === 'number') currentTod = d.timeOfDay;
+      if (typeof d.nightVisionBoost === 'boolean') nightVisionBoost = d.nightVisionBoost;
       if (d.vitals && typeof d.vitals === 'object') {
         agentVitals = d.vitals;
       }
     }
   });
 
-  // 1. Captura determinística do username no exato instante em que entities.js desenha o sprite
   let pendingUsername = null;
   const origFillText = CanvasRenderingContext2D.prototype.fillText;
   CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
@@ -45,15 +47,7 @@
     return origFillText.apply(this, arguments);
   };
 
-  function drawHdNameplateCanvas(username, hp = 20) {
-    const meta = AGENT_META[username] || { role: 'VISITANTE', color: '#e2e8f0', accent: '#38bdf8' };
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 148;
-    const ctx = canvas.getContext('2d');
-
-    // Fundo pílula translúcida escura com borda luminosa na cor do agente
-    const rx = 24, ry = 14, rw = 464, rh = 118, rad = 24;
+  function drawRoundedRect(ctx, rx, ry, rw, rh, rad) {
     ctx.beginPath();
     ctx.moveTo(rx + rad, ry);
     ctx.lineTo(rx + rw - rad, ry);
@@ -65,34 +59,98 @@
     ctx.lineTo(rx, ry + rad);
     ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
     ctx.closePath();
+  }
 
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.84)';
+  function wrapTwoLines(text, maxChars = 34) {
+    const clean = String(text || '').trim();
+    if (!clean) return [];
+    if (clean.length <= maxChars) return [clean];
+    const words = clean.split(' ');
+    let l1 = '';
+    let l2 = '';
+    for (const w of words) {
+      if ((l1 + ' ' + w).trim().length <= maxChars) {
+        l1 = (l1 + ' ' + w).trim();
+      } else {
+        l2 = (l2 + ' ' + w).trim();
+      }
+    }
+    if (l2.length > maxChars) l2 = l2.slice(0, maxChars - 1) + '…';
+    return l1 ? [l1, l2].filter(Boolean) : [clean.slice(0, maxChars)];
+  }
+
+  function drawHdNameplateAndBubbleCanvas(username, info = {}) {
+    const meta = AGENT_META[username] || { role: 'VISITANTE', color: '#e2e8f0', accent: '#38bdf8' };
+    const hp = Number(info.hp ?? 20);
+    const held = String(info.heldItem || '').replace('minecraft:', '');
+    const speechLines = wrapTwoLines(info.speech || '', 36);
+    const hasBubble = speechLines.length > 0;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 560;
+    canvas.height = hasBubble ? 268 : 156;
+    const ctx = canvas.getContext('2d');
+
+    let plateY = hasBubble ? 126 : 16;
+
+    // 1. Balão de Fala 3D (quando o cidadão falou nos últimos 18s)
+    if (hasBubble) {
+      drawRoundedRect(ctx, 20, 10, 520, 96, 20);
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = meta.color;
+      ctx.stroke();
+
+      // Pontinha triangular do balão apontando para a cabeça do agente
+      ctx.beginPath();
+      ctx.moveTo(266, 106);
+      ctx.lineTo(280, 122);
+      ctx.lineTo(294, 106);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+      ctx.fill();
+
+      ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (speechLines.length === 1) {
+        ctx.fillText(`"${speechLines[0]}"`, 280, 58);
+      } else {
+        ctx.fillText(`"${speechLines[0]}`, 280, 43);
+        ctx.fillText(`${speechLines[1]}"`, 280, 74);
+      }
+    }
+
+    // 2. Crachá 3D HD da TECHFERNANDES
+    drawRoundedRect(ctx, 48, plateY, 464, 124, 24);
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.86)';
     ctx.fill();
     ctx.lineWidth = 4;
     ctx.strokeStyle = meta.color;
     ctx.stroke();
 
-    // Tag superior do papel social
-    ctx.font = '800 22px system-ui, -apple-system, sans-serif';
+    const roleLine = held ? `${meta.role} · [${held}]` : meta.role;
+    ctx.font = '800 20px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = meta.color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(meta.role, 256, 26);
+    ctx.fillText(roleLine.slice(0, 34), 280, plateY + 12);
 
-    // Nome principal do agente
-    ctx.font = '800 40px system-ui, -apple-system, sans-serif';
+    ctx.font = '800 38px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(username, 256, 54);
+    ctx.fillText(username, 280, plateY + 38);
 
     // Barra de vida (HP / 20)
-    const pct = Math.max(0, Math.min(1, Number(hp ?? 20) / 20));
-    const bx = 116, by = 108, bw = 280, bh = 10;
+    const pct = Math.max(0, Math.min(1, hp / 20));
+    const bx = 140, by = plateY + 95, bw = 280, bh = 10;
     ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
     ctx.fillRect(bx, by, bw, bh);
     ctx.fillStyle = pct > 0.45 ? '#10b981' : (pct > 0.2 ? '#f59e0b' : '#ef4444');
     ctx.fillRect(bx, by, Math.round(bw * pct), bh);
 
-    return canvas;
+    return { canvas, hasBubble };
   }
 
   function installThreeHooks(THREE) {
@@ -105,7 +163,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=29`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=30`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -115,12 +173,39 @@
       return tex;
     }
 
+    function updateEntitySprite(entityRoot, sprite, username, info) {
+      const { canvas, hasBubble } = drawHdNameplateAndBubbleCanvas(username, info);
+      const plateTex = new THREE.Texture(canvas);
+      plateTex.needsUpdate = true;
+      const oldMap = sprite.material?.map;
+      if (!sprite.userData.mirantiaCustomMat) {
+        sprite.material = new THREE.SpriteMaterial({
+          map: plateTex,
+          transparent: true,
+          depthTest: false,
+        });
+        sprite.userData.mirantiaCustomMat = true;
+      } else {
+        sprite.material.map = plateTex;
+        sprite.material.needsUpdate = true;
+        if (oldMap && oldMap.dispose) oldMap.dispose();
+      }
+      if (hasBubble) {
+        sprite.scale.set(2.55, 1.22, 1);
+        sprite.position.y = 2.75;
+      } else {
+        sprite.scale.set(2.2, 0.62, 1);
+        sprite.position.y = 2.38;
+      }
+      sprite.renderOrder = 999;
+      entityRoot.userData.lastPlateSig = `${Math.round(info.hp ?? 20)}|${info.heldItem || ''}|${info.speech || ''}`;
+    }
+
     function applyCustomSkinToEntityRoot(entityRoot, username) {
       entityRoot.userData.mirantiaUsername = username;
       entityRoot.userData.walkPhase = Math.random() * Math.PI * 2;
       entityRoot.userData.lastX = entityRoot.position.x;
       entityRoot.userData.lastZ = entityRoot.position.z;
-      entityRoot.userData.lastHpRendered = 20;
 
       if (AGENT_META[username]) {
         const customTex = getAgentSkinTexture(username);
@@ -136,7 +221,6 @@
           });
         };
         applyTex();
-        // Re-garante após o callback assíncrono original do steve.png terminar
         setTimeout(applyTex, 150);
         setTimeout(applyTex, 650);
         setTimeout(applyTex, 1800);
@@ -152,34 +236,20 @@
         if (obj && obj.isSprite && pendingUsername) {
           const uname = pendingUsername;
           pendingUsername = null;
-
-          // Substitui sprite preto padrão por Crachá 3D HD da TECHFERNANDES
-          const hp = agentVitals[uname]?.hp ?? 20;
-          const plateCanvas = drawHdNameplateCanvas(uname, hp);
-          const plateTex = new THREE.Texture(plateCanvas);
-          plateTex.needsUpdate = true;
-          obj.material = new THREE.SpriteMaterial({
-            map: plateTex,
-            transparent: true,
-            depthTest: false,
-          });
-          obj.scale.set(2.1, 0.61, 1);
-          obj.position.y = 2.38;
-          obj.renderOrder = 999;
           this.userData.nameplateSprite = obj;
-
+          updateEntitySprite(this, obj, uname, agentVitals[uname] || { hp: 20 });
           applyCustomSkinToEntityRoot(this, uname);
         }
       }
       return res;
     };
 
-    // 2. Loop 60 FPS no WebGLRenderer: animação de passos, atualização de HP no crachá, POV mask e ciclo solar
     let lastFrameMs = performance.now();
-    let lastHpSyncMs = 0;
+    let lastPlateSyncMs = 0;
     const skyDay = new THREE.Color(0x7cc4f8);
     const skySunset = new THREE.Color(0xd97757);
     const skyNight = new THREE.Color(0x13203b);
+    const skyNightBoost = new THREE.Color(0x2a4570);
     const tmpSky = new THREE.Color();
 
     const origRender = THREE.WebGLRenderer.prototype.render;
@@ -188,37 +258,37 @@
       const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameMs) / 1000));
       lastFrameMs = now;
 
-      // Atmosfera solar/noturna suave sem escurecer demais a visão noturna
       if (scene && scene.background && scene.background.isColor) {
         const tod = ((currentTod % 24000) + 24000) % 24000;
         let nightFactor = 0;
+        const targetNightColor = nightVisionBoost ? skyNightBoost : skyNight;
         if (tod >= 13500 && tod <= 22500) {
           nightFactor = 1;
-          tmpSky.copy(skyNight);
+          tmpSky.copy(targetNightColor);
         } else if (tod > 11800 && tod < 13500) {
           nightFactor = (tod - 11800) / 1700;
-          tmpSky.copy(skyDay).lerp(skySunset, Math.min(1, nightFactor * 1.4)).lerp(skyNight, Math.max(0, nightFactor - 0.35) / 0.65);
+          tmpSky.copy(skyDay).lerp(skySunset, Math.min(1, nightFactor * 1.4)).lerp(targetNightColor, Math.max(0, nightFactor - 0.35) / 0.65);
         } else if (tod > 22500 || tod < 500) {
           const t = tod > 22500 ? (tod - 22500) / 2000 : (tod + 1500) / 2000;
           nightFactor = 1 - t;
-          tmpSky.copy(skyNight).lerp(skySunset, Math.min(1, t * 1.3)).lerp(skyDay, Math.max(0, t - 0.4) / 0.6);
+          tmpSky.copy(targetNightColor).lerp(skySunset, Math.min(1, t * 1.3)).lerp(skyDay, Math.max(0, t - 0.4) / 0.6);
         } else {
           tmpSky.copy(skyDay);
         }
-        scene.background.lerp(tmpSky, 0.05);
+        scene.background.lerp(tmpSky, 0.06);
 
         for (const ch of scene.children) {
           if (ch.isAmbientLight) {
-            ch.intensity = 1.05 - nightFactor * 0.35; // mantém 0.70 à noite para nitidez total
+            ch.intensity = nightVisionBoost ? 1.18 : (1.05 - nightFactor * 0.34);
           } else if (ch.isDirectionalLight) {
-            ch.intensity = 0.75 - nightFactor * 0.4;
+            ch.intensity = nightVisionBoost ? 0.85 : (0.75 - nightFactor * 0.38);
           }
         }
       }
 
       const povOwner = activeCamId.startsWith('agent_1p_') ? activeCamId.slice('agent_1p_'.length) : null;
-      const shouldRefreshPlates = now - lastHpSyncMs > 2500;
-      if (shouldRefreshPlates) lastHpSyncMs = now;
+      const shouldCheckPlates = now - lastPlateSyncMs > 1200;
+      if (shouldCheckPlates) lastPlateSyncMs = now;
 
       for (const root of trackedCitizens) {
         if (!root.parent) {
@@ -226,10 +296,8 @@
           continue;
         }
         const uname = root.userData.mirantiaUsername;
-        // Em 1ª pessoa (POV), oculta a malha interna do próprio agente observado para não obstruir a câmera
         root.visible = povOwner !== uname;
 
-        // Re-garante a skin personalizada se o loader padrão do steve.png tiver sobrescrito
         const sm = root.userData.skinnedMesh;
         if (sm && AGENT_META[uname]) {
           const expectedTex = getAgentSkinTexture(uname);
@@ -239,7 +307,6 @@
           }
         }
 
-        // Animação natural de braços e pernas ao caminhar
         const dx = root.position.x - (root.userData.lastX ?? root.position.x);
         const dz = root.position.z - (root.userData.lastZ ?? root.position.z);
         root.userData.lastX = root.position.x;
@@ -248,7 +315,6 @@
 
         if (sm && sm.skeleton && sm.skeleton.bones && sm.skeleton.bones.length >= 15) {
           const bones = sm.skeleton.bones;
-          // Índices do player geometry em prismarine-viewer: 6=leftArm, 9=rightArm, 12=leftLeg, 14=rightLeg
           if (speed > 0.18) {
             root.userData.walkPhase = (root.userData.walkPhase || 0) + dt * Math.min(13, 4.5 + speed * 1.4);
             const swing = Math.sin(root.userData.walkPhase) * 0.58;
@@ -257,7 +323,6 @@
             bones[12].rotation.x = -swing;
             bones[14].rotation.x = swing;
           } else {
-            // Respiração sutil em repouso
             const idle = Math.sin(now * 0.0022 + (root.userData.walkPhase || 0)) * 0.045;
             bones[6].rotation.x = bones[6].rotation.x * 0.85 + idle * 0.15;
             bones[9].rotation.x = bones[9].rotation.x * 0.85 - idle * 0.15;
@@ -266,18 +331,11 @@
           }
         }
 
-        // Atualiza barra de HP do crachá 3D quando o HP do agente mudar
-        if (shouldRefreshPlates && root.userData.nameplateSprite && agentVitals[uname]) {
-          const newHp = Math.round(Number(agentVitals[uname].hp ?? 20));
-          if (newHp !== root.userData.lastHpRendered) {
-            root.userData.lastHpRendered = newHp;
-            const newCanvas = drawHdNameplateCanvas(uname, newHp);
-            const tex = new THREE.Texture(newCanvas);
-            tex.needsUpdate = true;
-            const oldMap = root.userData.nameplateSprite.material.map;
-            root.userData.nameplateSprite.material.map = tex;
-            root.userData.nameplateSprite.material.needsUpdate = true;
-            if (oldMap && oldMap.dispose) oldMap.dispose();
+        if (shouldCheckPlates && root.userData.nameplateSprite && agentVitals[uname]) {
+          const info = agentVitals[uname];
+          const sig = `${Math.round(info.hp ?? 20)}|${info.heldItem || ''}|${info.speech || ''}`;
+          if (sig !== root.userData.lastPlateSig) {
+            updateEntitySprite(root, root.userData.nameplateSprite, uname, info);
           }
         }
       }
@@ -286,7 +344,6 @@
     };
   }
 
-  // Intercepta window.THREE no exato momento em que o bundle index.js define global.THREE = require('three')
   let _threeRef = window.THREE;
   if (_threeRef) {
     installThreeHooks(_threeRef);
