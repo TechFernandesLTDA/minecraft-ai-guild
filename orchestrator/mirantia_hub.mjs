@@ -1091,7 +1091,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=46"></script>
+    <script src="/mirantia-viewer-skin.js?v=47"></script>
     <script src="index.js"></script>
   </body>
 </html>`;

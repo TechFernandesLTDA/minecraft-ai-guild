@@ -457,10 +457,18 @@
       trackedCitizens.add(entityRoot);
     }
 
+    let capturedScene = null;
+    let capturedCamera = null;
     const origAdd = THREE.Object3D.prototype.add;
     THREE.Object3D.prototype.add = function (...objs) {
+      if (this && this.isScene && !capturedScene) {
+        capturedScene = this;
+      }
       const res = origAdd.apply(this, objs);
       for (const obj of objs) {
+        if (obj && obj.isCamera && !capturedCamera) {
+          capturedCamera = obj;
+        }
         if (obj && obj.isSprite && pendingUsername && !obj.userData?.isMirantiaAux) {
           const uname = pendingUsername;
           pendingUsername = null;
@@ -1096,8 +1104,8 @@
     const skyNightBoost = new THREE.Color(0x2a4570);
     const tmpSky = new THREE.Color();
 
-    const origRender = THREE.WebGLRenderer.prototype.render;
-    THREE.WebGLRenderer.prototype.render = function (scene, camera) {
+    function runMirantiaFrame(scene, camera) {
+      if (!scene) return;
       const now = performance.now();
       const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameMs) / 1000));
       lastFrameMs = now;
@@ -1134,20 +1142,21 @@
         }
       }
 
-      // Atualiza Overlay 3D Frostpunk + Domo Celeste (Sol/Lua/Estrelas) + Distritos
-      if (scene && camera) {
+      // Atualiza Overlay 3D Frostpunk + Telhados *_stairs + Domo Celeste (Sol/Lua/Estrelas) + Distritos
+      if (scene) {
         const fx = ensureWorldFx(scene);
+        const camPos = camera?.position || { x: -4, y: 74, z: 222 };
         const todNorm = ((currentTod % 24000) + 24000) % 24000;
         const sunAngle = (todNorm / 24000) * Math.PI * 2;
         const orbitR = 175;
-        fx.skyDomeGroup.position.set(camera.position.x, camera.position.y, camera.position.z);
+        fx.skyDomeGroup.position.set(camPos.x, camPos.y, camPos.z);
         fx.sunMesh.position.set(Math.cos(sunAngle) * orbitR, Math.sin(sunAngle) * orbitR, -36);
-        fx.sunMesh.lookAt(camera.position);
+        if (camera?.position) fx.sunMesh.lookAt(camera.position);
         fx.sunMesh.visible = Math.sin(sunAngle) > -0.14;
 
         const moonAngle = sunAngle + Math.PI;
         fx.moonMesh.position.set(Math.cos(moonAngle) * orbitR, Math.sin(moonAngle) * orbitR, -36);
-        fx.moonMesh.lookAt(camera.position);
+        if (camera?.position) fx.moonMesh.lookAt(camera.position);
         fx.moonMesh.visible = Math.sin(moonAngle) > -0.14;
 
         const starAlpha = todNorm >= 12600 && todNorm <= 23200
@@ -1186,9 +1195,9 @@
         if (showSnow) {
           const sAttr = fx.snowPoints.geometry.getAttribute('position');
           const sArr = sAttr.array;
-          const cx = camera.position.x;
-          const cy = camera.position.y;
-          const cz = camera.position.z;
+          const cx = camPos.x;
+          const cy = camPos.y;
+          const cz = camPos.z;
           const windX = 1.4 + weatherSeverity * 1.1;
           const fallY = 2.6 + weatherSeverity * 0.85;
           for (let i = 0; i < sArr.length; i += 3) {
@@ -1338,7 +1347,7 @@
       }
 
       // Instala Raycaster 3D no canvas p/ clicar diretamente em qualquer cidadão (estilo The Sims)
-      const canvasEl = this.domElement;
+      const canvasEl = document.querySelector('canvas');
       if (canvasEl && !canvasEl.__mirantiaRayHooked) {
         canvasEl.__mirantiaRayHooked = true;
         const raycaster = new THREE.Raycaster();
@@ -1394,11 +1403,9 @@
           canvasEl.style.cursor = picked ? 'pointer' : '';
         });
       }
-      if (canvasEl) {
+      if (canvasEl && camera) {
         canvasEl.__mirantiaLastCam = camera;
       }
-
-      const renderRes = origRender.call(this, scene, camera);
 
       if (pendingPhotoCapture && canvasEl) {
         pendingPhotoCapture = false;
@@ -1409,9 +1416,18 @@
           }
         } catch {}
       }
+    }
 
-      return renderRes;
-    };
+    // Loop próprio via requestAnimationFrame (100% compatível com Three.js 0.128 onde WebGLRenderer.render é own-property!)
+    function tickMirantiaFxLoop() {
+      try {
+        if (capturedScene) {
+          runMirantiaFrame(capturedScene, capturedCamera);
+        }
+      } catch {}
+      window.requestAnimationFrame(tickMirantiaFxLoop);
+    }
+    window.requestAnimationFrame(tickMirantiaFxLoop);
   }
 
   let _threeRef = window.THREE;
