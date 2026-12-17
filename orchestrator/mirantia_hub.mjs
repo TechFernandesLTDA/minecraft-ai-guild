@@ -761,9 +761,35 @@ function buildLiveMirantiaState(bot) {
             .filter((a) => a.online && Number(a.hp ?? 20) <= 10)
             .map((a) => ({ name: a.name, hp: Math.round(Number(a.hp ?? 20)), color: a.color }));
 
+        // v41.0: Arcos de Cooperação & Resgate Fraterno 3D entre cidadãos próximos (<= 22 blocos)
+        const socialLinks3d = [];
+        const onlineList = agents.filter((a) => a.online && a.pos && typeof a.pos.x === 'number');
+        for (let i = 0; i < onlineList.length; i++) {
+            for (let j = i + 1; j < onlineList.length; j++) {
+                const a = onlineList[i];
+                const b = onlineList[j];
+                const dist = Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z);
+                if (dist <= 22) {
+                    const isRescue = Number(a.hp ?? 20) <= 10 || Number(b.hp ?? 20) <= 10;
+                    socialLinks3d.push({
+                        id: `${a.name}_${b.name}`,
+                        from: a.name,
+                        to: b.name,
+                        from_pos: [a.pos.x, a.pos.y + 1.8, a.pos.z],
+                        to_pos: [b.pos.x, b.pos.y + 1.8, b.pos.z],
+                        dist_blocks: Number(dist.toFixed(1)),
+                        kind: isRescue ? 'rescue' : 'coop',
+                        label: isRescue ? 'Apoio Vital Fraterno' : 'Cooperação em Obra',
+                        cam_id: `agent_3p_${isRescue && Number(a.hp ?? 20) <= 10 ? a.name : b.name}`,
+                    });
+                }
+            }
+        }
+        socialLinks3d.sort((x, y) => x.dist_blocks - y.dist_blocks);
+
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '40.0',
+            version: '41.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -781,6 +807,7 @@ function buildLiveMirantiaState(bot) {
                 library_pct: libPctLive,
             },
             sprint_beacons_3d: sprintBeacons3d,
+            social_links_3d: socialLinks3d.slice(0, 6),
             grandmaster_guild_stats: {
                 grandmasters_count: grandmastersCount,
                 total_citizens: agents.length,
@@ -804,7 +831,7 @@ function buildLiveMirantiaState(bot) {
     } catch {}
 
     cachedStatePayload = {
-        version: 'v40.0',
+        version: 'v41.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',

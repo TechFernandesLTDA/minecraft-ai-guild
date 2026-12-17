@@ -28,6 +28,7 @@
   let districtsData = [];
   let personalHousesData = [];
   let sprintBeaconsData = [];
+  let socialLinksData = [];
   let pendingPhotoCapture = false;
   let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, thought, speech }
 
@@ -49,6 +50,7 @@
       if (Array.isArray(d.districts)) districtsData = d.districts;
       if (Array.isArray(d.personalHouses)) personalHousesData = d.personalHouses;
       if (Array.isArray(d.sprintBeacons)) sprintBeaconsData = d.sprintBeacons;
+      if (Array.isArray(d.socialLinks)) socialLinksData = d.socialLinks;
       if (d.vitals && typeof d.vitals === 'object') {
         agentVitals = d.vitals;
       }
@@ -931,6 +933,42 @@
             if (oldMap && oldMap.dispose) oldMap.dispose();
             bEntry.sig = bSig;
           }
+        }
+      }
+
+      // v41.0: Arcos Parabólicos 3D de Cooperação & Apoio Fraterno entre Cidadãos Próximos
+      const activeArcKeys = new Set();
+      if (Array.isArray(socialLinksData)) {
+        for (const lnk of socialLinksData) {
+          if (!lnk || !lnk.id || !Array.isArray(lnk.from_pos) || !Array.isArray(lnk.to_pos)) continue;
+          const aKey = `coop_arc_${lnk.id}`;
+          activeArcKeys.add(aKey);
+          let aEntry = fx.districtPins.get(aKey);
+          const p0 = new THREE.Vector3(lnk.from_pos[0], lnk.from_pos[1], lnk.from_pos[2]);
+          const p2 = new THREE.Vector3(lnk.to_pos[0], lnk.to_pos[1], lnk.to_pos[2]);
+          const mid = p0.clone().add(p2).multiplyScalar(0.5);
+          mid.y += Math.min(4.2, 1.4 + (lnk.dist_blocks || 4) * 0.14);
+          const curve = new THREE.QuadraticBezierCurve3(p0, mid, p2);
+          const pts = curve.getPoints(16);
+          const colorHex = lnk.kind === 'rescue' ? 0xf87171 : 0x38bdf8;
+          if (!aEntry) {
+            const geo = new THREE.BufferGeometry().setFromPoints(pts);
+            const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.68 });
+            const line = new THREE.Line(geo, mat);
+            line.userData.isMirantiaAux = true;
+            origAdd.call(fx.districtsGroup, line);
+            aEntry = { line };
+            fx.districtPins.set(aKey, aEntry);
+          } else if (aEntry.line) {
+            aEntry.line.geometry.setFromPoints(pts);
+            aEntry.line.material.color.setHex(colorHex);
+            aEntry.line.visible = true;
+          }
+        }
+      }
+      for (const [k, val] of fx.districtPins.entries()) {
+        if (k.startsWith('coop_arc_') && !activeArcKeys.has(k) && val.line) {
+          val.line.visible = false;
         }
       }
     }

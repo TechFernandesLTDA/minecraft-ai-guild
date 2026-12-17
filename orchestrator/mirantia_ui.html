@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v40.0 — Observatório Vivo Multi-Câmeras 24/7 com Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, Monitor 3D dos Telhados, Alertas Vitais, PiP 3D, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v41.0 — Observatório Vivo Multi-Câmeras 24/7 com Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, Monitor 3D dos Telhados, Alertas Vitais, PiP 3D, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -2216,7 +2216,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Quadro Kanban do Prefeito (Backlog v40.0)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v41.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2230,8 +2230,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v40.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Monitor 3D de Telhados com barras de progresso, Alertas Vitais 1-clique, Janela 3D PiP, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM.<br />
+        <strong>Mirantia 3D v41.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Monitor 3D de Telhados, Alertas Vitais 1-clique, Janela 3D PiP, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2429,6 +2429,7 @@
         const fp = latestState.frostpunk || {};
         const personalHouses = latestState.sacred_charter?.personal_houses || [];
         const sprintBeacons = latestState.mayor_backlog?.sprint_beacons_3d || [];
+        const socialLinks = latestState.mayor_backlog?.social_links_3d || [];
         const resolvedDirectorCam = latestState.director?.currentCamId || 'drone_orbit_center';
         const buildSyncMsg = (effectiveCam) => ({
           type: 'mirantia_sync',
@@ -2442,6 +2443,7 @@
           districts: fp.districts || [],
           personalHouses,
           sprintBeacons,
+          socialLinks,
           vitals,
         });
 
@@ -3838,7 +3840,23 @@
             `
             : '';
 
-          backlogContainer.innerHTML = roofCardsHtml + reqHtml + sprintHtml + queueHtml + roundsHtml;
+          const coopLinks = Array.isArray(mb.social_links_3d) ? mb.social_links_3d : [];
+          const coopHtml = coopLinks.length
+            ? `
+              <div style="font-size:10.5px;font-weight:700;color:#38bdf8;margin:4px 0 2px;">Cooperação &amp; Proximidade 3D Agora (${coopLinks.length})</div>
+              ${coopLinks.slice(0, 3).map((lnk) => `
+                <div class="backlog-item" style="border-color:${lnk.kind === 'rescue' ? 'rgba(248,113,113,.45)' : 'rgba(56,189,248,.35)'};">
+                  <div>
+                    <span class="backlog-id" style="color:${lnk.kind === 'rescue' ? '#f87171' : '#38bdf8'};">${escapeHtml(lnk.from)} + ${escapeHtml(lnk.to)} (${lnk.dist_blocks}m)</span>
+                    ${escapeHtml(lnk.label)}
+                  </div>
+                  <button type="button" class="mini-btn" data-jump-cam="${escapeHtml(lnk.cam_id)}">Ver</button>
+                </div>
+              `).join('')}
+            `
+            : '';
+
+          backlogContainer.innerHTML = roofCardsHtml + coopHtml + reqHtml + sprintHtml + queueHtml + roundsHtml;
           backlogContainer.querySelectorAll('[data-jump-cam]').forEach((btn) => {
             btn.addEventListener('click', () => {
               const cid = btn.getAttribute('data-jump-cam');
