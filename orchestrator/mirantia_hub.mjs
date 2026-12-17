@@ -797,7 +797,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '44.0',
+            version: '45.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -912,7 +912,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v44.0',
+        version: 'v45.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -1091,7 +1091,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=47"></script>
+    <script src="/mirantia-viewer-skin.js?v=48"></script>
     <script src="index.js"></script>
   </body>
 </html>`;

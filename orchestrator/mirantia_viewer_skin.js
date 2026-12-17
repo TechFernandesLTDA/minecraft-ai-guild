@@ -1036,29 +1036,32 @@
 
       const positions = [];
       const colors = [];
+      const uvs = [];
       const pushBox = (x0, y0, z0, x1, y1, z1, rgb) => {
         const [r, g, b] = rgb;
         const faces = [
           // Top (+Y) - mais claro
-          { shade: 1.05, v: [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z1],[x1,y1,z0],[x0,y1,z0]] },
+          { shade: 1.08, v: [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z1],[x1,y1,z0],[x0,y1,z0]], uv: [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] },
           // Bottom (-Y)
-          { shade: 0.62, v: [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z0],[x1,y0,z1],[x0,y0,z1]] },
+          { shade: 0.62, v: [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z0],[x1,y0,z1],[x0,y0,z1]], uv: [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] },
           // North (-Z)
-          { shade: 0.84, v: [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y0,z0],[x0,y1,z0],[x1,y1,z0]] },
+          { shade: 0.84, v: [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y0,z0],[x0,y1,z0],[x1,y1,z0]], uv: [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] },
           // South (+Z)
-          { shade: 0.88, v: [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y0,z1],[x1,y1,z1],[x0,y1,z1]] },
+          { shade: 0.88, v: [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y0,z1],[x1,y1,z1],[x0,y1,z1]], uv: [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] },
           // East (+X)
-          { shade: 0.76, v: [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y0,z1],[x1,y1,z0],[x1,y1,z1]] },
+          { shade: 0.76, v: [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y0,z1],[x1,y1,z0],[x1,y1,z1]], uv: [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] },
           // West (-X)
-          { shade: 0.78, v: [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y0,z0],[x0,y1,z1],[x0,y1,z0]] },
+          { shade: 0.78, v: [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y0,z0],[x0,y1,z1],[x0,y1,z0]], uv: [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]] },
         ];
         for (const f of faces) {
           const cr = Math.min(1, r * f.shade);
           const cg = Math.min(1, g * f.shade);
           const cb = Math.min(1, b * f.shade);
-          for (const pt of f.v) {
+          for (let i = 0; i < f.v.length; i++) {
+            const pt = f.v[i];
             positions.push(pt[0], pt[1], pt[2]);
             colors.push(cr, cg, cb);
+            uvs.push(f.uv[i][0], f.uv[i][1]);
           }
         }
       };
@@ -1079,10 +1082,34 @@
         else pushBox(sx, sy + 0.5, sz, sx + 0.5, sy + 1, sz + 1, rgb);
       }
 
+      // v45.0: Textura procedural pixel-art 16x16 de tábuas Minecraft (NearestFilter) para telhados *_stairs
+      if (!fx.stairsPlankTex) {
+        const tc = document.createElement('canvas');
+        tc.width = 16;
+        tc.height = 16;
+        const tx = tc.getContext('2d');
+        for (let py = 0; py < 16; py++) {
+          const isSeam = (py % 4 === 0);
+          for (let px = 0; px < 16; px++) {
+            const isJoint = (py < 4 && px === 8) || (py >= 4 && py < 8 && px === 3) || (py >= 8 && py < 12 && px === 12) || (py >= 12 && px === 6);
+            const grain = ((px * 17 + py * 31) % 7) - 3;
+            const lum = isSeam ? 175 : (isJoint ? 190 : Math.min(255, Math.max(210, 236 + grain * 4)));
+            tx.fillStyle = `rgb(${lum},${lum},${lum})`;
+            tx.fillRect(px, py, 1, 1);
+          }
+        }
+        const plankTex = new THREE.CanvasTexture(tc);
+        plankTex.magFilter = THREE.NearestFilter;
+        plankTex.minFilter = THREE.NearestFilter;
+        plankTex.needsUpdate = true;
+        fx.stairsPlankTex = plankTex;
+      }
+
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      const mat = new THREE.MeshBasicMaterial({ map: fx.stairsPlankTex, vertexColors: true, side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.userData.isMirantiaAux = true;
       mesh.frustumCulled = false;
