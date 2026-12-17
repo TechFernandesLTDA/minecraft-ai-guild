@@ -519,6 +519,9 @@ function buildLiveMirantiaState(bot) {
             mood: life.mood || 'focado',
             desire: life.dominant_desire || 'construir_sociedade',
             sleeps: life.nights_slept || 0,
+            dreams_count: Array.isArray(brain.dreams) ? brain.dreams.length : 0,
+            memories_count: Array.isArray(brain.long_term_memories) ? brain.long_term_memories.length : 0,
+            lessons_count: Array.isArray(brain.causal_lessons) ? brain.causal_lessons.length : 0,
             wisdom_level: brain.wisdom_level || 1,
             xp: brain.xp_total || 0,
             rational_pct: Math.round(Number(hemi.rational_weight ?? 0.5) * 100),
@@ -794,7 +797,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '43.0',
+            version: '44.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -854,8 +857,62 @@ function buildLiveMirantiaState(bot) {
         };
     } catch {}
 
+    // v44.0: Varredura leve de blocos *_stairs nos telhados da vila para renderização 3D real no Mirantia Web
+    // (compensa a ausência de modelos *_stairs do protocolo 26.4 no prismarine-viewer)
+    let stairsOverlay = buildLiveMirantiaState._cachedStairs || [];
+    const lastStairsTs = buildLiveMirantiaState._cachedStairsTs || 0;
+    if (bot && typeof bot.blockAt === 'function' && (now - lastStairsTs > 25000 || stairsOverlay.length === 0)) {
+        const STAIR_MAT_CODE = {
+            oak_stairs: 0,
+            spruce_stairs: 1,
+            birch_stairs: 2,
+            acacia_stairs: 3,
+            cobblestone_stairs: 4,
+            dark_oak_stairs: 5,
+            cherry_stairs: 6,
+            stone_brick_stairs: 4,
+        };
+        const FACING_CODE = { north: 0, south: 1, east: 2, west: 3 };
+        const ROOF_BOXES = [
+            [-14, 3, 217, 230, 68, 74],   // Sítio Grande
+            [-13, 1, 235, 245, 66, 72],   // Grande Biblioteca
+            [-47, -35, 221, 233, 66, 72], // Casa Antigravity
+            [-61, -49, 207, 219, 66, 72], // Casa Atlas
+            [-61, -49, 231, 243, 66, 72], // Casa Orion
+            [55, 67, 207, 219, 66, 72],   // Casa Flora
+            [55, 67, 225, 237, 66, 72],   // Casa Iris
+        ];
+        const foundStairs = [];
+        try {
+            for (const [x1, x2, z1, z2, y1, y2] of ROOF_BOXES) {
+                for (let y = y1; y <= y2; y++) {
+                    for (let z = z1; z <= z2; z++) {
+                        for (let x = x1; x <= x2; x++) {
+                            const blk = bot.blockAt(new Vec3(x, y, z));
+                            if (!blk || !blk.name || !blk.name.endsWith('_stairs')) continue;
+                            const mc = STAIR_MAT_CODE[blk.name] ?? 0;
+                            let fc = 0;
+                            try {
+                                const props = typeof blk.getProperties === 'function' ? blk.getProperties() : null;
+                                if (props && props.facing && FACING_CODE[props.facing] !== undefined) {
+                                    fc = FACING_CODE[props.facing];
+                                }
+                            } catch {}
+                            foundStairs.push([x, y, z, mc, fc]);
+                        }
+                    }
+                }
+            }
+            if (foundStairs.length > 0) {
+                stairsOverlay = foundStairs;
+                buildLiveMirantiaState._cachedStairs = foundStairs;
+                buildLiveMirantiaState._cachedStairsTs = now;
+            }
+        } catch {}
+    }
+
     cachedStatePayload = {
-        version: 'v43.0',
+        version: 'v44.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -897,6 +954,7 @@ function buildLiveMirantiaState(bot) {
         frostpunk: frostpunkSnapshot,
         sacred_charter: sacredCharterPayload,
         mayor_backlog: mayorBacklogPayload,
+        stairs_overlay: stairsOverlay,
         architecture: architecturePayload,
         warehouse: warehousePayload,
         telemetry_history: historyPoints,

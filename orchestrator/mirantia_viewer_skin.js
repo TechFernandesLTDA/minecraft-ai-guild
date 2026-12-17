@@ -29,6 +29,8 @@
   let personalHousesData = [];
   let sprintBeaconsData = [];
   let socialLinksData = [];
+  let stairsOverlayData = [];
+  let stairsOverlaySig = '';
   let layerPrefs = { beacons: true, coop: true, houses: true };
   let pendingPhotoCapture = false;
   let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, thought, speech }
@@ -52,6 +54,7 @@
       if (Array.isArray(d.personalHouses)) personalHousesData = d.personalHouses;
       if (Array.isArray(d.sprintBeacons)) sprintBeaconsData = d.sprintBeacons;
       if (Array.isArray(d.socialLinks)) socialLinksData = d.socialLinks;
+      if (Array.isArray(d.stairsOverlay)) stairsOverlayData = d.stairsOverlay;
       if (d.layerPrefs && typeof d.layerPrefs === 'object') {
         layerPrefs = {
           beacons: d.layerPrefs.beacons !== false,
@@ -980,6 +983,68 @@
       for (const [k, val] of fx.districtPins.entries()) {
         if (k.startsWith('coop_arc_') && !activeArcKeys.has(k) && val.line) {
           val.line.visible = false;
+        }
+      }
+
+      // v44.0: Renderização 3D Real dos Telhados de Escadas (*_stairs) via InstancedMesh
+      // Corrige a invisibilidade de *_stairs do protocolo 26.4 no prismarine-viewer!
+      if (Array.isArray(stairsOverlayData) && stairsOverlayData.length > 0) {
+        const first = stairsOverlayData[0];
+        const last = stairsOverlayData[stairsOverlayData.length - 1];
+        const nextSig = `${stairsOverlayData.length}|${first?.[0]},${first?.[1]},${first?.[2]}|${last?.[0]},${last?.[1]},${last?.[2]}`;
+        if (nextSig !== stairsOverlaySig) {
+          stairsOverlaySig = nextSig;
+          if (fx.stairsGroup) {
+            fx.stairsGroup.traverse((obj) => {
+              if (obj.geometry && obj.geometry.dispose) obj.geometry.dispose();
+              if (obj.material && obj.material.dispose) obj.material.dispose();
+            });
+            fx.districtsGroup.remove(fx.stairsGroup);
+          }
+          const sGroup = new THREE.Group();
+          sGroup.userData.isMirantiaAux = true;
+          const STAIR_COLORS = [0xb8945f, 0x6b4c2a, 0xd6c79c, 0xb35f32, 0x7f848a, 0x462e19, 0xdf9eb0];
+          const buckets = STAIR_COLORS.map(() => []);
+          for (const st of stairsOverlayData) {
+            const mc = Math.max(0, Math.min(STAIR_COLORS.length - 1, Number(st[3] || 0)));
+            buckets[mc].push(st);
+          }
+          const baseGeo = new THREE.BoxGeometry(1.005, 0.505, 1.005);
+          const stepGeo = new THREE.BoxGeometry(1.005, 0.505, 0.505);
+          const dummy = new THREE.Object3D();
+          for (let mc = 0; mc < buckets.length; mc++) {
+            const arr = buckets[mc];
+            if (!arr.length) continue;
+            const mat = new THREE.MeshLambertMaterial({ color: STAIR_COLORS[mc] });
+            const baseInst = new THREE.InstancedMesh(baseGeo, mat, arr.length);
+            const stepInst = new THREE.InstancedMesh(stepGeo, mat, arr.length);
+            baseInst.userData.isMirantiaAux = true;
+            stepInst.userData.isMirantiaAux = true;
+            for (let i = 0; i < arr.length; i++) {
+              const [sx, sy, sz, , fc] = arr[i];
+              dummy.position.set(sx + 0.5, sy + 0.25, sz + 0.5);
+              dummy.rotation.set(0, 0, 0);
+              dummy.updateMatrix();
+              baseInst.setMatrixAt(i, dummy.matrix);
+
+              // Degrau superior alinhado conforme facing (0=north, 1=south, 2=east, 3=west)
+              let ox = 0, oz = 0, ry = 0;
+              if (fc === 0) { oz = -0.25; ry = 0; }
+              else if (fc === 1) { oz = 0.25; ry = 0; }
+              else if (fc === 2) { ox = 0.25; ry = Math.PI / 2; }
+              else { ox = -0.25; ry = Math.PI / 2; }
+              dummy.position.set(sx + 0.5 + ox, sy + 0.75, sz + 0.5 + oz);
+              dummy.rotation.set(0, ry, 0);
+              dummy.updateMatrix();
+              stepInst.setMatrixAt(i, dummy.matrix);
+            }
+            baseInst.instanceMatrix.needsUpdate = true;
+            stepInst.instanceMatrix.needsUpdate = true;
+            origAdd.call(sGroup, baseInst);
+            origAdd.call(sGroup, stepInst);
+          }
+          origAdd.call(fx.districtsGroup, sGroup);
+          fx.stairsGroup = sGroup;
         }
       }
     }
