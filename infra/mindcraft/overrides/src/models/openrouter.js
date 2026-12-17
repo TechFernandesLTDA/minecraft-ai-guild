@@ -618,15 +618,45 @@ export class OpenRouter {
                 res = rawContent;
             }
         } catch (err) {
-            console.error('Error while awaiting response:', err?.status || '', err?.message || err);
+            const errStatus = Number(err?.status ?? err?.code ?? 0);
+            const errMsg = String(err && err.message ? err.message : err);
+            console.error('Error while awaiting response:', errStatus || '', errMsg);
             logUsage({
                 ts: Date.now(),
                 agent: this.agentName || null,
                 route: routeTag,
                 model: activeModel,
-                status: err?.status ?? err?.code ?? null,
-                error: String(err && err.message ? err.message : err).slice(0, 300),
+                status: errStatus || null,
+                error: errMsg.slice(0, 300),
             });
+
+            // v48.0: Reflexo Autônomo do Backlog quando OpenRouter esgota crédito (402) ou limite diário free (429)!
+            // Evita que os 5 cidadãos fiquem congelados em "My brain disconnected, try again."
+            const isQuotaOrCredit = errStatus === 402 || errStatus === 429 || /\b(402|429|rate limit|credits|insufficient)\b/i.test(errMsg);
+            if (isQuotaOrCredit && this.agentName) {
+                try {
+                    const { getSharedCityBacklog } = await import('../agent/city_backlog.js');
+                    const backlog = getSharedCityBacklog();
+                    const summary = backlog.getSummary(this.agentName);
+                    const sprintTask = summary?.mayor_management?.sprint_by_citizen?.[this.agentName];
+                    const picked = sprintTask?.action_cmd
+                        ? { cmd: sprintTask.action_cmd, title: sprintTask.title }
+                        : backlog.selectNextActionForCitizen(this.agentName, {}, {});
+                    if (picked && picked.cmd) {
+                        await new Promise((r) => setTimeout(r, 6500));
+                        logUsage({
+                            ts: Date.now(),
+                            agent: this.agentName,
+                            route: 'reflex_backlog_offline',
+                            model: 'local/mayor-backlog-reflex',
+                            status: 200,
+                            cost_usd: 0,
+                        });
+                        res = `Seguindo o Sprint do Prefeito em modo autônomo: ${String(picked.title || 'obra prioritária').slice(0, 80)}. ${picked.cmd}`;
+                        return res;
+                    }
+                } catch {}
+            }
             res = 'My brain disconnected, try again.';
         }
         return res;

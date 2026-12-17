@@ -439,12 +439,29 @@ function buildLiveMirantiaState(bot) {
     const usageTail = readTailJsonl(path.join(LIVE_DIR, 'openrouter_usage.jsonl'), 25);
 
     let freeCount = 0;
+    let quotaErrCount = 0;
+    let reflexCount = 0;
+    let lastAiError = '';
     const totalCallsWindow = usageTail.length;
     for (const u of usageTail) {
         if (String(u?.model || '').includes(':free') || u?.model === 'openrouter/free' || Number(u?.cost_usd) === 0) {
             freeCount++;
         }
+        if (u?.route === 'reflex_backlog_offline') {
+            reflexCount++;
+        }
+        if (Number(u?.status) === 402 || Number(u?.status) === 429) {
+            quotaErrCount++;
+            lastAiError = String(u?.error || `HTTP ${u?.status}`).slice(0, 120);
+        }
     }
+    const aiHealthPayload = {
+        mode: reflexCount > 0 ? 'reflex_autonomo' : (quotaErrCount >= 5 ? 'quota_exhausted' : 'openrouter_live'),
+        needs_credit: quotaErrCount >= 3 || reflexCount > 0,
+        quota_errors_recent: quotaErrCount,
+        reflex_actions_recent: reflexCount,
+        last_error: lastAiError || null,
+    };
 
     const tod = bot?.time?.timeOfDay ?? 6000;
     const isNight = tod >= 12542 && tod <= 23458;
@@ -806,7 +823,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '47.0',
+            version: '48.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -924,7 +941,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v47.0',
+        version: 'v48.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -966,6 +983,7 @@ function buildLiveMirantiaState(bot) {
         frostpunk: frostpunkSnapshot,
         sacred_charter: sacredCharterPayload,
         mayor_backlog: mayorBacklogPayload,
+        ai_health: aiHealthPayload,
         stairs_overlay: stairsOverlay,
         architecture: architecturePayload,
         warehouse: warehousePayload,
