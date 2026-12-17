@@ -406,12 +406,12 @@ async function startHub() {
   </body>
 </html>`;
 
-    app.get('/viewer', (req, res) => {
-        const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-        res.redirect(302, `/viewer/${qs}`);
-    });
-
-    app.get(['/viewer/', '/viewer/index.html'], (_req, res) => {
+    app.get(['/viewer', '/viewer/', '/viewer/index.html'], (req, res) => {
+        if (!req.path.endsWith('/') && !req.path.endsWith('.html')) {
+            const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+            res.redirect(302, `/viewer/${qs}`);
+            return;
+        }
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache');
         res.send(customViewerHtml);
