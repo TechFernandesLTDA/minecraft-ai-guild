@@ -40,7 +40,7 @@ COOP_PORT = 25555
 VIAPROXY_PORT = 25554
 RCON_PORT = 25556
 MINDSERVER_PORT = 8055
-BIG_BROTHER_PORT = int(os.environ.get("BIG_BROTHER_PORT", "8088"))
+MIRANTIA_PORT = int(os.environ.get("MIRANTIA_PORT", "8088"))
 GUILD_ORDER = ("Antigravity", "Atlas", "Flora", "Orion", "Iris")
 
 COOP_DIR = ROOT / "runs" / "coop_26_3" / "server"
@@ -263,33 +263,33 @@ def _spawn_mindcraft() -> subprocess.Popen:
     return proc
 
 
-def _spawn_big_brother() -> subprocess.Popen | None:
-    if os.environ.get("DISABLE_BIG_BROTHER", "0") == "1":
+def _spawn_mirantia() -> subprocess.Popen | None:
+    if os.environ.get("DISABLE_MIRANTIA", "0") == "1":
         return None
-    if _is_port_open("127.0.0.1", BIG_BROTHER_PORT):
-        _log(f"Reutilizando Central Big Brother 3D já ativa na porta {BIG_BROTHER_PORT}")
+    if _is_port_open("127.0.0.1", MIRANTIA_PORT):
+        _log(f"Reutilizando Mirantia 3D · TECHFERNANDES já ativo na porta {MIRANTIA_PORT}")
         return None
     node_bin = str(require_node_binary())
-    bb_script = ROOT / "orchestrator" / "big_brother_hub.mjs"
-    if not bb_script.exists():
+    mirantia_script = ROOT / "orchestrator" / "mirantia_hub.mjs"
+    if not mirantia_script.exists():
         return None
     LIVE_DIR.mkdir(parents=True, exist_ok=True)
-    bb_log = LIVE_DIR / "big_brother.log"
-    bb_fh = bb_log.open("ab")
+    mirantia_log = LIVE_DIR / "mirantia.log"
+    mirantia_fh = mirantia_log.open("ab")
     env = os.environ.copy()
-    env["BIG_BROTHER_PORT"] = str(BIG_BROTHER_PORT)
+    env["MIRANTIA_PORT"] = str(MIRANTIA_PORT)
     env["VIAPROXY_HOST"] = "127.0.0.1"
     env["VIAPROXY_PORT"] = str(VIAPROXY_PORT)
     proc = subprocess.Popen(
-        [node_bin, str(bb_script)],
+        [node_bin, str(mirantia_script)],
         cwd=str(ROOT),
         env=env,
         stdin=subprocess.DEVNULL,
-        stdout=bb_fh,
+        stdout=mirantia_fh,
         stderr=subprocess.STDOUT,
         **popen_session_kwargs(),
     )
-    _log(f"Central Web 3D Big Brother Multi-Câmeras iniciada (PID={proc.pid}) na porta {BIG_BROTHER_PORT}")
+    _log(f"Mirantia 3D · TECHFERNANDES iniciado (PID={proc.pid}) na porta {MIRANTIA_PORT}")
     return proc
 
 
@@ -302,7 +302,7 @@ def main() -> int:
     srv_proc, rcon_pw = _ensure_server()
     vp_proc = _ensure_viaproxy()
     mc_proc = _spawn_mindcraft()
-    bb_proc = _spawn_big_brother()
+    mirantia_proc = _spawn_mirantia()
 
     stop_requested = False
 
@@ -324,8 +324,8 @@ def main() -> int:
             if srv_proc is not None and srv_proc.poll() is not None:
                 _log(f"Servidor Minecraft encerrou (exit={srv_proc.returncode}) — reiniciando servidor + ViaProxy + MindCraft em 5s...")
                 terminate_process_tree(mc_proc)
-                if bb_proc is not None:
-                    terminate_process_tree(bb_proc)
+                if mirantia_proc is not None:
+                    terminate_process_tree(mirantia_proc)
                 if vp_proc is not None:
                     terminate_process_tree(vp_proc)
                 time.sleep(5.0)
@@ -333,7 +333,7 @@ def main() -> int:
                     srv_proc, rcon_pw = _ensure_server()
                     vp_proc = _ensure_viaproxy()
                     mc_proc = _spawn_mindcraft()
-                    bb_proc = _spawn_big_brother()
+                    mirantia_proc = _spawn_mirantia()
                     last_boot_ts = time.time()
             elif RELOAD_TRIGGER.exists():
                 try:
@@ -351,11 +351,11 @@ def main() -> int:
                 if not stop_requested:
                     mc_proc = _spawn_mindcraft()
                     last_boot_ts = time.time()
-            elif bb_proc is not None and bb_proc.poll() is not None:
-                _log(f"Big Brother Hub encerrou (exit={bb_proc.returncode}) — reiniciando em 4s...")
+            elif mirantia_proc is not None and mirantia_proc.poll() is not None:
+                _log(f"Mirantia 3D Hub encerrou (exit={mirantia_proc.returncode}) — reiniciando em 4s...")
                 time.sleep(4.0)
                 if not stop_requested:
-                    bb_proc = _spawn_big_brother()
+                    mirantia_proc = _spawn_mirantia()
             elif (now_ts - last_boot_ts) > 180 and (now_ts - last_health_check_ts) > 60:
                 last_health_check_ts = now_ts
                 bots_dir = ROOT / "mindcraft" / "bots"
@@ -376,8 +376,8 @@ def main() -> int:
                     mc_proc = _spawn_mindcraft()
                     last_boot_ts = time.time()
     finally:
-        if bb_proc is not None:
-            terminate_process_tree(bb_proc)
+        if mirantia_proc is not None:
+            terminate_process_tree(mirantia_proc)
         terminate_process_tree(mc_proc)
         try:
             with RconClient("127.0.0.1", RCON_PORT, passwd=rcon_pw, timeout=5) as c:

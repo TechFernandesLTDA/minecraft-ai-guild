@@ -4,7 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
-  <title>Big Brother IA 24/7 · República Cooperativa da Nova Alvorada (Minecraft 26.4)</title>
+  <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
+  <meta name="description" content="Mirantia 3D — Observatório Vivo Multi-Câmeras 24/7 de Sociedade Autônoma de IA no Minecraft 26.4, desenvolvido integralmente pela TECHFERNANDES." />
+  <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
       color-scheme: dark light;
@@ -19,10 +21,11 @@
       --border-strong: light-dark(rgba(37, 99, 235, 0.45), rgba(56, 189, 248, 0.55));
       --accent: light-dark(#0284c7, #38bdf8);
       --accent-soft: light-dark(rgba(2, 132, 199, 0.12), rgba(56, 189, 248, 0.16));
+      --tf-gold: light-dark(#b45309, #fbbf24);
+      --tf-gold-soft: light-dark(rgba(180, 83, 9, 0.12), rgba(251, 191, 36, 0.14));
       --live-red: #ef4444;
       --emerald: #10b981;
       --amber: #f59e0b;
-      --violet: #a855f7;
       --rational: #38bdf8;
       --creative: #c084fc;
       --radius-md: 12px;
@@ -44,6 +47,8 @@
         --border-strong: rgba(56, 189, 248, 0.55);
         --accent: #38bdf8;
         --accent-soft: rgba(56, 189, 248, 0.16);
+        --tf-gold: #fbbf24;
+        --tf-gold-soft: rgba(251, 191, 36, 0.14);
       }
     }
 
@@ -60,11 +65,20 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
     .app-shell {
       display: grid;
       height: 100dvh;
-      grid-template-columns: minmax(0, 1fr) 390px;
-      grid-template-rows: 58px minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) 396px;
+      grid-template-rows: 62px minmax(0, 1fr) auto;
       grid-template-areas:
         "topbar topbar"
         "stage sidebar"
@@ -74,7 +88,7 @@
       overflow: hidden;
     }
 
-    @media (max-width: 1080px) {
+    @media (max-width: 1120px) {
       .app-shell {
         height: auto;
         min-height: 100dvh;
@@ -89,7 +103,7 @@
       }
     }
 
-    /* Top Broadcast Header */
+    /* Top Header with clear TECHFERNANDES Signature */
     .topbar {
       grid-area: topbar;
       display: flex;
@@ -105,7 +119,7 @@
     .brand-group {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       min-width: 0;
     }
 
@@ -119,7 +133,7 @@
       border: 1px solid rgba(239, 68, 68, 0.45);
       color: #fca5a5;
       font-weight: 700;
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       letter-spacing: 0.06em;
       white-space: nowrap;
     }
@@ -138,6 +152,27 @@
       50% { transform: scale(1.3); opacity: 0.55; }
     }
 
+    .tf-author-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--tf-gold-soft);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      color: var(--tf-gold);
+      font-weight: 800;
+      font-size: 0.72rem;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      text-decoration: none;
+    }
+
+    .tf-author-badge:hover {
+      border-color: var(--tf-gold);
+      text-decoration: none;
+    }
+
     .brand-titles {
       min-width: 0;
     }
@@ -145,15 +180,15 @@
     .brand-titles h1 {
       margin: 0;
       font-size: 0.96rem;
-      font-weight: 700;
+      font-weight: 800;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
     .brand-titles p {
-      margin: 1px 0 0;
-      font-size: 0.75rem;
+      margin: 2px 0 0;
+      font-size: 0.74rem;
       color: var(--text-muted);
       white-space: nowrap;
       overflow: hidden;
@@ -175,7 +210,7 @@
       border-radius: var(--radius-sm);
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       color: var(--text-secondary);
       white-space: nowrap;
     }
@@ -192,7 +227,7 @@
       color: var(--text-primary);
       padding: 6px 12px;
       border-radius: var(--radius-sm);
-      font-size: 0.78rem;
+      font-size: 0.77rem;
       font-weight: 600;
       cursor: pointer;
       transition: border-color 140ms ease, background 140ms ease;
@@ -270,9 +305,9 @@
       gap: 8px;
       padding: 5px 10px;
       border-radius: var(--radius-sm);
-      background: rgba(9, 13, 22, 0.78);
+      background: rgba(9, 13, 22, 0.8);
       backdrop-filter: blur(8px);
-      border: 1px solid rgba(148, 163, 184, 0.22);
+      border: 1px solid rgba(148, 163, 184, 0.24);
       color: #f8fafc;
       font-size: 0.75rem;
       pointer-events: none;
@@ -289,6 +324,24 @@
       font-size: 0.69rem;
     }
 
+    .tf-watermark {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      background: rgba(9, 13, 22, 0.72);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(251, 191, 36, 0.32);
+      color: #fde68a;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      z-index: 4;
+    }
+
     .chyron-bar {
       position: absolute;
       left: 14px;
@@ -300,7 +353,7 @@
       gap: 14px;
       padding: 10px 14px;
       border-radius: 10px;
-      background: rgba(9, 13, 22, 0.82);
+      background: rgba(9, 13, 22, 0.84);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(56, 189, 248, 0.28);
       color: #f1f5f9;
@@ -466,7 +519,7 @@
       align-items: center;
       justify-content: space-between;
       margin: 0;
-      font-size: 0.78rem;
+      font-size: 0.77rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
@@ -646,6 +699,20 @@
       font-size: 0.68rem;
       color: var(--text-secondary);
     }
+
+    .tf-credits-card {
+      padding: 10px 11px;
+      border-radius: 10px;
+      background: var(--tf-gold-soft);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      font-size: 0.72rem;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+
+    .tf-credits-card strong {
+      color: var(--tf-gold);
+    }
   </style>
 </head>
 <body>
@@ -653,9 +720,12 @@
     <header class="topbar">
       <div class="brand-group">
         <span class="live-pill"><span class="live-dot"></span>AO VIVO 24/7</span>
+        <a class="tf-author-badge" href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer" title="Visitar site oficial da TECHFERNANDES">
+          BY TECHFERNANDES
+        </a>
         <div class="brand-titles">
-          <h1>Big Brother IA · República Cooperativa da Nova Alvorada</h1>
-          <p id="subStatusLine">Minecraft 26.4 · 5 Cidadãos Autônomos com Cérebro Bicameral, Memórias e Sonhos REM · Somente Visualização</p>
+          <h1>Mirantia 3D · Observatório Vivo da Sociedade Autônoma</h1>
+          <p id="subStatusLine">Desenvolvido pela TECHFERNANDES · 5 Agentes IA com Cérebro Bicameral, Memórias e Sonhos REM no Minecraft 26.4</p>
         </div>
       </div>
       <div class="top-metrics">
@@ -670,26 +740,27 @@
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
+      <div class="tf-watermark">MIRANTIA 3D · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-main">
-          <div class="chyron-kicker" id="chyronKicker">TV 24H · AUTO-DIRETOR BBB</div>
-          <div class="chyron-headline" id="chyronHeadline">Conectando ao Observador_AGY em /gamemode spectator...</div>
+          <div class="chyron-kicker" id="chyronKicker">DIRETOR AUTÔNOMO 24H · TECHFERNANDES</div>
+          <div class="chyron-headline" id="chyronHeadline">Conectando ao observador invisível da República Cooperativa da Nova Alvorada...</div>
         </div>
-        <div class="chyron-sub" id="chyronSub">OCI sa-saopaulo-1 · 100% Survival</div>
+        <div class="chyron-sub" id="chyronSub">TECHFERNANDES · OCI sa-saopaulo-1</div>
       </div>
     </main>
 
-    <section class="camera-dock" aria-label="Central de Câmeras">
+    <section class="camera-dock" aria-label="Central de Câmeras Mirantia">
       <div class="dock-header">
         <div class="dock-tabs" id="dockTabs">
           <button type="button" class="tab-btn active" data-group="all">Todas (22)</button>
-          <button type="button" class="tab-btn" data-group="tv">TV 24h &amp; Livre</button>
+          <button type="button" class="tab-btn" data-group="tv">Diretor 24h &amp; Voo Livre</button>
           <button type="button" class="tab-btn" data-group="agents_3p">Agentes 3ª Pessoa (5)</button>
-          <button type="button" class="tab-btn" data-group="agents_1p">Olhos 1ª Pessoa POV (5)</button>
+          <button type="button" class="tab-btn" data-group="agents_1p">Visão 1ª Pessoa POV (5)</button>
           <button type="button" class="tab-btn" data-group="moving">Drones em Movimento (2)</button>
-          <button type="button" class="tab-btn" data-group="static">CFTV Fixas da Cidade (8)</button>
+          <button type="button" class="tab-btn" data-group="static">Mirantes Fixos da Cidade (8)</button>
         </div>
-        <span class="dock-hint" id="activeSlotHint">Atalhos: [A] Auto-Diretor · [M] Mosaico 2x2 · [1-5] Agentes · [F] Voo Livre 3D</span>
+        <span class="dock-hint" id="activeSlotHint">Atalhos: [A] Diretor 24h · [M] Mosaico 2x2 · [1-5] Agentes · [F] Voo Livre 3D</span>
       </div>
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
@@ -717,6 +788,13 @@
         </h2>
         <div class="backlog-list" id="wisdomContainer"></div>
       </div>
+
+      <div class="tf-credits-card">
+        <strong>Mirantia 3D — Desenvolvido pela TECHFERNANDES</strong><br />
+        Arquitetura autoral de IA multiagente com Cérebro Bicameral (Racional + Criativo), consolidação de memórias, sonhos REM e observação WebGL 3D em tempo real.<br />
+        <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
+        <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
+      </div>
     </aside>
   </div>
 
@@ -729,7 +807,6 @@
       let camerasCatalog = [];
       let latestState = null;
 
-      // Estado das 4 telas (slot 0 é a principal no modo Cinema; slots 0..3 no Mosaico 2x2)
       const slots = [
         { idx: 0, camId: 'auto_director', isFreecam: false },
         { idx: 1, camId: 'agent_3p_Antigravity', isFreecam: false },
@@ -794,7 +871,7 @@
             overlay.innerHTML = `<span class="slot-badge-tag">TELA ${i + 1} · ${escapeHtml(meta.badge)}</span><span class="slot-title">${escapeHtml(meta.label)}</span>`;
 
             const iframe = document.createElement('iframe');
-            iframe.title = `Câmera 3D ${i + 1}`;
+            iframe.title = `Mirantia Câmera 3D ${i + 1}`;
             iframe.src = buildViewerUrl(i, st.camId);
             st.isFreecam = st.camId === 'freecam';
 
@@ -819,7 +896,7 @@
         if (hint) {
           hint.textContent = isMosaic
             ? `Controlando TELA ${selectedSlot + 1} do Mosaico (clique em qualquer tela para trocar)`
-            : 'Atalhos: [A] Auto-Diretor · [M] Mosaico 2x2 · [1-5] Agentes · [F] Voo Livre 3D';
+            : 'Atalhos: [A] Diretor 24h · [M] Mosaico 2x2 · [1-5] Agentes · [F] Voo Livre 3D';
         }
       }
 
@@ -833,7 +910,7 @@
 
         const slotKey = `${clientId}:${idx}`;
         try {
-          await fetch('/api/bbb/camera', {
+          await fetch('/api/mirantia/camera', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ slotKey, camId }),
@@ -887,7 +964,7 @@
 
         if (activeCamId === 'auto_director' && latestState.director) {
           const dirCam = getCamMeta(latestState.director.currentCamId);
-          kicker.textContent = `AUTO-DIRETOR TV 24H · CORTE EM ${dirCam.badge} (${dirCam.label})`;
+          kicker.textContent = `MIRANTIA DIRETOR 24H · CORTE EM ${dirCam.badge} (${dirCam.label})`;
           headline.textContent = latestState.director.headline || meta.desc;
         } else if (meta.agent) {
           const ag = (latestState.agents || []).find((a) => a.name === meta.agent);
@@ -897,10 +974,10 @@
             : (meta.desc || meta.label);
         } else {
           kicker.textContent = `${meta.badge} · ${meta.label}`;
-          headline.textContent = meta.desc || 'Transmissão 3D em tempo real da República Cooperativa da Nova Alvorada';
+          headline.textContent = meta.desc || 'Observatório 3D ao vivo da República Cooperativa da Nova Alvorada · TECHFERNANDES';
         }
 
-        sub.textContent = `${latestState.is_night ? 'Noite (Sonhos REM)' : 'Dia Solar'} · Dia MC ${latestState.mc_day} · Plano Diretor ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+        sub.textContent = `TECHFERNANDES · ${latestState.is_night ? 'Noite (Sonhos REM)' : 'Dia Solar'} #${latestState.mc_day} · Plano Diretor ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
       }
 
       function renderSidebar(state) {
@@ -998,7 +1075,7 @@
 
       async function pollState() {
         try {
-          const res = await fetch('/api/bbb/state', { cache: 'no-store' });
+          const res = await fetch('/api/mirantia/state', { cache: 'no-store' });
           if (!res.ok) return;
           const data = await res.json();
           latestState = data;
@@ -1012,7 +1089,6 @@
         } catch {}
       }
 
-      // Tabs de filtro de câmeras
       document.getElementById('dockTabs').querySelectorAll('.tab-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           document.getElementById('dockTabs').querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));

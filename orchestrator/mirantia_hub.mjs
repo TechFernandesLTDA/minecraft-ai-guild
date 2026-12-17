@@ -1,15 +1,16 @@
 /**
- * Big Brother 3D Multi-Camera Hub (`Observador_AGY` Live Broadcast Server v28.0).
+ * Mirantia 3D — Observatório Multi-Câmeras da Sociedade Autônoma (`Observador_AGY` Live Server v28.1).
+ * 100% Desenvolvido pela TECHFERNANDES (R L Fernandes LTDA) — https://techfernandes.com.br
  *
  * Conecta 1 único agente espectador invisível (`Observador_AGY` em `/gamemode spectator`)
  * no centro da cidade e serve:
- *   - `/`           -> Central Web 3D Big Brother Multi-Câmeras (15 câmeras ao vivo, Mosaico 2x2,
- *                      Auto-Diretor de TV 24h, POV 1ª/3ª pessoa dos 5 cidadãos, Drones em movimento,
- *                      CFTV estático, Voo Livre 3D no browser e Raio-X de Cérebros/Sonhos/Pendências);
- *   - `/viewer/`    -> Cliente WebGL Three.js (`prismarine-viewer`) controlado em tempo real por slot;
- *   - `/api/bbb/*`  -> Estado ao vivo dos 5 cérebros bicamerais, sonhos REM, sabedoria coletiva e troca de câmera.
+ *   - `/`              -> Mirantia 3D · TECHFERNANDES (22 câmeras ao vivo, Mosaico 2x2,
+ *                         Diretor Autônomo 24h, POV 1ª/3ª pessoa dos 5 cidadãos, Drones aéreos,
+ *                         Câmeras Fixas da Cidade, Voo Livre 3D no browser e Raio-X de Cérebros/Sonhos);
+ *   - `/viewer/`       -> Cliente WebGL Three.js (`prismarine-viewer`) controlado em tempo real por slot;
+ *   - `/api/mirantia/*`-> Telemetria ao vivo dos 5 cérebros bicamerais, sonhos REM, sabedoria coletiva e câmeras.
  *
- * 100% Somente-Leitura para visitantes públicos: zero risco de griefing e zero necessidade de GPU na VM OCI!
+ * 100% Somente-Leitura para visitantes públicos: zero risco de griefing e zero necessidade de GPU na VM OCI.
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -32,35 +33,35 @@ const mineflayer = require('mineflayer');
 const { Vec3 } = require('vec3');
 const { WorldView } = require('prismarine-viewer/viewer');
 
-const PORT = Number(process.env.BIG_BROTHER_PORT || 8088);
+const PORT = Number(process.env.MIRANTIA_PORT || 8088);
 const VIAPROXY_HOST = process.env.VIAPROXY_HOST || '127.0.0.1';
 const VIAPROXY_PORT = Number(process.env.VIAPROXY_PORT || 25554);
 const SPECTATOR_NAME = 'Observador_AGY';
 const GUILD_NAMES = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
 
 export const CAMERA_CATALOG = [
-    { id: 'auto_director', group: 'tv', badge: 'TV 24H', label: 'Auto-Diretor BBB (Corte Inteligente)', desc: 'Corta automaticamente para a melhor ação, obra, socorro ou hora do sono' },
-    { id: 'agent_3p_Antigravity', group: 'agents_3p', agent: 'Antigravity', badge: 'CAM 01', label: 'Antigravity · 3ª Pessoa (Prefeito)', desc: 'Segue o Prefeito pelas avenidas, praça e obras urbanas' },
-    { id: 'agent_3p_Iris', group: 'agents_3p', agent: 'Iris', badge: 'CAM 02', label: 'Iris · 3ª Pessoa (Engenheira)', desc: 'Segue a Engenheira-Chefe nos telhados, Biblioteca e Mercado' },
-    { id: 'agent_3p_Orion', group: 'agents_3p', agent: 'Orion', badge: 'CAM 03', label: 'Orion · 3ª Pessoa (Zelador)', desc: 'Segue o Zelador limpando copas flutuantes, gramados e luzes' },
-    { id: 'agent_3p_Flora', group: 'agents_3p', agent: 'Flora', badge: 'CAM 04', label: 'Flora · 3ª Pessoa (Chef & Horta)', desc: 'Segue a Agrônoma na horta, fornos, rebanho e jardins' },
-    { id: 'agent_3p_Atlas', group: 'agents_3p', agent: 'Atlas', badge: 'CAM 05', label: 'Atlas · 3ª Pessoa (Minerador)', desc: 'Segue o Mestre Minerador na Mina 3x3, forja e Ravina' },
-    { id: 'agent_1p_Antigravity', group: 'agents_1p', agent: 'Antigravity', badge: 'POV 01', label: 'Olhos de Antigravity (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa do Prefeito' },
-    { id: 'agent_1p_Iris', group: 'agents_1p', agent: 'Iris', badge: 'POV 02', label: 'Olhos de Iris (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa da Engenheira-Chefe' },
-    { id: 'agent_1p_Orion', group: 'agents_1p', agent: 'Orion', badge: 'POV 03', label: 'Olhos de Orion (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa do Zelador' },
-    { id: 'agent_1p_Flora', group: 'agents_1p', agent: 'Flora', badge: 'POV 04', label: 'Olhos de Flora (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa da Agrônoma' },
-    { id: 'agent_1p_Atlas', group: 'agents_1p', agent: 'Atlas', badge: 'POV 05', label: 'Olhos de Atlas (1ª Pessoa)', desc: 'Visão exata em 1ª pessoa do Minerador' },
-    { id: 'drone_orbit_center', group: 'moving', badge: 'DRONE 1', label: 'Drone Orbital 360° (Centro Cívico)', desc: 'Voo circular suave sobre o Sítio Grande, Biblioteca e Praça' },
-    { id: 'drone_avenue_sweep', group: 'moving', badge: 'DRONE 2', label: 'Drone Travessia Leste-Oeste', desc: 'Traveling aéreo contínuo pelos bairros Oeste, Centro e Leste' },
-    { id: 'static_sitio_patio', group: 'static', badge: 'FIXA 01', label: 'Casa Grande & Pátio de Fornalhas', cam: [-4, 71, 201], target: [-5, 65, 219] },
-    { id: 'static_dormitorio_sonhos', group: 'static', badge: 'FIXA 02', label: 'Dormitório das 6 Camas (Sonhos REM)', cam: [-1, 66.2, 219.5], target: [-8, 64.2, 225.5] },
-    { id: 'static_biblioteca', group: 'static', badge: 'FIXA 03', label: 'Grande Biblioteca Traseira', cam: [-16, 72, 249], target: [-6, 66, 240] },
-    { id: 'static_praca_mercado', group: 'static', badge: 'FIXA 04', label: 'Praça Cívica & Mercado Leste', cam: [30, 76, 206], target: [43, 65, 225] },
-    { id: 'static_casas_leste', group: 'static', badge: 'FIXA 05', label: 'Bairro Leste (Casas Flora & Iris)', cam: [48, 74, 220], target: [61, 66, 220] },
-    { id: 'static_casas_oeste', group: 'static', badge: 'FIXA 06', label: 'Bairro Oeste & Portal da Mina', cam: [-30, 76, 214], target: [-52, 65, 222] },
-    { id: 'static_ravina_espiral', group: 'static', badge: 'FIXA 07', label: 'Escadaria Espiral da Ravina Norte', cam: [1, 72, 193], target: [6, 48, 184] },
-    { id: 'static_portinho_sul', group: 'static', badge: 'FIXA 08', label: 'Portinho Rio Sul & Panorâmica', cam: [10, 72, 262], target: [2, 65, 238] },
-    { id: 'freecam', group: 'interactive', badge: 'LIVRE 3D', label: 'Voo Livre Interativo (Mouse / Toque)', desc: 'Gire, dê zoom e navegue livremente em 3D pelo mapa no seu navegador' },
+    { id: 'auto_director', group: 'tv', badge: 'DIRETOR IA', label: 'Diretor Autônomo 24h (Corte Inteligente)', desc: 'Alterna automaticamente entre obras ativas, alertas de sobrevivência, drones e sonhos REM noturnos' },
+    { id: 'agent_3p_Antigravity', group: 'agents_3p', agent: 'Antigravity', badge: 'AGENTE 01', label: 'Antigravity · 3ª Pessoa (Prefeito)', desc: 'Acompanha o Prefeito pelas avenidas, praça e obras urbanas' },
+    { id: 'agent_3p_Iris', group: 'agents_3p', agent: 'Iris', badge: 'AGENTE 02', label: 'Iris · 3ª Pessoa (Engenheira)', desc: 'Acompanha a Engenheira-Chefe nos telhados, Biblioteca e Mercado' },
+    { id: 'agent_3p_Orion', group: 'agents_3p', agent: 'Orion', badge: 'AGENTE 03', label: 'Orion · 3ª Pessoa (Zelador)', desc: 'Acompanha o Zelador limpando copas flutuantes, gramados e luzes' },
+    { id: 'agent_3p_Flora', group: 'agents_3p', agent: 'Flora', badge: 'AGENTE 04', label: 'Flora · 3ª Pessoa (Chef & Horta)', desc: 'Acompanha a Agrônoma na horta, fornos, rebanho e jardins' },
+    { id: 'agent_3p_Atlas', group: 'agents_3p', agent: 'Atlas', badge: 'AGENTE 05', label: 'Atlas · 3ª Pessoa (Minerador)', desc: 'Acompanha o Mestre Minerador na Mina 3x3, forja e Ravina' },
+    { id: 'agent_1p_Antigravity', group: 'agents_1p', agent: 'Antigravity', badge: 'POV 01', label: 'Visão de Antigravity (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa do Prefeito' },
+    { id: 'agent_1p_Iris', group: 'agents_1p', agent: 'Iris', badge: 'POV 02', label: 'Visão de Iris (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa da Engenheira-Chefe' },
+    { id: 'agent_1p_Orion', group: 'agents_1p', agent: 'Orion', badge: 'POV 03', label: 'Visão de Orion (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa do Zelador' },
+    { id: 'agent_1p_Flora', group: 'agents_1p', agent: 'Flora', badge: 'POV 04', label: 'Visão de Flora (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa da Agrônoma' },
+    { id: 'agent_1p_Atlas', group: 'agents_1p', agent: 'Atlas', badge: 'POV 05', label: 'Visão de Atlas (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa do Minerador' },
+    { id: 'drone_orbit_center', group: 'moving', badge: 'DRONE 01', label: 'Drone Orbital 360° (Centro Cívico)', desc: 'Voo circular contínuo sobre o Sítio Grande, Biblioteca e Praça' },
+    { id: 'drone_avenue_sweep', group: 'moving', badge: 'DRONE 02', label: 'Drone Travessia Leste-Oeste', desc: 'Voo panorâmico contínuo pelos bairros Oeste, Centro e Leste' },
+    { id: 'static_sitio_patio', group: 'static', badge: 'MIRANTE 01', label: 'Casa Grande & Pátio de Fornalhas', cam: [-4, 71, 201], target: [-5, 65, 219] },
+    { id: 'static_dormitorio_sonhos', group: 'static', badge: 'MIRANTE 02', label: 'Dormitório das 6 Camas (Sonhos REM)', cam: [-1, 66.2, 219.5], target: [-8, 64.2, 225.5] },
+    { id: 'static_biblioteca', group: 'static', badge: 'MIRANTE 03', label: 'Grande Biblioteca Traseira', cam: [-16, 72, 249], target: [-6, 66, 240] },
+    { id: 'static_praca_mercado', group: 'static', badge: 'MIRANTE 04', label: 'Praça Cívica & Mercado Leste', cam: [30, 76, 206], target: [43, 65, 225] },
+    { id: 'static_casas_leste', group: 'static', badge: 'MIRANTE 05', label: 'Bairro Leste (Casas Flora & Iris)', cam: [48, 74, 220], target: [61, 66, 220] },
+    { id: 'static_casas_oeste', group: 'static', badge: 'MIRANTE 06', label: 'Bairro Oeste & Portal da Mina', cam: [-30, 76, 214], target: [-52, 65, 222] },
+    { id: 'static_ravina_espiral', group: 'static', badge: 'MIRANTE 07', label: 'Escadaria Espiral da Ravina Norte', cam: [1, 72, 193], target: [6, 48, 184] },
+    { id: 'static_portinho_sul', group: 'static', badge: 'MIRANTE 08', label: 'Portinho Rio Sul & Panorâmica', cam: [10, 72, 262], target: [2, 65, 238] },
+    { id: 'freecam', group: 'interactive', badge: 'LIVRE 3D', label: 'Voo Livre Interativo (Mouse / Toque)', desc: 'Explore livremente em 3D pelo mapa no seu navegador sem interferir nos agentes' },
 ];
 
 function lookAtToYawPitch(camPos, targetPos) {
@@ -110,10 +111,10 @@ with RconClient('127.0.0.1', RCON_PORT, passwd=pw, timeout=4) as c:
     });
 }
 
-// Estado global do Auto-Diretor BBB
+// Estado global do Diretor Autônomo 24h do Mirantia
 const directorState = {
     currentCamId: 'drone_orbit_center',
-    headline: 'Sobrevoando a República Cooperativa da Nova Alvorada ao vivo',
+    headline: 'Mirantia 3D · TECHFERNANDES — Sobrevoando a República Cooperativa da Nova Alvorada',
     lastSwitchMs: 0,
     cycleIdx: 0,
 };
@@ -146,7 +147,7 @@ function getLiveAgentPositionAndLook(bot, agentName) {
     return { pos: new Vec3(-4, 64, 215), yaw: 0, pitch: -0.12, liveEntity: false };
 }
 
-function buildLiveBbbState(bot) {
+function buildLiveMirantiaState(bot) {
     const now = Date.now();
     if (cachedStatePayload && now - cachedStateTs < 1200) {
         return cachedStatePayload;
@@ -157,7 +158,7 @@ function buildLiveBbbState(bot) {
     const usageTail = readTailJsonl(path.join(LIVE_DIR, 'openrouter_usage.jsonl'), 25);
 
     let freeCount = 0;
-    let totalCallsWindow = usageTail.length;
+    const totalCallsWindow = usageTail.length;
     for (const u of usageTail) {
         if (String(u?.model || '').includes(':free') || u?.model === 'openrouter/free' || Number(u?.cost_usd) === 0) {
             freeCount++;
@@ -209,13 +210,13 @@ function buildLiveBbbState(bot) {
         };
     });
 
-    // Atualiza corte do Auto-Diretor BBB a cada 16s
+    // Corte automático do Diretor Autônomo 24h a cada 16s
     if (now - directorState.lastSwitchMs > 16000) {
         directorState.lastSwitchMs = now;
         directorState.cycleIdx = (directorState.cycleIdx + 1) % 8;
         if (isNight && directorState.cycleIdx % 2 === 0) {
             directorState.currentCamId = 'static_dormitorio_sonhos';
-            directorState.headline = `Noite do Dia ${mcDay} · Moradores recolhidos nas camas individuais (Ciclo de Sonhos REM)`;
+            directorState.headline = `Noite do Dia ${mcDay} · Cidadãos recolhidos nas camas individuais (Consolidação de Sonhos REM)`;
         } else {
             const injured = agents.find((a) => a.online && a.hp <= 8);
             if (injured && directorState.cycleIdx % 3 === 0) {
@@ -223,14 +224,14 @@ function buildLiveBbbState(bot) {
                 directorState.headline = `ALERTA DE SOBREVIVÊNCIA · ${injured.name} com HP ${injured.hp}/20 (${injured.brain_mode})`;
             } else {
                 const sequence = [
-                    ['agent_3p_Antigravity', 'Acompanhando o Prefeito Antigravity na coordenação urbana'],
-                    ['drone_orbit_center', 'Drone 360° sobre o Sítio Grande, Praça Cívica e Grande Biblioteca'],
-                    ['agent_3p_Iris', 'Engenheira-Chefe Iris trabalhando na arquitetura e telhados'],
+                    ['agent_3p_Antigravity', 'Prefeito Antigravity coordenando o Plano Diretor da Nova Alvorada'],
+                    ['drone_orbit_center', 'Drone Orbital 360° sobre o Sítio Grande, Praça Cívica e Grande Biblioteca'],
+                    ['agent_3p_Iris', 'Engenheira-Chefe Iris executando obras estruturais e telhados'],
                     ['static_praca_mercado', 'Movimento ao vivo na Praça Cívica e Mercado Leste'],
-                    ['agent_3p_Orion', 'Zelador Orion cuidando das matas, gramados e iluminação'],
+                    ['agent_3p_Orion', 'Zelador Orion cuidando da paisagem, gramados e iluminação pública'],
                     ['drone_avenue_sweep', 'Travessia Aérea pelo Eixo Leste-Oeste da cidade'],
-                    ['agent_3p_Flora', 'Chef & Agrônoma Flora cuidando da alimentação da comunidade'],
-                    ['agent_3p_Atlas', 'Mestre Minerador Atlas entre a forja, Mina 3x3 e Ravina'],
+                    ['agent_3p_Flora', 'Chef & Agrônoma Flora mantendo o suprimento alimentar da comunidade'],
+                    ['agent_3p_Atlas', 'Mestre Minerador Atlas operando entre a forja, Mina 3x3 e Ravina'],
                 ];
                 const pick = sequence[directorState.cycleIdx % sequence.length];
                 directorState.currentCamId = pick[0];
@@ -244,6 +245,13 @@ function buildLiveBbbState(bot) {
     const doneItems = items.filter((i) => i.status === 'done');
 
     cachedStatePayload = {
+        brand: {
+            product: 'Mirantia 3D',
+            author: 'TECHFERNANDES',
+            legal_entity: 'Tech Fernandes (R L Fernandes LTDA)',
+            site: 'https://techfernandes.com.br',
+            repo: 'https://github.com/TechFernandesLTDA/minecraft-ai-guild',
+        },
         ts: now,
         mc_day: mcDay,
         time_of_day: tod,
@@ -285,7 +293,7 @@ function buildLiveBbbState(bot) {
 function computeCameraPose(bot, camId, nowMs) {
     let resolvedId = camId || 'auto_director';
     if (resolvedId === 'auto_director') {
-        buildLiveBbbState(bot);
+        buildLiveMirantiaState(bot);
         resolvedId = directorState.currentCamId || 'drone_orbit_center';
     }
     if (resolvedId === 'freecam') {
@@ -306,7 +314,6 @@ function computeCameraPose(bot, camId, nowMs) {
         const name = resolvedId.replace('agent_3p_', '');
         const p = getLiveAgentPositionAndLook(bot, name);
         const t = nowMs / 1000;
-        // Leve respiração orbital suave atrás/acima do agente para nunca ficar travado dentro de parede
         const angle = p.yaw + Math.sin(t * 0.25) * 0.35;
         const dist = 5.2;
         const camPos = new Vec3(
@@ -321,7 +328,7 @@ function computeCameraPose(bot, camId, nowMs) {
 
     if (resolvedId === 'drone_orbit_center') {
         const t = nowMs / 1000;
-        const angle = t * 0.09; // 1 volta suave a cada ~70s
+        const angle = t * 0.09;
         const rad = 52;
         const camPos = new Vec3(
             Math.cos(angle) * rad,
@@ -335,7 +342,7 @@ function computeCameraPose(bot, camId, nowMs) {
 
     if (resolvedId === 'drone_avenue_sweep') {
         const t = nowMs / 1000;
-        const sweepX = Math.sin(t * 0.08) * 66; // Varre suavemente x=-66 .. +66
+        const sweepX = Math.sin(t * 0.08) * 66;
         const camPos = new Vec3(sweepX, 76, 202);
         const target = new Vec3(sweepX * 0.75, 65, 222);
         const { yaw, pitch } = lookAtToYawPitch(camPos, target);
@@ -366,22 +373,21 @@ async function startHub() {
     const viewerPublicDir = path.join(MINDCRAFT_DIR, 'node_modules', 'prismarine-viewer', 'public');
     app.use('/viewer', express.static(viewerPublicDir, { maxAge: '1h' }));
 
-    const uiHtmlPath = path.join(__dirname, 'big_brother_ui.html');
+    const uiHtmlPath = path.join(__dirname, 'mirantia_ui.html');
     app.get('/', (_req, res) => {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.sendFile(uiHtmlPath);
     });
 
     let activeBot = null;
-    // Mapa slotKey (ex: "client123:0") -> camId
     const slotCameraMap = new Map();
     const activeSockets = new Set();
 
-    app.get('/api/bbb/state', (_req, res) => {
-        res.json(buildLiveBbbState(activeBot));
+    app.get('/api/mirantia/state', (_req, res) => {
+        res.json(buildLiveMirantiaState(activeBot));
     });
 
-    app.post('/api/bbb/camera', (req, res) => {
+    app.post('/api/mirantia/camera', (req, res) => {
         const slotKey = String(req.body?.slotKey || 'default:0');
         const camId = String(req.body?.camId || 'auto_director');
         slotCameraMap.set(slotKey, camId);
@@ -399,17 +405,17 @@ async function startHub() {
             slotCameraMap.set(slotKey, initialCam);
         } catch {}
 
-        socket._bbbSlotKey = slotKey;
-        socket._bbbFreecamSent = false;
+        socket._mirantiaSlotKey = slotKey;
+        socket._mirantiaFreecamSent = false;
         activeSockets.add(socket);
 
         const attachWorldToSocket = (bot) => {
-            if (!bot?.entity || socket._bbbWorldAttached) return;
-            socket._bbbWorldAttached = true;
+            if (!bot?.entity || socket._mirantiaWorldAttached) return;
+            socket._mirantiaWorldAttached = true;
             socket.emit('version', bot.version);
             const anchorPos = new Vec3(0, 74, 218);
             const worldView = new WorldView(bot.world, 7, anchorPos, socket);
-            socket._bbbWorldView = worldView;
+            socket._mirantiaWorldView = worldView;
             worldView.init(anchorPos).catch(() => {});
             worldView.listenToBot(bot);
         };
@@ -420,35 +426,35 @@ async function startHub() {
 
         socket.on('disconnect', () => {
             activeSockets.delete(socket);
-            if (socket._bbbWorldView && activeBot) {
-                try { socket._bbbWorldView.removeListenersFromBot(activeBot); } catch {}
+            if (socket._mirantiaWorldView && activeBot) {
+                try { socket._mirantiaWorldView.removeListenersFromBot(activeBot); } catch {}
             }
         });
     });
 
-    // Loop de transmissão de câmeras 3D a 14 FPS para todos os telespectadores conectados
+    // Loop de transmissão de câmeras 3D a ~14 FPS para os visitantes conectados
     setInterval(() => {
         if (!activeBot?.entity || activeSockets.size === 0) return;
         const nowMs = Date.now();
         for (const socket of activeSockets) {
-            if (!socket._bbbWorldAttached) {
-                socket._bbbWorldAttached = true;
+            if (!socket._mirantiaWorldAttached) {
+                socket._mirantiaWorldAttached = true;
                 socket.emit('version', activeBot.version);
                 const anchorPos = new Vec3(0, 74, 218);
                 const worldView = new WorldView(activeBot.world, 7, anchorPos, socket);
-                socket._bbbWorldView = worldView;
+                socket._mirantiaWorldView = worldView;
                 worldView.init(anchorPos).catch(() => {});
                 worldView.listenToBot(activeBot);
             }
-            const camId = slotCameraMap.get(socket._bbbSlotKey) || 'auto_director';
+            const camId = slotCameraMap.get(socket._mirantiaSlotKey) || 'auto_director';
             const pose = computeCameraPose(activeBot, camId, nowMs);
             if (pose.freecam) {
-                if (!socket._bbbFreecamSent) {
-                    socket._bbbFreecamSent = true;
+                if (!socket._mirantiaFreecamSent) {
+                    socket._mirantiaFreecamSent = true;
                     socket.emit('position', { pos: pose.pos, addMesh: false });
                 }
             } else {
-                socket._bbbFreecamSent = false;
+                socket._mirantiaFreecamSent = false;
                 socket.emit('position', {
                     pos: pose.pos,
                     yaw: pose.yaw,
@@ -459,9 +465,8 @@ async function startHub() {
         }
     }, 75);
 
-    // Conector resiliente do Observador_AGY (reconecta sozinho se o servidor reiniciar)
     const connectSpectatorBot = () => {
-        console.log(`[BigBrotherHub] Conectando câmera central ${SPECTATOR_NAME} em ${VIAPROXY_HOST}:${VIAPROXY_PORT}...`);
+        console.log(`[MirantiaHub · TECHFERNANDES] Conectando observador ${SPECTATOR_NAME} em ${VIAPROXY_HOST}:${VIAPROXY_PORT}...`);
         const bot = mineflayer.createBot({
             host: VIAPROXY_HOST,
             port: VIAPROXY_PORT,
@@ -475,10 +480,9 @@ async function startHub() {
             activeBot = bot;
             await runRconCommand(`gamemode spectator ${SPECTATOR_NAME}`);
             await runRconCommand(`tp ${SPECTATOR_NAME} 0 78 218`);
-            console.log(`[BigBrotherHub] ${SPECTATOR_NAME} online em /gamemode spectator em (0, 78, 218)!`);
+            console.log(`[MirantiaHub · TECHFERNANDES] ${SPECTATOR_NAME} ativo em /gamemode spectator em (0, 78, 218)!`);
         });
 
-        // Mantém os chunks de toda a vila (leste, centro e oeste) sempre aquecidos na memória do Observador
         const patrolPoints = [[0, 78, 218], [40, 78, 220], [-40, 78, 220], [0, 78, 218]];
         let pIdx = 0;
         const patrolTimer = setInterval(async () => {
@@ -492,24 +496,24 @@ async function startHub() {
             clearInterval(patrolTimer);
             if (activeBot === bot) activeBot = null;
             for (const s of activeSockets) {
-                s._bbbWorldAttached = false;
+                s._mirantiaWorldAttached = false;
             }
             setTimeout(connectSpectatorBot, 5000);
         };
         bot.once('end', onEnd);
         bot.once('error', (err) => {
-            console.warn('[BigBrotherHub] Aviso conexão bot:', err?.message || err);
+            console.warn('[MirantiaHub] Aviso conexão bot:', err?.message || err);
         });
     };
 
-    const BIND_HOST = process.env.BIG_BROTHER_BIND_HOST || (process.env.MINECRAFT_LOCAL_ONLY === '1' ? '127.0.0.1' : '0.0.0.0');
+    const BIND_HOST = process.env.MIRANTIA_BIND_HOST || (process.env.MINECRAFT_LOCAL_ONLY === '1' ? '127.0.0.1' : '0.0.0.0');
     server.listen(PORT, BIND_HOST, () => {
-        console.log(`[BigBrotherHub] Central Web 3D Big Brother Multi-Câmeras ativa em http://${BIND_HOST}:${PORT}`);
+        console.log(`[MirantiaHub · TECHFERNANDES] Mirantia 3D ativo em http://${BIND_HOST}:${PORT}`);
         connectSpectatorBot();
     });
 }
 
 startHub().catch((err) => {
-    console.error('[BigBrotherHub] Erro fatal:', err);
+    console.error('[MirantiaHub] Erro fatal:', err);
     process.exit(1);
 });

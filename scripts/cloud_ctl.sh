@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Controlador Remoto Mac -> OCI (tf-minecraft-guild · Minecraft AI Guild 24/7 + Big Brother 3D)
+# Controlador Remoto Mac -> OCI (tf-minecraft-guild · Mirantia 3D · TECHFERNANDES 24/7)
 set -euo pipefail
 
 SSH_HOST="${MC_OCI_HOST:-tf-minecraft-guild}"
 REMOTE_DIR="${MC_OCI_DIR:-/opt/minecraft-ai-guild}"
-PUBLIC_URL="${MC_PUBLIC_URL:-https://guilda.163.176.117.117.nip.io}"
+PUBLIC_URL="${MC_PUBLIC_URL:-https://mirantia.163.176.117.117.nip.io}"
 LOCAL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
@@ -14,7 +14,7 @@ Uso: ./scripts/cloud_ctl.sh <comando> [opções]
 Comandos disponíveis:
   status                 Mostra saúde da VM OCI (RAM/CPU/systemd), link das câmeras e Raio-X dos 5 agentes
   deploy [--full]        Envia melhorias do GitHub para a OCI com hot-reload zero-downtime (--full reinicia todo o serviço)
-  logs [alvo]            Acompanha logs ao vivo na OCI (alvo: mindcraft | bbb | server | journal; padrão: mindcraft)
+  logs [alvo]            Acompanha logs ao vivo na OCI (alvo: mindcraft | mirantia | server | journal; padrão: mindcraft)
   pull-state [--apply]   Faz save-all flush na OCI e baixa backup completo (mundo + cérebros + sonhos) para o Mac
   play                   Abre túnel SSH seguro (localhost:25555 -> OCI) para entrar no Minecraft 26.4 pelo Mac
   rcon "<cmd>"           Executa um comando RCON autenticado no servidor Minecraft da OCI
@@ -27,7 +27,8 @@ shift || true
 case "$cmd" in
   status)
     echo "======================================================================"
-    echo " OCI Cloud Status · ${SSH_HOST} (${PUBLIC_URL})"
+    echo " TECHFERNANDES · Mirantia 3D Cloud Status · ${SSH_HOST}"
+    echo " Portal 3D 24/7: ${PUBLIC_URL}"
     echo "======================================================================"
     ssh "$SSH_HOST" "
       set -e
@@ -70,8 +71,8 @@ case "$cmd" in
       mindcraft)
         ssh "$SSH_HOST" "tail -n 60 -f '${REMOTE_DIR}/runs/v2_society_live/mindcraft.log'"
         ;;
-      bbb|cameras)
-        ssh "$SSH_HOST" "tail -n 60 -f '${REMOTE_DIR}/runs/v2_society_live/big_brother.log'"
+      mirantia|cameras)
+        ssh "$SSH_HOST" "tail -n 60 -f '${REMOTE_DIR}/runs/v2_society_live/mirantia.log'"
         ;;
       server)
         ssh "$SSH_HOST" "tail -n 60 -f '${REMOTE_DIR}/runs/v2_society_live/server.log'"
@@ -80,7 +81,7 @@ case "$cmd" in
         ssh "$SSH_HOST" "sudo journalctl -u minecraft-ai-guild.service -n 80 -f"
         ;;
       *)
-        echo "Alvo inválido: $target (use: mindcraft | bbb | server | journal)" >&2
+        echo "Alvo inválido: $target (use: mindcraft | mirantia | server | journal)" >&2
         exit 1
         ;;
     esac
