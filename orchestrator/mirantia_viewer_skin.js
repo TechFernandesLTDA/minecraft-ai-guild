@@ -31,6 +31,17 @@
   let socialLinksData = [];
   let stairsOverlayData = [];
   let stairsOverlaySig = '';
+  // Bootstrap imediato dos telhados *_stairs direto da API (sem aguardar postMessage inicial)
+  try {
+    fetch('/api/mirantia/state', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.stairs_overlay) && d.stairs_overlay.length > 0) {
+          stairsOverlayData = d.stairs_overlay;
+        }
+      })
+      .catch(() => {});
+  } catch {}
   let layerPrefs = { beacons: true, coop: true, houses: true };
   let pendingPhotoCapture = false;
   let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, thought, speech }
@@ -988,68 +999,91 @@
     }
 
     function syncStairsOverlay(fx) {
-      // v44.2: Renderização 3D Real dos Telhados de Escadas (*_stairs) via InstancedMesh — SEMPRE ativa (independe de Térmico 3D)!
-      if (Array.isArray(stairsOverlayData) && stairsOverlayData.length > 0) {
-        const first = stairsOverlayData[0];
-        const last = stairsOverlayData[stairsOverlayData.length - 1];
-        const nextSig = `${stairsOverlayData.length}|${first?.[0]},${first?.[1]},${first?.[2]}|${last?.[0]},${last?.[1]},${last?.[2]}`;
-        if (nextSig !== stairsOverlaySig) {
-          stairsOverlaySig = nextSig;
-          if (fx.stairsGroup) {
-            fx.stairsGroup.traverse((obj) => {
-              if (obj.geometry && obj.geometry.dispose) obj.geometry.dispose();
-              if (obj.material && obj.material.dispose) obj.material.dispose();
-            });
-            fx.group.remove(fx.stairsGroup);
-          }
-          const sGroup = new THREE.Group();
-          sGroup.userData.isMirantiaAux = true;
-          const STAIR_COLORS = [0xb8945f, 0x6b4c2a, 0xd6c79c, 0xb35f32, 0x7f848a, 0x462e19, 0xdf9eb0];
-          const buckets = STAIR_COLORS.map(() => []);
-          for (const st of stairsOverlayData) {
-            const mc = Math.max(0, Math.min(STAIR_COLORS.length - 1, Number(st[3] || 0)));
-            buckets[mc].push(st);
-          }
-          const baseGeo = new THREE.BoxGeometry(1.005, 0.505, 1.005);
-          const stepGeo = new THREE.BoxGeometry(1.005, 0.505, 0.505);
-          const dummy = new THREE.Object3D();
-          for (let mc = 0; mc < buckets.length; mc++) {
-            const arr = buckets[mc];
-            if (!arr.length) continue;
-            const mat = new THREE.MeshLambertMaterial({ color: STAIR_COLORS[mc] });
-            const baseInst = new THREE.InstancedMesh(baseGeo, mat, arr.length);
-            const stepInst = new THREE.InstancedMesh(stepGeo, mat, arr.length);
-            baseInst.userData.isMirantiaAux = true;
-            stepInst.userData.isMirantiaAux = true;
-            baseInst.frustumCulled = false;
-            stepInst.frustumCulled = false;
-            for (let i = 0; i < arr.length; i++) {
-              const [sx, sy, sz, , fc] = arr[i];
-              dummy.position.set(sx + 0.5, sy + 0.25, sz + 0.5);
-              dummy.rotation.set(0, 0, 0);
-              dummy.updateMatrix();
-              baseInst.setMatrixAt(i, dummy.matrix);
+      // v44.3: Renderização 3D Real dos Telhados Inclinados (*_stairs) em 1 única BufferGeometry voxel com vertexColors
+      // (100% compatível com WebGL1/WebGL2 e Three.js 0.128, sem depender de InstancedMesh nem de thermalOverlay!)
+      if (!Array.isArray(stairsOverlayData) || stairsOverlayData.length === 0) return;
+      const first = stairsOverlayData[0];
+      const last = stairsOverlayData[stairsOverlayData.length - 1];
+      const nextSig = `${stairsOverlayData.length}|${first?.[0]},${first?.[1]},${first?.[2]}|${last?.[0]},${last?.[1]},${last?.[2]}`;
+      if (nextSig === stairsOverlaySig) return;
+      stairsOverlaySig = nextSig;
 
-              // Degrau superior alinhado conforme facing (0=north, 1=south, 2=east, 3=west)
-              let ox = 0, oz = 0, ry = 0;
-              if (fc === 0) { oz = -0.25; ry = 0; }
-              else if (fc === 1) { oz = 0.25; ry = 0; }
-              else if (fc === 2) { ox = 0.25; ry = Math.PI / 2; }
-              else { ox = -0.25; ry = Math.PI / 2; }
-              dummy.position.set(sx + 0.5 + ox, sy + 0.75, sz + 0.5 + oz);
-              dummy.rotation.set(0, ry, 0);
-              dummy.updateMatrix();
-              stepInst.setMatrixAt(i, dummy.matrix);
-            }
-            baseInst.instanceMatrix.needsUpdate = true;
-            stepInst.instanceMatrix.needsUpdate = true;
-            origAdd.call(sGroup, baseInst);
-            origAdd.call(sGroup, stepInst);
-          }
-          origAdd.call(fx.group, sGroup);
-          fx.stairsGroup = sGroup;
-        }
+      if (fx.stairsGroup) {
+        fx.stairsGroup.traverse((obj) => {
+          if (obj.geometry && obj.geometry.dispose) obj.geometry.dispose();
+          if (obj.material && obj.material.dispose) obj.material.dispose();
+        });
+        fx.group.remove(fx.stairsGroup);
       }
+
+      const PALETTE_RGB = [
+        [0.72, 0.58, 0.37], // 0: oak_stairs
+        [0.45, 0.31, 0.17], // 1: spruce_stairs
+        [0.84, 0.78, 0.61], // 2: birch_stairs
+        [0.70, 0.37, 0.20], // 3: acacia_stairs
+        [0.52, 0.54, 0.56], // 4: cobblestone_stairs / stone_brick
+        [0.29, 0.19, 0.10], // 5: dark_oak_stairs
+        [0.87, 0.62, 0.69], // 6: cherry_stairs
+      ];
+
+      const positions = [];
+      const colors = [];
+      const pushBox = (x0, y0, z0, x1, y1, z1, rgb) => {
+        const [r, g, b] = rgb;
+        const faces = [
+          // Top (+Y) - mais claro
+          { shade: 1.05, v: [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z1],[x1,y1,z0],[x0,y1,z0]] },
+          // Bottom (-Y)
+          { shade: 0.62, v: [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z0],[x1,y0,z1],[x0,y0,z1]] },
+          // North (-Z)
+          { shade: 0.84, v: [[x1,y0,z0],[x0,y0,z0],[x0,y1,z0],[x1,y0,z0],[x0,y1,z0],[x1,y1,z0]] },
+          // South (+Z)
+          { shade: 0.88, v: [[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y0,z1],[x1,y1,z1],[x0,y1,z1]] },
+          // East (+X)
+          { shade: 0.76, v: [[x1,y0,z1],[x1,y0,z0],[x1,y1,z0],[x1,y0,z1],[x1,y1,z0],[x1,y1,z1]] },
+          // West (-X)
+          { shade: 0.78, v: [[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y0,z0],[x0,y1,z1],[x0,y1,z0]] },
+        ];
+        for (const f of faces) {
+          const cr = Math.min(1, r * f.shade);
+          const cg = Math.min(1, g * f.shade);
+          const cb = Math.min(1, b * f.shade);
+          for (const pt of f.v) {
+            positions.push(pt[0], pt[1], pt[2]);
+            colors.push(cr, cg, cb);
+          }
+        }
+      };
+
+      for (const st of stairsOverlayData) {
+        const sx = Number(st[0]);
+        const sy = Number(st[1]);
+        const sz = Number(st[2]);
+        const mc = Math.max(0, Math.min(PALETTE_RGB.length - 1, Number(st[3] || 0)));
+        const fc = Number(st[4] || 0);
+        const rgb = PALETTE_RGB[mc];
+        // Base inferior (0..0.5 em Y)
+        pushBox(sx, sy, sz, sx + 1, sy + 0.5, sz + 1, rgb);
+        // Degrau superior (0.5..1.0 em Y) orientado pelo facing (0=north, 1=south, 2=east, 3=west)
+        if (fc === 0) pushBox(sx, sy + 0.5, sz, sx + 1, sy + 1, sz + 0.5, rgb);
+        else if (fc === 1) pushBox(sx, sy + 0.5, sz + 0.5, sx + 1, sy + 1, sz + 1, rgb);
+        else if (fc === 2) pushBox(sx + 0.5, sy + 0.5, sz, sx + 1, sy + 1, sz + 1, rgb);
+        else pushBox(sx, sy + 0.5, sz, sx + 0.5, sy + 1, sz + 1, rgb);
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.isMirantiaAux = true;
+      mesh.frustumCulled = false;
+
+      const sGroup = new THREE.Group();
+      sGroup.userData.isMirantiaAux = true;
+      origAdd.call(sGroup, mesh);
+      origAdd.call(fx.group, sGroup);
+      fx.stairsGroup = sGroup;
     }
 
     let lastFrameMs = performance.now();
