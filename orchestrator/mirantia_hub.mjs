@@ -473,27 +473,24 @@ async function startHub() {
             username: SPECTATOR_NAME,
             version: '1.21.4',
             auth: 'offline',
+            physicsEnabled: false,
             checkTimeoutInterval: 60000,
         });
 
-        bot.once('spawn', async () => {
-            activeBot = bot;
-            await runRconCommand(`gamemode spectator ${SPECTATOR_NAME}`);
-            await runRconCommand(`tp ${SPECTATOR_NAME} 0 78 218`);
-            console.log(`[MirantiaHub · TECHFERNANDES] ${SPECTATOR_NAME} ativo em /gamemode spectator em (0, 78, 218)!`);
+        bot.on('login', () => {
+            bot.physicsEnabled = false;
         });
 
-        const patrolPoints = [[0, 78, 218], [40, 78, 220], [-40, 78, 220], [0, 78, 218]];
-        let pIdx = 0;
-        const patrolTimer = setInterval(async () => {
-            if (activeBot !== bot || !bot.entity) return;
-            const pt = patrolPoints[pIdx % patrolPoints.length];
-            pIdx++;
-            await runRconCommand(`tp ${SPECTATOR_NAME} ${pt[0]} ${pt[1]} ${pt[2]}`);
-        }, 25000);
+        bot.once('spawn', async () => {
+            bot.physicsEnabled = false;
+            activeBot = bot;
+            await runRconCommand(`gamemode spectator ${SPECTATOR_NAME}`);
+            await runRconCommand(`tp ${SPECTATOR_NAME} 0 76 218`);
+            console.log(`[MirantiaHub · TECHFERNANDES] ${SPECTATOR_NAME} estável em /gamemode spectator em (0, 76, 218) (view-distance=12 chunks = 384x384 blocos)!`);
+        });
 
-        const onEnd = () => {
-            clearInterval(patrolTimer);
+        const onEnd = (reason) => {
+            console.warn(`[MirantiaHub] ${SPECTATOR_NAME} desconectou (${reason || 'end'}) — reconectando em 5s...`);
             if (activeBot === bot) activeBot = null;
             for (const s of activeSockets) {
                 s._mirantiaWorldAttached = false;
