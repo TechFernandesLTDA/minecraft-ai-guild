@@ -1,15 +1,18 @@
 /**
- * Mirantia 3D WebGL Enhancer v31.0 — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v33.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
- *   2. Adiciona o Cristal 3D Giratório ("Plumbob" estilo The Sims) acima de cada agente, mudando de cor
- *      em tempo real conforme saúde/humor/sonho REM (Verde Esmeralda, Âmbar, Vermelho Alerta, Violeta Sonho),
- *      além do Anel Luminoso de Seleção no chão estilo Cities: Skylines quando o agente está em foco;
- *   3. Renderiza Crachás Flutuantes 3D HD com cargo, item na mão, barra de HP e Balões de Fala 3D;
- *   4. Anima braços e pernas (`THREE.Skeleton` bones) conforme cada agente caminha ou trabalha;
- *   5. Sincroniza iluminação atmosférica 3D com o relógio do servidor + Modo Luz Noturna Clara.
+ *   2. Adiciona o Cristal 3D Giratório ("Plumbob" estilo The Sims) acima de cada agente,
+ *      Anel Luminoso de Seleção estilo Cities: Skylines e Halo Vermelho Pulsante de Socorro (HP <= 8);
+ *   3. Renderiza Crachás Flutuantes 3D HD com cargo, Nível de Sabedoria, item na mão, barras duplas
+ *      (HP + Nutrição), ação atual em tempo real e Balões de Fala 3D;
+ *   4. Renderiza o Overlay 3D Frostpunk + Cities: Skylines II (alternável via tecla [W]):
+ *      - Zona Térmica 3D concêntrica e fagulhas ascendentes na Lareira Central (-4, 64, 211) conforme Nv. 1..4;
+ *      - Neve / Geada atmosférica 3D ao redor da câmera em frentes frias e Tempestades Brancas (<= 0°C);
+ *      - 6 Hologramas 3D Flutuantes dos Distritos Operacionais com eficiência % ao vivo no céu da cidade;
+ *   5. Anima braços e pernas (`THREE.Skeleton` bones) e sincroniza iluminação solar/noturna/glacial.
  */
 (() => {
   const AGENT_META = {
@@ -24,7 +27,12 @@
   let activeCamId = urlParams.get('cam') || 'auto_director';
   let currentTod = 6000;
   let nightVisionBoost = false;
-  let agentVitals = {}; // name -> { hp, food, heldItem, speech, isNight }
+  let thermalOverlay = true;
+  let weatherTempC = 16;
+  let weatherSeverity = 0;
+  let generatorLevel = 2;
+  let districtsData = [];
+  let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, speech }
 
   window.addEventListener('message', (ev) => {
     const d = ev.data;
@@ -33,6 +41,11 @@
       if (typeof d.camId === 'string') activeCamId = d.camId;
       if (typeof d.timeOfDay === 'number') currentTod = d.timeOfDay;
       if (typeof d.nightVisionBoost === 'boolean') nightVisionBoost = d.nightVisionBoost;
+      if (typeof d.thermalOverlay === 'boolean') thermalOverlay = d.thermalOverlay;
+      if (typeof d.weatherTempC === 'number') weatherTempC = d.weatherTempC;
+      if (typeof d.weatherSeverity === 'number') weatherSeverity = d.weatherSeverity;
+      if (typeof d.generatorLevel === 'number') generatorLevel = d.generatorLevel;
+      if (Array.isArray(d.districts)) districtsData = d.districts;
       if (d.vitals && typeof d.vitals === 'object') {
         agentVitals = d.vitals;
       }
@@ -84,40 +97,43 @@
     const hp = Number(info.hp ?? 20);
     const food = Number(info.food ?? 20);
     const isNight = tod >= 12542 && tod <= 23458;
-    if (hp <= 7) return 0xef4444;        // Vermelho Alerta Crítico
+    if (hp <= 8) return 0xef4444;             // Vermelho Alerta Crítico
     if (isNight && hp >= 12) return 0xc084fc; // Violeta Sonho REM Noturno
     if (hp <= 13 || food <= 8) return 0xf59e0b; // Âmbar Atenção / Fome
-    return 0x10b981;                     // Verde Esmeralda Pleno (The Sims)
+    return 0x10b981;                          // Verde Esmeralda Pleno (The Sims)
   }
 
   function drawHdNameplateAndBubbleCanvas(username, info = {}) {
     const meta = AGENT_META[username] || { role: 'VISITANTE', color: '#e2e8f0', accent: '#38bdf8' };
     const hp = Number(info.hp ?? 20);
+    const food = Number(info.food ?? 20);
+    const wisdomLv = Number(info.wisdomLevel || 0);
     const held = String(info.heldItem || '').replace('minecraft:', '');
+    const actionLine = String(info.action || '').trim();
     const speechLines = wrapTwoLines(info.speech || '', 36);
     const hasBubble = speechLines.length > 0;
 
     const canvas = document.createElement('canvas');
-    canvas.width = 560;
-    canvas.height = hasBubble ? 268 : 156;
+    canvas.width = 580;
+    canvas.height = hasBubble ? 298 : 186;
     const ctx = canvas.getContext('2d');
 
-    const plateY = hasBubble ? 126 : 16;
+    const plateY = hasBubble ? 126 : 14;
 
     if (hasBubble) {
-      drawRoundedRect(ctx, 20, 10, 520, 96, 20);
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+      drawRoundedRect(ctx, 24, 10, 532, 96, 20);
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.96)';
       ctx.fill();
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
       ctx.strokeStyle = meta.color;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.moveTo(266, 106);
-      ctx.lineTo(280, 122);
-      ctx.lineTo(294, 106);
+      ctx.moveTo(276, 106);
+      ctx.lineTo(290, 122);
+      ctx.lineTo(304, 106);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.96)';
       ctx.fill();
 
       ctx.font = '700 22px system-ui, -apple-system, sans-serif';
@@ -125,39 +141,96 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       if (speechLines.length === 1) {
-        ctx.fillText(`"${speechLines[0]}"`, 280, 58);
+        ctx.fillText(`"${speechLines[0]}"`, 290, 58);
       } else {
-        ctx.fillText(`"${speechLines[0]}`, 280, 43);
-        ctx.fillText(`${speechLines[1]}"`, 280, 74);
+        ctx.fillText(`"${speechLines[0]}`, 290, 43);
+        ctx.fillText(`${speechLines[1]}"`, 290, 74);
       }
     }
 
-    drawRoundedRect(ctx, 48, plateY, 464, 124, 24);
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.86)';
+    drawRoundedRect(ctx, 42, plateY, 496, 154, 24);
+    ctx.fillStyle = hp <= 8 ? 'rgba(42, 10, 18, 0.90)' : 'rgba(9, 13, 24, 0.88)';
     ctx.fill();
     ctx.lineWidth = 4;
-    ctx.strokeStyle = meta.color;
+    ctx.strokeStyle = hp <= 8 ? '#ef4444' : meta.color;
     ctx.stroke();
 
-    const roleLine = held ? `${meta.role} · [${held}]` : meta.role;
-    ctx.font = '800 20px system-ui, -apple-system, sans-serif';
+    const lvTag = wisdomLv > 0 ? ` · Nv.${wisdomLv}` : '';
+    const heldTag = held ? ` · [${held}]` : '';
+    const roleLine = `${meta.role}${lvTag}${heldTag}`;
+    ctx.font = '800 19px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = meta.color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(roleLine.slice(0, 34), 280, plateY + 12);
+    ctx.fillText(roleLine.slice(0, 38), 290, plateY + 11);
 
-    ctx.font = '800 38px system-ui, -apple-system, sans-serif';
+    ctx.font = '800 36px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText(username, 280, plateY + 38);
+    ctx.fillText(username, 290, plateY + 35);
 
-    const pct = Math.max(0, Math.min(1, hp / 20));
-    const bx = 140, by = plateY + 95, bw = 280, bh = 10;
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
-    ctx.fillRect(bx, by, bw, bh);
-    ctx.fillStyle = pct > 0.45 ? '#10b981' : (pct > 0.2 ? '#f59e0b' : '#ef4444');
-    ctx.fillRect(bx, by, Math.round(bw * pct), bh);
+    // Barras Duplas: HP (esquerda) e Nutrição (direita)
+    const hpPct = Math.max(0, Math.min(1, hp / 20));
+    const foodPct = Math.max(0, Math.min(1, food / 20));
+    const barY = plateY + 86;
+
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.26)';
+    ctx.fillRect(88, barY, 192, 9);
+    ctx.fillStyle = hpPct > 0.45 ? '#10b981' : (hpPct > 0.25 ? '#f59e0b' : '#ef4444');
+    ctx.fillRect(88, barY, Math.round(192 * hpPct), 9);
+
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.26)';
+    ctx.fillRect(300, barY, 192, 9);
+    ctx.fillStyle = foodPct > 0.4 ? '#38bdf8' : '#f59e0b';
+    ctx.fillRect(300, barY, Math.round(192 * foodPct), 9);
+
+    if (actionLine) {
+      const shortAct = actionLine.length > 42 ? actionLine.slice(0, 41) + '…' : actionLine;
+      ctx.font = '600 17px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(shortAct, 290, plateY + 114);
+    }
 
     return { canvas, hasBubble };
+  }
+
+  function drawDistrictPinCanvas(d) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 460;
+    canvas.height = 118;
+    const ctx = canvas.getContext('2d');
+    const col = d.color || '#38bdf8';
+    const eff = Math.max(0, Math.min(100, Number(d.efficiency_pct ?? 70)));
+
+    drawRoundedRect(ctx, 12, 10, 436, 96, 18);
+    ctx.fillStyle = 'rgba(8, 13, 24, 0.84)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = col;
+    ctx.stroke();
+
+    const shortName = String(d.name || 'Distrito').replace('Distrito ', '').toUpperCase();
+    ctx.font = '800 18px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = col;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(shortName.slice(0, 28), 28, 22);
+
+    ctx.font = '800 24px ui-monospace, Menlo, monospace';
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${eff}%`, 430, 20);
+
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+    ctx.fillRect(28, 56, 402, 8);
+    ctx.fillStyle = eff >= 75 ? '#10b981' : (eff >= 48 ? col : '#f59e0b');
+    ctx.fillRect(28, 56, Math.round(402 * (eff / 100)), 8);
+
+    ctx.font = '600 16px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${d.steward || 'Guilda'} · ${d.heat_status || 'Ativo'}`, 28, 74);
+
+    return canvas;
   }
 
   function installThreeHooks(THREE) {
@@ -170,7 +243,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=31`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=33`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -198,14 +271,21 @@
         if (oldMap && oldMap.dispose) oldMap.dispose();
       }
       if (hasBubble) {
-        sprite.scale.set(2.55, 1.22, 1);
-        sprite.position.y = 3.12;
+        sprite.scale.set(2.65, 1.36, 1);
+        sprite.position.y = 3.18;
       } else {
-        sprite.scale.set(2.2, 0.62, 1);
-        sprite.position.y = 2.74;
+        sprite.scale.set(2.32, 0.74, 1);
+        sprite.position.y = 2.80;
       }
       sprite.renderOrder = 999;
-      entityRoot.userData.lastPlateSig = `${Math.round(info.hp ?? 20)}|${info.heldItem || ''}|${info.speech || ''}`;
+      entityRoot.userData.lastPlateSig = [
+        Math.round(info.hp ?? 20),
+        Math.round(info.food ?? 20),
+        info.wisdomLevel || 0,
+        info.heldItem || '',
+        String(info.action || '').slice(0, 36),
+        info.speech || '',
+      ].join('|');
     }
 
     function attachSimsPlumbobAndSelectionRing(entityRoot, username) {
@@ -242,6 +322,22 @@
       ring.userData.isMirantiaAux = true;
       origAdd.call(entityRoot, ring);
       entityRoot.userData.selectionRing = ring;
+
+      // 3. Halo Pulsante de Socorro Crítico (HP <= 8)
+      const emergGeo = new THREE.RingGeometry(0.62, 0.84, 32);
+      const emergMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.82,
+      });
+      const emergRing = new THREE.Mesh(emergGeo, emergMat);
+      emergRing.rotation.x = -Math.PI / 2;
+      emergRing.position.set(0, 0.08, 0);
+      emergRing.visible = false;
+      emergRing.userData.isMirantiaAux = true;
+      origAdd.call(entityRoot, emergRing);
+      entityRoot.userData.emergencyRing = emergRing;
     }
 
     function applyCustomSkinToEntityRoot(entityRoot, username) {
@@ -281,18 +377,170 @@
           const uname = pendingUsername;
           pendingUsername = null;
           this.userData.nameplateSprite = obj;
-          updateEntitySprite(this, obj, uname, agentVitals[uname] || { hp: 20 });
+          updateEntitySprite(this, obj, uname, agentVitals[uname] || { hp: 20, food: 20 });
           applyCustomSkinToEntityRoot(this, uname);
         }
       }
       return res;
     };
 
+    // =========================================================================
+    // OVERLAY 3D FROSTPUNK + CITIES: SKYLINES II (Lareira, Neve & 6 Distritos)
+    // =========================================================================
+    let worldFxState = null;
+
+    function ensureWorldFx(scene) {
+      if (worldFxState && worldFxState.scene === scene) return worldFxState;
+      const group = new THREE.Group();
+      group.userData.isMirantiaAux = true;
+
+      // 1. Lareira Central do Sítio Grande (-4, 64.14, 211): Anéis Térmicos + Fagulhas
+      const hearthGroup = new THREE.Group();
+      hearthGroup.position.set(-4, 64.14, 211);
+
+      const coreGeo = new THREE.RingGeometry(1.4, 2.2, 40);
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+      });
+      const coreRing = new THREE.Mesh(coreGeo, coreMat);
+      coreRing.rotation.x = -Math.PI / 2;
+      origAdd.call(hearthGroup, coreRing);
+
+      const zoneGeo = new THREE.RingGeometry(0.95, 1.0, 64);
+      const zoneMat = new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+      });
+      const zoneRing = new THREE.Mesh(zoneGeo, zoneMat);
+      zoneRing.rotation.x = -Math.PI / 2;
+      zoneRing.scale.set(14, 14, 1);
+      origAdd.call(hearthGroup, zoneRing);
+
+      const EMBER_COUNT = 38;
+      const emberPositions = new Float32Array(EMBER_COUNT * 3);
+      const emberSeeds = new Float32Array(EMBER_COUNT);
+      for (let i = 0; i < EMBER_COUNT; i++) {
+        emberSeeds[i] = Math.random() * Math.PI * 2;
+        emberPositions[i * 3] = (Math.random() - 0.5) * 3.2;
+        emberPositions[i * 3 + 1] = Math.random() * 9.0;
+        emberPositions[i * 3 + 2] = (Math.random() - 0.5) * 3.2;
+      }
+      const emberGeo = new THREE.BufferGeometry();
+      emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPositions, 3));
+      const emberMat = new THREE.PointsMaterial({
+        color: 0xfbbf24,
+        size: 0.24,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const emberPoints = new THREE.Points(emberGeo, emberMat);
+      origAdd.call(hearthGroup, emberPoints);
+      origAdd.call(group, hearthGroup);
+
+      // 2. Neve / Geada Atmosférica 3D (Frostpunk Cold Front / Whiteout)
+      const SNOW_COUNT = 220;
+      const snowPositions = new Float32Array(SNOW_COUNT * 3);
+      for (let i = 0; i < SNOW_COUNT; i++) {
+        snowPositions[i * 3] = (Math.random() - 0.5) * 52;
+        snowPositions[i * 3 + 1] = (Math.random() - 0.5) * 28;
+        snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 52;
+      }
+      const snowGeo = new THREE.BufferGeometry();
+      snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+      const snowMat = new THREE.PointsMaterial({
+        color: 0xe0f2fe,
+        size: 0.22,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      });
+      const snowPoints = new THREE.Points(snowGeo, snowMat);
+      snowPoints.frustumCulled = false;
+      snowPoints.visible = false;
+      origAdd.call(group, snowPoints);
+
+      // 3. Hologramas 3D dos 6 Distritos Operacionais
+      const districtsGroup = new THREE.Group();
+      origAdd.call(group, districtsGroup);
+
+      origAdd.call(scene, group);
+      worldFxState = {
+        scene,
+        group,
+        hearthGroup,
+        coreRing,
+        zoneRing,
+        emberPoints,
+        emberSeeds,
+        snowPoints,
+        districtsGroup,
+        districtPins: new Map(),
+      };
+      return worldFxState;
+    }
+
+    function syncDistrictPins(fx) {
+      if (!Array.isArray(districtsData) || !districtsData.length) return;
+      for (const d of districtsData) {
+        if (!d || !d.id || !Array.isArray(d.coords)) continue;
+        const sig = `${d.efficiency_pct}|${d.heat_status}`;
+        let entry = fx.districtPins.get(d.id);
+        if (!entry) {
+          const spriteMat = new THREE.SpriteMaterial({
+            transparent: true,
+            depthTest: false,
+          });
+          const sprite = new THREE.Sprite(spriteMat);
+          sprite.userData.isMirantiaAux = true;
+          sprite.scale.set(5.4, 1.38, 1);
+          sprite.position.set(d.coords[0], d.coords[1], d.coords[2]);
+          sprite.renderOrder = 950;
+
+          const lineGeo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(d.coords[0], 65.0, d.coords[2]),
+            new THREE.Vector3(d.coords[0], d.coords[1] - 0.8, d.coords[2]),
+          ]);
+          const lineMat = new THREE.LineBasicMaterial({
+            color: new THREE.Color(d.color || '#38bdf8'),
+            transparent: true,
+            opacity: 0.35,
+          });
+          const line = new THREE.Line(lineGeo, lineMat);
+          line.userData.isMirantiaAux = true;
+
+          origAdd.call(fx.districtsGroup, line);
+          origAdd.call(fx.districtsGroup, sprite);
+          entry = { sprite, line, sig: '' };
+          fx.districtPins.set(d.id, entry);
+        }
+        if (entry.sig !== sig) {
+          const canvas = drawDistrictPinCanvas(d);
+          const tex = new THREE.Texture(canvas);
+          tex.needsUpdate = true;
+          const oldMap = entry.sprite.material.map;
+          entry.sprite.material.map = tex;
+          entry.sprite.material.needsUpdate = true;
+          if (oldMap && oldMap.dispose) oldMap.dispose();
+          entry.sig = sig;
+        }
+      }
+    }
+
     let lastFrameMs = performance.now();
     let lastPlateSyncMs = 0;
     const skyDay = new THREE.Color(0x7cc4f8);
+    const skyFrostDay = new THREE.Color(0x5c7f9e);
     const skySunset = new THREE.Color(0xd97757);
     const skyNight = new THREE.Color(0x13203b);
+    const skyFrostNight = new THREE.Color(0x101e33);
     const skyNightBoost = new THREE.Color(0x2a4570);
     const tmpSky = new THREE.Color();
 
@@ -302,22 +550,26 @@
       const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameMs) / 1000));
       lastFrameMs = now;
 
+      const isStormOrCold = weatherTempC <= 0;
+
       if (scene && scene.background && scene.background.isColor) {
         const tod = ((currentTod % 24000) + 24000) % 24000;
         let nightFactor = 0;
-        const targetNightColor = nightVisionBoost ? skyNightBoost : skyNight;
+        const activeDaySky = isStormOrCold && weatherSeverity >= 3 ? skyFrostDay : skyDay;
+        const baseNightSky = isStormOrCold ? skyFrostNight : skyNight;
+        const targetNightColor = nightVisionBoost ? skyNightBoost : baseNightSky;
         if (tod >= 13500 && tod <= 22500) {
           nightFactor = 1;
           tmpSky.copy(targetNightColor);
         } else if (tod > 11800 && tod < 13500) {
           nightFactor = (tod - 11800) / 1700;
-          tmpSky.copy(skyDay).lerp(skySunset, Math.min(1, nightFactor * 1.4)).lerp(targetNightColor, Math.max(0, nightFactor - 0.35) / 0.65);
+          tmpSky.copy(activeDaySky).lerp(skySunset, Math.min(1, nightFactor * 1.4)).lerp(targetNightColor, Math.max(0, nightFactor - 0.35) / 0.65);
         } else if (tod > 22500 || tod < 500) {
           const t = tod > 22500 ? (tod - 22500) / 2000 : (tod + 1500) / 2000;
           nightFactor = 1 - t;
-          tmpSky.copy(targetNightColor).lerp(skySunset, Math.min(1, t * 1.3)).lerp(skyDay, Math.max(0, t - 0.4) / 0.6);
+          tmpSky.copy(targetNightColor).lerp(skySunset, Math.min(1, t * 1.3)).lerp(activeDaySky, Math.max(0, t - 0.4) / 0.6);
         } else {
-          tmpSky.copy(skyDay);
+          tmpSky.copy(activeDaySky);
         }
         scene.background.lerp(tmpSky, 0.06);
 
@@ -330,12 +582,69 @@
         }
       }
 
+      // Atualiza Overlay 3D Frostpunk + Distritos (Lareira, Fagulhas, Neve e 6 Hologramas)
+      if (scene && camera) {
+        const fx = ensureWorldFx(scene);
+        fx.hearthGroup.visible = thermalOverlay;
+        fx.districtsGroup.visible = thermalOverlay;
+        if (thermalOverlay) {
+          const targetRadius = 10 + Math.max(1, Math.min(4, generatorLevel)) * 3.8;
+          const pulse = 1 + Math.sin(now * 0.0032) * 0.035;
+          fx.zoneRing.scale.set(targetRadius * pulse, targetRadius * pulse, 1);
+          fx.coreRing.rotation.z = now * 0.0008;
+          const hearthHex = generatorLevel >= 3 ? 0xf97316 : (generatorLevel >= 2 ? 0xfbbf24 : 0x38bdf8);
+          fx.zoneRing.material.color.setHex(hearthHex);
+
+          const eAttr = fx.emberPoints.geometry.getAttribute('position');
+          const eArr = eAttr.array;
+          for (let i = 0; i < fx.emberSeeds.length; i++) {
+            const seed = fx.emberSeeds[i];
+            let y = eArr[i * 3 + 1] + dt * (1.2 + generatorLevel * 0.45);
+            if (y > 9.5) y = 0.2;
+            eArr[i * 3] = Math.cos(now * 0.0018 + seed + y * 0.5) * (1.1 + y * 0.14);
+            eArr[i * 3 + 1] = y;
+            eArr[i * 3 + 2] = Math.sin(now * 0.0018 + seed + y * 0.5) * (1.1 + y * 0.14);
+          }
+          eAttr.needsUpdate = true;
+        }
+
+        const showSnow = thermalOverlay && isStormOrCold;
+        fx.snowPoints.visible = showSnow;
+        if (showSnow) {
+          const sAttr = fx.snowPoints.geometry.getAttribute('position');
+          const sArr = sAttr.array;
+          const cx = camera.position.x;
+          const cy = camera.position.y;
+          const cz = camera.position.z;
+          const windX = 1.4 + weatherSeverity * 1.1;
+          const fallY = 2.6 + weatherSeverity * 0.85;
+          for (let i = 0; i < sArr.length; i += 3) {
+            sArr[i] += windX * dt;
+            sArr[i + 1] -= fallY * dt;
+            sArr[i + 2] += Math.sin(now * 0.0015 + i) * 0.6 * dt;
+
+            if (sArr[i] - cx > 26) sArr[i] -= 52;
+            else if (sArr[i] - cx < -26) sArr[i] += 52;
+            if (sArr[i + 1] - cy < -14) sArr[i + 1] += 28;
+            else if (sArr[i + 1] - cy > 14) sArr[i + 1] -= 28;
+            if (sArr[i + 2] - cz > 26) sArr[i + 2] -= 52;
+            else if (sArr[i + 2] - cz < -26) sArr[i + 2] += 52;
+          }
+          sAttr.needsUpdate = true;
+        }
+      }
+
       const povOwner = activeCamId.startsWith('agent_1p_') ? activeCamId.slice('agent_1p_'.length) : null;
       const focusedOwner = activeCamId.startsWith('agent_3p_')
         ? activeCamId.slice('agent_3p_'.length)
         : povOwner;
-      const shouldCheckPlates = now - lastPlateSyncMs > 1200;
-      if (shouldCheckPlates) lastPlateSyncMs = now;
+      const shouldCheckPlates = now - lastPlateSyncMs > 1100;
+      if (shouldCheckPlates) {
+        lastPlateSyncMs = now;
+        if (worldFxState && thermalOverlay) {
+          syncDistrictPins(worldFxState);
+        }
+      }
 
       for (const root of trackedCitizens) {
         if (!root.parent) {
@@ -344,6 +653,7 @@
         }
         const uname = root.userData.mirantiaUsername;
         root.visible = povOwner !== uname;
+        const info = agentVitals[uname] || {};
 
         const sm = root.userData.skinnedMesh;
         if (sm && AGENT_META[uname]) {
@@ -359,7 +669,7 @@
         if (plumbob) {
           plumbob.rotation.y = now * 0.0024;
           plumbob.position.y = 2.18 + Math.sin(now * 0.004 + (root.userData.walkPhase || 0)) * 0.06;
-          const pHex = computePlumbobHex(agentVitals[uname], currentTod);
+          const pHex = computePlumbobHex(info, currentTod);
           if (plumbob.material.color.getHex() !== pHex) {
             plumbob.material.color.setHex(pHex);
             plumbob.material.emissive.setHex(pHex).multiplyScalar(0.35);
@@ -373,6 +683,18 @@
           if (ring.visible) {
             const pulse = 1 + Math.sin(now * 0.006) * 0.08;
             ring.scale.set(pulse, pulse, 1);
+          }
+        }
+
+        // Halo vermelho de emergência quando HP <= 8
+        const emergRing = root.userData.emergencyRing;
+        if (emergRing) {
+          const isCritical = Number(info.hp ?? 20) <= 8;
+          emergRing.visible = isCritical && povOwner !== uname;
+          if (emergRing.visible) {
+            const ep = 1 + Math.sin(now * 0.011) * 0.16;
+            emergRing.scale.set(ep, ep, 1);
+            emergRing.material.opacity = 0.45 + Math.abs(Math.sin(now * 0.009)) * 0.45;
           }
         }
 
@@ -401,8 +723,14 @@
         }
 
         if (shouldCheckPlates && root.userData.nameplateSprite && agentVitals[uname]) {
-          const info = agentVitals[uname];
-          const sig = `${Math.round(info.hp ?? 20)}|${info.heldItem || ''}|${info.speech || ''}`;
+          const sig = [
+            Math.round(info.hp ?? 20),
+            Math.round(info.food ?? 20),
+            info.wisdomLevel || 0,
+            info.heldItem || '',
+            String(info.action || '').slice(0, 36),
+            info.speech || '',
+          ].join('|');
           if (sig !== root.userData.lastPlateSig) {
             updateEntitySprite(root, root.userData.nameplateSprite, uname, info);
           }

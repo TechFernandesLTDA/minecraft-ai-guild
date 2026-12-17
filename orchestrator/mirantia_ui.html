@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v32.0 — Observatório Vivo Multi-Câmeras 24/7 com Salão do Conselho & Lareira Central (Frostpunk 1 & 2 + Fé, Mandamentos e Sonhos REM), HUD Visão Total estilo Cities: Skylines, SimCity e The Sims, e Skins 3D Exclusivas, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v33.0 — Observatório Vivo Multi-Câmeras 24/7 com Overlay Térmico 3D da Lareira Central, Neve Atmosférica Frostpunk, Hologramas 3D dos 6 Distritos, Salão do Conselho + Fé & Sonhos REM e Vitrine Animada de Skins 3D Exclusivas, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1466,6 +1466,11 @@
     }
 
     .fp-district-card {
+      appearance: none;
+      text-align: left;
+      font-family: inherit;
+      color: inherit;
+      cursor: pointer;
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -1474,6 +1479,34 @@
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
       font-size: 0.69rem;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .fp-district-card:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .gear-tags-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .gear-chip {
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--bg-chip);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.63rem;
+    }
+
+    .dossier-gear-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
     }
 
     details.fp-details {
@@ -1748,6 +1781,11 @@
           <span id="lblHudMode">Estúdio</span>
         </button>
 
+        <button type="button" class="action-btn active" id="btnThermalOverlay" title="Alternar Zona Térmica 3D da Lareira Central, Neve Frostpunk e Hologramas dos 6 Distritos (Tecla W)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>
+          <span class="hide-short">Térmico 3D</span>
+        </button>
+
         <button type="button" class="action-btn" id="btnNightVision" title="Clarear visão 3D durante a noite sem alterar o ciclo real dos agentes (Tecla N)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg>
           <span class="hide-short">Luz</span>
@@ -1767,7 +1805,7 @@
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
-      <div class="tf-watermark">MIRANTIA 3D v32 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v33 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -1848,7 +1886,7 @@
           <button type="button" class="tab-btn" data-group="moving">Drones (2)</button>
           <button type="button" class="tab-btn" data-group="static">Mirantes (8)</button>
         </div>
-        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [L] Conselho &amp; Leis · [B] Cérebros · [Z] Cinema</span>
+        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [L] Conselho · [W] Térmico 3D · [B] Cérebros · [Z] Cinema</span>
       </div>
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
@@ -1930,8 +1968,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v32.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Salão do Conselho &amp; Lareira Central (Frostpunk 1 &amp; 2 + Fé, 10 Mandamentos, Assembleias e Sonhos REM), HUD Cities: Skylines &amp; The Sims e Skins 3D Exclusivas.<br />
+        <strong>Mirantia 3D v33.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Overlay Térmico 3D da Lareira Central, Neve Atmosférica Frostpunk, 6 Hologramas de Distritos, Salão do Conselho + Fé, 10 Mandamentos, Sonhos REM e Skins 3D Animadas.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -1952,6 +1990,9 @@
       let zenMode = false;
       let isMosaic = false;
       let nightVisionBoost = false;
+      let thermalOverlay = true;
+      let dossierAnimRaf = 0;
+      let dossierAnimateWalk = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       let selectedSlot = 0;
       let activeGroupFilter = 'all';
       let camerasCatalog = [];
@@ -1989,6 +2030,7 @@
       const lblHudMode = document.getElementById('lblHudMode');
       const btnToggleMosaic = document.getElementById('btnToggleMosaic');
       const btnNightVision = document.getElementById('btnNightVision');
+      const btnThermalOverlay = document.getElementById('btnThermalOverlay');
       const btnFullscreenSim = document.getElementById('btnFullscreenSim');
       const chyronBar = document.getElementById('chyronBar');
       const radarCanvas = document.getElementById('radarCanvas');
@@ -2102,11 +2144,13 @@
           vitals[a.name] = {
             hp: a.hp,
             food: a.food,
+            wisdomLevel: a.wisdom_level || 1,
             action: a.action,
             heldItem: a.held_item || a.offhand_item || '',
             speech: a.speech_bubble || '',
           };
         }
+        const fp = latestState.frostpunk || {};
         const resolvedDirectorCam = latestState.director?.currentCamId || 'drone_orbit_center';
         Array.from(viewportGrid.children).forEach((slotEl, idx) => {
           const iframe = slotEl.querySelector('iframe');
@@ -2119,6 +2163,11 @@
               camId: effectiveCam,
               timeOfDay: latestState.time_of_day ?? 6000,
               nightVisionBoost,
+              thermalOverlay,
+              weatherTempC: fp.weather?.temp_c ?? 16,
+              weatherSeverity: fp.weather?.severity ?? 0,
+              generatorLevel: fp.generator?.level ?? 2,
+              districts: fp.districts || [],
               vitals,
             }, '*');
           } catch {}
@@ -2540,6 +2589,10 @@
       }
 
       function renderFullBodySkinShowcase(canvas, skinUrl, themeColor) {
+        if (dossierAnimRaf) {
+          cancelAnimationFrame(dossierAnimRaf);
+          dossierAnimRaf = 0;
+        }
         const ctx = canvas.getContext('2d');
         ctx.imageSmoothingEnabled = false;
         ctx.fillStyle = '#080d18';
@@ -2548,46 +2601,59 @@
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = () => {
-          ctx.imageSmoothingEnabled = false;
-          ctx.fillStyle = '#080d18';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.fillStyle = (themeColor || '#38bdf8') + '1e';
-          ctx.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
+          const paintPose = (tMs) => {
+            ctx.imageSmoothingEnabled = false;
+            ctx.fillStyle = '#080d18';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = (themeColor || '#38bdf8') + '1e';
+            ctx.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
 
-          const s = 4;
-          const fx = 20, fy = 22;
-          ctx.drawImage(img, 8, 8, 8, 8, fx + 4 * s, fy, 8 * s, 8 * s);
-          ctx.drawImage(img, 40, 8, 8, 8, fx + 4 * s - 2, fy - 2, 8 * s + 4, 8 * s + 4);
-          ctx.drawImage(img, 20, 20, 8, 12, fx + 4 * s, fy + 8 * s, 8 * s, 12 * s);
-          ctx.drawImage(img, 20, 36, 8, 12, fx + 4 * s, fy + 8 * s, 8 * s, 12 * s);
-          ctx.drawImage(img, 44, 20, 4, 12, fx, fy + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 44, 36, 4, 12, fx, fy + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 36, 52, 4, 12, fx + 12 * s, fy + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 52, 52, 4, 12, fx + 12 * s, fy + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 4, 20, 4, 12, fx + 4 * s, fy + 20 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 4, 36, 4, 12, fx + 4 * s, fy + 20 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 20, 52, 4, 12, fx + 8 * s, fy + 20 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 4, 52, 4, 12, fx + 8 * s, fy + 20 * s, 4 * s, 12 * s);
+            const phase = dossierAnimateWalk ? (tMs * 0.0052) : 0;
+            const swing = Math.round(Math.sin(phase) * 3.5);
+            const bob = dossierAnimateWalk ? Math.round(Math.abs(Math.cos(phase)) * 1.6) : 0;
 
-          const bx = 112, by = 22;
-          ctx.drawImage(img, 24, 8, 8, 8, bx + 4 * s, by, 8 * s, 8 * s);
-          ctx.drawImage(img, 56, 8, 8, 8, bx + 4 * s - 2, by - 2, 8 * s + 4, 8 * s + 4);
-          ctx.drawImage(img, 32, 20, 8, 12, bx + 4 * s, by + 8 * s, 8 * s, 12 * s);
-          ctx.drawImage(img, 32, 36, 8, 12, bx + 4 * s, by + 8 * s, 8 * s, 12 * s);
-          ctx.drawImage(img, 44, 52, 4, 12, bx, by + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 60, 52, 4, 12, bx, by + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 52, 20, 4, 12, bx + 12 * s, by + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 52, 36, 4, 12, bx + 12 * s, by + 8 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 28, 52, 4, 12, bx + 4 * s, by + 20 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 12, 52, 4, 12, bx + 4 * s, by + 20 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 12, 20, 4, 12, bx + 8 * s, by + 20 * s, 4 * s, 12 * s);
-          ctx.drawImage(img, 12, 36, 4, 12, bx + 8 * s, by + 20 * s, 4 * s, 12 * s);
+            const s = 4;
+            const fx = 20, fy = 22 - bob;
+            // Frente (Camada Base + 2ª Camada 3D com balanço de caminhada)
+            ctx.drawImage(img, 8, 8, 8, 8, fx + 4 * s, fy, 8 * s, 8 * s);
+            ctx.drawImage(img, 40, 8, 8, 8, fx + 4 * s - 2, fy - 2, 8 * s + 4, 8 * s + 4);
+            ctx.drawImage(img, 20, 20, 8, 12, fx + 4 * s, fy + 8 * s, 8 * s, 12 * s);
+            ctx.drawImage(img, 20, 36, 8, 12, fx + 4 * s, fy + 8 * s, 8 * s, 12 * s);
+            ctx.drawImage(img, 44, 20, 4, 12, fx, fy + 8 * s + swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 44, 36, 4, 12, fx, fy + 8 * s + swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 36, 52, 4, 12, fx + 12 * s, fy + 8 * s - swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 52, 52, 4, 12, fx + 12 * s, fy + 8 * s - swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 4, 20, 4, 12, fx + 4 * s, fy + 20 * s - swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 4, 36, 4, 12, fx + 4 * s, fy + 20 * s - swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 20, 52, 4, 12, fx + 8 * s, fy + 20 * s + swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 4, 52, 4, 12, fx + 8 * s, fy + 20 * s + swing, 4 * s, 12 * s);
 
-          ctx.font = '700 11px system-ui, sans-serif';
-          ctx.fillStyle = '#94a3b8';
-          ctx.textAlign = 'center';
-          ctx.fillText('FRENTE', fx + 8 * s, 172);
-          ctx.fillText('COSTAS', bx + 8 * s, 172);
+            const bx = 112, by = 22 - bob;
+            // Costas (Camada Base + 2ª Camada 3D com balanço de caminhada)
+            ctx.drawImage(img, 24, 8, 8, 8, bx + 4 * s, by, 8 * s, 8 * s);
+            ctx.drawImage(img, 56, 8, 8, 8, bx + 4 * s - 2, by - 2, 8 * s + 4, 8 * s + 4);
+            ctx.drawImage(img, 32, 20, 8, 12, bx + 4 * s, by + 8 * s, 8 * s, 12 * s);
+            ctx.drawImage(img, 32, 36, 8, 12, bx + 4 * s, by + 8 * s, 8 * s, 12 * s);
+            ctx.drawImage(img, 44, 52, 4, 12, bx, by + 8 * s - swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 60, 52, 4, 12, bx, by + 8 * s - swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 52, 20, 4, 12, bx + 12 * s, by + 8 * s + swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 52, 36, 4, 12, bx + 12 * s, by + 8 * s + swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 28, 52, 4, 12, bx + 4 * s, by + 20 * s + swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 12, 52, 4, 12, bx + 4 * s, by + 20 * s + swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 12, 20, 4, 12, bx + 8 * s, by + 20 * s - swing, 4 * s, 12 * s);
+            ctx.drawImage(img, 12, 36, 4, 12, bx + 8 * s, by + 20 * s - swing, 4 * s, 12 * s);
+
+            ctx.font = '700 11px system-ui, sans-serif';
+            ctx.fillStyle = '#94a3b8';
+            ctx.textAlign = 'center';
+            ctx.fillText('FRENTE', fx + 8 * s, 174);
+            ctx.fillText('COSTAS', bx + 8 * s, 174);
+
+            if (citizenDialog?.open && dossierAnimateWalk) {
+              dossierAnimRaf = requestAnimationFrame(paintPose);
+            }
+          };
+          paintPose(performance.now());
         };
         img.src = skinUrl;
       }
@@ -2611,6 +2677,13 @@
           ? `<ul class="dossier-list">${a.memories_list.map((m) => `<li>${escapeHtml(m)}</li>`).join('')}</ul>`
           : '<p class="agent-line">Acumulando memórias episódicas de longo prazo.</p>';
 
+        const thoughtsHtml = (a.recent_thoughts || []).length
+          ? `<ul class="dossier-list">${a.recent_thoughts.map((t) => `<li><strong style="color:var(--accent)">[${escapeHtml(t.category)}]</strong> ${escapeHtml(t.text)}</li>`).join('')}</ul>`
+          : '<p class="agent-line">Processando fluxo de consciência ao vivo.</p>';
+
+        const g = a.gear || {};
+        const fmtTool = (v) => escapeHtml((v || '—').replace('minecraft:', ''));
+
         content.innerHTML = `
           <div class="dialog-header">
             <div>
@@ -2621,11 +2694,14 @@
           </div>
 
           <div class="skin-showcase-box">
-            <canvas class="skin-body-canvas" id="dossierSkinCanvas" width="196" height="188"></canvas>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+              <canvas class="skin-body-canvas" id="dossierSkinCanvas" width="196" height="188"></canvas>
+              <button type="button" class="mini-btn" id="btnToggleWalkAnim">${dossierAnimateWalk ? 'Pausar Passo' : 'Animar Passo'}</button>
+            </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
               <div class="agent-line"><strong>Skin Autoral 64x64 Dual-Layer · TECHFERNANDES</strong><br/>Textura oficial Mojang com camada 3D de cabeça/chapéu e vestimenta profissional exclusiva para identificação imediata nas câmeras.</div>
               <div class="vitals-row">
-                <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 · Noites dormidas: ${a.sleeps}</span>
+                <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 · Noites dormidas: ${a.sleeps} · Pos (${a.pos.x}, ${a.pos.y}, ${a.pos.z})</span>
               </div>
               <div class="agent-line"><strong>Hemisférios:</strong> Racional ${a.rational_pct}% vs Criativo ${a.creative_pct}% (${escapeHtml(a.brain_mode)})</div>
               <div class="faith-council-tags">
@@ -2637,6 +2713,23 @@
                 <button type="button" class="action-btn active" id="btnDossierWatch">Seguir em 3D Agora</button>
               </div>
             </div>
+          </div>
+
+          <div>
+            <h3 class="section-title">Arsenal, Ferramentas &amp; Mochila Atual</h3>
+            <div class="dossier-gear-grid">
+              <div class="treasury-cell">Espada<strong>${fmtTool(g.sword)}</strong></div>
+              <div class="treasury-cell">Picareta<strong>${fmtTool(g.pick)}</strong></div>
+              <div class="treasury-cell">Machado / Pá<strong>${fmtTool(g.axe)} / ${fmtTool(g.shovel)}</strong></div>
+              <div class="treasury-cell">Escudo<strong>${g.has_shield ? 'Equipado' : '—'}</strong></div>
+              <div class="treasury-cell">Provisões / Carvão<strong>${g.cooked_food ?? 0} / ${g.coal ?? 0}</strong></div>
+              <div class="treasury-cell">Blocos Pedra<strong>${g.cobblestone ?? 0}</strong></div>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="section-title">Fluxo de Consciência, Fé &amp; Decisões Recentes</h3>
+            ${thoughtsHtml}
           </div>
 
           <div>
@@ -2663,8 +2756,21 @@
 
         citizenDialog.showModal();
         const skinCanvas = content.querySelector('#dossierSkinCanvas');
+        const btnWalk = content.querySelector('#btnToggleWalkAnim');
         if (skinCanvas) renderFullBodySkinShowcase(skinCanvas, skinUrl, a.color);
+        btnWalk?.addEventListener('click', () => {
+          dossierAnimateWalk = !dossierAnimateWalk;
+          btnWalk.textContent = dossierAnimateWalk ? 'Pausar Passo' : 'Animar Passo';
+          if (skinCanvas) renderFullBodySkinShowcase(skinCanvas, skinUrl, a.color);
+        });
       }
+
+      citizenDialog?.addEventListener('close', () => {
+        if (dossierAnimRaf) {
+          cancelAnimationFrame(dossierAnimRaf);
+          dossierAnimRaf = 0;
+        }
+      });
 
       citizenDialog?.addEventListener('click', (ev) => {
         if (ev.target === citizenDialog) citizenDialog.close();
@@ -2752,18 +2858,19 @@
           const districtsHtml = districts.map((d) => {
             const eff = Math.max(5, Math.min(100, Number(d.efficiency_pct || 60)));
             const fillCol = eff >= 75 ? '#10b981' : (eff >= 48 ? '#38bdf8' : '#f59e0b');
+            const camTarget = d.cam_id || 'drone_orbit_center';
             return `
-              <div class="fp-district-card">
-                <div style="display:flex;justify-content:space-between;gap:4px;font-weight:700;">
-                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(d.name)}">${escapeHtml(d.name.replace('Distrito ', ''))}</span>
+              <button type="button" class="fp-district-card" data-district-cam="${escapeHtml(camTarget)}" title="Cortar câmera 3D para ${escapeHtml(d.name)}">
+                <div style="display:flex;justify-content:space-between;gap:4px;font-weight:700;width:100%;">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(d.name.replace('Distrito ', ''))}</span>
                   <strong style="font-family:var(--font-mono)">${eff}%</strong>
                 </div>
                 <progress class="fp-progress" value="${eff}" max="100" aria-label="Eficiência de ${escapeHtml(d.name)}" style="--progress-bar-fill:${fillCol}"></progress>
-                <div style="display:flex;justify-content:space-between;color:var(--text-muted);font-size:0.63rem;">
+                <div style="display:flex;justify-content:space-between;color:var(--text-muted);font-size:0.63rem;width:100%;">
                   <span>${escapeHtml(d.steward)}</span>
-                  <span>${escapeHtml(d.heat_status)}</span>
+                  <span style="color:var(--accent)">${escapeHtml(d.heat_status)} · Ver 3D</span>
                 </div>
-              </div>
+              </button>
             `;
           }).join('');
 
@@ -2863,6 +2970,10 @@
               </div>
             </details>
           `;
+
+          fpContainer.querySelectorAll('[data-district-cam]').forEach((btn) => {
+            btn.addEventListener('click', () => selectCamera(btn.dataset.districtCam));
+          });
         }
 
         const ledger = state.society?.ledger || {};
@@ -2954,6 +3065,12 @@
               <div class="faith-council-tags">
                 <span class="faith-pill">Fé: ${escapeHtml(a.faith_virtue || 'Fraternidade')}</span>
                 <span class="faction-pill">${escapeHtml(a.council_faction || 'Conselho da Alvorada')}</span>
+              </div>
+              <div class="gear-tags-row">
+                ${a.gear?.sword ? `<span class="gear-chip">${escapeHtml(a.gear.sword)}</span>` : ''}
+                ${a.gear?.pick ? `<span class="gear-chip">${escapeHtml(a.gear.pick)}</span>` : ''}
+                ${a.gear?.has_shield ? `<span class="gear-chip" style="color:var(--emerald)">escudo</span>` : ''}
+                ${a.claimed_task ? `<span class="gear-chip" style="color:var(--tf-gold)">${escapeHtml(String(a.claimed_task).slice(0, 26))}</span>` : ''}
               </div>
               <div class="bicameral-bar-wrap">
                 <div class="bicameral-labels">
@@ -3081,6 +3198,12 @@
         syncViewportsPostMessage();
       });
 
+      btnThermalOverlay?.addEventListener('click', () => {
+        thermalOverlay = !thermalOverlay;
+        btnThermalOverlay.classList.toggle('active', thermalOverlay);
+        syncViewportsPostMessage();
+      });
+
       btnToggleMosaic.addEventListener('click', () => {
         isMosaic = !isMosaic;
         btnToggleMosaic.classList.toggle('active', isMosaic);
@@ -3108,6 +3231,7 @@
         else if (k === 't') toggleHudDrawer('chat');
         else if (k === 'm') btnToggleMosaic.click();
         else if (k === 'n') btnNightVision.click();
+        else if (k === 'w') btnThermalOverlay?.click();
         else if (k === 'f') selectCamera('freecam');
         else if (k === 'd') selectCamera('drone_orbit_center');
         else if (['1', '2', '3', '4', '5'].includes(k)) {

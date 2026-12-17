@@ -211,12 +211,13 @@ function buildLiveMirantiaState(bot) {
         const member = readJsonSafe(path.join(BOTS_DIR, `guild_member_${name}.json`), {});
         const life = readJsonSafe(path.join(BOTS_DIR, `mind_life_${name}.json`), {});
         const brain = readJsonSafe(path.join(BOTS_DIR, `brain_${name}.json`), {});
-        const thoughts = readTailJsonl(path.join(BOTS_DIR, `mind_thoughts_${name}.jsonl`), 1);
+        const thoughts = readTailJsonl(path.join(BOTS_DIR, `mind_thoughts_${name}.jsonl`), 5);
         const livePose = getLiveAgentPositionAndLook(bot, name);
         const hemi = brain.hemispheres || {};
         const lastDream = brain.active_dream_seed || (brain.dreams || []).slice(-1)[0] || null;
         const lastMem = (brain.long_term_memories || []).slice(-1)[0]?.summary || '';
         const lastLesson = (brain.causal_lessons || []).slice(-1)[0]?.rule || '';
+        const bag = member.gear_and_bag || member.inventory || {};
 
         const vis = AGENT_VISUAL_PROFILES[name] || {};
         const fac = COUNCIL_FACTIONS_BY_AGENT[name] || {};
@@ -226,9 +227,10 @@ function buildLiveMirantiaState(bot) {
             name,
             role: vis.role || 'Cidadão',
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
+            hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || 'Cidadão',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=32`,
-            avatar_url: `/skins/${name}_avatar.png?v=32`,
+            skin_url: `/skins/${name}.png?v=33`,
+            avatar_url: `/skins/${name}_avatar.png?v=33`,
             archetype: brain.archetype || '',
             faith_virtue: life?.faith_state?.chosen_virtue || 'Fraternidade',
             faith_serenity_pct: Math.round(Number(life?.faith_state?.serenity ?? 0.78) * 100),
@@ -239,6 +241,19 @@ function buildLiveMirantiaState(bot) {
             food: member.food ?? 20,
             held_item: livePose.heldItem || member.held_item || '',
             offhand_item: livePose.offhandItem || '',
+            claimed_task: member.claimed_task || '',
+            gear: {
+                pick: bag.pick && bag.pick !== 'none' ? bag.pick : '',
+                sword: bag.sword && bag.sword !== 'none' ? bag.sword : '',
+                axe: bag.axe && bag.axe !== 'none' ? bag.axe : '',
+                shovel: bag.shovel && bag.shovel !== 'none' ? bag.shovel : '',
+                hoe: bag.hoe && bag.hoe !== 'none' ? bag.hoe : '',
+                has_shield: Boolean(bag.has_shield),
+                armor_pieces: Number(bag.armor_pieces || 0),
+                cooked_food: Number(bag.cooked_food || 0),
+                coal: Number(bag.coal || 0),
+                cobblestone: Number(bag.cobblestone || 0),
+            },
             action: member.current_action || 'Vivendo na vila',
             pos: {
                 x: Math.round(livePose.pos.x),
@@ -253,7 +268,11 @@ function buildLiveMirantiaState(bot) {
             rational_pct: Math.round(Number(hemi.rational_weight ?? 0.5) * 100),
             creative_pct: Math.round(Number(hemi.creative_weight ?? 0.5) * 100),
             brain_mode: hemi.mode || 'equilibrio_bicameral',
-            thought: thoughts[0]?.text || '',
+            thought: thoughts.slice(-1)[0]?.text || '',
+            recent_thoughts: thoughts.slice().reverse().map((t) => ({
+                category: t.category || 'mente',
+                text: String(t.text || '').slice(0, 180),
+            })).filter((t) => t.text),
             speech_bubble: recentBubble,
             dream: lastDream ? {
                 narrative: lastDream.narrative || '',
@@ -322,10 +341,24 @@ function buildLiveMirantiaState(bot) {
             });
         }
         frostpunkSnapshot = fpEngine.getPublicSnapshot();
+        const DISTRICT_SPATIAL_MAP = {
+            dist_hearth_housing:  { cam_id: 'static_sitio_patio', coords: [-4, 76, 214], color: '#fbbf24' },
+            dist_food_horta:      { cam_id: 'static_casas_leste', coords: [56, 75, 214], color: '#f472b6' },
+            dist_deep_extraction: { cam_id: 'static_ravina_espiral', coords: [6, 76, 185], color: '#a78bfa' },
+            dist_industrial_forge:{ cam_id: 'static_casas_oeste', coords: [-46, 75, 218], color: '#f97316' },
+            dist_forestry:        { cam_id: 'static_casas_oeste', coords: [-58, 75, 234], color: '#10b981' },
+            dist_civic_library:   { cam_id: 'static_biblioteca', coords: [-6, 77, 240], color: '#38bdf8' },
+        };
+        if (frostpunkSnapshot && Array.isArray(frostpunkSnapshot.districts)) {
+            frostpunkSnapshot.districts = frostpunkSnapshot.districts.map((d) => ({
+                ...d,
+                ...(DISTRICT_SPATIAL_MAP[d.id] || { cam_id: 'drone_orbit_center', coords: [0, 76, 218], color: '#38bdf8' }),
+            }));
+        }
     } catch {}
 
     cachedStatePayload = {
-        version: 'v32.0',
+        version: 'v33.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
