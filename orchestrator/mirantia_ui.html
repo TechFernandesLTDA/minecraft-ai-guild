@@ -2067,7 +2067,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v48 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v49 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2267,7 +2267,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Quadro Kanban do Prefeito (Backlog v48.0)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v49.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2281,8 +2281,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v48.0 — 100% Vanilla + Reflexo Autônomo Anti-402/429 · TECHFERNANDES</strong><br />
-        Observatório multiagente com clima nativo Minecraft, Reflexo Autônomo do Backlog ($0 quando OpenRouter atinge limite), Códice das 50 Evidências de Telhados (RF-01..RF-50), Telhados 3D Pixel-Art (*_stairs), Conselho 5/5, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v49.0 — Era da Civilização + Reflexo Autônomo + 100% Vanilla · TECHFERNANDES</strong><br />
+        Observatório multiagente com Barra da Era da Civilização, Monitor de Saúde da IA, Reflexo Autônomo do Backlog ($0 em 402/429), Códice das 50 Evidências de Telhados (RF-01..RF-50), Telhados 3D Pixel-Art (*_stairs), Conselho 5/5, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3245,9 +3245,16 @@
 
         const totalCalls = state.router_economics?.recent_window_calls || 0;
         const freeCalls = state.router_economics?.free_zero_cost_calls || 0;
-        freeChip.innerHTML = totalCalls > 0
-          ? `IA $0 <strong>${freeCalls}/${totalCalls}</strong>`
-          : `IA <strong>Free+DS</strong>`;
+        const aiHTop = state.ai_health || null;
+        if (aiHTop && aiHTop.mode === 'reflex_autonomo') {
+          freeChip.innerHTML = `IA <strong style="color:#d97706;">Reflexo $0</strong>`;
+          freeChip.title = 'OpenRouter atingiu 402/429 — cidadãos em Modo Reflexo Autônomo executando o Backlog sem parar.';
+        } else {
+          freeChip.innerHTML = totalCalls > 0
+            ? `IA $0 <strong>${freeCalls}/${totalCalls}</strong>`
+            : `IA <strong>Free+DS</strong>`;
+          freeChip.title = 'Economia de chamadas OpenRouter';
+        }
 
         // Atualiza Medidores RCI estilo SimCity / Cities: Skylines
         const agents = state.agents || [];
@@ -3851,7 +3858,22 @@
             `
             : '';
 
+          const eraName = state.society?.era_name || 'Sociedade Cooperativa Viva';
+          const eraPct = Math.max(0, Math.min(100, Number(state.society?.era_pct ?? 0)));
+          const eraProgressCard = `
+            <div class="fp-card" style="margin-bottom:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                <strong style="font-size:11px;color:#0ea5e9;">${escapeHtml(eraName)}</strong>
+                <span class="fp-pill" style="border-color:rgba(14,165,233,.35);color:#0284c7;">${eraPct}%</span>
+              </div>
+              <div style="width:100%;height:6px;border-radius:999px;background:rgba(15,23,42,.08);overflow:hidden;">
+                <div style="width:${eraPct}%;height:100%;background:linear-gradient(90deg,#0ea5e9,#10b981);border-radius:999px;transition:width .4s ease;"></div>
+              </div>
+            </div>
+          `;
+
           const roofCardsHtml = `
+            ${eraProgressCard}
             ${aiBanner}
             ${stormBanner}
             ${lowHpBanner}
