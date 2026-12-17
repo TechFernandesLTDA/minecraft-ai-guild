@@ -13218,10 +13218,10 @@ export async function renovateSitioGrande(bot) {
         //    (z=219 y=69, z=221 y=71, z=225 y=71, z=227 y=69; x=-13..2) usando estações INTERNAS (z=220 e z=226)
         //    para alcance real <= 3.8 blocos, com saque automático de oak_slab/spruce_slab dos baús comunitários!
         const sitioRoofRows = [
-            { z: 219, y: 69 },
+            { z: 219, y: 70 },
             { z: 221, y: 71 },
             { z: 225, y: 71 },
-            { z: 227, y: 69 },
+            { z: 227, y: 70 },
         ];
         const scanSitioRoofGaps = () => {
             const gaps = [];
