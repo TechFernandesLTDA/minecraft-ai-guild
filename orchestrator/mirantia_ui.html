@@ -2067,7 +2067,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v46 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v47 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2267,7 +2267,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Quadro Kanban do Prefeito (Backlog v46.0)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v47.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2281,8 +2281,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v46.0 — 100% Minecraft Vanilla Nativo · TECHFERNANDES</strong><br />
-        Observatório multiagente com clima e tempo 100% nativos do Minecraft, Telhados 3D Pixel-Art (*_stairs), Quadro Kanban do Prefeito Antigravity, Conselho 5/5, Altar dos 10 Mandamentos + Fé, Janela 3D PiP e Sonhos REM.<br />
+        <strong>Mirantia 3D v47.0 — 100% Vanilla + Códice 50 Evidências de Telhados · TECHFERNANDES</strong><br />
+        Observatório multiagente com clima e tempo 100% nativos do Minecraft, Códice das 50 Evidências Arquitetônicas de Telhados (RF-01..RF-50), Telhados 3D Pixel-Art (*_stairs), Quadro Kanban do Prefeito Antigravity, Conselho 5/5, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3960,7 +3960,22 @@
             `
             : '';
 
-          backlogContainer.innerHTML = roofCardsHtml + coopHtml + reqHtml + sprintHtml + queueHtml + roundsHtml;
+          const roofCodexHtml = Array.isArray(mb.roof_codex_50) && mb.roof_codex_50.length
+            ? `
+              <details class="fp-details" style="margin-top:6px;">
+                <summary>Códice Arquitetônico: ${mb.roof_codex_50.length} Evidências de Telhados (RF-01..RF-50)</summary>
+                <div class="backlog-list" style="margin-top:6px;max-height:240px;overflow-y:auto;">
+                  ${mb.roof_codex_50.map((rf) => `
+                    <div class="backlog-item">
+                      <div><span class="backlog-id" style="color:#f59e0b;">${escapeHtml(rf.id)} · ${escapeHtml(rf.source)}</span><br/><span style="color:var(--text-secondary);font-size:10px;">${escapeHtml(rf.rule)}</span></div>
+                    </div>
+                  `).join('')}
+                </div>
+              </details>
+            `
+            : '';
+
+          backlogContainer.innerHTML = roofCardsHtml + coopHtml + reqHtml + sprintHtml + queueHtml + roundsHtml + roofCodexHtml;
           backlogContainer.querySelectorAll('[data-jump-cam]').forEach((btn) => {
             btn.addEventListener('click', () => {
               const cid = btn.getAttribute('data-jump-cam');

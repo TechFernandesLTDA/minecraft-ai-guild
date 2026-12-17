@@ -21,6 +21,7 @@ import { AGENT_VISUAL_PROFILES, ensureAllAgentSkins } from './agent_skins.mjs';
 import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship, computeWeatherForecast, VANILLA_MINECRAFT_ROUNDS_V46 } from '../infra/mindcraft/overrides/src/agent/frostpunk_stewardship.js';
 import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES } from '../infra/mindcraft/overrides/src/agent/society_engine.js';
 import { getSharedCityBacklog, TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 } from '../infra/mindcraft/overrides/src/agent/city_backlog.js';
+import { ROOF_MASTERY_50_EVIDENCES_V47 } from '../infra/mindcraft/overrides/src/agent/roof_architecture_codex.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -805,7 +806,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '46.0',
+            version: '47.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -835,6 +836,7 @@ function buildLiveMirantiaState(bot) {
                 synergy_pct: Number(society.teamwork?.synergy_score ?? 75),
             },
             vanilla_rounds_v46: VANILLA_MINECRAFT_ROUNDS_V46,
+            roof_codex_50: ROOF_MASTERY_50_EVIDENCES_V47,
             civilization_records: {
                 sleeps_total: sleepsTotal,
                 dreams_total: dreamsTotal,
@@ -922,7 +924,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v46.0',
+        version: 'v47.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',

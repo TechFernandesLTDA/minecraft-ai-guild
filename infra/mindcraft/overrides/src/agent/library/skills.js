@@ -11,6 +11,22 @@ import { getTeamCoordinator } from "../team_coordinator.js";
 import { MAYOR_AGENT_NAME, computeMasterPlanReport, isMayor, queryMasterPlan, validateUrbanPermit } from "../urban_master_plan.js";
 import { CIVIC_SIGN_INSCRIPTIONS, inspireCreativeSpark } from "../civic_faith_creativity.js";
 import { getSharedCityBacklog } from "../city_backlog.js";
+import { getYawForStairFacing } from "../roof_architecture_codex.js";
+
+/**
+ * v47.0 (RF-09..RF-15): Coloca escada (*_stairs) ou laje orientando o olhar (bot.look)
+ * exatamente para o facing desejado antes do placeBlock — elimina 100% o efeito "denteado"!
+ */
+async function _safePlaceOrientedStair(bot, blockName, x, y, z, standY, facing = 'south') {
+    if (String(blockName || '').endsWith('_stairs') && facing) {
+        try {
+            await bot.look(getYawForStairFacing(facing), -0.32, true);
+            await new Promise((r) => setTimeout(r, 45));
+        } catch {}
+    }
+    return (await _safePlaceAt(bot, blockName, x, y, z, standY, 'side'))
+        || (await _safePlaceAt(bot, blockName, x, y, z, standY, 'bottom'));
+}
 
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
@@ -13317,8 +13333,8 @@ export async function renovateSitioGrande(bot) {
                             if (!roofMatP0) break;
                             const cur = bot.blockAt(new Vec3(g.x, g.y, g.z));
                             if (!cur || cur.name !== 'air') continue;
-                            if (await _safePlaceAt(bot, roofMatP0, g.x, g.y, g.z, standY, 'side')
-                                || await _safePlaceAt(bot, roofMatP0, g.x, g.y, g.z, standY, 'bottom')) {
+                            const stairFacing = g.z < 223 ? 'south' : 'north';
+                            if (await _safePlaceOrientedStair(bot, roofMatP0, g.x, g.y, g.z, standY, stairFacing)) {
                                 fixed++;
                                 roofFixed++;
                             }
@@ -13778,21 +13794,96 @@ export async function buildGrandLibrary(bot, cx = -6, cy = 64, cz = 240) {
             }
         }
         let libRoofMissing = 0;
+        let libMisaligned = 0;
+        let libCobbleRidge = 0;
         for (let dx = -5; dx <= 5; dx++) {
             for (let dz = -3; dz <= 3; dz++) {
                 let covered = false;
                 for (let dy = 3; dy <= 6; dy++) {
                     const rb = bot.blockAt(new Vec3(x0 + dx, y0 + dy, z0 + dz));
-                    if (rb && rb.name !== 'air' && rb.name !== 'cave_air') { covered = true; break; }
+                    if (rb && rb.name !== 'air' && rb.name !== 'cave_air') {
+                        covered = true;
+                        if (rb.name.endsWith('_stairs') && dz !== 0) {
+                            try {
+                                const fc = rb.getProperties?.()?.facing;
+                                const wantFc = dz < 0 ? 'south' : 'north';
+                                if (fc && fc !== wantFc) libMisaligned++;
+                            } catch {}
+                        }
+                        if (dz === 0 && dy === 6 && rb.name === 'cobblestone_slab') {
+                            libCobbleRidge++;
+                        }
+                        break;
+                    }
                 }
                 if (!covered) libRoofMissing++;
             }
         }
         const hasSign = Boolean(bot.blockAt(new Vec3(x0 - 2, y0, z0 - 5))?.name?.endsWith('_sign'));
         const hasDoor = Boolean(bot.blockAt(new Vec3(x0, y0, z0 - 4))?.name?.endsWith('_door'));
-        if (shelfCnt >= 10 && hasSign && hasDoor && libRoofMissing === 0) {
-            log(bot, `Grande Biblioteca (${x0},${y0},${z0}) JÁ ESTÁ 10/10 CONCLUÍDA (${shelfCnt}/12 estantes, telhado 100% fechado, porta e placa prontas)! Redirecione para !buildCivicSpace("market",42,64,236), !buildRavineSpiralStaircase(6,64,185,8) ou !buildPavedRoad!`);
+        if (shelfCnt >= 10 && hasSign && hasDoor && libRoofMissing === 0 && libMisaligned === 0 && libCobbleRidge === 0) {
+            log(bot, `Grande Biblioteca (${x0},${y0},${z0}) JÁ ESTÁ 10/10 CONCLUÍDA (${shelfCnt}/12 estantes, telhado 100% alinhado e homogêneo)! Redirecione para !renovateSitioGrande(), !buildCivicSpace("market",42,64,236) ou !buildPavedRoad!`);
             return false;
+        }
+        // v47.0 (RF-13 + RF-30 + RF-46): Polimento de alinhamento de escadas e cumeeira 100% oak_slab na Biblioteca!
+        if (libRoofMissing === 0 && (libMisaligned > 0 || libCobbleRidge > 0) && !timeUp()) {
+            let polished = 0;
+            const pChests = _findNearbyChests(bot, 24, 4);
+            for (const ch of pChests) {
+                if (timeUp()) break;
+                const cont = await openContainerSafe(bot, ch, 2400);
+                if (!cont) continue;
+                try {
+                    for (const nm of ['oak_slab', 'oak_stairs']) {
+                        const hit = cont.containerItems().find((it) => it.name === nm && it.count > 0);
+                        if (hit) {
+                            try { await cont.withdraw(hit.type, null, Math.min(20, hit.count)); } catch {}
+                        }
+                    }
+                } finally { try { await cont.close(); } catch {} }
+            }
+            const ridgeOak = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab']);
+            const slopeOak = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'oak_slab']);
+            for (let dx = -5; dx <= 5 && polished < 14 && !timeUp(); dx++) {
+                for (let dz = -3; dz <= 3 && polished < 14 && !timeUp(); dz++) {
+                    const bx = x0 + dx;
+                    const bz = z0 + dz;
+                    if (dz === 0 && ridgeOak) {
+                        const rb = bot.blockAt(new Vec3(bx, y0 + 6, bz));
+                        if (rb && rb.name === 'cobblestone_slab') {
+                            try {
+                                await bot.tool.equipForBlock(rb);
+                                await bot.dig(rb, true);
+                                if (await _safePlaceAt(bot, ridgeOak, bx, y0 + 6, bz, Math.floor(bot.entity.position.y), 'bottom')) {
+                                    polished++;
+                                }
+                            } catch {}
+                        }
+                    } else if (dz !== 0 && slopeOak) {
+                        const wantFc = dz < 0 ? 'south' : 'north';
+                        for (let dy = 3; dy <= 5; dy++) {
+                            const rb = bot.blockAt(new Vec3(bx, y0 + dy, bz));
+                            if (rb && rb.name.endsWith('_stairs')) {
+                                const fc = rb.getProperties?.()?.facing;
+                                if (fc && fc !== wantFc) {
+                                    try {
+                                        await bot.tool.equipForBlock(rb);
+                                        await bot.dig(rb, true);
+                                        if (await _safePlaceOrientedStair(bot, slopeOak, bx, y0 + dy, bz, Math.floor(bot.entity.position.y), wantFc)) {
+                                            polished++;
+                                        }
+                                    } catch {}
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (polished > 0) {
+                log(bot, `Grande Biblioteca: ${polished} blocos do telhado realinhados/homogeneizados (RF-13/RF-30)!`);
+                return true;
+            }
         }
     }
 

@@ -702,6 +702,24 @@ try {
         } finally {
             fs.rmSync(tmpMayor, { recursive: true, force: true });
         }
+
+        // 19. v47.0: Códice das 50 Evidências de Telhados (RF-01..RF-50) + Orientação Exata de Escadas
+        const {
+            ROOF_MASTERY_50_EVIDENCES_V47,
+            getYawForStairFacing,
+            buildCleanGableRoofBlueprint,
+        } = await import('../mindcraft/src/agent/roof_architecture_codex.js');
+        assert.strictEqual(ROOF_MASTERY_50_EVIDENCES_V47.length, 50, 'Must expose all 50 roof architecture evidences (RF-01..RF-50)');
+        assert.strictEqual(ROOF_MASTERY_50_EVIDENCES_V47[0].id, 'RF-01');
+        assert.strictEqual(ROOF_MASTERY_50_EVIDENCES_V47[49].id, 'RF-50');
+        assert.strictEqual(getYawForStairFacing('north'), 0);
+        assert.strictEqual(getYawForStairFacing('south'), Math.PI);
+        const bp = buildCleanGableRoofBlueprint({ x1: -12, x2: 0, z1: 236, z2: 244, yEave: 67, mainMat: 'oak_stairs', ridgeMat: 'oak_slab' });
+        assert.ok(bp.totalBlocks >= 117, 'Continuous gable roof blueprint must cover every (x, z) column with zero gaps');
+        const northSlope = bp.steps.filter((s) => s.role === 'slope' && s.z < 240);
+        const southSlope = bp.steps.filter((s) => s.role === 'slope' && s.z > 240);
+        assert.ok(northSlope.every((s) => s.facing === 'south'), 'North slope stairs must all face south');
+        assert.ok(southSlope.every((s) => s.facing === 'north'), 'South slope stairs must all face north');
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;
