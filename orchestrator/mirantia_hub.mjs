@@ -17,6 +17,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { AGENT_VISUAL_PROFILES, ensureAllAgentSkins } from './agent_skins.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +25,7 @@ const ROOT = path.resolve(__dirname, '..');
 const MINDCRAFT_DIR = path.join(ROOT, 'mindcraft');
 const BOTS_DIR = path.join(MINDCRAFT_DIR, 'bots');
 const LIVE_DIR = path.join(ROOT, 'runs', 'v2_society_live');
+const SKINS_DIR = path.join(LIVE_DIR, 'skins');
 const require = createRequire(path.join(MINDCRAFT_DIR, 'package.json'));
 
 const express = require('express');
@@ -180,8 +182,14 @@ function buildLiveMirantiaState(bot) {
         const lastMem = (brain.long_term_memories || []).slice(-1)[0]?.summary || '';
         const lastLesson = (brain.causal_lessons || []).slice(-1)[0]?.rule || '';
 
+        const vis = AGENT_VISUAL_PROFILES[name] || {};
         return {
             name,
+            role: vis.role || 'Cidadão',
+            full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
+            color: vis.color || '#38bdf8',
+            skin_url: `/skins/${name}.png?v=29`,
+            avatar_url: `/skins/${name}_avatar.png?v=29`,
             archetype: brain.archetype || '',
             online: (Math.floor(now / 1000) - Number(member.updated_ts || member.ts || 0)) <= 180 || livePose.liveEntity,
             hp: member.hp ?? member.health ?? 20,
@@ -363,6 +371,9 @@ function computeCameraPose(bot, camId, nowMs) {
 }
 
 async function startHub() {
+    const generatedSkins = ensureAllAgentSkins(SKINS_DIR);
+    console.log(`[MirantiaHub · TECHFERNANDES] 5 skins 64x64 dual-layer exclusivas geradas:`, Object.keys(generatedSkins).join(', '));
+
     const app = express();
     app.use(compression());
     app.use(express.json());
@@ -370,8 +381,44 @@ async function startHub() {
     const server = http.createServer(app);
     const io = socketio(server, { path: '/viewer/socket.io' });
 
+    app.use('/skins', express.static(SKINS_DIR, { maxAge: '10m' }));
+
+    const viewerSkinScriptPath = path.join(__dirname, 'mirantia_viewer_skin.js');
+    app.get('/mirantia-viewer-skin.js', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(viewerSkinScriptPath);
+    });
+
+    const customViewerHtml = `<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mirantia 3D Viewport · TECHFERNANDES</title>
+    <style>
+      html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; background: #070b14; }
+      canvas { display: block; width: 100%; height: 100%; margin: 0; padding: 0; }
+    </style>
+  </head>
+  <body>
+    <script src="/mirantia-viewer-skin.js?v=29"></script>
+    <script src="index.js"></script>
+  </body>
+</html>`;
+
+    app.get('/viewer', (req, res) => {
+        const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+        res.redirect(302, `/viewer/${qs}`);
+    });
+
+    app.get(['/viewer/', '/viewer/index.html'], (_req, res) => {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.send(customViewerHtml);
+    });
+
     const viewerPublicDir = path.join(MINDCRAFT_DIR, 'node_modules', 'prismarine-viewer', 'public');
-    app.use('/viewer', express.static(viewerPublicDir, { maxAge: '1h' }));
+    app.use('/viewer', express.static(viewerPublicDir, { maxAge: '1h', index: false }));
 
     const uiHtmlPath = path.join(__dirname, 'mirantia_ui.html');
     app.get('/', (_req, res) => {

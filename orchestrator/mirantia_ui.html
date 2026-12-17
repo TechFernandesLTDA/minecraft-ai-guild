@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D — Observatório Vivo Multi-Câmeras 24/7 de Sociedade Autônoma de IA no Minecraft 26.4, desenvolvido integralmente pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v29.0 — Observatório Vivo Multi-Câmeras 24/7 de Sociedade Autônoma de IA no Minecraft 26.4 com Skins 3D Exclusivas, Mapa Radar e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -77,7 +77,7 @@
     .app-shell {
       display: grid;
       height: 100dvh;
-      grid-template-columns: minmax(0, 1fr) 396px;
+      grid-template-columns: minmax(0, 1fr) 416px;
       grid-template-rows: 62px minmax(0, 1fr) auto;
       grid-template-areas:
         "topbar topbar"
@@ -88,7 +88,7 @@
       overflow: hidden;
     }
 
-    @media (max-width: 1120px) {
+    @media (max-width: 1140px) {
       .app-shell {
         height: auto;
         min-height: 100dvh;
@@ -305,7 +305,7 @@
       gap: 8px;
       padding: 5px 10px;
       border-radius: var(--radius-sm);
-      background: rgba(9, 13, 22, 0.8);
+      background: rgba(9, 13, 22, 0.82);
       backdrop-filter: blur(8px);
       border: 1px solid rgba(148, 163, 184, 0.24);
       color: #f8fafc;
@@ -330,9 +330,9 @@
       right: 10px;
       padding: 4px 10px;
       border-radius: var(--radius-sm);
-      background: rgba(9, 13, 22, 0.72);
+      background: rgba(9, 13, 22, 0.76);
       backdrop-filter: blur(6px);
-      border: 1px solid rgba(251, 191, 36, 0.32);
+      border: 1px solid rgba(251, 191, 36, 0.35);
       color: #fde68a;
       font-family: var(--font-mono);
       font-size: 0.68rem;
@@ -353,12 +353,29 @@
       gap: 14px;
       padding: 10px 14px;
       border-radius: 10px;
-      background: rgba(9, 13, 22, 0.84);
+      background: rgba(9, 13, 22, 0.86);
       backdrop-filter: blur(10px);
-      border: 1px solid rgba(56, 189, 248, 0.28);
+      border: 1px solid rgba(56, 189, 248, 0.3);
       color: #f1f5f9;
       pointer-events: none;
       z-index: 4;
+    }
+
+    .chyron-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .chyron-avatar {
+      display: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      border: 2px solid #38bdf8;
+      image-rendering: pixelated;
+      flex-shrink: 0;
     }
 
     .chyron-main {
@@ -473,6 +490,15 @@
       background: var(--accent-soft);
     }
 
+    .cam-mini-avatar {
+      display: block;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      image-rendering: pixelated;
+      flex-shrink: 0;
+    }
+
     .cam-code {
       flex-shrink: 0;
       padding: 2px 6px;
@@ -498,7 +524,7 @@
       grid-area: sidebar;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
@@ -519,16 +545,44 @@
       align-items: center;
       justify-content: space-between;
       margin: 0;
-      font-size: 0.77rem;
+      font-size: 0.76rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--text-muted);
     }
 
+    /* Radar Map 2D */
+    .radar-card {
+      position: relative;
+      border-radius: 10px;
+      background: #080f1e;
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+
+    .radar-canvas {
+      display: block;
+      width: 100%;
+      height: 176px;
+      cursor: crosshair;
+    }
+
+    .radar-legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 5px 9px;
+      font-size: 0.69rem;
+      color: var(--text-muted);
+      background: var(--bg-elevated);
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    /* Citizen Cards with Pixel-Art Portraits */
     .agent-card {
       content-visibility: auto;
-      contain-intrinsic-size: auto 175px;
+      contain-intrinsic-size: auto 185px;
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -547,31 +601,70 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 8px;
     }
 
     .agent-id {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 9px;
       min-width: 0;
     }
 
+    .agent-avatar-wrap {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .agent-avatar {
+      display: block;
+      width: 42px;
+      height: 42px;
+      border-radius: 8px;
+      border: 2px solid var(--accent);
+      image-rendering: pixelated;
+      background: #0b1120;
+    }
+
     .status-dot {
-      width: 8px;
-      height: 8px;
+      position: absolute;
+      right: -2px;
+      bottom: -2px;
+      width: 10px;
+      height: 10px;
       border-radius: 50%;
       background: var(--emerald);
-      flex-shrink: 0;
+      border: 2px solid var(--bg-elevated);
     }
 
     .status-dot.offline {
       background: var(--text-muted);
     }
 
+    .agent-title-stack {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .agent-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
     .agent-name {
+      font-weight: 800;
+      font-size: 0.87rem;
+    }
+
+    .role-pill {
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 0.65rem;
       font-weight: 700;
-      font-size: 0.86rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
     }
 
     .agent-role {
@@ -593,7 +686,7 @@
       border: 1px solid var(--border-subtle);
       background: var(--bg-chip);
       color: var(--text-primary);
-      padding: 3px 7px;
+      padding: 4px 7px;
       border-radius: 6px;
       font-size: 0.68rem;
       font-weight: 600;
@@ -725,7 +818,7 @@
         </a>
         <div class="brand-titles">
           <h1>Mirantia 3D · Observatório Vivo da Sociedade Autônoma</h1>
-          <p id="subStatusLine">Desenvolvido pela TECHFERNANDES · 5 Agentes IA com Cérebro Bicameral, Memórias e Sonhos REM no Minecraft 26.4</p>
+          <p id="subStatusLine">Desenvolvido pela TECHFERNANDES · 5 Cidadãos IA com Skins 3D Próprias, Cérebro Bicameral e Sonhos REM (Minecraft 26.4)</p>
         </div>
       </div>
       <div class="top-metrics">
@@ -740,11 +833,14 @@
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
-      <div class="tf-watermark">MIRANTIA 3D · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v29 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
-        <div class="chyron-main">
-          <div class="chyron-kicker" id="chyronKicker">DIRETOR AUTÔNOMO 24H · TECHFERNANDES</div>
-          <div class="chyron-headline" id="chyronHeadline">Conectando ao observador invisível da República Cooperativa da Nova Alvorada...</div>
+        <div class="chyron-left">
+          <img class="chyron-avatar" id="chyronAvatar" alt="" />
+          <div class="chyron-main">
+            <div class="chyron-kicker" id="chyronKicker">DIRETOR AUTÔNOMO 24H · TECHFERNANDES</div>
+            <div class="chyron-headline" id="chyronHeadline">Conectando ao observador invisível da República Cooperativa da Nova Alvorada...</div>
+          </div>
         </div>
         <div class="chyron-sub" id="chyronSub">TECHFERNANDES · OCI sa-saopaulo-1</div>
       </div>
@@ -765,13 +861,35 @@
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
 
-    <aside class="sidebar" aria-label="Raio-X dos Cérebros, Sonhos e Pendências">
+    <aside class="sidebar" aria-label="Mapa Radar, Cérebros, Sonhos e Pendências">
       <div class="panel-section">
         <h2 class="section-title">
-          <span>5 Cidadãos · Cérebros &amp; Sonhos REM</span>
+          <span>Radar Urbano 2D Ao Vivo</span>
+          <span>Clique p/ cortar câmera</span>
+        </h2>
+        <div class="radar-card">
+          <canvas class="radar-canvas" id="radarCanvas" width="390" height="176"></canvas>
+          <div class="radar-legend">
+            <span>Trilhas reais dos 5 cidadãos</span>
+            <span id="radarCoordsLabel">Centro: Sítio Grande (-5, 219)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="section-title">
+          <span>5 Cidadãos · Skins, Cérebros &amp; Sonhos</span>
           <span id="onlineCountLabel">0/5 online</span>
         </h2>
         <div id="agentsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <div class="panel-section">
+        <h2 class="section-title">
+          <span>Crônica Viva de Acontecimentos</span>
+          <span id="chronicleCount">Ao vivo</span>
+        </h2>
+        <div class="backlog-list" id="chronicleContainer"></div>
       </div>
 
       <div class="panel-section">
@@ -791,7 +909,7 @@
 
       <div class="tf-credits-card">
         <strong>Mirantia 3D — Desenvolvido pela TECHFERNANDES</strong><br />
-        Arquitetura autoral de IA multiagente com Cérebro Bicameral (Racional + Criativo), consolidação de memórias, sonhos REM e observação WebGL 3D em tempo real.<br />
+        Arquitetura autoral de IA multiagente com Skins 3D Exclusivas, Cérebro Bicameral (Racional + Criativo), consolidação de memórias, sonhos REM e observação WebGL 3D em tempo real.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -807,6 +925,22 @@
       let camerasCatalog = [];
       let latestState = null;
 
+      // Trilhas de movimento p/ Radar 2D e Crônica ao vivo
+      const agentTrails = {};
+      const prevAgentSnapshots = {};
+      const liveChronicle = [];
+
+      const LANDMARKS = [
+        { label: 'Ravina', x: 6, z: 184, cam: 'static_ravina_espiral', color: '#64748b' },
+        { label: 'Sítio Grande', x: -5, z: 219, cam: 'static_sitio_patio', color: '#fbbf24' },
+        { label: 'Biblioteca', x: -6, z: 240, cam: 'static_biblioteca', color: '#a855f7' },
+        { label: 'Praça', x: 42, z: 216, cam: 'static_praca_mercado', color: '#38bdf8' },
+        { label: 'Mercado', x: 42, z: 236, cam: 'static_praca_mercado', color: '#f97316' },
+        { label: 'Casas Leste', x: 61, z: 220, cam: 'static_casas_leste', color: '#f472b6' },
+        { label: 'Bairro Oeste/Mina', x: -52, z: 222, cam: 'static_casas_oeste', color: '#a78bfa' },
+        { label: 'Porto Sul', x: 2, z: 256, cam: 'static_portinho_sul', color: '#0ea5e9' },
+      ];
+
       const slots = [
         { idx: 0, camId: 'auto_director', isFreecam: false },
         { idx: 1, camId: 'agent_3p_Antigravity', isFreecam: false },
@@ -819,6 +953,7 @@
       const btnToggleMosaic = document.getElementById('btnToggleMosaic');
       const btnFullscreen = document.getElementById('btnFullscreen');
       const chyronBar = document.getElementById('chyronBar');
+      const radarCanvas = document.getElementById('radarCanvas');
 
       function escapeHtml(str) {
         return String(str || '')
@@ -840,6 +975,29 @@
       function buildViewerUrl(slotIdx, camId) {
         const slotKey = `${clientId}:${slotIdx}`;
         return `/viewer/?slotKey=${encodeURIComponent(slotKey)}&cam=${encodeURIComponent(camId)}`;
+      }
+
+      function syncViewportsPostMessage() {
+        if (!latestState) return;
+        const vitals = {};
+        for (const a of latestState.agents || []) {
+          vitals[a.name] = { hp: a.hp, action: a.action };
+        }
+        const resolvedDirectorCam = latestState.director?.currentCamId || 'drone_orbit_center';
+        Array.from(viewportGrid.children).forEach((slotEl, idx) => {
+          const iframe = slotEl.querySelector('iframe');
+          if (!iframe || !iframe.contentWindow) return;
+          const rawCam = slots[idx]?.camId || 'auto_director';
+          const effectiveCam = rawCam === 'auto_director' ? resolvedDirectorCam : rawCam;
+          try {
+            iframe.contentWindow.postMessage({
+              type: 'mirantia_sync',
+              camId: effectiveCam,
+              timeOfDay: latestState.time_of_day ?? 6000,
+              vitals,
+            }, '*');
+          } catch {}
+        });
       }
 
       function renderViewports() {
@@ -873,6 +1031,7 @@
             const iframe = document.createElement('iframe');
             iframe.title = `Mirantia Câmera 3D ${i + 1}`;
             iframe.src = buildViewerUrl(i, st.camId);
+            iframe.addEventListener('load', () => syncViewportsPostMessage());
             st.isFreecam = st.camId === 'freecam';
 
             slotEl.appendChild(overlay);
@@ -929,8 +1088,10 @@
             overlay.innerHTML = `<span class="slot-badge-tag">${isMosaic ? `TELA ${idx + 1} · ` : ''}${escapeHtml(meta.badge)}</span><span>${escapeHtml(meta.label)}</span>`;
           }
         }
+        syncViewportsPostMessage();
         renderCameraButtons();
         updateChyron();
+        drawRadarMap();
       }
 
       function renderCameraButtons() {
@@ -942,12 +1103,17 @@
           return c.group === activeGroupFilter;
         });
 
-        camButtonsGrid.innerHTML = filtered.map((c) => `
-          <button type="button" class="cam-btn ${c.id === activeCamId ? 'active' : ''}" data-cam="${escapeHtml(c.id)}" title="${escapeHtml(c.desc || c.label)}">
-            <span class="cam-code">${escapeHtml(c.badge)}</span>
-            <span class="cam-label">${escapeHtml(c.label)}</span>
-          </button>
-        `).join('');
+        camButtonsGrid.innerHTML = filtered.map((c) => {
+          const avatarImg = c.agent
+            ? `<img class="cam-mini-avatar" src="/skins/${encodeURIComponent(c.agent)}_avatar.png?v=29" alt="${escapeHtml(c.agent)}" />`
+            : `<span class="cam-code">${escapeHtml(c.badge)}</span>`;
+          return `
+            <button type="button" class="cam-btn ${c.id === activeCamId ? 'active' : ''}" data-cam="${escapeHtml(c.id)}" title="${escapeHtml(c.desc || c.label)}">
+              ${avatarImg}
+              <span class="cam-label">${escapeHtml(c.label)}</span>
+            </button>
+          `;
+        }).join('');
 
         camButtonsGrid.querySelectorAll('.cam-btn').forEach((btn) => {
           btn.addEventListener('click', () => selectCamera(btn.dataset.cam));
@@ -961,9 +1127,12 @@
         const kicker = document.getElementById('chyronKicker');
         const headline = document.getElementById('chyronHeadline');
         const sub = document.getElementById('chyronSub');
+        const avatarEl = document.getElementById('chyronAvatar');
 
+        let focusAgentName = meta.agent || null;
         if (activeCamId === 'auto_director' && latestState.director) {
           const dirCam = getCamMeta(latestState.director.currentCamId);
+          focusAgentName = dirCam.agent || null;
           kicker.textContent = `MIRANTIA DIRETOR 24H · CORTE EM ${dirCam.badge} (${dirCam.label})`;
           headline.textContent = latestState.director.headline || meta.desc;
         } else if (meta.agent) {
@@ -977,7 +1146,202 @@
           headline.textContent = meta.desc || 'Observatório 3D ao vivo da República Cooperativa da Nova Alvorada · TECHFERNANDES';
         }
 
+        if (focusAgentName) {
+          const ag = (latestState.agents || []).find((a) => a.name === focusAgentName);
+          avatarEl.src = `/skins/${encodeURIComponent(focusAgentName)}_avatar.png?v=29`;
+          avatarEl.style.borderColor = ag?.color || '#38bdf8';
+          avatarEl.style.display = 'block';
+        } else {
+          avatarEl.style.display = 'none';
+        }
+
         sub.textContent = `TECHFERNANDES · ${latestState.is_night ? 'Noite (Sonhos REM)' : 'Dia Solar'} #${latestState.mc_day} · Plano Diretor ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+      }
+
+      // Coordenadas mundo -> Radar Canvas (x: -88..+88, z: 172..266)
+      const WORLD_BOUNDS = { xMin: -88, xMax: 88, zMin: 172, zMax: 266 };
+
+      function worldToRadar(x, z, w, h) {
+        const px = ((x - WORLD_BOUNDS.xMin) / (WORLD_BOUNDS.xMax - WORLD_BOUNDS.xMin)) * w;
+        const py = ((z - WORLD_BOUNDS.zMin) / (WORLD_BOUNDS.zMax - WORLD_BOUNDS.zMin)) * h;
+        return [Math.max(8, Math.min(w - 8, px)), Math.max(8, Math.min(h - 8, py))];
+      }
+
+      function drawRadarMap() {
+        if (!radarCanvas) return;
+        const ctx = radarCanvas.getContext('2d');
+        const w = radarCanvas.width;
+        const h = radarCanvas.height;
+
+        ctx.fillStyle = '#070d1a';
+        ctx.fillRect(0, 0, w, h);
+
+        // Grade sutil
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < w; gx += 32) {
+          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+        }
+        for (let gy = 0; gy < h; gy += 32) {
+          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+        }
+
+        // Rio Sul (z >= 254)
+        const [, riverY] = worldToRadar(0, 254, w, h);
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
+        ctx.fillRect(0, riverY, w, h - riverY);
+
+        // Eixo viário principal Leste-Oeste (z = 216) e Alameda Biblioteca
+        const [roadX1, roadY] = worldToRadar(-70, 216, w, h);
+        const [roadX2] = worldToRadar(74, 216, w, h);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(roadX1, roadY); ctx.lineTo(roadX2, roadY); ctx.stroke();
+
+        // Marcos urbanos da cidade
+        ctx.font = '600 10px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        for (const lm of LANDMARKS) {
+          const [lx, ly] = worldToRadar(lm.x, lm.z, w, h);
+          ctx.fillStyle = lm.color + '33';
+          ctx.strokeStyle = lm.color + '88';
+          ctx.lineWidth = 1;
+          ctx.fillRect(lx - 9, ly - 6, 18, 12);
+          ctx.strokeRect(lx - 9, ly - 6, 18, 12);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText(lm.label, lx, ly - 9);
+        }
+
+        if (!latestState) return;
+        const activeSlotCam = slots[isMosaic ? selectedSlot : 0].camId;
+        const effectiveCam = activeSlotCam === 'auto_director'
+          ? (latestState.director?.currentCamId || '')
+          : activeSlotCam;
+
+        // Trilhas + Pinos dos 5 agentes
+        for (const ag of latestState.agents || []) {
+          const color = ag.color || '#38bdf8';
+          const trail = agentTrails[ag.name] || [];
+          if (trail.length > 1) {
+            ctx.strokeStyle = color + '66';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            trail.forEach((pt, i) => {
+              const [tx, ty] = worldToRadar(pt.x, pt.z, w, h);
+              if (i === 0) ctx.moveTo(tx, ty);
+              else ctx.lineTo(tx, ty);
+            });
+            ctx.stroke();
+          }
+
+          const [ax, ay] = worldToRadar(ag.pos.x, ag.pos.z, w, h);
+          const isFocused = effectiveCam.endsWith(ag.name);
+          if (isFocused) {
+            ctx.beginPath();
+            ctx.arc(ax, ay, 11, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+
+          ctx.beginPath();
+          ctx.arc(ax, ay, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+          ctx.strokeStyle = '#090d16';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.font = '700 10px system-ui, sans-serif';
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(ag.name, ax, ay + 15);
+        }
+      }
+
+      radarCanvas?.addEventListener('click', (ev) => {
+        if (!latestState) return;
+        const rect = radarCanvas.getBoundingClientRect();
+        const scaleX = radarCanvas.width / rect.width;
+        const scaleY = radarCanvas.height / rect.height;
+        const cx = (ev.clientX - rect.left) * scaleX;
+        const cz = (ev.clientY - rect.top) * scaleY;
+
+        let bestCam = null;
+        let bestDist = 26;
+        for (const ag of latestState.agents || []) {
+          const [ax, ay] = worldToRadar(ag.pos.x, ag.pos.z, radarCanvas.width, radarCanvas.height);
+          const d = Math.hypot(cx - ax, cz - ay);
+          if (d < bestDist) {
+            bestDist = d;
+            bestCam = `agent_3p_${ag.name}`;
+          }
+        }
+        if (!bestCam) {
+          for (const lm of LANDMARKS) {
+            const [lx, ly] = worldToRadar(lm.x, lm.z, radarCanvas.width, radarCanvas.height);
+            const d = Math.hypot(cx - lx, cz - ly);
+            if (d < 30) {
+              bestDist = d;
+              bestCam = lm.cam;
+            }
+          }
+        }
+        if (bestCam) selectCamera(bestCam);
+      });
+
+      function pushChronicle(actor, color, text) {
+        const key = `${actor}:${text}`;
+        if (liveChronicle.length && liveChronicle[0].key === key) return;
+        const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        liveChronicle.unshift({ key, timeStr, actor, color, text });
+        if (liveChronicle.length > 10) liveChronicle.length = 10;
+      }
+
+      function updateTrailsAndChronicle(state) {
+        for (const a of state.agents || []) {
+          if (!agentTrails[a.name]) agentTrails[a.name] = [];
+          const tr = agentTrails[a.name];
+          const lastPt = tr[tr.length - 1];
+          if (!lastPt || Math.hypot(a.pos.x - lastPt.x, a.pos.z - lastPt.z) >= 2) {
+            tr.push({ x: a.pos.x, z: a.pos.z });
+            if (tr.length > 12) tr.shift();
+          }
+
+          const prev = prevAgentSnapshots[a.name];
+          if (!prev) {
+            if (a.dream?.narrative) {
+              pushChronicle(a.name, a.color, `Sonho REM registrado: "${a.dream.narrative.slice(0, 88)}..."`);
+            }
+          } else {
+            if (a.wisdom_level > prev.wisdom_level) {
+              pushChronicle(a.name, a.color, `Evoluiu Sabedoria Bicameral para o Nível ${a.wisdom_level} (${a.xp} XP)!`);
+            } else if (a.lesson && a.lesson !== prev.lesson) {
+              pushChronicle(a.name, a.color, `Novo Aprendizado Causal: ${a.lesson.slice(0, 95)}`);
+            } else if (a.action && a.action !== prev.action) {
+              pushChronicle(a.name, a.color, `Iniciou: ${a.action}`);
+            }
+          }
+          prevAgentSnapshots[a.name] = {
+            wisdom_level: a.wisdom_level,
+            lesson: a.lesson,
+            action: a.action,
+          };
+        }
+
+        const chronicleEl = document.getElementById('chronicleContainer');
+        if (chronicleEl) {
+          chronicleEl.innerHTML = liveChronicle.length
+            ? liveChronicle.slice(0, 6).map((c) => `
+                <div class="backlog-item">
+                  <div>
+                    <span class="backlog-id" style="color:${escapeHtml(c.color || '#38bdf8')}">${escapeHtml(c.actor)}</span>
+                    ${escapeHtml(c.text)}
+                  </div>
+                  <span class="backlog-owner">${escapeHtml(c.timeStr)}</span>
+                </div>
+              `).join('')
+            : '<div class="backlog-item">Monitorando decisões, aprendizados e sonhos dos 5 agentes ao vivo...</div>';
+        }
       }
 
       function renderSidebar(state) {
@@ -1004,6 +1368,9 @@
         agentsContainer.innerHTML = agents.map((a) => {
           const rPct = Math.max(10, Math.min(90, a.rational_pct || 50));
           const cPct = 100 - rPct;
+          const color = a.color || '#38bdf8';
+          const avatarUrl = a.avatar_url || `/skins/${encodeURIComponent(a.name)}_avatar.png?v=29`;
+          const skinUrl = a.skin_url || `/skins/${encodeURIComponent(a.name)}.png?v=29`;
           const dreamHtml = a.dream && a.dream.narrative
             ? `<div class="dream-box"><strong>Sonho REM:</strong> ${escapeHtml(a.dream.narrative.slice(0, 125))}${a.dream.aspiration ? `<br/><em>Meta ao acordar:</em> ${escapeHtml(a.dream.aspiration.slice(0, 95))}` : ''}</div>`
             : '';
@@ -1014,13 +1381,21 @@
             <article class="agent-card">
               <div class="agent-top">
                 <div class="agent-id">
-                  <span class="status-dot ${a.online ? '' : 'offline'}"></span>
-                  <span class="agent-name">${escapeHtml(a.name)}</span>
-                  <span class="agent-role">Nv.${a.wisdom_level} · ${escapeHtml(a.mood)}</span>
+                  <a class="agent-avatar-wrap" href="${escapeHtml(skinUrl)}" target="_blank" rel="noopener noreferrer" title="Ver/baixar Skin 64x64 exclusiva de ${escapeHtml(a.name)}">
+                    <img class="agent-avatar" src="${escapeHtml(avatarUrl)}" alt="Skin de ${escapeHtml(a.name)}" style="border-color:${escapeHtml(color)}" />
+                    <span class="status-dot ${a.online ? '' : 'offline'}"></span>
+                  </a>
+                  <div class="agent-title-stack">
+                    <div class="agent-name-row">
+                      <span class="agent-name">${escapeHtml(a.name)}</span>
+                      <span class="role-pill" style="background:${escapeHtml(color)}24;color:${escapeHtml(color)};border:1px solid ${escapeHtml(color)}55">${escapeHtml(a.role || 'Cidadão')}</span>
+                    </div>
+                    <span class="agent-role">Nv.${a.wisdom_level} (${a.xp} XP) · ${escapeHtml(a.mood)}</span>
+                  </div>
                 </div>
                 <div class="agent-cam-btns">
-                  <button type="button" class="mini-btn" data-follow="agent_3p_${escapeHtml(a.name)}">3ª Pessoa</button>
-                  <button type="button" class="mini-btn" data-follow="agent_1p_${escapeHtml(a.name)}">POV 1ªP</button>
+                  <button type="button" class="mini-btn" data-follow="agent_3p_${escapeHtml(a.name)}">3ªP</button>
+                  <button type="button" class="mini-btn" data-follow="agent_1p_${escapeHtml(a.name)}">POV</button>
                 </div>
               </div>
               <div class="vitals-row">
@@ -1084,8 +1459,11 @@
             renderViewports();
             renderCameraButtons();
           }
+          updateTrailsAndChronicle(data);
           renderSidebar(data);
           updateChyron();
+          drawRadarMap();
+          syncViewportsPostMessage();
         } catch {}
       }
 
