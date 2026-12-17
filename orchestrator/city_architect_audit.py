@@ -603,9 +603,11 @@ def audit_structure(
             issues.append(f"sobras de acácia ({acacia_remnants} blocos — reconstruir com madeira nobre)")
     elif kind == "grand_library":
         # Checa cobertura real coluna-a-coluna no miolo do telhado da Grande Biblioteca (x=-11..-1, z=237..243, y=67..71)
+        lx1, lx2 = min(x1, x2), max(x1, x2)
+        lz1, lz2 = min(z1, z2), max(z1, z2)
         lib_roof_holes = 0
-        for lx in range(min_x + 2, max_x - 1):
-            for lz in range(min_z + 2, max_z - 1):
+        for lx in range(lx1 + 2, lx2 - 1):
+            for lz in range(lz1 + 2, lz2 - 1):
                 if not any(reader.get_block(lx, ly, lz) not in AIR_LIKE for ly in range(y_floor + 3, y_top + 1)):
                     lib_roof_holes += 1
         score += min(2.5, (wood_walls + log_pillars) / 22.0)
