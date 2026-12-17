@@ -387,6 +387,15 @@ async function startHub() {
         res.json(buildLiveMirantiaState(activeBot));
     });
 
+    app.get('/api/mirantia/tls-allow', (req, res) => {
+        const domain = String(req.query?.domain || '').toLowerCase();
+        if (domain === 'mirantia.techfernandes.com.br') {
+            res.status(200).send('OK');
+            return;
+        }
+        res.status(403).send('Forbidden');
+    });
+
     app.post('/api/mirantia/camera', (req, res) => {
         const slotKey = String(req.body?.slotKey || 'default:0');
         const camId = String(req.body?.camId || 'auto_director');
