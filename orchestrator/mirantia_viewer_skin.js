@@ -1,18 +1,16 @@
 /**
- * Mirantia 3D WebGL Enhancer v33.0 — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v34.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
- *   2. Adiciona o Cristal 3D Giratório ("Plumbob" estilo The Sims) acima de cada agente,
- *      Anel Luminoso de Seleção estilo Cities: Skylines e Halo Vermelho Pulsante de Socorro (HP <= 8);
- *   3. Renderiza Crachás Flutuantes 3D HD com cargo, Nível de Sabedoria, item na mão, barras duplas
- *      (HP + Nutrição), ação atual em tempo real e Balões de Fala 3D;
- *   4. Renderiza o Overlay 3D Frostpunk + Cities: Skylines II (alternável via tecla [W]):
- *      - Zona Térmica 3D concêntrica e fagulhas ascendentes na Lareira Central (-4, 64, 211) conforme Nv. 1..4;
- *      - Neve / Geada atmosférica 3D ao redor da câmera em frentes frias e Tempestades Brancas (<= 0°C);
- *      - 6 Hologramas 3D Flutuantes dos Distritos Operacionais com eficiência % ao vivo no céu da cidade;
- *   5. Anima braços e pernas (`THREE.Skeleton` bones) e sincroniza iluminação solar/noturna/glacial.
+ *   2. Renderiza Equipamentos Voxel 3D nas mãos de cada agente (Escudo com brasão no braço esquerdo +
+ *      Espadas/Picaretas/Machados/Pás de Diamante/Ferro/Pedra, Tochas ou Blocos na mão direita);
+ *   3. Adiciona o Cristal 3D Giratório ("Plumbob" estilo The Sims), Anel de Seleção Cities: Skylines,
+ *      Halo Vermelho Pulsante de Socorro (HP <= 8) e Trilhas Luminosas 3D de Deslocamento no chão;
+ *   4. Renderiza Crachás Flutuantes 3D HD com cargo, Nível de Sabedoria, item na mão, barras duplas
+ *      (HP + Nutrição), ação humanizada em tempo real e Balões de Fala 3D;
+ *   5. Renderiza o Overlay 3D Frostpunk + Cities: Skylines II (Lareira Central, Neve 3D e 6 Distritos).
  */
 (() => {
   const AGENT_META = {
@@ -243,7 +241,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=33`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=34`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -467,9 +465,12 @@
       snowPoints.visible = false;
       origAdd.call(group, snowPoints);
 
-      // 3. Hologramas 3D dos 6 Distritos Operacionais
+      // 3. Hologramas 3D dos 6 Distritos Operacionais + Trilhas 3D dos 5 Cidadãos
       const districtsGroup = new THREE.Group();
       origAdd.call(group, districtsGroup);
+
+      const trailsGroup = new THREE.Group();
+      origAdd.call(group, trailsGroup);
 
       origAdd.call(scene, group);
       worldFxState = {
@@ -483,8 +484,158 @@
         snowPoints,
         districtsGroup,
         districtPins: new Map(),
+        trailsGroup,
+        citizenTrails: new Map(),
       };
       return worldFxState;
+    }
+
+    function resolveTierColorHex(itemName) {
+      if (itemName.includes('diamond')) return 0x38bdf8;
+      if (itemName.includes('iron')) return 0xe2e8f0;
+      if (itemName.includes('gold')) return 0xfbbf24;
+      if (itemName.includes('stone')) return 0x94a3b8;
+      return 0xb45309;
+    }
+
+    function buildRightHandVoxelItem(itemName) {
+      const clean = String(itemName || '').replace('minecraft:', '').toLowerCase();
+      if (!clean || clean === 'air') return null;
+      const grp = new THREE.Group();
+      grp.userData.isMirantiaAux = true;
+      const handleMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+      const headHex = resolveTierColorHex(clean);
+      const headMat = new THREE.MeshLambertMaterial({
+        color: headHex,
+        emissive: clean.includes('diamond') ? 0x075985 : 0x000000,
+      });
+
+      if (clean.includes('sword')) {
+        const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.05), handleMat);
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.22), headMat);
+        guard.position.set(0, 0.10, 0);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.46, 0.10), headMat);
+        blade.position.set(0, 0.35, 0);
+        origAdd.call(grp, hilt, guard, blade);
+        grp.rotation.x = Math.PI * 0.36;
+      } else if (clean.includes('pickaxe')) {
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 0.05), handleMat);
+        stick.position.set(0, 0.14, 0);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.36), headMat);
+        head.position.set(0, 0.34, 0);
+        origAdd.call(grp, stick, head);
+        grp.rotation.x = Math.PI * 0.34;
+      } else if (clean.includes('axe') || clean.includes('hoe') || clean.includes('shovel')) {
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.05), handleMat);
+        stick.position.set(0, 0.14, 0);
+        const headW = clean.includes('shovel') ? 0.12 : 0.18;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, headW), headMat);
+        head.position.set(0, 0.34, 0.04);
+        origAdd.call(grp, stick, head);
+        grp.rotation.x = Math.PI * 0.34;
+      } else if (clean.includes('torch') || clean.includes('lantern')) {
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.06), handleMat);
+        const flame = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.08, 0.08),
+          new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+        );
+        flame.position.set(0, 0.16, 0);
+        origAdd.call(grp, stick, flame);
+      } else {
+        const blkColor = clean.includes('dirt') || clean.includes('plank') || clean.includes('log')
+          ? 0x92400e
+          : (clean.includes('bread') || clean.includes('beef') || clean.includes('pork') ? 0xd97706 : 0x94a3b8);
+        const cube = new THREE.Mesh(
+          new THREE.BoxGeometry(0.20, 0.20, 0.20),
+          new THREE.MeshLambertMaterial({ color: blkColor })
+        );
+        origAdd.call(grp, cube);
+      }
+
+      grp.position.set(-0.04, -0.52, 0.12);
+      return grp;
+    }
+
+    function syncCitizenHeldGear3D(root, sm, uname, info) {
+      if (!sm || !sm.skeleton || !sm.skeleton.bones || sm.skeleton.bones.length < 11) return;
+      const rightArm = sm.skeleton.bones[6];
+      const leftArm = sm.skeleton.bones[9];
+      const meta = AGENT_META[uname] || { color: '#38bdf8' };
+
+      // Escudo 3D no braço esquerdo
+      const wantsShield = Boolean(info.hasShield) || String(info.offhandItem || '').includes('shield');
+      if (wantsShield && !root.userData.shieldMesh3D) {
+        const shGrp = new THREE.Group();
+        shGrp.userData.isMirantiaAux = true;
+        const board = new THREE.Mesh(
+          new THREE.BoxGeometry(0.07, 0.52, 0.34),
+          new THREE.MeshLambertMaterial({ color: 0x78350f })
+        );
+        const rim = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.56, 0.38),
+          new THREE.MeshLambertMaterial({ color: 0x94a3b8, wireframe: false })
+        );
+        rim.scale.set(0.92, 1.0, 1.0);
+        const crest = new THREE.Mesh(
+          new THREE.BoxGeometry(0.085, 0.22, 0.16),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(meta.color) })
+        );
+        origAdd.call(shGrp, rim, board, crest);
+        shGrp.position.set(0.14, -0.36, 0.08);
+        origAdd.call(leftArm, shGrp);
+        root.userData.shieldMesh3D = shGrp;
+      } else if (root.userData.shieldMesh3D) {
+        root.userData.shieldMesh3D.visible = wantsShield;
+      }
+
+      // Ferramenta / Espada / Bloco 3D na mão direita
+      const heldKey = String(info.heldItem || '').replace('minecraft:', '');
+      if (root.userData.lastHeldMeshKey !== heldKey) {
+        if (root.userData.rightHandMesh3D && root.userData.rightHandMesh3D.parent) {
+          root.userData.rightHandMesh3D.parent.remove(root.userData.rightHandMesh3D);
+        }
+        root.userData.rightHandMesh3D = null;
+        root.userData.lastHeldMeshKey = heldKey;
+        const nextMesh = buildRightHandVoxelItem(heldKey);
+        if (nextMesh) {
+          origAdd.call(rightArm, nextMesh);
+          root.userData.rightHandMesh3D = nextMesh;
+        }
+      }
+    }
+
+    function updateCitizenTrail3D(fx, root, uname) {
+      if (!fx || !AGENT_META[uname]) return;
+      const meta = AGENT_META[uname];
+      let tr = fx.citizenTrails.get(uname);
+      if (!tr) {
+        const lineMat = new THREE.LineBasicMaterial({
+          color: new THREE.Color(meta.color),
+          transparent: true,
+          opacity: 0.55,
+        });
+        const lineGeo = new THREE.BufferGeometry();
+        const line = new THREE.Line(lineGeo, lineMat);
+        line.userData.isMirantiaAux = true;
+        line.frustumCulled = false;
+        origAdd.call(fx.trailsGroup, line);
+        tr = { pts: [], line };
+        fx.citizenTrails.set(uname, tr);
+      }
+      const px = root.position.x;
+      const py = root.position.y + 0.12;
+      const pz = root.position.z;
+      const last = tr.pts[tr.pts.length - 1];
+      const dist = last ? Math.hypot(px - last.x, pz - last.z) : 999;
+      if (dist > 28) {
+        tr.pts = [new THREE.Vector3(px, py, pz)];
+      } else if (dist >= 1.1) {
+        tr.pts.push(new THREE.Vector3(px, py, pz));
+        if (tr.pts.length > 16) tr.pts.shift();
+        if (tr.pts.length >= 2) {
+          tr.line.geometry.setFromPoints(tr.pts);
+        }
+      }
     }
 
     function syncDistrictPins(fx) {
@@ -587,6 +738,7 @@
         const fx = ensureWorldFx(scene);
         fx.hearthGroup.visible = thermalOverlay;
         fx.districtsGroup.visible = thermalOverlay;
+        fx.trailsGroup.visible = thermalOverlay;
         if (thermalOverlay) {
           const targetRadius = 10 + Math.max(1, Math.min(4, generatorLevel)) * 3.8;
           const pulse = 1 + Math.sin(now * 0.0032) * 0.035;
@@ -662,6 +814,8 @@
             sm.material.map = expectedTex;
             sm.material.needsUpdate = true;
           }
+          syncCitizenHeldGear3D(root, sm, uname, info);
+          if (worldFxState) updateCitizenTrail3D(worldFxState, root, uname);
         }
 
         // Anima Plumbob 3D (rotação + flutuação suave + cor vital estilo The Sims)

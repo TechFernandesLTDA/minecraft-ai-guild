@@ -134,6 +134,57 @@ function cleanDialogueText(rawMsg) {
         .trim();
 }
 
+function formatMinecraftClock(tod = 6000) {
+    const norm = (((Number(tod) || 0) % 24000) + 24000) % 24000;
+    const totalMinutes = Math.floor(((norm + 6000) % 24000) / 24000 * 1440);
+    const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+    const mm = String(totalMinutes % 60).padStart(2, '0');
+    return `${hh}:${mm}`;
+}
+
+const HUMAN_ACTION_LABELS = {
+    tendTreeFarm: 'Cultivando & replantando Bosque Sustentável',
+    mineResourcesExpedition: 'Em expedição mineral na Mina 3x3',
+    buildVillageHouse: 'Construindo & vedando chalé residencial',
+    buildGrandLibrary: 'Erguendo a Grande Biblioteca Traseira',
+    buildCivicSpace: 'Construindo espaço cívico comunitário',
+    buildPavedRoad: 'Pavimentando avenida & calçadas',
+    buildRavineSpiralStaircase: 'Esculpindo Escadaria Espiral da Ravina',
+    renovateSitioGrande: 'Restaurando a Casa Grande & Lareira',
+    clearVillageDebris: 'Limpando terreno & curando crateras',
+    pruneFloatingTreesAndBlocks: 'Podando copas & blocos flutuantes',
+    huntFoodDaytime: 'Coletando provisões alimentares no campo',
+    smartSmelt: 'Operando fornalhas & Lareira Central',
+    forgeTeamGear: 'Forjando ferramentas & escudos para os 5',
+    equipBestFromGuildChests: 'Conferindo arsenal nos Baús Comunitários',
+    organizeAndDeposit: 'Organizando suprimentos nos Baús',
+    prepareBuildMaterials: 'Separando materiais de obra no armazém',
+    shareWithAlly: 'Entregando socorro solidário a irmão',
+    goToSurface: 'Subindo em segurança para a superfície',
+    goToBed: 'Recolhendo-se ao dormitório para Sonho REM',
+    goToCoordinates: 'Deslocando-se pela vila',
+    consume: 'Alimentando-se para recuperar vigor',
+};
+
+function formatHumanAction(rawAction, isNight, pos, claimedTask) {
+    const raw = String(rawAction || '').trim();
+    if (raw.includes('night_sleep')) {
+        if (isNight) return 'Dormindo na cama (Consolidando Sonho REM)';
+        return claimedTask ? `Em obra: ${claimedTask}` : `Ativo na vila (${Math.round(pos.x)}, ${Math.round(pos.z)})`;
+    }
+    if (!raw || raw === 'Idle') {
+        if (claimedTask) return `Planejando obra: ${claimedTask}`;
+        return Number(pos.y) < 58
+            ? `Explorando galerias subterrâneas (Y=${Math.round(pos.y)})`
+            : `Deliberando próximo passo (${Math.round(pos.x)}, ${Math.round(pos.z)})`;
+    }
+    const cleanKey = raw.replace(/^(action:|mode:)/, '').split('(')[0].trim();
+    if (HUMAN_ACTION_LABELS[cleanKey]) {
+        return HUMAN_ACTION_LABELS[cleanKey];
+    }
+    return raw.replace(/^action:/, 'Executando ').replace(/^mode:/, 'Modo ');
+}
+
 function recordChatMessage(username, message) {
     if (!username || username === SPECTATOR_NAME || username === 'Server') return;
     const clean = cleanDialogueText(message);
@@ -223,14 +274,23 @@ function buildLiveMirantiaState(bot) {
         const fac = COUNCIL_FACTIONS_BY_AGENT[name] || {};
         const lastChat = latestChatByAgent.get(name);
         const recentBubble = lastChat && (now - lastChat.ts <= 18000) ? lastChat.text : '';
+        const socialBonds = Object.entries(life.social_graph || {})
+            .filter(([peer]) => peer !== name)
+            .map(([peer, info]) => ({
+                peer,
+                affinity: Math.round(Number(info?.affinity ?? 75)),
+                interactions: Number(info?.interactions ?? 0),
+            }))
+            .sort((a, b) => (b.interactions - a.interactions) || (b.affinity - a.affinity))
+            .slice(0, 5);
         return {
             name,
             role: vis.role || 'Cidadão',
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || 'Cidadão',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=33`,
-            avatar_url: `/skins/${name}_avatar.png?v=33`,
+            skin_url: `/skins/${name}.png?v=34`,
+            avatar_url: `/skins/${name}_avatar.png?v=34`,
             archetype: brain.archetype || '',
             faith_virtue: life?.faith_state?.chosen_virtue || 'Fraternidade',
             faith_serenity_pct: Math.round(Number(life?.faith_state?.serenity ?? 0.78) * 100),
@@ -254,7 +314,9 @@ function buildLiveMirantiaState(bot) {
                 coal: Number(bag.coal || 0),
                 cobblestone: Number(bag.cobblestone || 0),
             },
-            action: member.current_action || 'Vivendo na vila',
+            action: formatHumanAction(member.current_action, isNight, livePose.pos, member.claimed_task),
+            raw_action: member.current_action || '',
+            social_bonds: socialBonds,
             pos: {
                 x: Math.round(livePose.pos.x),
                 y: Math.round(livePose.pos.y),
@@ -358,7 +420,7 @@ function buildLiveMirantiaState(bot) {
     } catch {}
 
     cachedStatePayload = {
-        version: 'v33.0',
+        version: 'v34.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -368,6 +430,7 @@ function buildLiveMirantiaState(bot) {
         },
         ts: now,
         mc_day: mcDay,
+        mc_clock: formatMinecraftClock(tod),
         time_of_day: tod,
         is_night: isNight,
         spectator_connected: Boolean(bot?.entity),
@@ -380,7 +443,14 @@ function buildLiveMirantiaState(bot) {
             synergy_pct: society.teamwork?.synergy_score ?? 75,
             bottlenecks: society.bottlenecks || [],
             emergencies: society.emergencies || [],
+            designated_rescuers: society.designated_rescuers || {},
             ledger: society.ledger || {},
+            persisted_chronicle: (society.chronicle || []).slice(-6).reverse().map((c) => ({
+                day: c.day ?? mcDay,
+                category: c.category || 'conselho',
+                title: c.title || 'Registro da Sociedade',
+                text: String(c.text || '').slice(0, 240),
+            })),
             faith_pillars: {
                 divine_voice: 'Voz do Alto (Livre-Arbítrio & Fé Voluntária)',
                 commandments_count: 10,
@@ -401,6 +471,11 @@ function buildLiveMirantiaState(bot) {
                 owner: i.owner,
                 priority: i.priority,
                 status: i.status,
+            })),
+            top_done: doneItems.slice(-6).reverse().map((i) => ({
+                id: i.id,
+                title: i.title,
+                owner: i.owner,
             })),
         },
         collective_wisdom: (collective.entries || []).slice(-5).reverse(),

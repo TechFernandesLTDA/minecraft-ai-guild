@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v33.0 — Observatório Vivo Multi-Câmeras 24/7 com Overlay Térmico 3D da Lareira Central, Neve Atmosférica Frostpunk, Hologramas 3D dos 6 Distritos, Salão do Conselho + Fé & Sonhos REM e Vitrine Animada de Skins 3D Exclusivas, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v34.0 — Observatório Vivo Multi-Câmeras 24/7 com Armas & Escudos 3D nas Mãos, Trilhas 3D, Galeria de Sonhos REM & Laços Fraternos, Relógio Solar HH:MM, Lareira Central Frostpunk + Fé e Skins 3D Animadas, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1509,6 +1509,39 @@
       gap: 6px;
     }
 
+    .dream-gallery-card {
+      appearance: none;
+      text-align: left;
+      font-family: inherit;
+      color: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(168, 85, 247, 0.12), rgba(15, 23, 42, 0.55));
+      border: 1px solid rgba(192, 132, 252, 0.32);
+      font-size: 0.72rem;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .dream-gallery-card:hover {
+      border-color: var(--violet);
+      background: rgba(168, 85, 247, 0.19);
+    }
+
+    .bond-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.69rem;
+    }
+
     details.fp-details {
       border-radius: 8px;
       background: var(--bg-elevated);
@@ -1805,7 +1838,7 @@
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
-      <div class="tf-watermark">MIRANTIA 3D v33 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v34 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -1854,6 +1887,11 @@
           <span>Cérebros</span>
         </button>
 
+        <button type="button" class="sky-tool-btn" id="hudBtnDreams" data-drawer="dreams" title="Mural de Sonhos REM, Laços Fraternos &amp; Obras Concluídas (Tecla S)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>
+          <span>Sonhos</span>
+        </button>
+
         <button type="button" class="sky-tool-btn" id="hudBtnCouncil" data-drawer="council" title="Salão do Conselho, Livro das Leis, Lareira Central &amp; Fé (Tecla L)">
           <svg class="ico" viewBox="0 0 24 24"><path d="m14 13-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></svg>
           <span>Conselho</span>
@@ -1886,7 +1924,7 @@
           <button type="button" class="tab-btn" data-group="moving">Drones (2)</button>
           <button type="button" class="tab-btn" data-group="static">Mirantes (8)</button>
         </div>
-        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [L] Conselho · [W] Térmico 3D · [B] Cérebros · [Z] Cinema</span>
+        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [L] Conselho · [S] Sonhos · [W] Térmico 3D · [B] Cérebros · [Z] Cinema</span>
       </div>
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
@@ -1903,6 +1941,14 @@
           <span id="fpCouncilBadge">Consenso 5/5</span>
         </h2>
         <div id="frostpunkStewardshipContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <div class="panel-section" data-section-group="dreams all">
+        <h2 class="section-title">
+          <span>Mural de Sonhos REM &amp; Laços Fraternos</span>
+          <span id="dreamsCountBadge">5 Cidadãos</span>
+        </h2>
+        <div id="dreamsAndBondsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
 
       <div class="panel-section" data-section-group="economy all">
@@ -1968,8 +2014,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v33.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Overlay Térmico 3D da Lareira Central, Neve Atmosférica Frostpunk, 6 Hologramas de Distritos, Salão do Conselho + Fé, 10 Mandamentos, Sonhos REM e Skins 3D Animadas.<br />
+        <strong>Mirantia 3D v34.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Armas &amp; Escudos Voxel 3D nas mãos, Trilhas 3D, Galeria de Sonhos REM &amp; Laços Fraternos, Relógio Solar 24h, Lareira Central Frostpunk + Fé e Skins 3D Animadas.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2086,7 +2132,8 @@
           inspectorSidebar.classList.add('hud-drawer-open');
           hudCornerRadar.classList.add('hidden-by-drawer');
           const titles = {
-            council: 'CONSELHO, LIVRO DAS LEIS, LAREIRA & FÉ (v32.0)',
+            council: 'CONSELHO, LIVRO DAS LEIS, LAREIRA & FÉ (v34.0)',
+            dreams: 'MURAL DE SONHOS REM, LAÇOS FRATERNOS & OBRAS',
             brains: 'CÉREBROS BICAMERAIS, SKINS & SONHOS REM',
             economy: 'CIDADE, TESOURO & PLANO DIRETOR',
             chat: 'CHAT IN-GAME & CRÔNICA EM TEMPO REAL',
@@ -2118,6 +2165,7 @@
         document.getElementById('hudBtnFreecam')?.classList.toggle('active', activeCamId === 'freecam');
         document.getElementById('hudBtnCameras')?.classList.toggle('active', hudCamerasOpen);
         document.getElementById('hudBtnCouncil')?.classList.toggle('active', activeDrawerTab === 'council');
+        document.getElementById('hudBtnDreams')?.classList.toggle('active', activeDrawerTab === 'dreams');
         document.getElementById('hudBtnBrains')?.classList.toggle('active', activeDrawerTab === 'brains');
         document.getElementById('hudBtnEconomy')?.classList.toggle('active', activeDrawerTab === 'economy');
         document.getElementById('hudBtnChat')?.classList.toggle('active', activeDrawerTab === 'chat');
@@ -2147,6 +2195,8 @@
             wisdomLevel: a.wisdom_level || 1,
             action: a.action,
             heldItem: a.held_item || a.offhand_item || '',
+            offhandItem: a.offhand_item || '',
+            hasShield: Boolean(a.gear?.has_shield),
             speech: a.speech_bubble || '',
           };
         }
@@ -2392,7 +2442,8 @@
         const fpTemp = latestState.frostpunk?.weather?.temp_c;
         const fpHope = latestState.frostpunk?.metrics?.hope_pct;
         const fpStr = fpTemp !== undefined ? ` · ${fpTemp > 0 ? '+' + fpTemp : fpTemp}°C · Esp. ${fpHope ?? 78}%` : '';
-        sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day}${fpStr} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+        const clockPart = latestState.mc_clock ? ` (${latestState.mc_clock})` : '';
+        sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day}${clockPart}${fpStr} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
       }
 
       const WORLD_BOUNDS = { xMin: -88, xMax: 88, zMin: 172, zMax: 266 };
@@ -2450,6 +2501,40 @@
         }
 
         if (!latestState) return;
+
+        // Aura Térmica da Lareira Central (-4, 211) no Radar 2D
+        const genLvl = latestState.frostpunk?.generator?.level ?? 2;
+        const [hx, hy] = worldToRadar(-4, 211, w, h);
+        const hRadPx = (10 + genLvl * 3.8) * (w / (WORLD_BOUNDS.xMax - WORLD_BOUNDS.xMin));
+        ctx.beginPath();
+        ctx.arc(hx, hy, hRadPx, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.08)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Vetores de Socorro Designado entre irmãos (ex.: Orion -> Flora)
+        const rescuers = latestState.society?.designated_rescuers || {};
+        const agByName = Object.fromEntries((latestState.agents || []).map((a) => [a.name, a]));
+        for (const [injuredName, helperName] of Object.entries(rescuers)) {
+          const inj = agByName[injuredName];
+          const hlp = agByName[helperName];
+          if (inj && hlp) {
+            const [ix, iy] = worldToRadar(inj.pos.x, inj.pos.z, w, h);
+            const [rx, ry] = worldToRadar(hlp.pos.x, hlp.pos.z, w, h);
+            ctx.save();
+            ctx.setLineDash([4, 3]);
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = compact ? 1.4 : 2;
+            ctx.beginPath();
+            ctx.moveTo(rx, ry);
+            ctx.lineTo(ix, iy);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
         const activeSlotCam = slots[isMosaic ? selectedSlot : 0].camId;
         const effectiveCam = activeSlotCam === 'auto_director'
           ? (latestState.director?.currentCamId || '')
@@ -2782,7 +2867,8 @@
         const backlogChip = document.getElementById('backlogChip');
         const freeChip = document.getElementById('freeRatioChip');
 
-        dayChip.innerHTML = `${state.is_night ? 'Noite' : 'Dia'} <strong>#${state.mc_day}</strong>`;
+        const clockLabel = state.mc_clock ? ` · ${escapeHtml(state.mc_clock)}` : '';
+        dayChip.innerHTML = `${state.is_night ? 'Noite' : 'Dia'} <strong>#${state.mc_day}${clockLabel}</strong>`;
         eraChip.innerHTML = `Plano <strong>${Number(state.society?.master_plan_score || 8.1).toFixed(1)}/10</strong>`;
         const doneCount = state.backlog?.done_count ?? 0;
         const totalTasks = doneCount + (state.backlog?.open_count ?? 0);
@@ -2976,6 +3062,78 @@
           });
         }
 
+        // v34.0: Renderiza Mural de Sonhos REM, Laços Fraternos (The Sims) e Obras/Assembleias Concluídas
+        const dreamsContainer = document.getElementById('dreamsAndBondsContainer');
+        if (dreamsContainer) {
+          const totalDreams = agents.reduce((s, a) => s + (a.dreams_list?.length || (a.dream ? 1 : 0)), 0);
+          const dreamsBadge = document.getElementById('dreamsCountBadge');
+          if (dreamsBadge) dreamsBadge.textContent = `${totalDreams} Sonhos Ativos`;
+
+          const dreamCardsHtml = agents.map((a) => {
+            const dr = a.dream || (a.dreams_list || [])[0] || null;
+            const avatarUrl = a.avatar_url || `/skins/${encodeURIComponent(a.name)}_avatar.png?v=34`;
+            return `
+              <button type="button" class="dream-gallery-card" data-dream-dossier="${escapeHtml(a.name)}" title="Abrir Dossiê e Skin Animada de ${escapeHtml(a.name)}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">
+                  <div style="display:flex;align-items:center;gap:7px;">
+                    <img class="chat-avatar" src="${escapeHtml(avatarUrl)}" alt="Retrato ${escapeHtml(a.name)}" style="border:1px solid ${escapeHtml(a.color)}" />
+                    <div>
+                      <strong style="color:${escapeHtml(a.color)}">${escapeHtml(a.name)}</strong>
+                      <span style="color:var(--text-muted);font-size:0.65rem;"> · Nv.${a.wisdom_level} · Fé: ${escapeHtml(a.faith_virtue || 'Fraternidade')}</span>
+                    </div>
+                  </div>
+                  <span style="font-family:var(--font-mono);font-size:0.63rem;color:var(--violet)">${a.sleeps} noites</span>
+                </div>
+                <div style="color:var(--text-primary);line-height:1.35;">
+                  ${dr?.narrative ? `"${escapeHtml(dr.narrative.slice(0, 150))}"` : 'Aguardando próximo repouso noturno para consolidação REM.'}
+                </div>
+                ${dr?.aspiration ? `<div style="color:var(--tf-gold);font-size:0.67rem;"><strong>Propósito ao Acordar:</strong> ${escapeHtml(dr.aspiration.slice(0, 125))}</div>` : ''}
+              </button>
+            `;
+          }).join('');
+
+          const pairMap = new Map();
+          for (const a of agents) {
+            for (const b of a.social_bonds || []) {
+              const key = [a.name, b.peer].sort().join(' ↔ ');
+              const prev = pairMap.get(key);
+              if (!prev || b.interactions > prev.interactions) {
+                pairMap.set(key, { pair: key, affinity: b.affinity, interactions: b.interactions });
+              }
+            }
+          }
+          const topPairs = Array.from(pairMap.values())
+            .sort((x, y) => (y.interactions - x.interactions) || (y.affinity - x.affinity))
+            .slice(0, 5);
+
+          const bondsHtml = topPairs.map((p) => `
+            <div class="bond-row">
+              <div style="display:flex;justify-content:space-between;gap:6px;">
+                <strong>${escapeHtml(p.pair)}</strong>
+                <span style="font-family:var(--font-mono);color:var(--emerald)">Afinidade ${p.affinity}% · ${p.interactions} interações</span>
+              </div>
+              <progress class="fp-progress" value="${Math.min(100, p.affinity)}" max="100" aria-label="Afinidade entre ${escapeHtml(p.pair)}" style="--progress-bar-fill:#10b981"></progress>
+            </div>
+          `).join('');
+
+          const doneWorks = state.backlog?.top_done || [];
+          const persistedChron = state.society?.persisted_chronicle || [];
+          const historyHtml = [
+            ...doneWorks.slice(0, 3).map((w) => `<div class="backlog-item"><div><span class="backlog-id" style="color:var(--emerald)">${escapeHtml(w.id)} CONCLUÍDA</span>${escapeHtml(w.title)}</div><span class="backlog-owner">${escapeHtml(w.owner || 'Guilda')}</span></div>`),
+            ...persistedChron.slice(0, 3).map((c) => `<div class="backlog-item"><div><span class="backlog-id">${escapeHtml(c.title)}</span><br/><span style="color:var(--text-secondary)">${escapeHtml(c.text.slice(0, 155))}</span></div></div>`),
+          ].join('');
+
+          dreamsContainer.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:6px;">${dreamCardsHtml}</div>
+            ${bondsHtml ? `<div style="margin-top:4px;"><div class="section-title" style="margin-bottom:5px;"><span>Laços Fraternos &amp; Cooperação Real</span></div><div style="display:flex;flex-direction:column;gap:5px;">${bondsHtml}</div></div>` : ''}
+            ${historyHtml ? `<details class="fp-details"><summary>Obras Concluídas (${state.backlog?.done_count ?? 0}) &amp; Atas das Assembleias</summary><div class="backlog-list" style="margin-top:6px;">${historyHtml}</div></details>` : ''}
+          `;
+
+          dreamsContainer.querySelectorAll('[data-dream-dossier]').forEach((btn) => {
+            btn.addEventListener('click', () => openCitizenDossier(btn.dataset.dreamDossier));
+          });
+        }
+
         const ledger = state.society?.ledger || {};
         document.getElementById('synergyBadge').textContent = `Sinergia ${synPct}%`;
         const treasuryGrid = document.getElementById('treasuryGrid');
@@ -3166,6 +3324,7 @@
       document.getElementById('hudBtnCameras')?.addEventListener('click', () => toggleHudCamerasPopover());
       document.getElementById('hudBtnCouncil')?.addEventListener('click', () => toggleHudDrawer('council'));
       document.getElementById('frostpunkChip')?.addEventListener('click', () => toggleHudDrawer('council'));
+      document.getElementById('hudBtnDreams')?.addEventListener('click', () => toggleHudDrawer('dreams'));
       document.getElementById('hudBtnBrains')?.addEventListener('click', () => toggleHudDrawer('brains'));
       document.getElementById('hudBtnEconomy')?.addEventListener('click', () => toggleHudDrawer('economy'));
       document.getElementById('hudBtnChat')?.addEventListener('click', () => toggleHudDrawer('chat'));
@@ -3226,6 +3385,7 @@
         else if (k === 'a') selectCamera('auto_director');
         else if (k === 'c') toggleHudCamerasPopover();
         else if (k === 'l') toggleHudDrawer('council');
+        else if (k === 's') toggleHudDrawer('dreams');
         else if (k === 'b') toggleHudDrawer('brains');
         else if (k === 'o') toggleHudDrawer('economy');
         else if (k === 't') toggleHudDrawer('chat');
