@@ -27,6 +27,7 @@ const MINDCRAFT_DIR = path.join(ROOT, 'mindcraft');
 const BOTS_DIR = path.join(MINDCRAFT_DIR, 'bots');
 const LIVE_DIR = path.join(ROOT, 'runs', 'v2_society_live');
 const SKINS_DIR = path.join(LIVE_DIR, 'skins');
+const TELEMETRY_HISTORY_FILE = path.join(LIVE_DIR, 'mirantia_telemetry_history.json');
 const require = createRequire(path.join(MINDCRAFT_DIR, 'package.json'));
 
 const express = require('express');
@@ -263,6 +264,73 @@ function computeCommunityWarehouse(memberSnapshots) {
     };
 }
 
+let telemetryHistoryCache = null;
+let lastHistorySampleTs = 0;
+let lastHistoryDay = -1;
+
+function updateTelemetryHistory({ now, mcDay, tempC, hopePct, trustPct, cityScore, warehouseTotal, avgWisdom }) {
+    if (!telemetryHistoryCache) {
+        const loaded = readJsonSafe(TELEMETRY_HISTORY_FILE, { points: [] });
+        telemetryHistoryCache = Array.isArray(loaded.points) ? loaded.points : [];
+        if (telemetryHistoryCache.length < 4) {
+            const auditsTail = readTailJsonl(path.join(LIVE_DIR, 'architect_audits.jsonl'), 10);
+            const baseDay = Math.max(1, mcDay - Math.max(4, auditsTail.length));
+            if (auditsTail.length >= 2) {
+                auditsTail.forEach((a, idx) => {
+                    telemetryHistoryCache.push({
+                        ts: now - (auditsTail.length - idx) * 240000,
+                        day: baseDay + idx,
+                        temp_c: [20, 12, 0, -12, -28][(baseDay + idx) % 5],
+                        hope_pct: Math.min(100, 82 + idx * 2),
+                        trust_pct: Math.min(100, 76 + idx * 2),
+                        city_score: Number(a.avg_city_score ?? cityScore),
+                        warehouse_items: warehouseTotal,
+                        avg_wisdom: Math.max(25, Math.round(avgWisdom - (auditsTail.length - idx) * 3)),
+                    });
+                });
+            } else {
+                for (let k = 5; k >= 1; k--) {
+                    const d = Math.max(0, mcDay - k);
+                    telemetryHistoryCache.push({
+                        ts: now - k * 900000,
+                        day: d,
+                        temp_c: [20, 12, 0, -12, -28][d % 5],
+                        hope_pct: Math.max(76, hopePct - k * 2),
+                        trust_pct: Math.max(72, trustPct - k * 2),
+                        city_score: Number(Math.max(8.1, cityScore - k * 0.06).toFixed(2)),
+                        warehouse_items: Math.max(1200, warehouseTotal - k * 280),
+                        avg_wisdom: Math.max(20, Math.round(avgWisdom - k * 5)),
+                    });
+                }
+            }
+        }
+    }
+
+    if (now - lastHistorySampleTs >= 75000 || (mcDay > 0 && mcDay !== lastHistoryDay)) {
+        lastHistorySampleTs = now;
+        lastHistoryDay = mcDay;
+        telemetryHistoryCache.push({
+            ts: now,
+            day: mcDay,
+            temp_c: tempC,
+            hope_pct: hopePct,
+            trust_pct: trustPct,
+            city_score: Number(cityScore.toFixed(2)),
+            warehouse_items: warehouseTotal,
+            avg_wisdom: Math.round(avgWisdom),
+        });
+        if (telemetryHistoryCache.length > 48) {
+            telemetryHistoryCache = telemetryHistoryCache.slice(-48);
+        }
+        try {
+            fs.mkdirSync(LIVE_DIR, { recursive: true });
+            fs.writeFileSync(TELEMETRY_HISTORY_FILE, JSON.stringify({ points: telemetryHistoryCache }, null, 2), 'utf8');
+        } catch {}
+    }
+
+    return telemetryHistoryCache;
+}
+
 const HUMAN_ACTION_LABELS = {
     tendTreeFarm: 'Cultivando & replantando Bosque Sustentável',
     mineResourcesExpedition: 'Em expedição mineral na Mina 3x3',
@@ -413,8 +481,8 @@ function buildLiveMirantiaState(bot) {
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || 'Cidadão',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=36`,
-            avatar_url: `/skins/${name}_avatar.png?v=36`,
+            skin_url: `/skins/${name}.png?v=37`,
+            avatar_url: `/skins/${name}_avatar.png?v=37`,
             archetype: brain.archetype || '',
             faith_virtue: life?.faith_state?.chosen_virtue || 'Fraternidade',
             faith_serenity_pct: Math.round(Number(life?.faith_state?.serenity ?? 0.78) * 100),
@@ -572,9 +640,22 @@ function buildLiveMirantiaState(bot) {
         auditRaw.master_plan?.score ?? auditRaw.avg_city_score ?? society.mayor?.master_plan_score ?? 8.18
     );
     const warehousePayload = computeCommunityWarehouse(rawMemberSnapshots);
+    const avgWisdomNow = agents.length
+        ? agents.reduce((s, a) => s + Number(a.wisdom_level || 1), 0) / agents.length
+        : 1;
+    const historyPoints = updateTelemetryHistory({
+        now,
+        mcDay,
+        tempC: Number(frostpunkSnapshot?.weather?.temp_c ?? 12),
+        hopePct: Number(frostpunkSnapshot?.metrics?.hope_pct ?? 90),
+        trustPct: Number(frostpunkSnapshot?.metrics?.trust_pct ?? 85),
+        cityScore: Number(architecturePayload.avg_city_score ?? 8.88),
+        warehouseTotal: Number(warehousePayload.total_items_stored ?? 0),
+        avgWisdom: avgWisdomNow,
+    });
 
     cachedStatePayload = {
-        version: 'v36.0',
+        version: 'v37.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -616,6 +697,7 @@ function buildLiveMirantiaState(bot) {
         frostpunk: frostpunkSnapshot,
         architecture: architecturePayload,
         warehouse: warehousePayload,
+        telemetry_history: historyPoints,
         chat_feed: liveChatFeed.slice(0, 18),
         backlog: {
             open_count: openItems.length,

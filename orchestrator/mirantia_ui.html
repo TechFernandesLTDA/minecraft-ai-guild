@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v36.0 — Observatório Vivo Multi-Câmeras 24/7 com Sol/Lua/Estrelas 3D, Armazém Real dos Baús Comunitários, Ticker Cívico estilo Cities: Skylines Chirper, Raio-X Arquitetônico 3D, Lareira Frostpunk + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v37.0 — Observatório Vivo Multi-Câmeras 24/7 com Gráficos Históricos SVG (Cities: Skylines II), Tour Guiado 3D Narrado [G], Coroa Orbital Nv.100+, Sol/Lua/Estrelas 3D, Armazém Real dos Baús, Lareira Frostpunk + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1605,6 +1605,29 @@
       margin-top: 6px;
     }
 
+    .sparklines-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .spark-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.68rem;
+    }
+
+    .spark-svg {
+      display: block;
+      width: 100%;
+      height: 36px;
+    }
+
     details.fp-details {
       border-radius: 8px;
       background: var(--bg-elevated);
@@ -1910,7 +1933,7 @@
         <img class="chat-avatar" id="chirperAvatar" alt="" style="display:none;width:22px;height:22px;border-radius:50%;" />
         <span id="chirperText">Mirantia 3D · TECHFERNANDES</span>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v36 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v37 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -1942,6 +1965,11 @@
         <button type="button" class="sky-tool-btn active" id="hudBtnDirector" title="Diretor Autônomo 24h (Tecla A)">
           <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4V8Z"/></svg>
           <span>Diretor</span>
+        </button>
+
+        <button type="button" class="sky-tool-btn" id="hudBtnTour" title="Tour Guiado 3D Narrado pelas 10 Obras &amp; Cidadãos (Tecla G)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3V7Z"/><path d="M9 4v13"/><path d="M15 7v13"/></svg>
+          <span id="lblHudTour">Tour 3D</span>
         </button>
 
         <button type="button" class="sky-tool-btn" id="hudBtnFreecam" title="Voo Livre 3D Interativo no Mapa (Tecla F)">
@@ -2071,6 +2099,14 @@
         <div class="backlog-list" id="chronicleContainer"></div>
       </div>
 
+      <div class="panel-section" data-section-group="economy council all">
+        <h2 class="section-title">
+          <span>Evolução Histórica da Cidade</span>
+          <span id="historySpanBadge">Série temporal</span>
+        </h2>
+        <div class="sparklines-grid" id="telemetrySparklinesContainer"></div>
+      </div>
+
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
           <span>Raio-X Arquitetônico 3D Real</span>
@@ -2095,8 +2131,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v36.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Sol, Lua &amp; Estrelas 3D, Explorador Real dos Baús Comunitários, Boletim Cívico Flutuante, Raio-X Arquitetônico 3D, Armas/Escudos 3D, Lareira Frostpunk + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v37.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Gráficos Históricos SVG, Tour Guiado 3D Narrado, Coroa Orbital Nv.100+, Sol/Lua/Estrelas 3D, Armazém Real dos Baús, Raio-X Arquitetônico 3D, Lareira Frostpunk + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2118,6 +2154,9 @@
       let isMosaic = false;
       let nightVisionBoost = false;
       let thermalOverlay = true;
+      let guidedTourActive = false;
+      let guidedTourIdx = 0;
+      let guidedTourTimer = 0;
       let dossierAnimRaf = 0;
       let dossierAnimateWalk = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       let selectedSlot = 0;
@@ -2243,7 +2282,8 @@
 
       function updateHudToolbarStates() {
         const activeCamId = slots[isMosaic ? selectedSlot : 0].camId;
-        document.getElementById('hudBtnDirector')?.classList.toggle('active', activeCamId === 'auto_director');
+        document.getElementById('hudBtnDirector')?.classList.toggle('active', activeCamId === 'auto_director' && !guidedTourActive);
+        document.getElementById('hudBtnTour')?.classList.toggle('active', guidedTourActive);
         document.getElementById('hudBtnFreecam')?.classList.toggle('active', activeCamId === 'freecam');
         document.getElementById('hudBtnCameras')?.classList.toggle('active', hudCamerasOpen);
         document.getElementById('hudBtnCouncil')?.classList.toggle('active', activeDrawerTab === 'council');
@@ -2359,7 +2399,10 @@
         });
       }
 
-      async function selectCamera(camId, targetSlot = selectedSlot) {
+      async function selectCamera(camId, targetSlot = selectedSlot, fromTour = false) {
+        if (!fromTour && guidedTourActive) {
+          stopGuidedTour();
+        }
         const idx = isMosaic ? targetSlot : 0;
         const st = slots[idx];
         const prevFreecam = st.isFreecam;
@@ -3476,6 +3519,50 @@
             btn.addEventListener('click', () => selectCamera(btn.dataset.archCam));
           });
         }
+
+        // v37.0: Gráficos Históricos SVG (Sparklines estilo Cities: Skylines II & Frostpunk 2)
+        const hist = Array.isArray(state.telemetry_history) ? state.telemetry_history : [];
+        const sparkContainer = document.getElementById('telemetrySparklinesContainer');
+        const histBadge = document.getElementById('historySpanBadge');
+        if (sparkContainer && hist.length >= 2) {
+          const dStart = hist[0].day ?? state.mc_day;
+          const dEnd = hist[hist.length - 1].day ?? state.mc_day;
+          if (histBadge) histBadge.textContent = `Dias #${dStart} → #${dEnd} (${hist.length} pts)`;
+
+          const buildSparkCard = (label, key, strokeCol, suffix = '', decimals = 0) => {
+            const vals = hist.map((p) => Number(p[key] ?? 0));
+            const minV = Math.min(...vals);
+            const maxV = Math.max(...vals);
+            const span = Math.max(0.01, maxV - minV);
+            const w = 160, h = 36;
+            const pts = vals.map((v, idx) => {
+              const x = (idx / Math.max(1, vals.length - 1)) * (w - 6) + 3;
+              const y = h - 4 - ((v - minV) / span) * (h - 9);
+              return `${x.toFixed(1)},${y.toFixed(1)}`;
+            });
+            const lastVal = vals[vals.length - 1];
+            const disp = decimals > 0 ? lastVal.toFixed(decimals) : Math.round(lastVal).toLocaleString('pt-BR');
+            const areaPts = `3,${h - 2} ${pts.join(' ')} ${w - 3},${h - 2}`;
+            return `
+              <div class="spark-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="color:var(--text-secondary);font-weight:700;">${escapeHtml(label)}</span>
+                  <strong style="font-family:var(--font-mono);color:${strokeCol}">${disp}${suffix}</strong>
+                </div>
+                <svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+                  <polygon points="${areaPts}" fill="${strokeCol}" fill-opacity="0.14" />
+                  <polyline points="${pts.join(' ')}" fill="none" stroke="${strokeCol}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+            `;
+          };
+
+          sparkContainer.innerHTML =
+            buildSparkCard('Esperança', 'hope_pct', '#10b981', '%') +
+            buildSparkCard('Arquitetura', 'city_score', '#38bdf8', '/10', 2) +
+            buildSparkCard('Sabedoria Média', 'avg_wisdom', '#fbbf24', ' Nv.') +
+            buildSparkCard('Clima / Temp.', 'temp_c', '#c084fc', '°C');
+        }
         const backlogContainer = document.getElementById('backlogContainer');
         const topOpen = state.backlog?.top_open || [];
         backlogContainer.innerHTML = topOpen.length
@@ -3537,7 +3624,56 @@
         btnFullscreenSim.classList.toggle('active', Boolean(document.fullscreenElement));
       });
 
+      const GUIDED_TOUR_STOPS = [
+        { cam: 'drone_orbit_center', actor: 'Antigravity', color: '#fbbf24', note: 'Parada 1/10 · Vista Aérea 360° da República Cooperativa da Nova Alvorada' },
+        { cam: 'static_sitio_patio', actor: 'Flora', color: '#f472b6', note: 'Parada 2/10 · Casa Grande, Lareira Central Frostpunk & Pátio dos 12 Baús' },
+        { cam: 'static_biblioteca', actor: 'Iris', color: '#f59e0b', note: 'Parada 3/10 · Grande Biblioteca Sítio (Nota Arquitetônica 10.0/10!)' },
+        { cam: 'static_praca_mercado', actor: 'Flora', color: '#38bdf8', note: 'Parada 4/10 · Praça Cívica & Entreposto Franco do Mercado Leste (+1.280 itens)' },
+        { cam: 'static_ravina_espiral', actor: 'Atlas', color: '#a78bfa', note: 'Parada 5/10 · Escadaria Espiral da Ravina Norte (Engenharia Nv. 9.4/10)' },
+        { cam: 'static_casas_oeste', actor: 'Orion', color: '#10b981', note: 'Parada 6/10 · Bairro Oeste: Chalés 10.0/10 de Atlas & Orion e Portal da Mina 3x3' },
+        { cam: 'static_casas_leste', actor: 'Iris', color: '#f59e0b', note: 'Parada 7/10 · Bairro Leste: Chalés de Flora & Iris e Bosque Sustentável' },
+        { cam: 'static_portinho_sul', actor: 'Antigravity', color: '#0ea5e9', note: 'Parada 8/10 · Portinho Rio Sul (100% Concluído — Escola DaviGamer)' },
+        { cam: 'agent_3p_Antigravity', actor: 'Antigravity', color: '#fbbf24', note: 'Parada 9/10 · Acompanhando o Prefeito Antigravity (Grão-Mestre Sabedoria Nv. 100+)' },
+        { cam: 'static_dormitorio_sonhos', actor: 'Orion', color: '#c084fc', note: 'Parada 10/10 · Dormitório das 6 Camas & Consolidação Noturna de Sonhos REM' },
+      ];
+
+      function stopGuidedTour() {
+        guidedTourActive = false;
+        if (guidedTourTimer) {
+          clearInterval(guidedTourTimer);
+          guidedTourTimer = 0;
+        }
+        const lbl = document.getElementById('lblHudTour');
+        if (lbl) lbl.textContent = 'Tour 3D';
+        updateHudToolbarStates();
+      }
+
+      function applyGuidedTourStop() {
+        const stop = GUIDED_TOUR_STOPS[guidedTourIdx % GUIDED_TOUR_STOPS.length];
+        const lbl = document.getElementById('lblHudTour');
+        if (lbl) lbl.textContent = `Tour ${(guidedTourIdx % GUIDED_TOUR_STOPS.length) + 1}/10`;
+        selectCamera(stop.cam, selectedSlot, true);
+        showChirperToast(stop.actor, stop.color, stop.note);
+        const headline = document.getElementById('chyronHeadline');
+        if (headline) headline.textContent = stop.note;
+        guidedTourIdx = (guidedTourIdx + 1) % GUIDED_TOUR_STOPS.length;
+      }
+
+      function toggleGuidedTour() {
+        if (guidedTourActive) {
+          stopGuidedTour();
+          selectCamera('auto_director');
+        } else {
+          guidedTourActive = true;
+          guidedTourIdx = 0;
+          applyGuidedTourStop();
+          guidedTourTimer = setInterval(applyGuidedTourStop, 7800);
+          updateHudToolbarStates();
+        }
+      }
+
       document.getElementById('hudBtnDirector')?.addEventListener('click', () => selectCamera('auto_director'));
+      document.getElementById('hudBtnTour')?.addEventListener('click', toggleGuidedTour);
       document.getElementById('hudBtnFreecam')?.addEventListener('click', () => selectCamera('freecam'));
       document.getElementById('hudBtnCameras')?.addEventListener('click', () => toggleHudCamerasPopover());
       document.getElementById('hudBtnCouncil')?.addEventListener('click', () => toggleHudDrawer('council'));
@@ -3666,6 +3802,7 @@
         if (k === 'h') setLayoutMode(layoutMode === 'hud' ? 'studio' : 'hud');
         else if (k === 'z') toggleZenMode();
         else if (k === 'a') selectCamera('auto_director');
+        else if (k === 'g') toggleGuidedTour();
         else if (k === 'c') toggleHudCamerasPopover();
         else if (k === 'l') toggleHudDrawer('council');
         else if (k === 's') toggleHudDrawer('dreams');

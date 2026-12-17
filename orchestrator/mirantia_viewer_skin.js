@@ -1,14 +1,13 @@
 /**
- * Mirantia 3D WebGL Enhancer v36.0 — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v37.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
- *   2. Renderiza Sol Voxel 3D, Lua 3D e 150 Estrelas Cintilantes no céu sincronizados com o ciclo solar/lunar;
- *   3. Renderiza Equipamentos Voxel 3D nas mãos de cada agente (Escudo com brasão + Espadas/Ferramentas/Blocos);
+ *   2. Renderiza Sol Voxel 3D, Lua 3D, 150 Estrelas Cintilantes e Iluminação Urbana Noturna Quente nos distritos;
+ *   3. Renderiza Coroa Orbital Dourada 3D para cidadãos Grão-Mestres (Sabedoria Nv. 100+) e Equipamentos 3D nas mãos;
  *   4. Permite clicar diretamente em qualquer cidadão na cena 3D (Raycaster estilo The Sims) e Modo Foto HD [P];
- *   5. Adiciona Cristal 3D Plumbob + Aura Violeta de Sonho REM Noturno, Anel de Seleção, Halo de Socorro e Trilhas 3D;
- *   6. Renderiza o Overlay 3D Frostpunk + Cities: Skylines II (Lareira Central, Neve 3D e 6 Distritos).
+ *   5. Adiciona Cristal 3D Plumbob + Aura Violeta de Sonho REM Noturno, Anel de Seleção, Halo de Socorro e Trilhas 3D.
  */
 (() => {
   const AGENT_META = {
@@ -156,11 +155,12 @@
     ctx.strokeStyle = hp <= 8 ? '#ef4444' : meta.color;
     ctx.stroke();
 
-    const lvTag = wisdomLv > 0 ? ` · Nv.${wisdomLv}` : '';
+    const isGrandmaster = wisdomLv >= 100;
+    const lvTag = wisdomLv > 0 ? (isGrandmaster ? ` · ★ Nv.${wisdomLv}` : ` · Nv.${wisdomLv}`) : '';
     const heldTag = held ? ` · [${held}]` : '';
     const roleLine = `${meta.role}${lvTag}${heldTag}`;
     ctx.font = '800 19px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = meta.color;
+    ctx.fillStyle = isGrandmaster ? '#fbbf24' : meta.color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillText(roleLine.slice(0, 38), 290, plateY + 11);
@@ -244,7 +244,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=36`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=37`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -355,6 +355,22 @@
       remHalo.userData.isMirantiaAux = true;
       origAdd.call(entityRoot, remHalo);
       entityRoot.userData.remDreamHalo = remHalo;
+
+      // 5. Coroa Orbital Dourada 3D de Grão-Mestre Bicameral (Sabedoria Nv. >= 100)
+      const crownGeo = new THREE.RingGeometry(0.28, 0.36, 6);
+      const crownMat = new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.88,
+      });
+      const crownHalo = new THREE.Mesh(crownGeo, crownMat);
+      crownHalo.rotation.x = -Math.PI / 2;
+      crownHalo.position.set(0, 1.98, 0);
+      crownHalo.visible = false;
+      crownHalo.userData.isMirantiaAux = true;
+      origAdd.call(entityRoot, crownHalo);
+      entityRoot.userData.masterCrownHalo = crownHalo;
     }
 
     function applyCustomSkinToEntityRoot(entityRoot, username) {
@@ -534,6 +550,35 @@
       origAdd.call(skyDomeGroup, starPoints);
       origAdd.call(group, skyDomeGroup);
 
+      // 5. Halos de Iluminação Urbana Noturna Quente (Lanternas dos 6 Distritos)
+      const nightLanternsGroup = new THREE.Group();
+      nightLanternsGroup.userData.isMirantiaAux = true;
+      const LANTERN_SPOTS = [
+        [-4, 64.12, 211, 7.5],
+        [-6, 64.12, 240, 6.0],
+        [42, 64.12, 216, 8.0],
+        [42, 64.12, 236, 6.5],
+        [58, 64.12, 219, 6.5],
+        [-54, 64.12, 222, 6.5],
+      ];
+      for (const [lx, ly, lz, lrad] of LANTERN_SPOTS) {
+        const disc = new THREE.Mesh(
+          new THREE.CircleGeometry(lrad, 28),
+          new THREE.MeshBasicMaterial({
+            color: 0xf59e0b,
+            transparent: true,
+            opacity: 0.14,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          })
+        );
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.set(lx, ly, lz);
+        origAdd.call(nightLanternsGroup, disc);
+      }
+      nightLanternsGroup.visible = false;
+      origAdd.call(group, nightLanternsGroup);
+
       origAdd.call(scene, group);
       worldFxState = {
         scene,
@@ -552,6 +597,7 @@
         sunMesh,
         moonMesh,
         starPoints,
+        nightLanternsGroup,
       };
       return worldFxState;
     }
@@ -820,6 +866,7 @@
           : 0.0;
         fx.starPoints.visible = starAlpha > 0.02;
         fx.starPoints.material.opacity = starAlpha;
+        fx.nightLanternsGroup.visible = thermalOverlay && (todNorm >= 12100 || todNorm <= 400);
 
         fx.hearthGroup.visible = thermalOverlay;
         fx.districtsGroup.visible = thermalOverlay;
@@ -921,6 +968,16 @@
             remHalo.position.y = plumbob ? plumbob.position.y : 2.22;
             remHalo.rotation.z = now * 0.003;
             remHalo.rotation.y = Math.sin(now * 0.002) * 0.5;
+          }
+        }
+
+        // Coroa Orbital Dourada p/ Cidadãos Grão-Mestres (Sabedoria Nv. >= 100)
+        const crownHalo = root.userData.masterCrownHalo;
+        if (crownHalo) {
+          const isMaster = Number(info.wisdomLevel || 0) >= 100;
+          crownHalo.visible = isMaster && povOwner !== uname;
+          if (crownHalo.visible) {
+            crownHalo.rotation.z = -now * 0.0018;
           }
         }
 
