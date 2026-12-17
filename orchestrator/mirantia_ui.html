@@ -2081,7 +2081,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v51 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v52 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2295,8 +2295,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v51.0 — TECHFERNANDES</strong><br />
-        Observatório multiagente 24/7 com Links Diretos de Câmera (?cam=...), Setor em Tempo Real por Cidadão, Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Barra da Era da Civilização, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v52.0 — TECHFERNANDES</strong><br />
+        Observatório multiagente 24/7 com Setor em Tempo Real no Dossiê, Alinhamento de Escadas no Monitor 3D, Links Diretos de Câmera (?cam=...), Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3191,7 +3191,7 @@
             <div style="display:flex;flex-direction:column;gap:8px;">
               <div class="agent-line"><strong>Skin Autoral 64x64 Dual-Layer · TECHFERNANDES</strong><br/>Textura oficial Mojang com camada 3D de cabeça/chapéu e vestimenta profissional exclusiva para identificação imediata nas câmeras.</div>
               <div class="vitals-row">
-                <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 · Noites dormidas: ${a.sleeps} · Pos (${a.pos.x}, ${a.pos.y}, ${a.pos.z})</span>
+                <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 · Noites: ${a.sleeps} · Setor: <strong>${escapeHtml(a.sector_label || 'Vila Nova Alvorada')}</strong> (${a.pos.x}, ${a.pos.y}, ${a.pos.z})</span>
               </div>
               <div class="agent-line"><strong>Hemisférios:</strong> Racional ${a.rational_pct}% vs Criativo ${a.creative_pct}% (${escapeHtml(a.brain_mode)})</div>
               <div class="faith-council-tags">
@@ -3926,7 +3926,7 @@
                 </button>
                 <button type="button" class="quick-btn" data-jump-cam="static_biblioteca" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:3px;border-color:${Number(libHoles ?? 1) === 0 ? 'rgba(16,185,129,.5)' : 'rgba(245,158,11,.35)'};">
                   <span style="font-size:10.5px;color:var(--text-primary);font-weight:700;">Biblioteca ${libPct !== null ? `${libPct}%` : '--'}</span>
-                  <span style="font-size:10px;color:${Number(libHoles ?? 1) === 0 ? 'var(--emerald)' : '#fbbf24'};">${libHoles !== null && libHoles !== undefined ? (Number(libHoles) === 0 ? '100% SELADO' : `${libHoles} vãos abertos`) : 'Auditando...'}</span>
+                  <span style="font-size:10px;color:${Number(libHoles ?? 1) === 0 ? 'var(--emerald)' : '#fbbf24'};">${libHoles !== null && libHoles !== undefined ? (Number(libHoles) === 0 ? `SELADA${rs.library_stairs_alignment_pct != null ? ` · Alinh. ${rs.library_stairs_alignment_pct}%` : ''}` : `${libHoles} vãos abertos`) : 'Auditando...'}</span>
                   ${renderRoofBar(libPct, Number(libHoles ?? 1) === 0)}
                 </button>
               </div>

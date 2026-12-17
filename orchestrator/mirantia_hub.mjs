@@ -837,7 +837,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '51.0',
+            version: '52.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -996,7 +996,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v51.0',
+        version: 'v52.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
