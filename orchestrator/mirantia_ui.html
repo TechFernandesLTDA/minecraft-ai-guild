@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v37.0 — Observatório Vivo Multi-Câmeras 24/7 com Gráficos Históricos SVG (Cities: Skylines II), Tour Guiado 3D Narrado [G], Coroa Orbital Nv.100+, Sol/Lua/Estrelas 3D, Armazém Real dos Baús, Lareira Frostpunk + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v38.0 — Observatório Vivo Multi-Câmeras 24/7 com Janela 3D Picture-in-Picture (PiP), Nuvens 3D de Pensamento Interno, Brasões 3D das 5 Casas, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1628,6 +1628,84 @@
       height: 36px;
     }
 
+    /* Janela 3D Flutuante Picture-in-Picture (estilo SimCity 4 / Cities: Skylines Citizen Cam) */
+    .pip-floating-win {
+      display: none;
+      flex-direction: column;
+      position: absolute;
+      left: 14px;
+      top: 52px;
+      width: clamp(230px, 22vw, 310px);
+      height: clamp(150px, 20dvh, 210px);
+      border-radius: 12px;
+      background: rgba(8, 13, 24, 0.94);
+      border: 1.5px solid var(--border-strong);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      z-index: 7;
+    }
+
+    .app-shell[data-layout="hud"] .pip-floating-win {
+      top: 114px;
+    }
+
+    .pip-floating-win.open {
+      display: flex;
+    }
+
+    .pip-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 4px 7px;
+      background: rgba(15, 23, 42, 0.95);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 0.65rem;
+      font-weight: 700;
+    }
+
+    .pip-pills {
+      display: flex;
+      gap: 3px;
+    }
+
+    .pip-pill-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-chip);
+      color: var(--text-secondary);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 0.61rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .pip-pill-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .pip-floating-win iframe {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      display: block;
+    }
+
+    .sacred-altar-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: linear-gradient(145deg, rgba(251, 191, 36, 0.14), rgba(168, 85, 247, 0.08));
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      font-size: 0.72rem;
+    }
+
     details.fp-details {
       border-radius: 8px;
       background: var(--bg-elevated);
@@ -1920,6 +1998,11 @@
           <span class="hide-short">2x2</span>
         </button>
 
+        <button type="button" class="action-btn hide-tablet" id="btnPipMode" title="Janela 3D Picture-in-Picture p/ seguir um Cidadão sem sair do Panorama (Tecla I)">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/></svg>
+          <span class="hide-short">PiP</span>
+        </button>
+
         <button type="button" class="action-btn gold-cta" id="btnFullscreenSim" title="Tela Cheia Imersiva Visão Total com Navbar estilo Cities: Skylines &amp; The Sims">
           <svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
           <span>Tela Cheia HUD</span>
@@ -1933,7 +2016,15 @@
         <img class="chat-avatar" id="chirperAvatar" alt="" style="display:none;width:22px;height:22px;border-radius:50%;" />
         <span id="chirperText">Mirantia 3D · TECHFERNANDES</span>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v37 · TECHFERNANDES</div>
+      <div class="pip-floating-win" id="pipFloatingWin" aria-label="Janela 3D Picture-in-Picture do Cidadão">
+        <div class="pip-head">
+          <span id="pipTitleLabel" style="color:var(--tf-gold)">PiP · Antigravity</span>
+          <div class="pip-pills" id="pipAgentPills"></div>
+          <button type="button" class="pip-pill-btn" id="btnClosePip" title="Fechar PiP [I]">×</button>
+        </div>
+        <div id="pipFrameMount" style="flex:1;display:flex;"></div>
+      </div>
+      <div class="tf-watermark">MIRANTIA 3D v38 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2043,6 +2134,14 @@
         <div id="frostpunkStewardshipContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
 
+      <div class="panel-section" data-section-group="council dreams all">
+        <h2 class="section-title">
+          <span>Voz do Alto, Fé &amp; 10 Mandamentos</span>
+          <span id="faithSerenityBadge">Livre-Arbítrio</span>
+        </h2>
+        <div id="sacredCharterContainer"></div>
+      </div>
+
       <div class="panel-section" data-section-group="dreams all">
         <h2 class="section-title">
           <span>Mural de Sonhos REM &amp; Laços Fraternos</span>
@@ -2131,8 +2230,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v37.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Gráficos Históricos SVG, Tour Guiado 3D Narrado, Coroa Orbital Nv.100+, Sol/Lua/Estrelas 3D, Armazém Real dos Baús, Raio-X Arquitetônico 3D, Lareira Frostpunk + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v38.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Janela 3D Picture-in-Picture (PiP), Nuvens 3D de Pensamento Interno, Brasões 3D das 5 Casas, Altar dos 10 Mandamentos + Fé, Gráficos SVG, Tour Guiado 3D, Lareira Frostpunk e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2152,6 +2251,8 @@
       let hudCamerasOpen = false;
       let zenMode = false;
       let isMosaic = false;
+      let pipOpen = false;
+      let pipAgent = 'Antigravity';
       let nightVisionBoost = false;
       let thermalOverlay = true;
       let guidedTourActive = false;
@@ -2198,6 +2299,8 @@
       const btnNightVision = document.getElementById('btnNightVision');
       const btnThermalOverlay = document.getElementById('btnThermalOverlay');
       const btnPhotoMode = document.getElementById('btnPhotoMode');
+      const btnPipMode = document.getElementById('btnPipMode');
+      const pipFloatingWin = document.getElementById('pipFloatingWin');
       const btnFullscreenSim = document.getElementById('btnFullscreenSim');
       const chyronBar = document.getElementById('chyronBar');
       const radarCanvas = document.getElementById('radarCanvas');
@@ -2316,6 +2419,7 @@
             food: a.food,
             wisdomLevel: a.wisdom_level || 1,
             action: a.action,
+            thought: a.thought || '',
             heldItem: a.held_item || a.offhand_item || '',
             offhandItem: a.offhand_item || '',
             hasShield: Boolean(a.gear?.has_shield),
@@ -2323,27 +2427,40 @@
           };
         }
         const fp = latestState.frostpunk || {};
+        const personalHouses = latestState.sacred_charter?.personal_houses || [];
         const resolvedDirectorCam = latestState.director?.currentCamId || 'drone_orbit_center';
+        const buildSyncMsg = (effectiveCam) => ({
+          type: 'mirantia_sync',
+          camId: effectiveCam,
+          timeOfDay: latestState.time_of_day ?? 6000,
+          nightVisionBoost,
+          thermalOverlay,
+          weatherTempC: fp.weather?.temp_c ?? 16,
+          weatherSeverity: fp.weather?.severity ?? 0,
+          generatorLevel: fp.generator?.level ?? 2,
+          districts: fp.districts || [],
+          personalHouses,
+          vitals,
+        });
+
         Array.from(viewportGrid.children).forEach((slotEl, idx) => {
           const iframe = slotEl.querySelector('iframe');
           if (!iframe || !iframe.contentWindow) return;
           const rawCam = slots[idx]?.camId || 'auto_director';
           const effectiveCam = rawCam === 'auto_director' ? resolvedDirectorCam : rawCam;
           try {
-            iframe.contentWindow.postMessage({
-              type: 'mirantia_sync',
-              camId: effectiveCam,
-              timeOfDay: latestState.time_of_day ?? 6000,
-              nightVisionBoost,
-              thermalOverlay,
-              weatherTempC: fp.weather?.temp_c ?? 16,
-              weatherSeverity: fp.weather?.severity ?? 0,
-              generatorLevel: fp.generator?.level ?? 2,
-              districts: fp.districts || [],
-              vitals,
-            }, '*');
+            iframe.contentWindow.postMessage(buildSyncMsg(effectiveCam), '*');
           } catch {}
         });
+
+        if (pipOpen && pipFloatingWin) {
+          const pipIframe = pipFloatingWin.querySelector('iframe');
+          if (pipIframe?.contentWindow) {
+            try {
+              pipIframe.contentWindow.postMessage(buildSyncMsg(`agent_3p_${pipAgent}`), '*');
+            } catch {}
+          }
+        }
       }
 
       function renderViewports() {
@@ -3233,6 +3350,30 @@
           });
         }
 
+        // v38.0: Renderiza Altar da Fé, Voz do Alto & 10 Mandamentos (Livre-Arbítrio)
+        const sacred = state.sacred_charter || null;
+        const sacredContainer = document.getElementById('sacredCharterContainer');
+        const faithBadge = document.getElementById('faithSerenityBadge');
+        if (sacred && sacredContainer) {
+          if (faithBadge) {
+            faithBadge.textContent = `Serenidade ${sacred.avg_faith_serenity_pct ?? 78}%`;
+          }
+          const cmdtsHtml = (sacred.commandments_10 || []).map((c) =>
+            `<div style="padding:3px 0;border-bottom:1px solid var(--border-subtle);color:var(--text-secondary);font-size:0.68rem;">${escapeHtml(c)}</div>`
+          ).join('');
+          sacredContainer.innerHTML = `
+            <div class="sacred-altar-card">
+              <div style="font-weight:800;color:var(--tf-gold)">Mandamento em Meditação no Dia #${state.mc_day}</div>
+              <div style="color:var(--text-primary);line-height:1.38;">"${escapeHtml(sacred.active_commandment || '')}"</div>
+              <div style="color:var(--text-secondary);font-size:0.68rem;"><strong>Boa Prática do Dia:</strong> ${escapeHtml(sacred.active_good_practice || '')}</div>
+              <details class="fp-details" style="margin-top:2px;">
+                <summary>Ver Todos os 10 Mandamentos Pessoais (Livre-Arbítrio)</summary>
+                <div style="margin-top:6px;display:flex;flex-direction:column;gap:2px;">${cmdtsHtml}</div>
+              </details>
+            </div>
+          `;
+        }
+
         // v34.0: Renderiza Mural de Sonhos REM, Laços Fraternos (The Sims) e Obras/Assembleias Concluídas
         const dreamsContainer = document.getElementById('dreamsAndBondsContainer');
         if (dreamsContainer) {
@@ -3782,6 +3923,59 @@
         }
       });
 
+      function renderPipPills() {
+        const pillsEl = document.getElementById('pipAgentPills');
+        const lblEl = document.getElementById('pipTitleLabel');
+        if (!pillsEl) return;
+        const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+        if (lblEl) lblEl.textContent = `PiP · ${pipAgent}`;
+        pillsEl.innerHTML = names.map((n) => {
+          const shortLbl = n === 'Antigravity' ? 'An' : (n === 'Atlas' ? 'At' : n[0]);
+          return `<button type="button" class="pip-pill-btn ${n === pipAgent ? 'active' : ''}" data-pip-agent="${n}" title="Seguir ${n} no PiP">${shortLbl}</button>`;
+        }).join('');
+        pillsEl.querySelectorAll('[data-pip-agent]').forEach((b) => {
+          b.addEventListener('click', () => setPipAgent(b.dataset.pipAgent));
+        });
+      }
+
+      async function setPipAgent(nextName) {
+        pipAgent = nextName;
+        renderPipPills();
+        try {
+          await fetch('/api/mirantia/camera', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slotKey: `${clientId}:pip`, camId: `agent_3p_${pipAgent}` }),
+          });
+        } catch {}
+        syncViewportsPostMessage();
+      }
+
+      function togglePipWindow() {
+        pipOpen = !pipOpen;
+        btnPipMode?.classList.toggle('active', pipOpen);
+        pipFloatingWin?.classList.toggle('open', pipOpen);
+        const mount = document.getElementById('pipFrameMount');
+        if (pipOpen && mount) {
+          renderPipPills();
+          if (!mount.querySelector('iframe')) {
+            const ifr = document.createElement('iframe');
+            ifr.title = 'Mirantia PiP 3D Citizen Cam';
+            ifr.src = `/viewer/?slotKey=${encodeURIComponent(clientId + ':pip')}&cam=${encodeURIComponent('agent_3p_' + pipAgent)}`;
+            ifr.addEventListener('load', () => syncViewportsPostMessage());
+            mount.appendChild(ifr);
+          }
+          setPipAgent(pipAgent);
+        } else if (!pipOpen && mount) {
+          mount.innerHTML = '';
+        }
+      }
+
+      btnPipMode?.addEventListener('click', togglePipWindow);
+      document.getElementById('btnClosePip')?.addEventListener('click', () => {
+        if (pipOpen) togglePipWindow();
+      });
+
       btnToggleMosaic.addEventListener('click', () => {
         isMosaic = !isMosaic;
         btnToggleMosaic.classList.toggle('active', isMosaic);
@@ -3810,6 +4004,7 @@
         else if (k === 'o') toggleHudDrawer('economy');
         else if (k === 't') toggleHudDrawer('chat');
         else if (k === 'm') btnToggleMosaic.click();
+        else if (k === 'i') togglePipWindow();
         else if (k === 'n') btnNightVision.click();
         else if (k === 'w') btnThermalOverlay?.click();
         else if (k === 'p') request3dPhotoSnapshot();

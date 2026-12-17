@@ -1,13 +1,12 @@
 /**
- * Mirantia 3D WebGL Enhancer v37.0 — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v38.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
- *   2. Renderiza Sol Voxel 3D, Lua 3D, 150 Estrelas Cintilantes e Iluminação Urbana Noturna Quente nos distritos;
- *   3. Renderiza Coroa Orbital Dourada 3D para cidadãos Grão-Mestres (Sabedoria Nv. 100+) e Equipamentos 3D nas mãos;
- *   4. Permite clicar diretamente em qualquer cidadão na cena 3D (Raycaster estilo The Sims) e Modo Foto HD [P];
- *   5. Adiciona Cristal 3D Plumbob + Aura Violeta de Sonho REM Noturno, Anel de Seleção, Halo de Socorro e Trilhas 3D.
+ *   2. Renderiza Nuvens 3D de Pensamento Interno no cidadão em foco e Balões 3D de Fala ao conversar;
+ *   3. Renderiza Brasões 3D de Propriedade acima das 5 Casas Individuais com a nota arquitetônica real;
+ *   4. Renderiza Sol/Lua/Estrelas 3D, Coroa Orbital Nv.100+, Equipamentos 3D nas mãos, Raycaster The Sims e Foto HD.
  */
 (() => {
   const AGENT_META = {
@@ -27,8 +26,9 @@
   let weatherSeverity = 0;
   let generatorLevel = 2;
   let districtsData = [];
+  let personalHousesData = [];
   let pendingPhotoCapture = false;
-  let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, speech }
+  let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, thought, speech }
 
   window.addEventListener('message', (ev) => {
     const d = ev.data;
@@ -46,6 +46,7 @@
       if (typeof d.weatherSeverity === 'number') weatherSeverity = d.weatherSeverity;
       if (typeof d.generatorLevel === 'number') generatorLevel = d.generatorLevel;
       if (Array.isArray(d.districts)) districtsData = d.districts;
+      if (Array.isArray(d.personalHouses)) personalHousesData = d.personalHouses;
       if (d.vitals && typeof d.vitals === 'object') {
         agentVitals = d.vitals;
       }
@@ -111,7 +112,12 @@
     const held = String(info.heldItem || '').replace('minecraft:', '');
     const actionLine = String(info.action || '').trim();
     const speechLines = wrapTwoLines(info.speech || '', 36);
-    const hasBubble = speechLines.length > 0;
+    const thoughtLines = (!speechLines.length && info.isFocused && info.thought)
+      ? wrapTwoLines(String(info.thought).replace(/^\[[^\]]+\]\s*/, ''), 38)
+      : [];
+    const hasSpeech = speechLines.length > 0;
+    const hasThought = thoughtLines.length > 0;
+    const hasBubble = hasSpeech || hasThought;
 
     const canvas = document.createElement('canvas');
     canvas.width = 580;
@@ -120,7 +126,7 @@
 
     const plateY = hasBubble ? 126 : 14;
 
-    if (hasBubble) {
+    if (hasSpeech) {
       drawRoundedRect(ctx, 24, 10, 532, 96, 20);
       ctx.fillStyle = 'rgba(248, 250, 252, 0.96)';
       ctx.fill();
@@ -145,6 +151,29 @@
       } else {
         ctx.fillText(`"${speechLines[0]}`, 290, 43);
         ctx.fillText(`${speechLines[1]}"`, 290, 74);
+      }
+    } else if (hasThought) {
+      drawRoundedRect(ctx, 28, 10, 524, 92, 26);
+      ctx.fillStyle = 'rgba(24, 16, 46, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#c084fc';
+      ctx.stroke();
+
+      // Bolinhas de nuvem de pensamento estilo The Sims / Quadrinhos
+      ctx.fillStyle = 'rgba(192, 132, 252, 0.92)';
+      ctx.beginPath(); ctx.arc(286, 111, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(294, 121, 3.5, 0, Math.PI * 2); ctx.fill();
+
+      ctx.font = '600 19px system-ui, -apple-system, sans-serif';
+      ctx.fillStyle = '#f3e8ff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (thoughtLines.length === 1) {
+        ctx.fillText(`Pensando: ${thoughtLines[0]}`, 290, 56);
+      } else {
+        ctx.fillText(thoughtLines[0], 290, 42);
+        ctx.fillText(thoughtLines[1], 290, 72);
       }
     }
 
@@ -244,7 +273,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=37`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=38`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -795,6 +824,50 @@
           entry.sig = sig;
         }
       }
+
+      // Brasões 3D de Propriedade das 5 Casas Individuais
+      if (Array.isArray(personalHousesData)) {
+        for (const h of personalHousesData) {
+          if (!h || !h.owner || !Array.isArray(h.coords)) continue;
+          const hKey = `house_${h.owner}`;
+          const hSig = `${h.score}`;
+          let hEntry = fx.districtPins.get(hKey);
+          if (!hEntry) {
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+            sp.userData.isMirantiaAux = true;
+            sp.scale.set(3.8, 0.92, 1);
+            sp.position.set(h.coords[0], h.coords[1], h.coords[2]);
+            sp.renderOrder = 945;
+            origAdd.call(fx.districtsGroup, sp);
+            hEntry = { sprite: sp, sig: '' };
+            fx.districtPins.set(hKey, hEntry);
+          }
+          if (hEntry.sig !== hSig) {
+            const c = document.createElement('canvas');
+            c.width = 360;
+            c.height = 88;
+            const cx = c.getContext('2d');
+            drawRoundedRect(cx, 10, 10, 340, 68, 16);
+            cx.fillStyle = 'rgba(9, 14, 26, 0.86)';
+            cx.fill();
+            cx.lineWidth = 3;
+            cx.strokeStyle = h.color || '#38bdf8';
+            cx.stroke();
+            cx.font = '800 18px system-ui, sans-serif';
+            cx.fillStyle = h.color || '#38bdf8';
+            cx.textAlign = 'center';
+            cx.textBaseline = 'middle';
+            cx.fillText(`LAR DE ${String(h.owner).toUpperCase()} · ${Number(h.score || 9.5).toFixed(1)}/10`, 180, 44);
+            const tex = new THREE.Texture(c);
+            tex.needsUpdate = true;
+            const oldMap = hEntry.sprite.material.map;
+            hEntry.sprite.material.map = tex;
+            hEntry.sprite.material.needsUpdate = true;
+            if (oldMap && oldMap.dispose) oldMap.dispose();
+            hEntry.sig = hSig;
+          }
+        }
+      }
     }
 
     let lastFrameMs = performance.now();
@@ -1028,6 +1101,8 @@
         }
 
         if (shouldCheckPlates && root.userData.nameplateSprite && agentVitals[uname]) {
+          const isFoc = focusedOwner === uname;
+          const plateInfo = { ...info, isFocused: isFoc };
           const sig = [
             Math.round(info.hp ?? 20),
             Math.round(info.food ?? 20),
@@ -1035,9 +1110,10 @@
             info.heldItem || '',
             String(info.action || '').slice(0, 36),
             info.speech || '',
+            isFoc ? String(info.thought || '').slice(0, 42) : '',
           ].join('|');
           if (sig !== root.userData.lastPlateSig) {
-            updateEntitySprite(root, root.userData.nameplateSprite, uname, info);
+            updateEntitySprite(root, root.userData.nameplateSprite, uname, plateInfo);
           }
         }
       }

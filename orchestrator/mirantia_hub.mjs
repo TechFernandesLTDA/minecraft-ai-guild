@@ -19,6 +19,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { AGENT_VISUAL_PROFILES, ensureAllAgentSkins } from './agent_skins.mjs';
 import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship } from '../infra/mindcraft/overrides/src/agent/frostpunk_stewardship.js';
+import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES } from '../infra/mindcraft/overrides/src/agent/society_engine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -481,8 +482,8 @@ function buildLiveMirantiaState(bot) {
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || 'Cidadão',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=37`,
-            avatar_url: `/skins/${name}_avatar.png?v=37`,
+            skin_url: `/skins/${name}.png?v=38`,
+            avatar_url: `/skins/${name}_avatar.png?v=38`,
             archetype: brain.archetype || '',
             faith_virtue: life?.faith_state?.chosen_virtue || 'Fraternidade',
             faith_serenity_pct: Math.round(Number(life?.faith_state?.serenity ?? 0.78) * 100),
@@ -643,6 +644,37 @@ function buildLiveMirantiaState(bot) {
     const avgWisdomNow = agents.length
         ? agents.reduce((s, a) => s + Number(a.wisdom_level || 1), 0) / agents.length
         : 1;
+    const avgSerenityNow = agents.length
+        ? Math.round(agents.reduce((s, a) => s + Number(a.faith_serenity_pct ?? 78), 0) / agents.length)
+        : 78;
+    const dayIdx = Math.max(0, Number(mcDay || 0));
+    const HOUSE_COORDS_BY_OWNER = {
+        Antigravity: [-44, 70.6, 224],
+        Iris:        [58, 70.6, 228],
+        Orion:       [-58, 70.6, 234],
+        Flora:       [58, 70.6, 210],
+        Atlas:       [-58, 70.6, 210],
+    };
+    const personalHouses = GUILD_NAMES.map((owner) => {
+        const bHit = (architecturePayload.buildings || []).find((b) =>
+            String(b.name || '').toLowerCase().includes(owner.toLowerCase())
+        );
+        return {
+            owner,
+            color: AGENT_VISUAL_PROFILES[owner]?.color || '#38bdf8',
+            coords: HOUSE_COORDS_BY_OWNER[owner],
+            score: Number(bHit?.score ?? 9.5),
+            cam_id: owner === 'Flora' || owner === 'Iris' ? 'static_casas_leste' : 'static_casas_oeste',
+        };
+    });
+    const sacredCharterPayload = {
+        active_commandment: TEN_COMMANDMENTS[dayIdx % TEN_COMMANDMENTS.length],
+        active_good_practice: THIRTY_GOOD_PRACTICES[dayIdx % THIRTY_GOOD_PRACTICES.length],
+        avg_faith_serenity_pct: avgSerenityNow,
+        commandments_10: TEN_COMMANDMENTS,
+        good_practices_total: THIRTY_GOOD_PRACTICES.length,
+        personal_houses: personalHouses,
+    };
     const historyPoints = updateTelemetryHistory({
         now,
         mcDay,
@@ -655,7 +687,7 @@ function buildLiveMirantiaState(bot) {
     });
 
     cachedStatePayload = {
-        version: 'v37.0',
+        version: 'v38.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -695,6 +727,7 @@ function buildLiveMirantiaState(bot) {
             },
         },
         frostpunk: frostpunkSnapshot,
+        sacred_charter: sacredCharterPayload,
         architecture: architecturePayload,
         warehouse: warehousePayload,
         telemetry_history: historyPoints,
