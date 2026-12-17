@@ -17,6 +17,7 @@ import path from 'path';
 import { MAYOR_AGENT_NAME, MAYOR_TITLE, MUNICIPAL_SECRETARIATS, isMayor, computeMasterPlanReport } from './urban_master_plan.js';
 import { computeCivicIndices, evaluateCitizenHonors, formatMayorProclamation } from './civic_faith_creativity.js';
 import { evaluateGrandCivilizationGoals, SOCIETY_ROUNDS_V25 } from './civilization_architecture_v25.js';
+import { getSharedCityBacklog } from './city_backlog.js';
 
 export const TEN_COMMANDMENTS = [
     '1. Honra a tua vida e o teu descanso (come antes de enfraquecer e dorme na tua cama ao anoitecer).',
@@ -757,6 +758,20 @@ export class SocietyEngine {
             if (grandGoalsRep.active_goal) {
                 lines.push(`• Grande Objetivo [${grandGoalsRep.completed_goals_count}/${grandGoalsRep.total_goals} · Civ=${grandGoalsRep.overall_civilization_pct}%]: ${grandGoalsRep.active_goal.name} (${grandGoalsRep.active_goal.progress_pct}%) -> Sua parte: ${grandGoalsRep.active_goal.myContributionCmd}`);
             }
+
+            // V26.0 Quadro Vivo de Pendências Municipais (108 Fotos Espectador + Criação Dinâmica & Vontade Própria):
+            try {
+                const backlog = getSharedCityBacklog(this.botsRoot);
+                const bSum = backlog.getSummary(this.name);
+                const vitalsNow = { health: bot?.health ?? 20, food: bot?.food ?? 20 };
+                const nextPend = backlog.selectNextActionForCitizen(this.name, vitalsNow, led);
+                if (nextPend) {
+                    const tag = nextPend.mode === 'free_will_choice'
+                        ? 'VONTADE PRÓPRIA'
+                        : (nextPend.mode === 'vital_society_food' ? 'NUTRIÇÃO DA SOCIEDADE' : `PENDÊNCIA ${nextPend.id}`);
+                    lines.push(`• [QUADRO DA CIDADE Abertas=${bSum.open_count} Concluídas=${bSum.done_count} Criadas=${bSum.citizen_created_total}] [${tag}]: ${nextPend.title} -> Sugestão: ${nextPend.cmd}`);
+                }
+            } catch {}
 
             if (this.name === 'Antigravity' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | SÍTIO(Telh=${d.sitio_roof_debris ?? 0}, Pil/Água=${d.sitio_pillars_and_spills ?? 0})`);

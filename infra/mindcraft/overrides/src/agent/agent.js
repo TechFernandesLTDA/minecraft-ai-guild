@@ -225,10 +225,19 @@ export class Agent {
 
 		this.respondFunc = respondFunc;
 
-        this.bot.on('whisper', respondFunc);
+        const isSpectatorBot = (uname) => (
+            !uname ||
+            /^(Observador_|Spectator_|AntigravityEye)/i.test(String(uname)) ||
+            this.bot?.players?.[uname]?.gamemode === 3
+        );
+
+        this.bot.on('whisper', (username, message) => {
+            if (isSpectatorBot(username)) return;
+            respondFunc(username, message);
+        });
         
         this.bot.on('chat', (username, message) => {
-            if (username === this.name) return;
+            if (username === this.name || isSpectatorBot(username)) return;
             if (serverProxy.getNumOtherAgents() > 0) {
                 if (!this.adaptive_nav) return;
                 // Interação Cognitiva P2P entre os 5 Cérebros:

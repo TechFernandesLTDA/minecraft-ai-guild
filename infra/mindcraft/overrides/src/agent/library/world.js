@@ -255,13 +255,25 @@ export function getNearestEntityWhere(bot, predicate, maxDistance=16) {
 }
 
 
+export function isSpectatorObserverUsername(username, bot = null) {
+    if (!username) return false;
+    if (/^(Observador_|Spectator_|AntigravityEye)/i.test(String(username))) return true;
+    const pl = bot?.players?.[username];
+    if (pl && pl.gamemode === 3) return true;
+    return false;
+}
+
 export function getNearbyPlayers(bot, maxDistance) {
     if (maxDistance == null) maxDistance = 16;
     let players = [];
     for (const entity of Object.values(bot.entities)) {
         const distance = entity.position.distanceTo(bot.entity.position);
         if (distance > maxDistance) continue;
-        if (entity.type == 'player' && entity.username != bot.username) {
+        if (
+            entity.type == 'player' &&
+            entity.username != bot.username &&
+            !isSpectatorObserverUsername(entity.username, bot)
+        ) {
             players.push({ entity: entity, distance: distance });
         } 
     }

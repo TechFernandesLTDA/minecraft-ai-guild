@@ -1089,6 +1089,40 @@ export const actionsList = [
                 await skills.beautifyCivicDetail(agent.bot, style || 'auto');
             }, false, 8)
         },
+        {
+            name: '!pruneFloatingTreesAndBlocks',
+            description: 'Forestry & Sky Cleanup v26.0 (100% Survival): completely dismantle floating cut-tree canopies (leaves/logs without ground trunk) and orphan floating beams/blocks using LIFO step-up, replanting saplings >=6m apart.',
+            params: {
+                'cx': { type: 'int', description: 'Center X coordinate (or current X).' },
+                'cz': { type: 'int', description: 'Center Z coordinate (or current Z).' },
+                'radius': { type: 'int', description: 'Search radius in blocks (12 to 30).', domain: [8, 36] },
+            },
+            perform: runAsAction(async (agent, cx, cz, radius) => {
+                await skills.pruneFloatingTreesAndBlocks(agent.bot, cx, cz, radius || 22);
+            }, false, 10)
+        },
+        {
+            name: '!healLawnAndTorchClutter',
+            description: 'Landscape & Lighting Caretaker v26.0 (100% Survival): replace misplaced stone/cobblestone/deepslate on green lawns with natural dirt/grass, fill 1x1 surface holes, collect abandoned outdoor crafting_tables, and prune excess spammed ground torches.',
+            params: {
+                'cx': { type: 'int', description: 'Center X coordinate.' },
+                'cz': { type: 'int', description: 'Center Z coordinate.' },
+                'radius': { type: 'int', description: 'Radius in blocks (12 to 32).', domain: [8, 36] },
+            },
+            perform: runAsAction(async (agent, cx, cz, radius) => {
+                await skills.healLawnAndTorchClutter(agent.bot, cx, cz, radius || 24);
+            }, false, 10)
+        },
+        {
+            name: '!executeCivicBacklog',
+            description: 'Living City Backlog Executor v26.0 (100% Survival): claim and execute your next open municipal pendência (or a specific MB-XX / CID-XX / PR-XX ID) verified from the 108-photo urban audit.',
+            params: {
+                'task_id': { type: 'string', description: 'Pendência ID (e.g. "auto", "MB-01", "MB-06", "MB-17").' },
+            },
+            perform: runAsAction(async (agent, task_id) => {
+                await skills.executeCivicBacklog(agent.bot, task_id || 'auto');
+            }, false, 12)
+        },
     ] : []),
     {
         name: '!useOn',

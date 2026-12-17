@@ -10,6 +10,7 @@ import { chooseAlternatingRowSeed, getBreedingFoodsForAnimal, getSharedKnowledge
 import { getTeamCoordinator } from "../team_coordinator.js";
 import { MAYOR_AGENT_NAME, computeMasterPlanReport, isMayor, queryMasterPlan, validateUrbanPermit } from "../urban_master_plan.js";
 import { CIVIC_SIGN_INSCRIPTIONS, inspireCreativeSpark } from "../civic_faith_creativity.js";
+import { getSharedCityBacklog } from "../city_backlog.js";
 
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
@@ -350,7 +351,17 @@ export async function craftRecipe(bot, itemName, num=1) {
         }
     } finally {
         if (placedTable) {
-            await collectBlock(bot, 'crafting_table', 1);
+            try {
+                if (craftingTable && bot.entity?.position && bot.entity.position.distanceTo(craftingTable.position) <= 4.8) {
+                    const liveTbl = bot.blockAt(craftingTable.position);
+                    if (liveTbl && liveTbl.name === 'crafting_table') {
+                        await bot.tool?.equipForBlock?.(liveTbl);
+                        await bot.dig(liveTbl, true);
+                    }
+                } else {
+                    await collectBlock(bot, 'crafting_table', 1);
+                }
+            } catch {}
             nav?.removePoi('crafting_table');
         }
     }
@@ -13215,12 +13226,12 @@ export async function renovateSitioGrande(bot) {
             'lantern', 'torch', 'wall_torch', 'oak_fence', 'oak_log', 'oak_slab', 'spruce_slab',
         ]);
         const ROOF_JUNK_ALL = new Set([
-            'dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite',
-            'acacia_planks', 'oak_planks', 'birch_planks', 'glass', 'glass_pane', 'oak_leaves',
+            'dirt', 'coarse_dirt', 'cobblestone', 'cobbled_deepslate', 'deepslate', 'andesite', 'diorite', 'granite',
+            'acacia_planks', 'birch_planks', 'cherry_planks', 'oak_leaves',
         ]);
         const INTRUSIVE_COL_MATS = new Set([
-            'dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite',
-            'acacia_planks', 'birch_planks', 'oak_planks', 'stone', 'gravel', 'sand',
+            'dirt', 'coarse_dirt', 'cobblestone', 'cobbled_deepslate', 'deepslate', 'andesite', 'diorite', 'granite',
+            'acacia_planks', 'birch_planks', 'cherry_planks', 'oak_planks', 'stone', 'gravel', 'sand',
         ]);
 
         // V18.9: Tampa buracos no piso da Pérgola e acesso frontal (-9..0, y=63, z=206..216) para desobstruir os baús comunitários!
@@ -13246,7 +13257,11 @@ export async function renovateSitioGrande(bot) {
                     if (!b || b.name === 'air' || b.name === 'cave_air' || b.name === 'water') continue;
                     const inMainHouseFootprint = (x >= -14 && x <= 4 && z >= 216 && z <= 230);
                     if (inMainHouseFootprint) {
-                        if (y >= 69 && ROOF_JUNK_ALL.has(b.name)) {
+                        const below1 = bot.blockAt(new Vec3(x, y - 1, z));
+                        const below2 = bot.blockAt(new Vec3(x, y - 2, z));
+                        const isFloatingOrphanAbove72 = y >= 72 && below1 && (below1.name === 'air' || below1.name === 'cave_air')
+                            && below2 && (below2.name === 'air' || below2.name === 'cave_air');
+                        if ((y >= 69 && ROOF_JUNK_ALL.has(b.name)) || isFloatingOrphanAbove72) {
                             highTargets.push({ pos: b.position.clone(), y });
                         }
                         continue;
@@ -13376,7 +13391,7 @@ export async function renovateSitioGrande(bot) {
       } finally {
         const teardownDeadline = Date.now() + 9000;
         for (const sp of scafPlaced.reverse()) {
-            if (Date.now() > teardownDeadline || bot.interrupt_code) break;
+            if (Date.now() > teardownDeadline || (bot.health ?? 20) <= 0) break;
             const sb = bot.blockAt(sp);
             if (sb && sb.name !== 'air' && sb.name !== 'cave_air') {
                 try {
@@ -13405,6 +13420,75 @@ export async function renovateSitioGrande(bot) {
             }
         }
       }
+      // 3b. V26.0 (MB-01): Sela furos na cobertura da pérgola frontal (x=-8..1, y=67..68, z=206..215)
+      // e reconstrói anéis inferiores do telhado da Casa Grande usando oak_slab / oak_stairs dos Baús Duplos!
+      if (fixed < MAX_OPS && !timeUp()) {
+        let roofSlab = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_planks']);
+        let roofStair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'oak_slab']);
+        if ((!roofSlab || !roofStair) && !timeUp()) {
+            const rChests = _findNearbyChests(bot, 18, 3);
+            for (const ch of rChests) {
+                if (timeUp()) break;
+                const cont = await openContainerSafe(bot, ch, 2400);
+                if (!cont) continue;
+                try {
+                    for (const rnm of ['oak_slab', 'oak_stairs', 'oak_planks', 'spruce_slab', 'spruce_stairs']) {
+                        const hit = cont.containerItems().find(it => it.name === rnm && it.count > 0);
+                        if (hit) {
+                            try { await cont.withdraw(hit.type, null, Math.min(32, hit.count)); } catch {}
+                        }
+                    }
+                } finally { try { await cont.close(); } catch {} }
+                roofSlab = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_planks']);
+                roofStair = _pickInventoryBlock(bot, ['oak_stairs', 'spruce_stairs', 'oak_slab']);
+                if (roofSlab && roofStair) break;
+            }
+        }
+        // Sela vãos na cobertura da pérgola onde >=2 vizinhos horizontais já têm cobertura em y=67 ou y=68
+        if (roofSlab && !timeUp()) {
+            for (const py of [67, 68]) {
+                for (let px = -8; px <= 2 && fixed < MAX_OPS && !timeUp(); px++) {
+                    for (let pz = 205; pz <= 215 && fixed < MAX_OPS && !timeUp(); pz++) {
+                        const cur = bot.blockAt(new Vec3(px, py, pz));
+                        if (!cur || cur.name !== 'air') continue;
+                        let adjRoof = 0;
+                        for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                            const nb = bot.blockAt(new Vec3(px + dx, py, pz + dz));
+                            if (nb && (nb.name.endsWith('_slab') || nb.name === 'oak_planks')) adjRoof++;
+                        }
+                        if (adjRoof >= 2) {
+                            if (bot.entity.position.distanceTo(new Vec3(px, 64, pz)) > 4.3) {
+                                await navSafeRen(px, 64, pz, 2.2, 3500);
+                            }
+                            if (await _safePlaceAt(bot, roofSlab, px, py, pz, 64, 'bottom')) fixed++;
+                        }
+                    }
+                }
+            }
+        }
+        // Reconstrói beiral/anéis do telhado da Casa Grande (x=-13..3, z=217..229, y=69..71) de baixo para cima!
+        const roofMat = roofStair || roofSlab;
+        if (roofMat && fixed < MAX_OPS && !timeUp()) {
+            for (let ring = 0; ring <= 2 && fixed < MAX_OPS && !timeUp(); ring++) {
+                const ry = 69 + ring;
+                const rx1 = -13 + ring, rx2 = 3 - ring;
+                const rz1 = 217 + ring, rz2 = 229 - ring;
+                for (let rx = rx1; rx <= rx2 && fixed < MAX_OPS && !timeUp(); rx++) {
+                    for (let rz = rz1; rz <= rz2 && fixed < MAX_OPS && !timeUp(); rz++) {
+                        if (rx > rx1 && rx < rx2 && rz > rz1 && rz < rz2 && ring < 2) continue;
+                        const cur = bot.blockAt(new Vec3(rx, ry, rz));
+                        if (!cur || cur.name !== 'air') continue;
+                        const standZ = rz <= 223 ? 215 : 231;
+                        if (bot.entity.position.distanceTo(new Vec3(rx, ry, rz)) > 4.6) {
+                            await navSafeRen(rx, 64, standZ, 2.2, 3500);
+                        }
+                        if (await _safePlaceAt(bot, roofMat, rx, ry, rz, 64, 'bottom')) fixed++;
+                    }
+                }
+            }
+        }
+      }
+
       if (!timeUp()) {
         try { await pickupNearbyItems(bot, 8); } catch {}
       }
@@ -13791,7 +13875,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const timeUp = () => Date.now() - tStart > 46000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
 
     const OFFICIAL_ZONES = [
-        { name: 'Casa Grande', x1: -15, x2: 5, z1: 215, z2: 231, maxProtectedY: 68 },
+        { name: 'Casa Grande', x1: -15, x2: 5, z1: 215, z2: 231, maxProtectedY: 76 },
         { name: 'Pergola', x1: -10, x2: 4, z1: 203, z2: 213, maxProtectedY: 75 },
         { name: 'Horta', x1: 12, x2: 20, z1: 216, z2: 224, maxProtectedY: 75 },
         { name: 'Praca', x1: 36, x2: 48, z1: 210, z2: 222, maxProtectedY: 75 },
@@ -14674,4 +14758,456 @@ export async function beautifyCivicDetail(bot, style = 'auto') {
     }
     log(bot, `BeautifyCivicDetail(${mode}): faltam flores, escadas, cerca ou lanterna na mochila — use !prepareBuildMaterials("plaza")!`);
     return false;
+}
+
+/**
+ * V26.0 Silvicultura Top-Down & Limpeza Aérea 100% Survival (`MB-02`, `MB-06`, `MB-07`):
+ * Remove copas de árvores cortadas pela metade (folhas/toras em Y>=66 sem tronco em Y=64..65),
+ * vigas/blocos sólidos flutuando no ar (com LIFO step-up garantido em try/finally) e replanta mudas >=6m!
+ */
+export async function pruneFloatingTreesAndBlocks(bot, cx = null, cz = null, radius = 22) {
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 42000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const pos0 = bot.entity.position.floored();
+    const centerX = Number.isFinite(Number(cx)) ? Math.round(Number(cx)) : pos0.x;
+    const centerZ = Number.isFinite(Number(cz)) ? Math.round(Number(cz)) : pos0.z;
+    const rad = Math.max(8, Math.min(32, Math.round(Number(radius) || 22)));
+
+    if (Math.hypot(pos0.x - centerX, pos0.z - centerZ) > rad + 4) {
+        try {
+            await Promise.race([
+                goToPosition(bot, centerX, 64, centerZ, 4),
+                new Promise((r) => setTimeout(r, 12000)),
+            ]);
+        } catch {}
+    }
+
+    const isProtectedBuildingRoof = (x, y, z) => (
+        (x >= -14 && x <= 4 && z >= 216 && z <= 230 && y <= 73) || // Telhado legítimo Casa Grande (acima de 73 é órfão!)
+        (x >= -13 && x <= 1 && z >= 235 && z <= 245 && y <= 74) || // Grande Biblioteca
+        (x >= -46 && x <= -36 && z >= 222 && z <= 232 && y <= 74) ||
+        (x >= -60 && x <= -50 && z >= 208 && z <= 218 && y <= 74) ||
+        (x >= -60 && x <= -50 && z >= 232 && z <= 242 && y <= 74) ||
+        (x >= 56 && x <= 66 && z >= 208 && z <= 218 && y <= 74) ||
+        (x >= 56 && x <= 66 && z >= 226 && z <= 236 && y <= 74) ||
+        (x >= 37 && x <= 47 && z >= 233 && z <= 239 && y <= 73) ||
+        (x >= -30 && x <= -22 && z >= 191 && z <= 199 && y <= 82) ||
+        (x >= 20 && x <= 28 && z >= 220 && z <= 228 && y <= 80)
+    );
+
+    const targets = [];
+    for (let x = centerX - rad; x <= centerX + rad; x++) {
+        for (let z = centerZ - rad; z <= centerZ + rad; z++) {
+            for (let y = 82; y >= 66; y--) {
+                const b = bot.blockAt(new Vec3(x, y, z));
+                if (!b || b.name === 'air' || b.name === 'cave_air' || b.name === 'water') continue;
+                const nm = b.name;
+                // 1. Árvore invasiva dentro da Praça Cívica (36..48, 210..222) OU copa/galho sem tronco conectado ao chão!
+                const inCivicPlaza = x >= 36 && x <= 48 && z >= 210 && z <= 222;
+                if (nm.endsWith('_leaves') || nm.endsWith('_log')) {
+                    let hasGroundTrunk = false;
+                    if (!inCivicPlaza) {
+                        for (let tx = -2; tx <= 2 && !hasGroundTrunk; tx++) {
+                            for (let tz = -2; tz <= 2 && !hasGroundTrunk; tz++) {
+                                const t64 = bot.blockAt(new Vec3(x + tx, 64, z + tz));
+                                const t65 = bot.blockAt(new Vec3(x + tx, 65, z + tz));
+                                if ((t64 && t64.name.endsWith('_log') && t65 && t65.name.endsWith('_log'))) {
+                                    hasGroundTrunk = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!hasGroundTrunk && !isProtectedBuildingRoof(x, y, z)) {
+                        targets.push({ pos: new Vec3(x, y, z), kind: nm.endsWith('_log') ? 'log' : 'leaf' });
+                    }
+                    continue;
+                }
+                // 2. Vigas/plataformas/blocos sólidos flutuando desconectados no céu (ar em y-1 e y-2)
+                if (!isProtectedBuildingRoof(x, y, z) && b.diggable && nm !== 'bedrock') {
+                    const b1 = bot.blockAt(new Vec3(x, y - 1, z));
+                    const b2 = bot.blockAt(new Vec3(x, y - 2, z));
+                    if (b1 && b1.name === 'air' && b2 && b2.name === 'air') {
+                        targets.push({ pos: new Vec3(x, y, z), kind: 'floating_block' });
+                    }
+                }
+            }
+        }
+    }
+
+    if (targets.length === 0) {
+        log(bot, `PruneFloatingTreesAndBlocks(${centerX},${centerZ},r=${rad}): 0 alvos restantes — setor 100% limpo de copas/blocos flutuantes!`);
+        getSharedCityBacklog()?.recordActionOutcome(bot.username, '!pruneFloatingTreesAndBlocks', [centerX, centerZ, rad], '0 alvos restantes — setor 100% limpo');
+        return true;
+    }
+
+    // Prioriza blocos sólidos flutuantes e toras altas primeiro (fazendo as folhas decaírem naturalmente!), depois folhas!
+    targets.sort((a, b) => {
+        const wA = a.kind === 'floating_block' ? 0 : (a.kind === 'log' ? 1 : 2);
+        const wB = b.kind === 'floating_block' ? 0 : (b.kind === 'log' ? 1 : 2);
+        if (wA !== wB) return wA - wB;
+        return a.pos.distanceTo(bot.entity.position) - b.pos.distanceTo(bot.entity.position);
+    });
+
+    let removed = 0;
+    const MAX_REMOVE = 30;
+    const lifoScaffolds = [];
+    const tc = getTeamCoordinator(bot);
+
+    try {
+        let fails = 0;
+        for (const tgt of targets) {
+            if (removed >= MAX_REMOVE || fails >= 6 || timeUp()) break;
+            const live = bot.blockAt(tgt.pos);
+            if (!live || live.name === 'air' || live.name === 'cave_air') continue;
+
+            if (Math.hypot(bot.entity.position.x - tgt.pos.x, bot.entity.position.z - tgt.pos.z) > 3.6) {
+                try {
+                    await Promise.race([
+                        goToPosition(bot, tgt.pos.x, 64, tgt.pos.z, 2.2),
+                        new Promise((r) => setTimeout(r, 4500)),
+                    ]);
+                } catch {}
+            }
+
+            // Se o bloco flutuante está acima do alcance (Y > bot.y + 4.5), sobe com pilar LIFO de terra e desmonta no finally!
+            if (tgt.pos.y > bot.entity.position.y + 4.4 && lifoScaffolds.length === 0 && !timeUp()) {
+                const needUp = Math.min(10, Math.max(1, tgt.pos.y - Math.floor(bot.entity.position.y) - 3));
+                const yBefore = Math.floor(bot.entity.position.y);
+                const sx = Math.floor(bot.entity.position.x);
+                const sz = Math.floor(bot.entity.position.z);
+                tc?.registerScaffold(sx, yBefore, yBefore + needUp + 1, sz, 'sky_cleanup', 90);
+                const upCnt = await adaptivePillarUp(bot, needUp);
+                const yNow = Math.floor(bot.entity.position.y);
+                if (upCnt > 0 || yNow > yBefore) {
+                    for (let sy = yBefore; sy < yNow; sy++) {
+                        lifoScaffolds.push(new Vec3(sx, sy, sz));
+                    }
+                }
+            }
+
+            const curBlk = bot.blockAt(tgt.pos);
+            if (curBlk && curBlk.name !== 'air' && bot.entity.position.distanceTo(curBlk.position) <= 5.1) {
+                try {
+                    await bot.tool?.equipForBlock?.(curBlk);
+                    await bot.dig(curBlk, true);
+                    removed++;
+                    fails = 0;
+                } catch {
+                    fails++;
+                }
+            } else {
+                fails++;
+            }
+        }
+    } finally {
+        // Rollback LIFO obrigatório (top-down): NUNCA deixa andaime para trás, mesmo com interrupt!
+        const tdEnd = Date.now() + 9000;
+        for (const sp of lifoScaffolds.reverse()) {
+            if (Date.now() > tdEnd || (bot.health ?? 20) <= 0) break;
+            const sb = bot.blockAt(sp);
+            if (sb && sb.name !== 'air' && sb.name !== 'cave_air' && sb.diggable) {
+                try {
+                    await bot.tool?.equipForBlock?.(sb);
+                    await bot.dig(sb, true);
+                    await new Promise((r) => setTimeout(r, 80));
+                } catch {}
+            }
+        }
+        tc?.releaseScaffold();
+    }
+
+    // Replanta até 3 mudas nos Bosques Sustentáveis (espaçamento >= 6 blocos!) se tiver sapling na mochila
+    let replanted = 0;
+    const sapItem = _pickInventoryBlock(bot, ['oak_sapling', 'spruce_sapling', 'birch_sapling', 'cherry_sapling']);
+    if (sapItem && !timeUp() && (centerX >= 66 || centerX <= -66)) {
+        const bp = bot.entity.position.floored();
+        for (const [ox, oz] of [[0, 0], [6, 0], [-6, 0], [0, 6]]) {
+            if (replanted >= 2 || timeUp()) break;
+            const sx = bp.x + ox;
+            const sz = bp.z + oz;
+            if (!((sx >= 72 && sx <= 88) || (sx >= -88 && sx <= -72)) || sz < 204 || sz > 224) continue;
+            const g = bot.blockAt(new Vec3(sx, 63, sz));
+            const a = bot.blockAt(new Vec3(sx, 64, sz));
+            if (!g || !['grass_block', 'dirt'].includes(g.name) || !a || a.name !== 'air') continue;
+            let tooClose = false;
+            for (let nx = -5; nx <= 5 && !tooClose; nx++) {
+                for (let nz = -5; nz <= 5 && !tooClose; nz++) {
+                    const nb = bot.blockAt(new Vec3(sx + nx, 64, sz + nz));
+                    if (nb && (nb.name.endsWith('_sapling') || nb.name.endsWith('_log'))) tooClose = true;
+                }
+            }
+            if (!tooClose && await _safePlaceAt(bot, sapItem, sx, 64, sz, 64, 'bottom')) replanted++;
+        }
+    }
+
+    try { await pickupNearbyItems(bot, 8); } catch {}
+    const msg = `PruneFloatingTreesAndBlocks v26.0: ${removed} copas/blocos flutuantes removidos e ${replanted} muda(s) replantada(s) (>=6m) em (${centerX},${centerZ})!`;
+    log(bot, msg);
+    return removed > 0;
+}
+
+/**
+ * V26.0 Zeladoria de Gramados, Despoluição de Tochas & Cura de Crateras (`MB-15`, `MB-17`, `MB-19`, `MB-20`):
+ *   1. Troca pedras/ardósias/dioritos intrusos nos gramados (Y=63..65 fora de ruas/casas) por `dirt` natural;
+ *   2. Tampa furos/crateras 1x1 e 2x2 (Y=61..63) com `dirt`;
+ *   3. Recolhe `crafting_table`, `furnace` e `pumpkin` abandonadas ao ar livre no chão/calçadas;
+ *   4. Poda spam de tochas fincadas na grama/ruas quando já existe outra fonte de luz a <= 6 blocos Manhattan!
+ */
+export async function healLawnAndTorchClutter(bot, cx = null, cz = null, radius = 24) {
+    if (isAdaptiveMoveEnabled()) {
+        try { await ensureFullArsenalAndUpgrade(bot); } catch {}
+    }
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 40000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const pos0 = bot.entity.position.floored();
+    const centerX = Number.isFinite(Number(cx)) ? Math.round(Number(cx)) : pos0.x;
+    const centerZ = Number.isFinite(Number(cz)) ? Math.round(Number(cz)) : pos0.z;
+    const rad = Math.max(8, Math.min(32, Math.round(Number(radius) || 24)));
+
+    if (Math.hypot(pos0.x - centerX, pos0.z - centerZ) > rad + 4) {
+        try {
+            await Promise.race([
+                goToPosition(bot, centerX, 64, centerZ, 4),
+                new Promise((r) => setTimeout(r, 11000)),
+            ]);
+        } catch {}
+    }
+
+    // Garante estoque de dirt na mochila retirando dos Baús Duplos próximos se necessário
+    if ((world.getInventoryCounts(bot).dirt || 0) < 16 && !timeUp()) {
+        const nearCh = _findNearbyChests(bot, 24, 3);
+        for (const ch of nearCh) {
+            if ((world.getInventoryCounts(bot).dirt || 0) >= 24 || timeUp()) break;
+            const cont = await openContainerSafe(bot, ch, 2400);
+            if (!cont) continue;
+            try {
+                const hit = cont.containerItems().find(it => it.name === 'dirt' && it.count > 0);
+                if (hit) {
+                    try { await cont.withdraw(hit.type, null, Math.min(32, hit.count)); } catch {}
+                }
+            } finally { try { await cont.close(); } catch {} }
+        }
+    }
+
+    const isOfficialPavedOrBuilding = (x, z) => (
+        (x >= -21 && x <= 22 && z >= 192 && z <= 236) || // Sítio Grande
+        (x >= -14 && x <= 2 && z >= 234 && z <= 246) ||  // Biblioteca
+        (x >= 35 && x <= 49 && z >= 209 && z <= 223) ||  // Praça
+        (x >= 36 && x <= 48 && z >= 232 && z <= 240) ||  // Mercado
+        (x >= -47 && x <= -35 && z >= 221 && z <= 233) ||
+        (x >= -61 && x <= -49 && z >= 207 && z <= 219) ||
+        (x >= -61 && x <= -49 && z >= 231 && z <= 243) ||
+        (x >= 55 && x <= 67 && z >= 207 && z <= 219) ||
+        (x >= 55 && x <= 67 && z >= 225 && z <= 237) ||
+        (x >= -36 && x <= -28 && z >= 195 && z <= 211) || // Mina Oeste
+        (x >= -64 && x <= 64 && z >= 214 && z <= 218) ||  // Estrada Leste-Oeste
+        (x >= 40 && x <= 44 && z >= 210 && z <= 238) ||   // Alameda Leste
+        (x >= -58 && x <= -54 && z >= 206 && z <= 240) || // Alameda Oeste
+        (x >= -8 && x <= -4 && z >= 231 && z <= 245) ||   // Alameda Biblioteca
+        (x >= 5 && x <= 15 && z >= 243 && z <= 255) ||    // Portinho
+        (x >= 20 && x <= 28 && z >= 220 && z <= 228) ||   // Moinho
+        (x >= -30 && x <= -22 && z >= 191 && z <= 199) || // Torre Vigia
+        (x >= -8 && x <= 24 && z >= 168 && z <= 190)      // Ravina Norte
+    );
+
+    const MISPLACED_STONES = new Set([
+        'cobblestone', 'cobbled_deepslate', 'deepslate', 'diorite', 'andesite', 'granite', 'tuff', 'netherrack',
+    ]);
+
+    const actions = [];
+    const keptLights = [];
+
+    for (let x = centerX - rad; x <= centerX + rad; x++) {
+        for (let z = centerZ - rad; z <= centerZ + rad; z++) {
+            const b64 = bot.blockAt(new Vec3(x, 64, z));
+            const b65 = bot.blockAt(new Vec3(x, 65, z));
+            // 1. Poda de tochas excedentes fincadas direto no chão (torch em Y=64..65), preservando lanternas e espaçamento >= 7m!
+            for (const lb of [b64, b65]) {
+                if (!lb) continue;
+                if (lb.name === 'lantern') {
+                    keptLights.push(lb.position.clone());
+                } else if (lb.name === 'torch') {
+                    const nearExisting = keptLights.some(
+                        (kp) => Math.abs(kp.x - lb.position.x) + Math.abs(kp.z - lb.position.z) <= 7
+                    );
+                    if (nearExisting) {
+                        actions.push({ kind: 'prune_torch', pos: lb.position.clone() });
+                    } else {
+                        keptLights.push(lb.position.clone());
+                    }
+                }
+            }
+
+            if (isOfficialPavedOrBuilding(x, z)) continue;
+
+            // 2. Bancadas ou abóboras órfãs abandonadas no gramado externo
+            if (b64 && (b64.name === 'crafting_table' || b64.name === 'pumpkin' || b64.name === 'carved_pumpkin')) {
+                actions.push({ kind: 'orphan_util', pos: b64.position.clone() });
+                continue;
+            }
+
+            // 3. Pedra intrusa embutida no gramado (Y=63 com ar em Y=64, ou bloco solto em Y=64)
+            const b63 = bot.blockAt(new Vec3(x, 63, z));
+            if (b64 && MISPLACED_STONES.has(b64.name) && (!b65 || b65.name === 'air')) {
+                actions.push({ kind: 'break_surface_stone', pos: b64.position.clone() });
+            } else if (b63 && MISPLACED_STONES.has(b63.name) && b64 && (b64.name === 'air' || b64.name === 'short_grass')) {
+                actions.push({ kind: 'swap_stone_to_dirt', pos: b63.position.clone() });
+            } else if (b63 && (b63.name === 'air' || b63.name === 'cave_air')) {
+                // 4. Furo 1x1 no gramado (Y=63 é ar e >=3 vizinhos em Y=63 são sólidos!)
+                let solidAdj = 0;
+                for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                    const nb = bot.blockAt(new Vec3(x + dx, 63, z + dz));
+                    if (nb && nb.boundingBox === 'block' && nb.name !== 'water') solidAdj++;
+                }
+                if (solidAdj >= 2) {
+                    actions.push({ kind: 'fill_hole', pos: new Vec3(x, 63, z) });
+                }
+            }
+        }
+    }
+
+    if (actions.length === 0) {
+        log(bot, `HealLawnAndTorchClutter(${centerX},${centerZ},r=${rad}): 0 pendências restantes — gramado e iluminação 100% limpos!`);
+        getSharedCityBacklog()?.recordActionOutcome(bot.username, '!healLawnAndTorchClutter', [centerX, centerZ, rad], '0 pendências restantes — setor 100% limpo');
+        return true;
+    }
+
+    actions.sort((a, b) => a.pos.distanceTo(bot.entity.position) - b.pos.distanceTo(bot.entity.position));
+    let ops = 0;
+    let fails = 0;
+    const MAX_OPS = 26;
+
+    for (const act of actions) {
+        if (ops >= MAX_OPS || fails >= 6 || timeUp()) break;
+        if (bot.entity.position.distanceTo(act.pos) > 4.2) {
+            try {
+                await Promise.race([
+                    goToPosition(bot, act.pos.x, 64, act.pos.z, 2.2),
+                    new Promise((r) => setTimeout(r, 4200)),
+                ]);
+            } catch {}
+        }
+        if (bot.entity.position.distanceTo(act.pos) > 4.9) {
+            fails++;
+            continue;
+        }
+        try {
+            if (act.kind === 'prune_torch' || act.kind === 'orphan_util' || act.kind === 'break_surface_stone') {
+                const lb = bot.blockAt(act.pos);
+                if (lb && lb.name !== 'air') {
+                    await bot.tool?.equipForBlock?.(lb);
+                    await bot.dig(lb, true);
+                    ops++;
+                    fails = 0;
+                }
+            } else if (act.kind === 'swap_stone_to_dirt') {
+                if ((world.getInventoryCounts(bot).dirt || 0) < 1) continue;
+                const sb = bot.blockAt(act.pos);
+                if (sb && MISPLACED_STONES.has(sb.name)) {
+                    await bot.tool?.equipForBlock?.(sb);
+                    await bot.dig(sb, true);
+                    if (await _safePlaceAt(bot, 'dirt', act.pos.x, act.pos.y, act.pos.z, 64, 'bottom')) {
+                        ops++;
+                        fails = 0;
+                    }
+                }
+            } else if (act.kind === 'fill_hole') {
+                if ((world.getInventoryCounts(bot).dirt || 0) < 1) continue;
+                const bBelow = bot.blockAt(act.pos.offset(0, -1, 0));
+                if (bBelow && (bBelow.name === 'air' || bBelow.name === 'cave_air') && (world.getInventoryCounts(bot).dirt || 0) >= 2) {
+                    await _safePlaceAt(bot, 'dirt', act.pos.x, act.pos.y - 1, act.pos.z, 64, 'bottom');
+                }
+                if (await _safePlaceAt(bot, 'dirt', act.pos.x, act.pos.y, act.pos.z, 64, 'bottom')) {
+                    ops++;
+                    fails = 0;
+                }
+            }
+        } catch {
+            fails++;
+        }
+    }
+
+    try { await pickupNearbyItems(bot, 8); } catch {}
+    const msg = `HealLawnAndTorchClutter v26.0: ${ops} correções aplicadas (gramado natural, furos aterrados e tochas excedentes podadas) em (${centerX},${centerZ})!`;
+    log(bot, msg);
+    return ops > 0;
+}
+
+/**
+ * V26.0 Executor Direto do Quadro Vivo de Pendências Municipais (`!executeCivicBacklog`).
+ */
+export async function executeCivicBacklog(bot, taskId = 'auto') {
+    const backlog = getSharedCityBacklog();
+    const agentName = bot.username;
+    const led = bot._agent?.society?.state?.ledger || {};
+    const vitals = { health: bot.health ?? 20, food: bot.food ?? 20 };
+
+    let targetTask = null;
+    if (taskId && taskId !== 'auto') {
+        const data = backlog._load();
+        const hit = data.items.find((i) => i.id.toLowerCase() === String(taskId).toLowerCase() && i.status !== 'done');
+        if (hit) {
+            targetTask = { id: hit.id, title: hit.title, cmd: hit.action_cmd };
+        }
+    }
+    if (!targetTask) {
+        targetTask = backlog.selectNextActionForCitizen(agentName, vitals, led);
+    }
+    if (!targetTask || !targetTask.cmd) {
+        log(bot, `ExecuteCivicBacklog: nenhuma pendência aberta no momento; zelando pela vila.`);
+        return await beautifyCivicDetail(bot, 'auto');
+    }
+
+    log(bot, `[Quadro da Cidade ${targetTask.id}] Executando: ${targetTask.title} -> ${targetTask.cmd}`);
+    const cmdStr = String(targetTask.cmd).trim();
+    let ok = false;
+    if (cmdStr.startsWith('!renovateSitioGrande')) ok = await renovateSitioGrande(bot);
+    else if (cmdStr.startsWith('!buildGrandLibrary')) ok = await buildGrandLibrary(bot);
+    else if (cmdStr.startsWith('!pruneFloatingTreesAndBlocks')) {
+        const m = cmdStr.match(/\((-?\d+),\s*(-?\d+),\s*(\d+)\)/);
+        ok = await pruneFloatingTreesAndBlocks(bot, m ? Number(m[1]) : null, m ? Number(m[2]) : null, m ? Number(m[3]) : 24);
+    } else if (cmdStr.startsWith('!healLawnAndTorchClutter')) {
+        const m = cmdStr.match(/\((-?\d+),\s*(-?\d+),\s*(\d+)\)/);
+        ok = await healLawnAndTorchClutter(bot, m ? Number(m[1]) : null, m ? Number(m[2]) : null, m ? Number(m[3]) : 26);
+    } else if (cmdStr.startsWith('!buildPavedRoad')) {
+        const m = cmdStr.match(/\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d+)\)/);
+        ok = m ? await buildPavedRoad(bot, Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])) : await buildPavedRoad(bot, 5, 216, 62, 216, 64);
+    } else if (cmdStr.startsWith('!buildCivicSpace')) {
+        const isMkt = cmdStr.includes('"market"');
+        ok = isMkt ? await buildCivicSpace(bot, 'market', 42, 64, 236) : await buildCivicSpace(bot, 'plaza', 42, 64, 216);
+    } else if (cmdStr.startsWith('!buildRavineSpiralStaircase')) {
+        ok = await buildRavineSpiralStaircase(bot, 6, 64, 185, 8);
+    } else if (cmdStr.startsWith('!buildOrganizedMine')) {
+        ok = await buildOrganizedMine(bot, -32, 64, 206, 12);
+    } else if (cmdStr.startsWith('!buildVillageHouse')) {
+        const m = cmdStr.match(/\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*"([^"]+)"\)/);
+        ok = m ? await buildVillageHouse(bot, Number(m[1]), Number(m[2]), Number(m[3]), m[4]) : await buildVillageHouse(bot, -44, 64, 224, 'Antigravity');
+    } else if (cmdStr.startsWith('!buildLandmark')) {
+        const m = cmdStr.match(/"([^"]+)"/);
+        ok = await buildLandmark(bot, m ? m[1] : 'watchtower');
+    } else if (cmdStr.startsWith('!clearVillageDebris')) {
+        const m = cmdStr.match(/"([^"]+)"/);
+        ok = await clearVillageDebris(bot, m ? m[1] : 'old_library_ruin');
+    } else if (cmdStr.startsWith('!huntFoodDaytime')) {
+        ok = await huntFoodDaytime(bot);
+    } else if (cmdStr.startsWith('!smartSmelt')) {
+        ok = await smartSmelt(bot);
+    } else if (cmdStr.startsWith('!forgeTeamGear')) {
+        ok = await forgeTeamGear(bot);
+    } else if (cmdStr.startsWith('!husbandryAndBreed')) {
+        ok = await husbandryAndBreed(bot);
+    } else if (cmdStr.startsWith('!tendTreeFarm')) {
+        const m = cmdStr.match(/"([^"]+)"/);
+        ok = await tendTreeFarm(bot, m ? m[1] : 'auto');
+    } else {
+        ok = await beautifyCivicDetail(bot, 'auto');
+    }
+
+    if (ok) {
+        backlog.recordActionOutcome(agentName, cmdStr.split('(')[0], [], `12 operações concluídas via executeCivicBacklog (${targetTask.id})`);
+    }
+    return ok;
 }

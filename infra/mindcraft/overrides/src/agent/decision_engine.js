@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'path';
 import { getRemainingDurability, isAdaptiveMoveEnabled, shouldSaveTool } from './adaptive_nav.js';
 import { JevClient } from './jev_client.js';
+import { getSharedCityBacklog } from './city_backlog.js';
 import {
     TURN_EVALUATION_QUESTIONS,
     COMMAND_AUDIT_QUESTIONS,
@@ -1441,6 +1442,25 @@ export class DecisionEngine {
         if (!deltaCheck.verified) sk.zeroDelta += 1;
         sk.totalMs += Math.max(0, Math.round(dtMs || 0));
         this.state.skill_stats[commandName] = sk;
+
+        // V26.0 Quadro Vivo de Pendências da Cidade: atualiza conclusão/progresso real e percebe novas pendências ao caminhar!
+        if (isAdaptiveMoveEnabled()) {
+            try {
+                const backlog = getSharedCityBacklog();
+                if (!failed && this.agent?.name) {
+                    const bRes = backlog.recordActionOutcome(this.agent.name, commandName, args, output);
+                    if (bRes?.finishedNow) {
+                        this.agent?.mind?.recordMilestone?.(`Concluiu pendência municipal ${bRes.id}: ${bRes.title}`);
+                    }
+                }
+                if (this.bot && this.agent?.name) {
+                    const created = backlog.scanAndCreateDynamicPendencias(this.bot, this.agent.name);
+                    if (created) {
+                        this.agent?.mind?.recordThought?.(`Percebi uma nova necessidade na cidade (${created.id}: ${created.title}) e registrei no quadro da comunidade.`, 'sociedade');
+                    }
+                }
+            } catch {}
+        }
 
         const extraNotes = [];
         if (!deltaCheck.verified && deltaCheck.deltaNote) extraNotes.push(deltaCheck.deltaNote);

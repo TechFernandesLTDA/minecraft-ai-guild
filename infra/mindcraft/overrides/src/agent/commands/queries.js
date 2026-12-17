@@ -14,6 +14,7 @@ import {
 } from '../crafting_encyclopedia.js';
 import { getSharedKnowledgeLedger } from '../ecology_codex.js';
 import { queryMasterPlan } from '../urban_master_plan.js';
+import { getSharedCityBacklog } from '../city_backlog.js';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 
@@ -415,6 +416,13 @@ export const queryList = [
                     if (existsSync(ap)) auditData = JSON.parse(readFileSync(ap, 'utf8'));
                 } catch {}
                 return pad(queryMasterPlan(topic, agent.name, auditData, agent.society?.state?.ledger || {}));
+            }
+        },
+        {
+            name: '!inspectCivicBacklog',
+            description: 'Inspect the live City Backlog v26.0 (open/completed/citizen-created pendências, your social charter, inner free-will initiatives, and priority urban repairs).',
+            perform: function (agent) {
+                return pad(getSharedCityBacklog().formatBacklogReport(agent.name));
             }
         }
     ] : []),

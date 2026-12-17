@@ -590,7 +590,9 @@ const modes_list = [
                 if (getDecisionEngine(agent.bot)?._turnBusy || agent.bot.isSleeping) return;
                 if (Date.now() - this.last_place < 25000) return;
                 const p = agent.bot.entity?.position?.floored?.();
-                if (p && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && p.x >= -26 && p.x <= 26 && p.z >= 188 && p.z <= 242 && p.y >= 60) {
+                // V26.0: Em toda a superfície urbana/rural (Y>=59), NUNCA espalha tochas aleatórias no chão/grama/ruas!
+                // A iluminação da superfície usa exclusivamente postes padronizados a cada 8-10 blocos.
+                if (p && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && p.y >= 59) {
                     return;
                 }
                 const ground = p ? agent.bot.blockAt(p.offset(0, -1, 0)) : null;

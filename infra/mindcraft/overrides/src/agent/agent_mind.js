@@ -17,6 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import path from 'path';
 import { MUNICIPAL_SECRETARIATS, isMayor } from './urban_master_plan.js';
 import { TWELVE_LIVING_VIRTUES, buildVoluntaryFaithExperience, chooseDailyVirtueFreeWill, inspireCreativeSpark } from './civic_faith_creativity.js';
+import { CITIZEN_SOUL_CHARTERS_V26 } from './city_backlog.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
 
@@ -605,12 +606,15 @@ export class AgentMind {
         const virtue = this.state.faith_state?.chosen_virtue || '';
         const civicBadge = this.state.civic_role?.badge || (isMayor(this.name) ? 'PREFEITO' : 'CIDADAO');
         const spark = this.state.creative_state?.spark_kind || '';
+        const charter = CITIZEN_SOUL_CHARTERS_V26[this.name];
+        const soulLine = charter ? `\n• Vocação & Livre-Arbítrio: ${charter.social_role} — cuide da sua saúde/fome/descanso e escolha com propósito!` : '';
         const lastRef = (this.state.reflections || []).slice(-1)[0]?.text || '';
         return (
             `\n[MENTE, VIDA & VONTADES — v2.0] [${civicBadge}] ${this.state.mood} E=${Math.round(v.energy * 100)}% Vontade=${domLabel}` +
             (virtue ? ` | Virtude=${virtue}` : '') +
             (spark ? ` | Arte=${spark}` : '') +
             (slotTask ? ` | Agenda=${slotTask.slice(0, 56)}` : '') +
+            soulLine +
             (lastRef ? `\n• ${lastRef.slice(0, 100)}` : '')
         );
     }

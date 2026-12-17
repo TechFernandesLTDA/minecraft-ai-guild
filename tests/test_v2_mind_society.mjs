@@ -509,6 +509,43 @@ try {
         const surfRedirect = await deCave.evaluatePreAction('!buildCivicSpace', ['plaza', 42, 64, 216]);
         assert.strictEqual(surfRedirect.blocked, true, 'Surface-only build commands must redirect underground bot to !goToSurface');
         assert.ok(surfRedirect.reason.includes('!goToSurface()'));
+
+        // V26.0: Invisibilidade do Agente Espectador + Quadro Vivo de Pendências (Concluir & Criar + Vontade Própria)
+        const { isSpectatorObserverUsername } = await import('../mindcraft/src/agent/library/world.js');
+        assert.strictEqual(isSpectatorObserverUsername('Observador_AGY'), true);
+        assert.strictEqual(isSpectatorObserverUsername('Renan_kakinho', { players: { Renan_kakinho: { gamemode: 0 } } }), false);
+        assert.strictEqual(isSpectatorObserverUsername('QualquerCam', { players: { QualquerCam: { gamemode: 3 } } }), true);
+
+        const { CityBacklogEngine, INITIAL_SPECTATOR_BACKLOG_22, CITIZEN_SOUL_CHARTERS_V26 } = await import('../mindcraft/src/agent/city_backlog.js');
+        assert.strictEqual(INITIAL_SPECTATOR_BACKLOG_22.length, 22, 'Must seed all 22 Master Backlog items from the 108-photo audit');
+        assert.strictEqual(Object.keys(CITIZEN_SOUL_CHARTERS_V26).length, 5, 'Must define deep soul charters for all 5 citizens');
+        const cbEngine = new CityBacklogEngine(tmpTw);
+        const sum0 = cbEngine.getSummary('Orion');
+        assert.strictEqual(sum0.open_count, 22);
+        assert.ok(sum0.my_open_count >= 4, 'Orion must own forestry/sky/torch/lawn pendências');
+        const nextOrion = cbEngine.selectNextActionForCitizen('Orion', { health: 20, food: 20 }, { total_cooked_food: 16 });
+        assert.ok(nextOrion && nextOrion.id.startsWith('MB-'), 'Orion must claim highest priority MB task');
+        // Conclui pendência via recordActionOutcome
+        const doneRes = cbEngine.recordActionOutcome('Orion', '!pruneFloatingTreesAndBlocks', [-4, 218, 26], '0 alvos restantes — setor 100% limpo!');
+        assert.ok(doneRes && doneRes.finishedNow === true, 'Must mark backlog item done when sector reports 100% clean');
+        assert.strictEqual(cbEngine.getSummary('Orion').done_count, 1);
+
+        // Criação dinâmica de nova pendência ao caminhar e detectar pedras no gramado / excesso de tochas
+        const Vec3Fake = class {
+            constructor(x, y, z) { this.x = x; this.y = y; this.z = z; }
+            floored() { return new Vec3Fake(Math.floor(this.x), Math.floor(this.y), Math.floor(this.z)); }
+        };
+        const fakeScanBot = {
+            entity: { position: new Vec3Fake(70, 64, 185) },
+            blockAt: (v) => {
+                if (v.y === 63) return { name: 'cobblestone', boundingBox: 'block' };
+                if (v.y === 64) return { name: 'torch', boundingBox: 'empty' };
+                return { name: 'air', boundingBox: 'empty' };
+            },
+        };
+        const createdTask = cbEngine.scanAndCreateDynamicPendencias(fakeScanBot, 'Flora');
+        assert.ok(createdTask && createdTask.id === 'CID-01', 'Walking citizen must dynamically create CID-01 pendência on perceiving stone/torch clutter');
+        assert.strictEqual(cbEngine.getSummary().citizen_created_total, 1);
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;
