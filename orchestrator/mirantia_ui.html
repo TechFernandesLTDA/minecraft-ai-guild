@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v35.0 — Observatório Vivo Multi-Câmeras 24/7 com Raio-X Arquitetônico 3D Real (10 Edifícios & Casas), Clique Direto em Cidadãos na Cena 3D, Modo Foto Postal HD [P], Armas & Escudos 3D, Lareira Frostpunk + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v36.0 — Observatório Vivo Multi-Câmeras 24/7 com Sol/Lua/Estrelas 3D, Armazém Real dos Baús Comunitários, Ticker Cívico estilo Cities: Skylines Chirper, Raio-X Arquitetônico 3D, Lareira Frostpunk + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1565,6 +1565,46 @@
       background: var(--accent-soft);
     }
 
+    /* Boletim Cívico Flutuante estilo Cities: Skylines Chirper / Frostpunk Proclamation */
+    .chirper-toast {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translate(-50%, -18px);
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      max-width: min(520px, calc(100% - 28px));
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: rgba(9, 14, 26, 0.90);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      color: #f8fafc;
+      font-size: 0.73rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 240ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 6;
+    }
+
+    .app-shell[data-layout="hud"] .chirper-toast {
+      top: 74px;
+    }
+
+    .chirper-toast.visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .warehouse-items-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
     details.fp-details {
       border-radius: 8px;
       background: var(--bg-elevated);
@@ -1866,7 +1906,11 @@
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
-      <div class="tf-watermark">MIRANTIA 3D v35 · TECHFERNANDES</div>
+      <div class="chirper-toast" id="chirperToast" role="status" aria-live="polite">
+        <img class="chat-avatar" id="chirperAvatar" alt="" style="display:none;width:22px;height:22px;border-radius:50%;" />
+        <span id="chirperText">Mirantia 3D · TECHFERNANDES</span>
+      </div>
+      <div class="tf-watermark">MIRANTIA 3D v36 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2011,10 +2055,11 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Tesouro &amp; Suprimentos Comunitários</span>
+          <span>Tesouro &amp; Armazém Real dos Baús</span>
           <span id="synergyBadge">Sinergia --%</span>
         </h2>
         <div class="treasury-grid" id="treasuryGrid"></div>
+        <div id="warehouseExplorerContainer" style="margin-top:7px;"></div>
         <div class="bottleneck-tags" id="bottleneckTags"></div>
       </div>
 
@@ -2050,8 +2095,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v35.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Raio-X Arquitetônico 3D Real (Anvil 26.4), Seleção Clicável dos Cidadãos em 3D, Modo Foto Postal HD, Armas &amp; Escudos 3D, Lareira Frostpunk + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v36.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Sol, Lua &amp; Estrelas 3D, Explorador Real dos Baús Comunitários, Boletim Cívico Flutuante, Raio-X Arquitetônico 3D, Armas/Escudos 3D, Lareira Frostpunk + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2655,15 +2700,58 @@
       bindRadarClick(radarCanvas);
       bindRadarClick(hudMiniRadarCanvas);
 
-      function pushChronicle(actor, color, text) {
+      let chirperTimer = 0;
+      let prevSocietySnapshot = null;
+
+      function showChirperToast(actorName, color, message) {
+        const toast = document.getElementById('chirperToast');
+        const av = document.getElementById('chirperAvatar');
+        const txt = document.getElementById('chirperText');
+        if (!toast || !txt) return;
+        if (actorName && av) {
+          av.src = `/skins/${encodeURIComponent(actorName)}_avatar.png?v=36`;
+          av.style.border = `1.5px solid ${color || '#fbbf24'}`;
+          av.style.display = 'block';
+        } else if (av) {
+          av.style.display = 'none';
+        }
+        toast.style.borderColor = (color || '#fbbf24') + '88';
+        txt.innerHTML = `<strong style="color:${escapeHtml(color || '#fbbf24')}">${escapeHtml(actorName || 'Nova Alvorada')}</strong> · ${escapeHtml(message)}`;
+        toast.classList.add('visible');
+        if (chirperTimer) clearTimeout(chirperTimer);
+        chirperTimer = setTimeout(() => toast.classList.remove('visible'), 6500);
+      }
+
+      function pushChronicle(actor, color, text, toastIt = false) {
         const key = `${actor}:${text}`;
         if (liveChronicle.length && liveChronicle[0].key === key) return;
         const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         liveChronicle.unshift({ key, timeStr, actor, color, text });
         if (liveChronicle.length > 10) liveChronicle.length = 10;
+        if (toastIt) showChirperToast(actor, color, text);
       }
 
       function updateTrailsAndChronicle(state) {
+        const curEra = state.society?.era_name || '';
+        const curPromises = state.frostpunk?.promises_fulfilled ?? 0;
+        const curLaws = state.frostpunk?.enacted_laws?.length ?? 0;
+        const topChatKey = state.chat_feed?.[0] ? `${state.chat_feed[0].speaker}:${state.chat_feed[0].text}` : '';
+
+        if (prevSocietySnapshot) {
+          if (curEra && curEra !== prevSocietySnapshot.era) {
+            pushChronicle('Antigravity', '#fbbf24', `Avanço Civilizatório: ${curEra}!`, true);
+          } else if (curPromises > prevSocietySnapshot.promises) {
+            pushChronicle('Antigravity', '#10b981', `Promessa Solene Cumprida! Esperança em ${state.frostpunk?.metrics?.hope_pct ?? 90}%`, true);
+          } else if (curLaws > prevSocietySnapshot.laws) {
+            const latestLaw = state.frostpunk?.last_council_session?.law_title || 'Nova Lei Ética';
+            pushChronicle('Antigravity', '#38bdf8', `Salão do Conselho aprovou (5/5): ${latestLaw}`, true);
+          } else if (topChatKey && topChatKey !== prevSocietySnapshot.chatKey) {
+            const ch = state.chat_feed[0];
+            showChirperToast(ch.speaker, ch.color, `"${ch.text.slice(0, 92)}"`);
+          }
+        }
+        prevSocietySnapshot = { era: curEra, promises: curPromises, laws: curLaws, chatKey: topChatKey };
+
         for (const a of state.agents || []) {
           if (!agentTrails[a.name]) agentTrails[a.name] = [];
           const tr = agentTrails[a.name];
@@ -2680,7 +2768,9 @@
             }
           } else {
             if (a.wisdom_level > prev.wisdom_level) {
-              pushChronicle(a.name, a.color, `Evoluiu Sabedoria Bicameral para o Nível ${a.wisdom_level} (${a.xp} XP)!`);
+              pushChronicle(a.name, a.color, `Sabedoria Bicameral subiu para Nv.${a.wisdom_level} (${a.xp} XP)!`, true);
+            } else if (a.dream?.narrative && a.dream.narrative !== prev.dreamNarrative) {
+              pushChronicle(a.name, a.color, `Novo Sonho REM: "${a.dream.narrative.slice(0, 76)}..."`, true);
             } else if (a.lesson && a.lesson !== prev.lesson) {
               pushChronicle(a.name, a.color, `Novo Aprendizado Causal: ${a.lesson.slice(0, 95)}`);
             } else if (a.action && a.action !== prev.action) {
@@ -2689,6 +2779,7 @@
           }
           prevAgentSnapshots[a.name] = {
             wisdom_level: a.wisdom_level,
+            dreamNarrative: a.dream?.narrative || '',
             lesson: a.lesson,
             action: a.action,
           };
@@ -3172,17 +3263,40 @@
         }
 
         const ledger = state.society?.ledger || {};
+        const wh = state.warehouse || {};
         document.getElementById('synergyBadge').textContent = `Sinergia ${synPct}%`;
         const treasuryGrid = document.getElementById('treasuryGrid');
         if (treasuryGrid) {
           treasuryGrid.innerHTML = `
-            <div class="treasury-cell">Comida Assada<strong>${ledger.total_cooked_food ?? 0}</strong></div>
-            <div class="treasury-cell">Pedra / Blocos<strong>${ledger.total_cobblestone ?? 0}</strong></div>
-            <div class="treasury-cell">Carvão / Ferro<strong>${ledger.total_coal ?? 0} / ${(ledger.total_iron_ingot ?? 0) + (ledger.total_raw_iron ?? 0)}</strong></div>
+            <div class="treasury-cell">Estoque Total Baús<strong>${(wh.total_items_stored ?? 0).toLocaleString('pt-BR')}</strong></div>
+            <div class="treasury-cell">Mercado Leste<strong>${(ledger.total_market_stock ?? 0).toLocaleString('pt-BR')}</strong></div>
+            <div class="treasury-cell">Pedra / Toras<strong>${ledger.total_cobblestone ?? 0} / ${ledger.total_logs ?? 0}</strong></div>
             <div class="treasury-cell">Escudos Ativos<strong>${ledger.shield_equipped_agents ?? 0}/5</strong></div>
-            <div class="treasury-cell">Baús Comunit.<strong>${ledger.chests_tracked ?? 0}</strong></div>
-            <div class="treasury-cell">Ordens Feitas<strong>${state.society?.orders_done ?? 0}</strong></div>
+            <div class="treasury-cell">Baús Rastreados<strong>${wh.chests_count || ledger.chests_tracked || 0}</strong></div>
+            <div class="treasury-cell">Ordens Feitas<strong>${(state.society?.orders_done ?? 0).toLocaleString('pt-BR')}</strong></div>
           `;
+        }
+        const whContainer = document.getElementById('warehouseExplorerContainer');
+        if (whContainer && Array.isArray(wh.top_items) && wh.top_items.length) {
+          const pillsHtml = wh.top_items.slice(0, 12).map((it) =>
+            `<span class="gear-chip">${escapeHtml(it.item)}: <strong style="color:var(--text-primary)">${it.count}</strong></span>`
+          ).join('');
+          const chestsRowsHtml = (wh.chests_list || []).map((c) => `
+            <button type="button" class="arch-bldg-btn" data-chest-cam="${escapeHtml(c.cam_id || 'static_sitio_patio')}" title="Ver ${escapeHtml(c.label)} em 3D">
+              <div style="display:flex;justify-content:space-between;width:100%;font-weight:700;">
+                <span>${escapeHtml(c.label)}</span>
+                <strong style="font-family:var(--font-mono);color:var(--tf-gold)">${c.total_items} itens</strong>
+              </div>
+              <div style="font-size:0.63rem;color:var(--text-muted)">${escapeHtml(c.preview)}</div>
+            </button>
+          `).join('');
+          whContainer.innerHTML = `
+            <div class="warehouse-items-wrap">${pillsHtml}</div>
+            ${chestsRowsHtml ? `<details class="fp-details" style="margin-top:6px;"><summary>Inspecionar ${wh.chests_list.length} Baús Comunitários por Coordenada</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:5px;">${chestsRowsHtml}</div></details>` : ''}
+          `;
+          whContainer.querySelectorAll('[data-chest-cam]').forEach((btn) => {
+            btn.addEventListener('click', () => selectCamera(btn.dataset.chestCam));
+          });
         }
         const bottleneckTags = document.getElementById('bottleneckTags');
         if (bottleneckTags) {

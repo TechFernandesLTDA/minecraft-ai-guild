@@ -1,15 +1,14 @@
 /**
- * Mirantia 3D WebGL Enhancer v35.0 — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v36.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
- *   2. Renderiza Equipamentos Voxel 3D nas mãos de cada agente (Escudo com brasão no braço esquerdo +
- *      Espadas/Picaretas/Machados/Pás de Diamante/Ferro/Pedra, Tochas ou Blocos na mão direita);
- *   3. Permite clicar diretamente em qualquer cidadão na cena 3D (Raycaster estilo The Sims / Cities: Skylines)
- *      para seguir em 3ª/1ª pessoa ou Shift+Clique para abrir o Dossiê da Skin, além de Modo Foto HD [P];
- *   4. Adiciona Cristal 3D Plumbob, Anel de Seleção, Halo de Socorro e Trilhas Luminosas 3D no chão;
- *   5. Renderiza o Overlay 3D Frostpunk + Cities: Skylines II (Lareira Central, Neve 3D e 6 Distritos).
+ *   2. Renderiza Sol Voxel 3D, Lua 3D e 150 Estrelas Cintilantes no céu sincronizados com o ciclo solar/lunar;
+ *   3. Renderiza Equipamentos Voxel 3D nas mãos de cada agente (Escudo com brasão + Espadas/Ferramentas/Blocos);
+ *   4. Permite clicar diretamente em qualquer cidadão na cena 3D (Raycaster estilo The Sims) e Modo Foto HD [P];
+ *   5. Adiciona Cristal 3D Plumbob + Aura Violeta de Sonho REM Noturno, Anel de Seleção, Halo de Socorro e Trilhas 3D;
+ *   6. Renderiza o Overlay 3D Frostpunk + Cities: Skylines II (Lareira Central, Neve 3D e 6 Distritos).
  */
 (() => {
   const AGENT_META = {
@@ -245,7 +244,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=35`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=36`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -340,6 +339,22 @@
       emergRing.userData.isMirantiaAux = true;
       origAdd.call(entityRoot, emergRing);
       entityRoot.userData.emergencyRing = emergRing;
+
+      // 4. Aura Orbital Violeta de Sonhos REM Noturnos
+      const remGeo = new THREE.RingGeometry(0.24, 0.30, 20);
+      const remMat = new THREE.MeshBasicMaterial({
+        color: 0xc084fc,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72,
+      });
+      const remHalo = new THREE.Mesh(remGeo, remMat);
+      remHalo.rotation.x = Math.PI * 0.35;
+      remHalo.position.set(0, 2.24, 0);
+      remHalo.visible = false;
+      remHalo.userData.isMirantiaAux = true;
+      origAdd.call(entityRoot, remHalo);
+      entityRoot.userData.remDreamHalo = remHalo;
     }
 
     function applyCustomSkinToEntityRoot(entityRoot, username) {
@@ -476,6 +491,49 @@
       const trailsGroup = new THREE.Group();
       origAdd.call(group, trailsGroup);
 
+      // 4. Domo Celeste 3D: Sol Voxel, Lua Voxel & 150 Estrelas Cintilantes
+      const skyDomeGroup = new THREE.Group();
+      skyDomeGroup.userData.isMirantiaAux = true;
+
+      const sunMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(16, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, fog: false })
+      );
+      sunMesh.frustumCulled = false;
+      origAdd.call(skyDomeGroup, sunMesh);
+
+      const moonMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(13, 13, 13),
+        new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false })
+      );
+      moonMesh.frustumCulled = false;
+      origAdd.call(skyDomeGroup, moonMesh);
+
+      const STAR_COUNT = 150;
+      const starPos = new Float32Array(STAR_COUNT * 3);
+      for (let i = 0; i < STAR_COUNT; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.random() * Math.PI * 0.46 + 0.06;
+        const r = 185;
+        starPos[i * 3] = r * Math.cos(phi) * Math.cos(theta);
+        starPos[i * 3 + 1] = r * Math.sin(phi);
+        starPos[i * 3 + 2] = r * Math.cos(phi) * Math.sin(theta);
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      const starMat = new THREE.PointsMaterial({
+        color: 0xf8fafc,
+        size: 1.45,
+        transparent: true,
+        opacity: 0.0,
+        fog: false,
+        depthWrite: false,
+      });
+      const starPoints = new THREE.Points(starGeo, starMat);
+      starPoints.frustumCulled = false;
+      origAdd.call(skyDomeGroup, starPoints);
+      origAdd.call(group, skyDomeGroup);
+
       origAdd.call(scene, group);
       worldFxState = {
         scene,
@@ -490,6 +548,10 @@
         districtPins: new Map(),
         trailsGroup,
         citizenTrails: new Map(),
+        skyDomeGroup,
+        sunMesh,
+        moonMesh,
+        starPoints,
       };
       return worldFxState;
     }
@@ -737,9 +799,28 @@
         }
       }
 
-      // Atualiza Overlay 3D Frostpunk + Distritos (Lareira, Fagulhas, Neve e 6 Hologramas)
+      // Atualiza Overlay 3D Frostpunk + Domo Celeste (Sol/Lua/Estrelas) + Distritos
       if (scene && camera) {
         const fx = ensureWorldFx(scene);
+        const todNorm = ((currentTod % 24000) + 24000) % 24000;
+        const sunAngle = (todNorm / 24000) * Math.PI * 2;
+        const orbitR = 175;
+        fx.skyDomeGroup.position.set(camera.position.x, camera.position.y, camera.position.z);
+        fx.sunMesh.position.set(Math.cos(sunAngle) * orbitR, Math.sin(sunAngle) * orbitR, -36);
+        fx.sunMesh.lookAt(camera.position);
+        fx.sunMesh.visible = Math.sin(sunAngle) > -0.14;
+
+        const moonAngle = sunAngle + Math.PI;
+        fx.moonMesh.position.set(Math.cos(moonAngle) * orbitR, Math.sin(moonAngle) * orbitR, -36);
+        fx.moonMesh.lookAt(camera.position);
+        fx.moonMesh.visible = Math.sin(moonAngle) > -0.14;
+
+        const starAlpha = todNorm >= 12600 && todNorm <= 23200
+          ? (0.62 + Math.sin(now * 0.0018) * 0.16)
+          : 0.0;
+        fx.starPoints.visible = starAlpha > 0.02;
+        fx.starPoints.material.opacity = starAlpha;
+
         fx.hearthGroup.visible = thermalOverlay;
         fx.districtsGroup.visible = thermalOverlay;
         fx.trailsGroup.visible = thermalOverlay;
@@ -822,15 +903,24 @@
           if (worldFxState) updateCitizenTrail3D(worldFxState, root, uname);
         }
 
-        // Anima Plumbob 3D (rotação + flutuação suave + cor vital estilo The Sims)
+        // Anima Plumbob 3D (rotação + flutuação suave + cor vital estilo The Sims) + Aura REM Noturna
         const plumbob = root.userData.plumbobMesh;
+        const pHex = computePlumbobHex(info, currentTod);
         if (plumbob) {
           plumbob.rotation.y = now * 0.0024;
           plumbob.position.y = 2.18 + Math.sin(now * 0.004 + (root.userData.walkPhase || 0)) * 0.06;
-          const pHex = computePlumbobHex(info, currentTod);
           if (plumbob.material.color.getHex() !== pHex) {
             plumbob.material.color.setHex(pHex);
             plumbob.material.emissive.setHex(pHex).multiplyScalar(0.35);
+          }
+        }
+        const remHalo = root.userData.remDreamHalo;
+        if (remHalo) {
+          remHalo.visible = pHex === 0xc084fc && povOwner !== uname;
+          if (remHalo.visible) {
+            remHalo.position.y = plumbob ? plumbob.position.y : 2.22;
+            remHalo.rotation.z = now * 0.003;
+            remHalo.rotation.y = Math.sin(now * 0.002) * 0.5;
           }
         }
 

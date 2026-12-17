@@ -177,6 +177,92 @@ function resolveBuildingCamera(name = '') {
     return 'static_sitio_patio';
 }
 
+const CANONICAL_CHEST_PAIRS = {
+    '-3,64,207': { key: 'dbl:PLAZA_NORTH_ORES', label: 'Baú Duplo Norte (Minérios & Pedras)', coords: '-3, 64, 207', cam_id: 'static_sitio_patio' },
+    '-2,64,207': { key: 'dbl:PLAZA_NORTH_ORES', label: 'Baú Duplo Norte (Minérios & Pedras)', coords: '-3, 64, 207', cam_id: 'static_sitio_patio' },
+    '-2,64,209': { key: 'dbl:PLAZA_EAST_GEAR', label: 'Baú Duplo Leste (Arsenal & Ferramentas)', coords: '-2, 64, 209', cam_id: 'static_sitio_patio' },
+    '-2,64,210': { key: 'dbl:PLAZA_EAST_GEAR', label: 'Baú Duplo Leste (Arsenal & Ferramentas)', coords: '-2, 64, 209', cam_id: 'static_sitio_patio' },
+    '-6,64,209': { key: 'dbl:PLAZA_WEST_FOOD', label: 'Baú Duplo Oeste (Despensa & Sementes)', coords: '-6, 64, 209', cam_id: 'static_sitio_patio' },
+    '-6,64,210': { key: 'dbl:PLAZA_WEST_FOOD', label: 'Baú Duplo Oeste (Despensa & Sementes)', coords: '-6, 64, 209', cam_id: 'static_sitio_patio' },
+    '-9,64,218': { key: 'dbl:HOUSE_WEST_WOOD', label: 'Baú da Casa Grande Oeste (Madeiras)', coords: '-9, 64, 218', cam_id: 'static_sitio_patio' },
+    '-8,64,218': { key: 'dbl:HOUSE_WEST_WOOD', label: 'Baú da Casa Grande Oeste (Madeiras)', coords: '-9, 64, 218', cam_id: 'static_sitio_patio' },
+    '0,64,218':  { key: 'dbl:HOUSE_EAST_RESERVE', label: 'Baú da Casa Grande Leste (Reserva)', coords: '0, 64, 218', cam_id: 'static_sitio_patio' },
+    '1,64,218':  { key: 'dbl:HOUSE_EAST_RESERVE', label: 'Baú da Casa Grande Leste (Reserva)', coords: '0, 64, 218', cam_id: 'static_sitio_patio' },
+};
+
+function computeCommunityWarehouse(memberSnapshots) {
+    const merged = new Map();
+    for (const m of memberSnapshots) {
+        const byPos = m?.chests_by_pos || {};
+        for (const [posKey, entry] of Object.entries(byPos)) {
+            if (!entry || typeof entry.items !== 'object') continue;
+            const pair = CANONICAL_CHEST_PAIRS[posKey];
+            const k = pair ? pair.key : posKey;
+            const ts = Number(entry.ts || 0);
+            const prev = merged.get(k);
+            if (!prev || ts >= prev.ts) {
+                const parts = posKey.split(',').map(Number);
+                const x = parts[0] || 0;
+                const camId = pair
+                    ? pair.cam_id
+                    : (x >= 30 ? 'static_praca_mercado' : (x <= -28 ? 'static_casas_oeste' : 'static_sitio_patio'));
+                const label = pair
+                    ? pair.label
+                    : (x >= 30 && x <= 50 ? `Banca do Mercado Leste (${posKey})` : `Baú Residencial/Cívico (${posKey})`);
+                merged.set(k, {
+                    key: k,
+                    label,
+                    coords: pair ? pair.coords : posKey,
+                    cam_id: camId,
+                    ts,
+                    items: entry.items,
+                });
+            }
+        }
+    }
+
+    const totalsByItem = {};
+    const chestsList = [];
+    let grandTotal = 0;
+
+    for (const ch of merged.values()) {
+        let chestTotal = 0;
+        const topInChest = [];
+        for (const [item, cntRaw] of Object.entries(ch.items || {})) {
+            const cnt = Number(cntRaw || 0);
+            if (cnt <= 0) continue;
+            const cleanItem = String(item).replace('minecraft:', '');
+            totalsByItem[cleanItem] = (totalsByItem[cleanItem] || 0) + cnt;
+            chestTotal += cnt;
+            grandTotal += cnt;
+            topInChest.push([cleanItem, cnt]);
+        }
+        topInChest.sort((a, b) => b[1] - a[1]);
+        if (chestTotal > 0) {
+            chestsList.push({
+                label: ch.label,
+                coords: ch.coords,
+                cam_id: ch.cam_id,
+                total_items: chestTotal,
+                preview: topInChest.slice(0, 4).map(([k, v]) => `${k}:${v}`).join(', '),
+            });
+        }
+    }
+
+    chestsList.sort((a, b) => b.total_items - a.total_items);
+    const topItems = Object.entries(totalsByItem)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 18)
+        .map(([item, count]) => ({ item, count }));
+
+    return {
+        total_items_stored: grandTotal,
+        chests_count: chestsList.length,
+        top_items: topItems,
+        chests_list: chestsList.slice(0, 10),
+    };
+}
+
 const HUMAN_ACTION_LABELS = {
     tendTreeFarm: 'Cultivando & replantando Bosque Sustentável',
     mineResourcesExpedition: 'Em expedição mineral na Mina 3x3',
@@ -293,8 +379,10 @@ function buildLiveMirantiaState(bot) {
     const isNight = tod >= 12542 && tod <= 23458;
     const mcDay = Math.floor((bot?.time?.age ?? 0) / 24000);
 
+    const rawMemberSnapshots = [];
     const agents = GUILD_NAMES.map((name) => {
         const member = readJsonSafe(path.join(BOTS_DIR, `guild_member_${name}.json`), {});
+        rawMemberSnapshots.push(member);
         const life = readJsonSafe(path.join(BOTS_DIR, `mind_life_${name}.json`), {});
         const brain = readJsonSafe(path.join(BOTS_DIR, `brain_${name}.json`), {});
         const thoughts = readTailJsonl(path.join(BOTS_DIR, `mind_thoughts_${name}.jsonl`), 5);
@@ -325,8 +413,8 @@ function buildLiveMirantiaState(bot) {
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || 'Cidadão',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=35`,
-            avatar_url: `/skins/${name}_avatar.png?v=35`,
+            skin_url: `/skins/${name}.png?v=36`,
+            avatar_url: `/skins/${name}_avatar.png?v=36`,
             archetype: brain.archetype || '',
             faith_virtue: life?.faith_state?.chosen_virtue || 'Fraternidade',
             faith_serenity_pct: Math.round(Number(life?.faith_state?.serenity ?? 0.78) * 100),
@@ -483,9 +571,10 @@ function buildLiveMirantiaState(bot) {
     const liveMasterPlanScore = Number(
         auditRaw.master_plan?.score ?? auditRaw.avg_city_score ?? society.mayor?.master_plan_score ?? 8.18
     );
+    const warehousePayload = computeCommunityWarehouse(rawMemberSnapshots);
 
     cachedStatePayload = {
-        version: 'v35.0',
+        version: 'v36.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -526,6 +615,7 @@ function buildLiveMirantiaState(bot) {
         },
         frostpunk: frostpunkSnapshot,
         architecture: architecturePayload,
+        warehouse: warehousePayload,
         chat_feed: liveChatFeed.slice(0, 18),
         backlog: {
             open_count: openItems.length,
