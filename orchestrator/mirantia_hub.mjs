@@ -225,8 +225,8 @@ function buildLiveMirantiaState(bot) {
             role: vis.role || 'Cidadão',
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=30`,
-            avatar_url: `/skins/${name}_avatar.png?v=30`,
+            skin_url: `/skins/${name}.png?v=31`,
+            avatar_url: `/skins/${name}_avatar.png?v=31`,
             archetype: brain.archetype || '',
             online: (Math.floor(now / 1000) - Number(member.updated_ts || member.ts || 0)) <= 180 || livePose.liveEntity,
             hp: member.hp ?? member.health ?? 20,
@@ -299,7 +299,7 @@ function buildLiveMirantiaState(bot) {
     const doneItems = items.filter((i) => i.status === 'done');
 
     cachedStatePayload = {
-        version: 'v30.0',
+        version: 'v31.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -451,7 +451,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=30"></script>
+    <script src="/mirantia-viewer-skin.js?v=31"></script>
     <script src="index.js"></script>
   </body>
 </html>`;

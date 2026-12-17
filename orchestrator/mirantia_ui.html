@@ -2,53 +2,64 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v30.0 — Observatório Vivo Multi-Câmeras 24/7 de Sociedade Autônoma de IA no Minecraft 26.4 com Skins 3D Exclusivas, Balões de Fala 3D, Radar Urbano e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v31.0 — Observatório Vivo Multi-Câmeras 24/7 com HUD Visão Total estilo Cities: Skylines, SimCity e The Sims, Skins 3D Exclusivas e Cérebro Bicameral, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
       color-scheme: dark light;
-      --bg-app: light-dark(#f4f6fb, #090d16);
-      --bg-surface: light-dark(#ffffff, #101726);
-      --bg-elevated: light-dark(#eef2f9, #172033);
-      --bg-chip: light-dark(#e3e9f4, #1e2a42);
-      --text-primary: light-dark(#0f172a, #eef2ff);
-      --text-secondary: light-dark(#334155, #b6c2dc);
-      --text-muted: light-dark(#64748b, #7e8ca8);
-      --border-subtle: light-dark(rgba(15, 23, 42, 0.12), rgba(148, 163, 184, 0.16));
-      --border-strong: light-dark(rgba(37, 99, 235, 0.45), rgba(56, 189, 248, 0.55));
+      --bg-app: light-dark(#eef2f8, #070b13);
+      --bg-surface: light-dark(#ffffff, #0f1625);
+      --bg-glass: light-dark(rgba(255, 255, 255, 0.88), rgba(11, 17, 30, 0.84));
+      --bg-glass-strong: light-dark(rgba(255, 255, 255, 0.95), rgba(9, 14, 25, 0.93));
+      --bg-elevated: light-dark(#f1f5fb, #162034);
+      --bg-chip: light-dark(#e2e8f3, #1e2b45);
+      --text-primary: light-dark(#0f172a, #f1f5f9);
+      --text-secondary: light-dark(#334155, #cbd5e1);
+      --text-muted: light-dark(#475569, #8896b3);
+      --border-subtle: light-dark(rgba(15, 23, 42, 0.14), rgba(148, 163, 184, 0.18));
+      --border-glass: light-dark(rgba(15, 23, 42, 0.16), rgba(125, 211, 252, 0.24));
+      --border-strong: light-dark(rgba(2, 132, 199, 0.55), rgba(56, 189, 248, 0.65));
       --accent: light-dark(#0284c7, #38bdf8);
-      --accent-soft: light-dark(rgba(2, 132, 199, 0.12), rgba(56, 189, 248, 0.16));
+      --accent-soft: light-dark(rgba(2, 132, 199, 0.14), rgba(56, 189, 248, 0.18));
       --tf-gold: light-dark(#b45309, #fbbf24);
-      --tf-gold-soft: light-dark(rgba(180, 83, 9, 0.12), rgba(251, 191, 36, 0.14));
+      --tf-gold-soft: light-dark(rgba(180, 83, 9, 0.12), rgba(251, 191, 36, 0.15));
       --live-red: #ef4444;
       --emerald: #10b981;
       --amber: #f59e0b;
+      --violet: #c084fc;
       --rational: #38bdf8;
       --creative: #c084fc;
+      --pad-outer: clamp(6px, 0.85vw, 12px);
+      --sidebar-w: clamp(320px, 26vw, 430px);
+      --radius-lg: 16px;
       --radius-md: 12px;
       --radius-sm: 8px;
+      --shadow-hud: 0 14px 38px rgba(0, 0, 0, 0.45);
       --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
     @supports not (color: light-dark(black, white)) {
       :root {
-        --bg-app: #090d16;
-        --bg-surface: #101726;
-        --bg-elevated: #172033;
-        --bg-chip: #1e2a42;
-        --text-primary: #eef2ff;
-        --text-secondary: #b6c2dc;
-        --text-muted: #7e8ca8;
-        --border-subtle: rgba(148, 163, 184, 0.16);
-        --border-strong: rgba(56, 189, 248, 0.55);
+        --bg-app: #070b13;
+        --bg-surface: #0f1625;
+        --bg-glass: rgba(11, 17, 30, 0.86);
+        --bg-glass-strong: rgba(9, 14, 25, 0.94);
+        --bg-elevated: #162034;
+        --bg-chip: #1e2b45;
+        --text-primary: #f1f5f9;
+        --text-secondary: #cbd5e1;
+        --text-muted: #8896b3;
+        --border-subtle: rgba(148, 163, 184, 0.18);
+        --border-glass: rgba(125, 211, 252, 0.24);
+        --border-strong: rgba(56, 189, 248, 0.65);
         --accent: #38bdf8;
-        --accent-soft: rgba(56, 189, 248, 0.16);
+        --accent-soft: rgba(56, 189, 248, 0.18);
         --tf-gold: #fbbf24;
-        --tf-gold-soft: rgba(251, 191, 36, 0.14);
+        --tf-gold-soft: rgba(251, 191, 36, 0.15);
       }
     }
 
@@ -59,10 +70,13 @@
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      height: 100%;
       background: var(--bg-app);
       color: var(--text-primary);
       font-family: var(--font-sans);
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
     a {
@@ -74,76 +88,198 @@
       text-decoration: underline;
     }
 
+    button:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .ico {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    /* =========================================================================
+       MODO 1: ESTÚDIO ADAPTÁVEL (Split Grid Fluido p/ qualquer resolução)
+       MODO 2: VISÃO TOTAL HUD (SimCity / The Sims / Cities: Skylines I & II)
+       ========================================================================= */
     .app-shell {
+      position: relative;
       display: grid;
+      width: 100%;
       height: 100dvh;
-      grid-template-columns: minmax(0, 1fr) 422px;
-      grid-template-rows: 62px minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) var(--sidebar-w);
+      grid-template-rows: auto minmax(0, 1fr) auto;
       grid-template-areas:
         "topbar topbar"
         "stage sidebar"
         "dock sidebar";
-      gap: 10px;
-      padding: 10px;
+      gap: var(--pad-outer);
+      padding: var(--pad-outer);
       overflow: hidden;
     }
 
-    @media (max-width: 1160px) {
-      .app-shell {
-        height: auto;
-        min-height: 100dvh;
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(380px, 56dvh) auto auto;
-        grid-template-areas:
-          "topbar"
-          "stage"
-          "dock"
-          "sidebar";
-        overflow: visible;
-      }
+    /* Em Visão Total HUD (SimCity / Cities: Skylines), o palco 3D ocupa 100% da tela! */
+    .app-shell[data-layout="hud"] {
+      display: block;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
     }
 
-    /* Top Header with clear TECHFERNANDES Signature */
+    .app-shell[data-layout="hud"] .stage-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      border-radius: 0;
+      border: 0;
+      z-index: 1;
+    }
+
+    .app-shell[data-layout="hud"] .topbar {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      z-index: 30;
+      background: var(--bg-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--shadow-hud);
+    }
+
+    .app-shell[data-layout="hud"] .camera-dock {
+      display: none;
+    }
+
+    /* Popover de Câmeras estilo Cities: Skylines quando aberto no modo HUD */
+    .app-shell[data-layout="hud"] .camera-dock.hud-popover-open {
+      display: flex;
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px);
+      width: min(860px, calc(100vw - 24px));
+      max-height: min(320px, 46dvh);
+      z-index: 35;
+      background: var(--bg-glass-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--shadow-hud);
+    }
+
+    /* Gaveta Inspetora lateral de vidro estilo Cities: Skylines II no modo HUD */
+    .app-shell[data-layout="hud"] .sidebar {
+      position: fixed;
+      top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+      right: max(12px, env(safe-area-inset-right));
+      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 86px);
+      width: min(410px, calc(100vw - 24px));
+      z-index: 32;
+      background: var(--bg-glass-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--shadow-hud);
+      transform: translateX(calc(100% + 28px));
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+    }
+
+    .app-shell[data-layout="hud"] .sidebar.hud-drawer-open {
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Oculta o Chyron padrão no modo HUD para dar espaço à Navbar SimCity/The Sims */
+    .app-shell[data-layout="hud"] .chyron-bar {
+      left: max(14px, env(safe-area-inset-left));
+      right: auto;
+      max-width: min(520px, calc(100vw - 28px));
+      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 86px);
+      padding: 7px 12px;
+    }
+
+    /* Modo Zen (oculta todas as barras p/ contemplação pura 3D) */
+    .app-shell[data-zen="1"] .topbar,
+    .app-shell[data-zen="1"] .sim-hud-navbar,
+    .app-shell[data-zen="1"] .hud-corner-radar,
+    .app-shell[data-zen="1"] .sidebar,
+    .app-shell[data-zen="1"] .camera-dock,
+    .app-shell[data-zen="1"] .chyron-bar {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .zen-restore-btn {
+      display: none;
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 60;
+    }
+
+    .app-shell[data-zen="1"] .zen-restore-btn {
+      display: inline-flex;
+    }
+
+    /* =========================================================================
+       TOPBAR FLUIDA + MEDIDORES R-C-I (SimCity / Cities: Skylines)
+       ========================================================================= */
     .topbar {
       grid-area: topbar;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 0 16px;
+      gap: clamp(6px, 1vw, 14px);
+      min-height: 54px;
+      padding: 6px clamp(10px, 1.2vw, 16px);
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
+      flex-wrap: wrap;
     }
 
     .brand-group {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       min-width: 0;
+      flex: 1 1 auto;
     }
 
     .live-pill {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 5px 10px;
+      gap: 6px;
+      padding: 4px 9px;
       border-radius: 999px;
       background: rgba(239, 68, 68, 0.16);
       border: 1px solid rgba(239, 68, 68, 0.45);
       color: #fca5a5;
       font-weight: 700;
-      font-size: 0.72rem;
-      letter-spacing: 0.06em;
+      font-size: 0.7rem;
+      letter-spacing: 0.05em;
       white-space: nowrap;
     }
 
     .live-dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: var(--live-red);
-      box-shadow: 0 0 10px var(--live-red);
+      box-shadow: 0 0 8px var(--live-red);
       animation: pulseLive 1.5s infinite ease-in-out;
     }
 
@@ -155,17 +291,18 @@
     .tf-author-badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
+      gap: 5px;
+      padding: 4px 9px;
       border-radius: 999px;
       background: var(--tf-gold-soft);
-      border: 1px solid rgba(251, 191, 36, 0.4);
+      border: 1px solid rgba(251, 191, 36, 0.42);
       color: var(--tf-gold);
       font-weight: 800;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       letter-spacing: 0.05em;
       white-space: nowrap;
       text-decoration: none;
+      cursor: pointer;
     }
 
     .tf-author-badge:hover {
@@ -179,7 +316,7 @@
 
     .brand-titles h1 {
       margin: 0;
-      font-size: 0.96rem;
+      font-size: clamp(0.84rem, 1.05vw, 0.98rem);
       font-weight: 800;
       white-space: nowrap;
       overflow: hidden;
@@ -187,18 +324,61 @@
     }
 
     .brand-titles p {
-      margin: 2px 0 0;
-      font-size: 0.73rem;
+      margin: 1px 0 0;
+      font-size: clamp(0.68rem, 0.78vw, 0.74rem);
       color: var(--text-muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
+    /* Medidores RCI estilo SimCity / Cities: Skylines (Nutrição, Engenharia, Sabedoria) */
+    .rci-cluster {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      title: "Medidores Vitais da Cidade (Nutrição, Engenharia, Sabedoria)";
+    }
+
+    .rci-bar-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .rci-track {
+      width: 8px;
+      height: 20px;
+      border-radius: 3px;
+      background: var(--bg-chip);
+      display: flex;
+      align-items: flex-end;
+      overflow: hidden;
+    }
+
+    .rci-fill {
+      width: 100%;
+      border-radius: 2px;
+      transition: height 250ms ease;
+    }
+
+    .rci-lbl {
+      font-size: 0.58rem;
+      font-weight: 800;
+      font-family: var(--font-mono);
+      line-height: 1;
+      color: var(--text-muted);
+    }
+
     .top-metrics {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       flex-wrap: wrap;
     }
 
@@ -206,11 +386,11 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 5px 9px;
+      padding: 5px 8px;
       border-radius: var(--radius-sm);
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
-      font-size: 0.74rem;
+      font-size: clamp(0.7rem, 0.78vw, 0.75rem);
       color: var(--text-secondary);
       white-space: nowrap;
     }
@@ -222,15 +402,20 @@
 
     .action-btn {
       appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
       border: 1px solid var(--border-subtle);
       background: var(--bg-elevated);
       color: var(--text-primary);
-      padding: 6px 11px;
+      padding: 6px 10px;
+      min-height: 34px;
       border-radius: var(--radius-sm);
-      font-size: 0.76rem;
+      font-size: clamp(0.71rem, 0.78vw, 0.76rem);
       font-weight: 600;
       cursor: pointer;
-      transition: border-color 140ms ease, background 140ms ease;
+      transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
       white-space: nowrap;
     }
 
@@ -245,7 +430,19 @@
       color: var(--accent);
     }
 
-    /* Main 3D Stage */
+    .action-btn.gold-cta {
+      border-color: rgba(251, 191, 36, 0.55);
+      background: var(--tf-gold-soft);
+      color: var(--tf-gold);
+    }
+
+    .action-btn.gold-cta:hover {
+      border-color: var(--tf-gold);
+    }
+
+    /* =========================================================================
+       PALCO 3D WEBGL + MOSAICO 2x2
+       ========================================================================= */
     .stage-wrap {
       grid-area: stage;
       position: relative;
@@ -253,7 +450,7 @@
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
       overflow: hidden;
-      min-height: 320px;
+      min-height: 260px;
     }
 
     .viewport-grid {
@@ -309,9 +506,13 @@
       backdrop-filter: blur(8px);
       border: 1px solid rgba(148, 163, 184, 0.24);
       color: #f8fafc;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       pointer-events: none;
       z-index: 4;
+    }
+
+    .app-shell[data-layout="hud"] .viewport-grid:not(.mosaic) .slot-badge-overlay {
+      top: 76px;
     }
 
     .slot-badge-tag {
@@ -321,7 +522,7 @@
       color: #7dd3fc;
       font-family: var(--font-mono);
       font-weight: 700;
-      font-size: 0.69rem;
+      font-size: 0.68rem;
     }
 
     .tf-watermark {
@@ -335,11 +536,15 @@
       border: 1px solid rgba(251, 191, 36, 0.35);
       color: #fde68a;
       font-family: var(--font-mono);
-      font-size: 0.68rem;
+      font-size: 0.67rem;
       font-weight: 700;
       letter-spacing: 0.05em;
       pointer-events: none;
       z-index: 4;
+    }
+
+    .app-shell[data-layout="hud"] .tf-watermark {
+      top: 76px;
     }
 
     .chyron-bar {
@@ -350,28 +555,28 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      padding: 10px 14px;
+      gap: 12px;
+      padding: 9px 13px;
       border-radius: 10px;
-      background: rgba(9, 13, 22, 0.86);
+      background: rgba(9, 13, 22, 0.85);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(56, 189, 248, 0.3);
       color: #f1f5f9;
       pointer-events: none;
-      z-index: 4;
+      z-index: 5;
     }
 
     .chyron-left {
       display: flex;
       align-items: center;
-      gap: 11px;
+      gap: 10px;
       min-width: 0;
     }
 
     .chyron-avatar {
       display: none;
-      width: 40px;
-      height: 40px;
+      width: 38px;
+      height: 38px;
       border-radius: 8px;
       border: 2px solid #38bdf8;
       image-rendering: pixelated;
@@ -383,7 +588,7 @@
     }
 
     .chyron-kicker {
-      font-size: 0.68rem;
+      font-size: 0.66rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
@@ -392,7 +597,7 @@
 
     .chyron-headline {
       margin-top: 2px;
-      font-size: 0.88rem;
+      font-size: clamp(0.76rem, 0.9vw, 0.87rem);
       font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
@@ -400,23 +605,243 @@
     }
 
     .chyron-sub {
-      font-size: 0.73rem;
+      font-size: 0.71rem;
       color: #94a3b8;
       font-family: var(--font-mono);
       white-space: nowrap;
     }
 
-    /* Camera Switcher Dock */
+    /* =========================================================================
+       NAVBAR FLUTUANTE VISÃO TOTAL (Estilo SimCity / The Sims / Cities: Skylines)
+       ========================================================================= */
+    .sim-hud-navbar {
+      display: none;
+    }
+
+    .app-shell[data-layout="hud"] .sim-hud-navbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: calc(100vw - 20px);
+      padding: 7px 10px;
+      border-radius: 18px;
+      background: var(--bg-glass-strong);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--shadow-hud);
+      z-index: 34;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+
+    .sim-hud-navbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .sims-portraits-dock {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .sim-skewer-btn {
+      appearance: none;
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 8px 5px 6px;
+      min-height: 52px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: border-color 150ms ease, background 150ms ease;
+      flex-shrink: 0;
+    }
+
+    .sim-skewer-btn:hover {
+      border-color: var(--border-strong);
+    }
+
+    .sim-skewer-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+
+    .sim-portrait-box {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+    }
+
+    .sim-portrait-box img {
+      display: block;
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      image-rendering: pixelated;
+      border: 2px solid currentColor;
+    }
+
+    /* Cristal Plumbob SVG 2D no canto do retrato The Sims */
+    .sim-plumbob-svg {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      width: 14px;
+      height: 14px;
+      filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
+    }
+
+    .sim-skewer-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      min-width: 68px;
+    }
+
+    .sim-skewer-name {
+      font-size: 0.74rem;
+      font-weight: 800;
+      line-height: 1.05;
+    }
+
+    .sim-skewer-role {
+      font-size: 0.62rem;
+      color: var(--text-muted);
+      line-height: 1;
+    }
+
+    .sim-mini-bars {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .sim-bar-track {
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--bg-chip);
+      overflow: hidden;
+      display: flex;
+    }
+
+    .hud-divider {
+      width: 1px;
+      height: 38px;
+      background: var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .skylines-tools-dock {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .sky-tool-btn {
+      appearance: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-width: 60px;
+      min-height: 52px;
+      padding: 5px 8px;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 0.64rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+      flex-shrink: 0;
+    }
+
+    .sky-tool-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .sky-tool-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    /* Mini-Radar Flutuante de Canto no Modo HUD (estilo Cities: Skylines / SimCity) */
+    .hud-corner-radar {
+      display: none;
+    }
+
+    .app-shell[data-layout="hud"] .hud-corner-radar {
+      display: flex;
+      flex-direction: column;
+      position: fixed;
+      right: max(12px, env(safe-area-inset-right));
+      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px);
+      width: 220px;
+      border-radius: 12px;
+      background: var(--bg-glass-strong);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--shadow-hud);
+      overflow: hidden;
+      z-index: 28;
+    }
+
+    .app-shell[data-layout="hud"] .hud-corner-radar.hidden-by-drawer {
+      display: none;
+    }
+
+    .hud-corner-radar canvas {
+      display: block;
+      width: 100%;
+      height: 112px;
+      cursor: crosshair;
+    }
+
+    .hud-radar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    /* =========================================================================
+       DOCK DE CÂMERAS & SIDEBAR
+       ========================================================================= */
     .camera-dock {
       grid-area: dock;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      padding: 10px 12px;
+      padding: 9px 12px;
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
       border-radius: var(--radius-md);
-      max-height: 205px;
+      max-height: clamp(140px, 22dvh, 210px);
       overflow-y: auto;
       overscroll-behavior: contain;
       scrollbar-gutter: stable;
@@ -433,7 +858,7 @@
     .dock-tabs {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex-wrap: wrap;
     }
 
@@ -443,8 +868,9 @@
       background: var(--bg-elevated);
       color: var(--text-secondary);
       padding: 4px 10px;
+      min-height: 28px;
       border-radius: 999px;
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       font-weight: 600;
       cursor: pointer;
     }
@@ -456,13 +882,13 @@
     }
 
     .dock-hint {
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       color: var(--text-muted);
     }
 
     .cam-buttons-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
       gap: 6px;
     }
 
@@ -472,13 +898,14 @@
       align-items: center;
       gap: 8px;
       text-align: left;
-      padding: 7px 9px;
+      padding: 6px 9px;
+      min-height: 36px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border-subtle);
       background: var(--bg-elevated);
       color: var(--text-primary);
       cursor: pointer;
-      transition: border-color 120ms ease, background 120ms ease;
+      transition: border-color 140ms ease, background 140ms ease;
     }
 
     .cam-btn:hover {
@@ -506,12 +933,12 @@
       background: var(--bg-chip);
       color: var(--accent);
       font-family: var(--font-mono);
-      font-size: 0.67rem;
+      font-size: 0.66rem;
       font-weight: 700;
     }
 
     .cam-label {
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       font-weight: 600;
       line-height: 1.2;
       overflow: hidden;
@@ -519,7 +946,7 @@
       white-space: nowrap;
     }
 
-    /* Right Telemetry Sidebar */
+    /* Sidebar / Gaveta Inspetora */
     .sidebar {
       grid-area: sidebar;
       display: flex;
@@ -534,6 +961,18 @@
       scrollbar-gutter: stable;
     }
 
+    .drawer-close-row {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .app-shell[data-layout="hud"] .drawer-close-row {
+      display: flex;
+    }
+
     .panel-section {
       display: flex;
       flex-direction: column;
@@ -545,14 +984,13 @@
       align-items: center;
       justify-content: space-between;
       margin: 0;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--text-muted);
     }
 
-    /* Radar Map 2D */
     .radar-card {
       position: relative;
       border-radius: 10px;
@@ -564,7 +1002,7 @@
     .radar-canvas {
       display: block;
       width: 100%;
-      height: 174px;
+      height: 168px;
       cursor: crosshair;
     }
 
@@ -573,13 +1011,12 @@
       align-items: center;
       justify-content: space-between;
       padding: 5px 9px;
-      font-size: 0.69rem;
+      font-size: 0.68rem;
       color: var(--text-muted);
       background: var(--bg-elevated);
       border-top: 1px solid var(--border-subtle);
     }
 
-    /* Treasury Grid */
     .treasury-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -591,14 +1028,14 @@
       border-radius: 8px;
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
-      font-size: 0.7rem;
+      font-size: 0.69rem;
       color: var(--text-muted);
     }
 
     .treasury-cell strong {
       display: block;
       margin-top: 2px;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       font-family: var(--font-mono);
       color: var(--text-primary);
     }
@@ -615,14 +1052,13 @@
       background: rgba(245, 158, 11, 0.14);
       border: 1px solid rgba(245, 158, 11, 0.35);
       color: var(--amber);
-      font-size: 0.67rem;
+      font-size: 0.66rem;
       font-weight: 600;
     }
 
-    /* Citizen Cards with Pixel-Art Portraits */
     .agent-card {
       content-visibility: auto;
-      contain-intrinsic-size: auto 195px;
+      contain-intrinsic-size: auto 190px;
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -701,20 +1137,20 @@
 
     .agent-name {
       font-weight: 800;
-      font-size: 0.87rem;
+      font-size: 0.86rem;
     }
 
     .role-pill {
       padding: 1px 6px;
       border-radius: 4px;
-      font-size: 0.65rem;
+      font-size: 0.64rem;
       font-weight: 700;
       letter-spacing: 0.04em;
       text-transform: uppercase;
     }
 
     .agent-role {
-      font-size: 0.71rem;
+      font-size: 0.7rem;
       color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -733,6 +1169,7 @@
       background: var(--bg-chip);
       color: var(--text-primary);
       padding: 4px 7px;
+      min-height: 28px;
       border-radius: 6px;
       font-size: 0.68rem;
       font-weight: 600;
@@ -749,7 +1186,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 0.72rem;
+      font-size: 0.71rem;
       font-family: var(--font-mono);
       color: var(--text-secondary);
       flex-wrap: wrap;
@@ -760,15 +1197,18 @@
       border-radius: 4px;
       background: var(--bg-chip);
       color: var(--accent);
-      font-size: 0.67rem;
+      font-size: 0.66rem;
     }
 
     .speech-live-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
       padding: 5px 8px;
       border-radius: 7px;
       background: rgba(56, 189, 248, 0.12);
       border: 1px solid rgba(56, 189, 248, 0.35);
-      font-size: 0.73rem;
+      font-size: 0.72rem;
       color: var(--text-primary);
     }
 
@@ -781,7 +1221,7 @@
     .bicameral-labels {
       display: flex;
       justify-content: space-between;
-      font-size: 0.69rem;
+      font-size: 0.68rem;
       color: var(--text-muted);
     }
 
@@ -793,18 +1233,11 @@
       background: var(--bg-chip);
     }
 
-    .hemi-rational {
-      background: var(--rational);
-      height: 100%;
-    }
-
-    .hemi-creative {
-      background: var(--creative);
-      height: 100%;
-    }
+    .hemi-rational { background: var(--rational); height: 100%; }
+    .hemi-creative { background: var(--creative); height: 100%; }
 
     .agent-line {
-      font-size: 0.74rem;
+      font-size: 0.73rem;
       line-height: 1.35;
       color: var(--text-secondary);
     }
@@ -818,7 +1251,7 @@
       border-radius: 7px;
       background: rgba(168, 85, 247, 0.1);
       border: 1px solid rgba(168, 85, 247, 0.28);
-      font-size: 0.72rem;
+      font-size: 0.71rem;
       line-height: 1.35;
       color: var(--text-secondary);
     }
@@ -838,7 +1271,7 @@
       border-radius: 8px;
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
-      font-size: 0.73rem;
+      font-size: 0.72rem;
     }
 
     .chat-row {
@@ -849,7 +1282,7 @@
       border-radius: 8px;
       background: var(--bg-elevated);
       border: 1px solid var(--border-subtle);
-      font-size: 0.73rem;
+      font-size: 0.72rem;
     }
 
     .chat-avatar {
@@ -873,7 +1306,7 @@
       padding: 2px 6px;
       border-radius: 4px;
       background: var(--bg-chip);
-      font-size: 0.68rem;
+      font-size: 0.67rem;
       color: var(--text-secondary);
     }
 
@@ -882,7 +1315,7 @@
       border-radius: 10px;
       background: var(--tf-gold-soft);
       border: 1px solid rgba(251, 191, 36, 0.35);
-      font-size: 0.72rem;
+      font-size: 0.71rem;
       line-height: 1.45;
       color: var(--text-secondary);
     }
@@ -935,12 +1368,6 @@
       border: 1px solid var(--border-subtle);
     }
 
-    @media (max-width: 600px) {
-      .skin-showcase-box {
-        grid-template-columns: 1fr;
-      }
-    }
-
     .skin-body-canvas {
       display: block;
       width: 196px;
@@ -954,82 +1381,292 @@
     .dossier-list {
       margin: 4px 0 0;
       padding-left: 18px;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       line-height: 1.45;
       color: var(--text-secondary);
+    }
+
+    /* =========================================================================
+       ADAPTAÇÃO MULTI-RESOLUÇÃO: 4K / Notebook / Tablet / Mobile Retrato & Paisagem
+       ========================================================================= */
+    @media (min-width: 2100px) {
+      :root {
+        --sidebar-w: 470px;
+      }
+      .sim-skewer-btn {
+        min-height: 58px;
+        padding: 6px 12px 6px 8px;
+      }
+      .hud-corner-radar {
+        width: 270px !important;
+      }
+      .hud-corner-radar canvas {
+        height: 138px !important;
+      }
+    }
+
+    @media (max-width: 1120px) {
+      .app-shell:not([data-layout="hud"]) {
+        height: auto;
+        min-height: 100dvh;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(340px, 55dvh) auto auto;
+        grid-template-areas:
+          "topbar"
+          "stage"
+          "dock"
+          "sidebar";
+        overflow: visible;
+      }
+      .brand-titles p {
+        display: none;
+      }
+    }
+
+    @media (max-width: 820px) {
+      .hide-tablet {
+        display: none !important;
+      }
+      .app-shell[data-layout="hud"] .hud-corner-radar {
+        display: none;
+      }
+      .app-shell[data-layout="hud"] .chyron-bar {
+        display: none !important;
+      }
+      .app-shell[data-layout="hud"] .sidebar {
+        top: auto;
+        left: 8px;
+        right: 8px;
+        width: auto;
+        height: 54dvh;
+        bottom: calc(max(8px, env(safe-area-inset-bottom)) + 76px);
+        transform: translateY(calc(100% + 90px));
+      }
+      .app-shell[data-layout="hud"] .sidebar.hud-drawer-open {
+        transform: translateY(0);
+      }
+    }
+
+    @media (max-width: 600px) {
+      .skin-showcase-box {
+        grid-template-columns: 1fr;
+      }
+      .sim-skewer-meta {
+        display: none;
+      }
+      .sim-skewer-btn {
+        padding: 5px;
+        min-height: 46px;
+      }
+      .sky-tool-btn {
+        min-width: 50px;
+        min-height: 46px;
+        padding: 4px 6px;
+      }
+      .topbar {
+        padding: 6px 8px;
+      }
+    }
+
+    /* Notebooks compactos (1366x768) e Celulares na Horizontal (Landscape) */
+    @media (max-height: 600px) {
+      .topbar {
+        min-height: 44px;
+        padding: 4px 10px;
+      }
+      .brand-titles p, .hide-short {
+        display: none !important;
+      }
+      .app-shell[data-layout="hud"] .sim-hud-navbar {
+        padding: 4px 8px;
+        bottom: 6px;
+      }
+      .sim-skewer-btn, .sky-tool-btn {
+        min-height: 42px;
+      }
+      .app-shell[data-layout="hud"] .sidebar {
+        top: 56px;
+        bottom: 58px;
+      }
+      .app-shell[data-layout="hud"] .hud-corner-radar {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" id="appShell" data-layout="hud" data-zen="0">
+    <button type="button" class="action-btn gold-cta zen-restore-btn" id="btnRestoreZen" title="Restaurar interface HUD (Tecla Z)">
+      Mostrar HUD [Z]
+    </button>
+
     <header class="topbar">
       <div class="brand-group">
-        <span class="live-pill"><span class="live-dot"></span>AO VIVO 24/7</span>
-        <a class="tf-author-badge" href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer" title="Visitar site oficial da TECHFERNANDES">
+        <span class="live-pill"><span class="live-dot"></span>AO VIVO</span>
+        <a class="tf-author-badge" href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer" title="Desenvolvido integralmente pela TECHFERNANDES">
           BY TECHFERNANDES
         </a>
         <div class="brand-titles">
-          <h1>Mirantia 3D · Observatório Vivo da Sociedade Autônoma</h1>
-          <p id="subStatusLine">Desenvolvido pela TECHFERNANDES · Skins 3D Próprias, Balões de Fala 3D, Cérebro Bicameral e Sonhos REM (Minecraft 26.4)</p>
+          <h1>Mirantia 3D · Nova Alvorada</h1>
+          <p id="subStatusLine">Observatório Multi-Câmeras 24/7 com Skins 3D, Plumbobs Vitais e Cérebros Bicamerais</p>
         </div>
       </div>
+
       <div class="top-metrics">
+        <!-- Medidores R-C-I estilo SimCity / Cities: Skylines -->
+        <div class="rci-cluster" title="Indicadores Vitais estilo SimCity: N=Nutrição, E=Engenharia/Obras, S=Sabedoria/Sinergia">
+          <div class="rci-bar-col">
+            <div class="rci-track"><div class="rci-fill" id="rciNutricao" style="height:75%;background:#10b981"></div></div>
+            <span class="rci-lbl">N</span>
+          </div>
+          <div class="rci-bar-col">
+            <div class="rci-track"><div class="rci-fill" id="rciEngenharia" style="height:55%;background:#38bdf8"></div></div>
+            <span class="rci-lbl">E</span>
+          </div>
+          <div class="rci-bar-col">
+            <div class="rci-track"><div class="rci-fill" id="rciSabedoria" style="height:80%;background:#fbbf24"></div></div>
+            <span class="rci-lbl">S</span>
+          </div>
+        </div>
+
         <span class="metric-chip" id="dayNightChip">Dia <strong>--</strong></span>
-        <span class="metric-chip" id="eraChip">Sociedade <strong>--%</strong></span>
-        <span class="metric-chip" id="backlogChip">Obras <strong>--/--</strong></span>
-        <span class="metric-chip" id="freeRatioChip">IA Free <strong>--</strong></span>
-        <button type="button" class="action-btn" id="btnNightVision" title="Clarear visão 3D durante a noite sem interferir no ciclo real dos agentes (Tecla N)">Luz Noturna</button>
-        <button type="button" class="action-btn" id="btnToggleMosaic" title="Alternar entre 1 Câmera Cinema e Mosaico 2x2 com 4 Câmeras 3D ao vivo (Tecla M)">Mosaico 2x2</button>
-        <button type="button" class="action-btn" id="btnFullscreen" title="Tela cheia">Tela Cheia</button>
+        <span class="metric-chip hide-tablet" id="eraChip">Plano <strong>--</strong></span>
+        <span class="metric-chip hide-tablet" id="backlogChip">Obras <strong>--/--</strong></span>
+        <span class="metric-chip hide-short hide-tablet" id="freeRatioChip">IA Free <strong>--</strong></span>
+
+        <button type="button" class="action-btn active" id="btnToggleHudMode" title="Alternar entre Visão Total SimCity/The Sims e Painel Estúdio (Tecla H)">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15h18"/><path d="M9 15v6"/></svg>
+          <span id="lblHudMode">Estúdio</span>
+        </button>
+
+        <button type="button" class="action-btn" id="btnNightVision" title="Clarear visão 3D durante a noite sem alterar o ciclo real dos agentes (Tecla N)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span class="hide-short">Luz</span>
+        </button>
+
+        <button type="button" class="action-btn" id="btnToggleMosaic" title="Alternar Mosaico 2x2 com 4 Câmeras 3D ao vivo (Tecla M)">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="hide-short">2x2</span>
+        </button>
+
+        <button type="button" class="action-btn gold-cta" id="btnFullscreenSim" title="Tela Cheia Imersiva Visão Total com Navbar estilo Cities: Skylines &amp; The Sims">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+          <span>Tela Cheia HUD</span>
+        </button>
       </div>
     </header>
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
-      <div class="tf-watermark">MIRANTIA 3D v30 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v31 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
-          <img class="chyron-avatar" id="chyronAvatar" alt="" />
+          <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
           <div class="chyron-main">
             <div class="chyron-kicker" id="chyronKicker">DIRETOR AUTÔNOMO 24H · TECHFERNANDES</div>
             <div class="chyron-headline" id="chyronHeadline">Conectando ao observador invisível da República Cooperativa da Nova Alvorada...</div>
           </div>
         </div>
-        <div class="chyron-sub" id="chyronSub">TECHFERNANDES · OCI sa-saopaulo-1</div>
+        <div class="chyron-sub hide-tablet" id="chyronSub">TECHFERNANDES · OCI sa-saopaulo-1</div>
       </div>
     </main>
 
-    <section class="camera-dock" aria-label="Central de Câmeras Mirantia">
+    <!-- Mini-Radar Tático de Canto no Modo Visão Total HUD (Cities: Skylines / SimCity) -->
+    <div class="hud-corner-radar" id="hudCornerRadar">
+      <div class="hud-radar-head">
+        <span>RADAR DA CIDADE</span>
+        <span>Clique p/ ir</span>
+      </div>
+      <canvas id="hudMiniRadarCanvas" width="240" height="120"></canvas>
+    </div>
+
+    <!-- NAVBAR INFERIOR FLUTUANTE ESTILO THE SIMS + SIMCITY + CITIES: SKYLINES I & II -->
+    <nav class="sim-hud-navbar" id="simHudNavbar" aria-label="Barra de Controle da Cidade e Cidadãos">
+      <div class="sims-portraits-dock" id="simsPortraitsDock"></div>
+
+      <div class="hud-divider"></div>
+
+      <div class="skylines-tools-dock">
+        <button type="button" class="sky-tool-btn active" id="hudBtnDirector" title="Diretor Autônomo 24h (Tecla A)">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m22 8-6 4 6 4V8Z"/></svg>
+          <span>Diretor</span>
+        </button>
+
+        <button type="button" class="sky-tool-btn" id="hudBtnFreecam" title="Voo Livre 3D Interativo no Mapa (Tecla F)">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          <span>Voo 3D</span>
+        </button>
+
+        <button type="button" class="sky-tool-btn" id="hudBtnCameras" title="Paleta com todas as 22 Câmeras, Drones e Mirantes (Tecla C)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+          <span>Câmeras</span>
+        </button>
+
+        <button type="button" class="sky-tool-btn" id="hudBtnBrains" data-drawer="brains" title="Inspecionar Cérebros Bicamerais, Sonhos REM e Skins (Tecla B)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>
+          <span>Cérebros</span>
+        </button>
+
+        <button type="button" class="sky-tool-btn" id="hudBtnEconomy" data-drawer="economy" title="Tesouro da Cidade, Obras do Plano Diretor e Sabedoria (Tecla O)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+          <span>Cidade</span>
+        </button>
+
+        <button type="button" class="sky-tool-btn" id="hudBtnChat" data-drawer="chat" title="Chat In-Game dos Cidadãos e Crônica em Tempo Real (Tecla T)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Chat</span>
+        </button>
+
+        <button type="button" class="sky-tool-btn" id="hudBtnZen" title="Modo Cinema Puro sem HUD (Tecla Z)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+          <span>Cinema</span>
+        </button>
+      </div>
+    </nav>
+
+    <section class="camera-dock" id="cameraDock" aria-label="Central de Câmeras Mirantia">
       <div class="dock-header">
         <div class="dock-tabs" id="dockTabs">
           <button type="button" class="tab-btn active" data-group="all">Todas (22)</button>
-          <button type="button" class="tab-btn" data-group="tv">Diretor 24h &amp; Voo Livre</button>
-          <button type="button" class="tab-btn" data-group="agents_3p">Agentes 3ª Pessoa (5)</button>
-          <button type="button" class="tab-btn" data-group="agents_1p">Visão 1ª Pessoa POV (5)</button>
-          <button type="button" class="tab-btn" data-group="moving">Drones em Movimento (2)</button>
-          <button type="button" class="tab-btn" data-group="static">Mirantes Fixos da Cidade (8)</button>
+          <button type="button" class="tab-btn" data-group="tv">Diretor &amp; Livre</button>
+          <button type="button" class="tab-btn" data-group="agents_3p">3ª Pessoa (5)</button>
+          <button type="button" class="tab-btn" data-group="agents_1p">POV 1ªP (5)</button>
+          <button type="button" class="tab-btn" data-group="moving">Drones (2)</button>
+          <button type="button" class="tab-btn" data-group="static">Mirantes (8)</button>
         </div>
-        <span class="dock-hint" id="activeSlotHint">Atalhos: [A] Diretor · [M] Mosaico · [N] Luz Noturna · [1-5] Agentes · [F] Voo Livre</span>
+        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [B] Cérebros · [Z] Cinema</span>
       </div>
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
 
-    <aside class="sidebar" aria-label="Mapa Radar, Cérebros, Chat, Tesouro e Pendências">
-      <div class="panel-section">
+    <aside class="sidebar" id="inspectorSidebar" aria-label="Inspetor da Cidade e Cidadãos">
+      <div class="drawer-close-row">
+        <strong style="font-size:0.82rem;color:var(--accent)" id="drawerTitleLabel">INSPETOR DA CIDADE · MIRANTIA 3D</strong>
+        <button type="button" class="mini-btn" id="btnCloseDrawer">Fechar [Esc]</button>
+      </div>
+
+      <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
           <span>Radar Urbano 2D Ao Vivo</span>
           <span>Clique p/ cortar câmera</span>
         </h2>
         <div class="radar-card">
-          <canvas class="radar-canvas" id="radarCanvas" width="396" height="174"></canvas>
+          <canvas class="radar-canvas" id="radarCanvas" width="396" height="168"></canvas>
           <div class="radar-legend">
             <span>Trilhas reais dos 5 cidadãos</span>
-            <span>Centro: Sítio Grande (-5, 219)</span>
+            <span>Sítio Grande (-5, 219)</span>
           </div>
         </div>
       </div>
 
-      <div class="panel-section">
+      <div class="panel-section" data-section-group="brains all">
         <h2 class="section-title">
           <span>5 Cidadãos · Clique no Avatar p/ Ver Skin 3D</span>
           <span id="onlineCountLabel">0/5 online</span>
@@ -1037,7 +1674,7 @@
         <div id="agentsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
 
-      <div class="panel-section">
+      <div class="panel-section" data-section-group="chat all">
         <h2 class="section-title">
           <span>Chat &amp; Rádio In-Game dos Cidadãos</span>
           <span>Balões 3D ativos</span>
@@ -1045,7 +1682,7 @@
         <div class="backlog-list" id="chatFeedContainer"></div>
       </div>
 
-      <div class="panel-section">
+      <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
           <span>Tesouro &amp; Suprimentos Comunitários</span>
           <span id="synergyBadge">Sinergia --%</span>
@@ -1054,7 +1691,7 @@
         <div class="bottleneck-tags" id="bottleneckTags"></div>
       </div>
 
-      <div class="panel-section">
+      <div class="panel-section" data-section-group="chat all">
         <h2 class="section-title">
           <span>Crônica Viva de Acontecimentos</span>
           <span>Tempo real</span>
@@ -1062,7 +1699,7 @@
         <div class="backlog-list" id="chronicleContainer"></div>
       </div>
 
-      <div class="panel-section">
+      <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
           <span>Pendências da Cidade (CityBacklog)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
@@ -1070,7 +1707,7 @@
         <div class="backlog-list" id="backlogContainer"></div>
       </div>
 
-      <div class="panel-section">
+      <div class="panel-section" data-section-group="economy brains all">
         <h2 class="section-title">
           <span>Sabedoria Coletiva Descoberta</span>
         </h2>
@@ -1078,8 +1715,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v30.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Arquitetura autoral de IA multiagente com Skins 3D Exclusivas, Balões de Fala 3D, Cérebro Bicameral (Racional + Criativo), consolidação de memórias e sonhos REM.<br />
+        <strong>Mirantia 3D v31.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com HUD estilo Cities: Skylines &amp; The Sims, Skins 3D Exclusivas, Plumbobs Vitais, Cérebro Bicameral e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -1093,6 +1730,11 @@
   <script>
     (() => {
       const clientId = 'c_' + Math.random().toString(36).slice(2, 10);
+      const appShell = document.getElementById('appShell');
+      let layoutMode = 'hud'; // 'hud' (Visão Total SimCity/The Sims) | 'studio' (Painel Dividido)
+      let activeDrawerTab = null; // null | 'brains' | 'economy' | 'chat'
+      let hudCamerasOpen = false;
+      let zenMode = false;
       let isMosaic = false;
       let nightVisionBoost = false;
       let selectedSlot = 0;
@@ -1106,13 +1748,13 @@
 
       const LANDMARKS = [
         { label: 'Ravina', x: 6, z: 184, cam: 'static_ravina_espiral', color: '#64748b' },
-        { label: 'Sítio Grande', x: -5, z: 219, cam: 'static_sitio_patio', color: '#fbbf24' },
+        { label: 'Sítio', x: -5, z: 219, cam: 'static_sitio_patio', color: '#fbbf24' },
         { label: 'Biblioteca', x: -6, z: 240, cam: 'static_biblioteca', color: '#a855f7' },
         { label: 'Praça', x: 42, z: 216, cam: 'static_praca_mercado', color: '#38bdf8' },
         { label: 'Mercado', x: 42, z: 236, cam: 'static_praca_mercado', color: '#f97316' },
-        { label: 'Casas Leste', x: 61, z: 220, cam: 'static_casas_leste', color: '#f472b6' },
-        { label: 'Bairro Oeste/Mina', x: -52, z: 222, cam: 'static_casas_oeste', color: '#a78bfa' },
-        { label: 'Porto Sul', x: 2, z: 256, cam: 'static_portinho_sul', color: '#0ea5e9' },
+        { label: 'Leste', x: 61, z: 220, cam: 'static_casas_leste', color: '#f472b6' },
+        { label: 'Oeste/Mina', x: -52, z: 222, cam: 'static_casas_oeste', color: '#a78bfa' },
+        { label: 'Porto', x: 2, z: 256, cam: 'static_portinho_sul', color: '#0ea5e9' },
       ];
 
       const slots = [
@@ -1124,11 +1766,18 @@
 
       const viewportGrid = document.getElementById('viewportGrid');
       const camButtonsGrid = document.getElementById('camButtonsGrid');
+      const cameraDock = document.getElementById('cameraDock');
+      const inspectorSidebar = document.getElementById('inspectorSidebar');
+      const hudCornerRadar = document.getElementById('hudCornerRadar');
+      const simsPortraitsDock = document.getElementById('simsPortraitsDock');
+      const btnToggleHudMode = document.getElementById('btnToggleHudMode');
+      const lblHudMode = document.getElementById('lblHudMode');
       const btnToggleMosaic = document.getElementById('btnToggleMosaic');
       const btnNightVision = document.getElementById('btnNightVision');
-      const btnFullscreen = document.getElementById('btnFullscreen');
+      const btnFullscreenSim = document.getElementById('btnFullscreenSim');
       const chyronBar = document.getElementById('chyronBar');
       const radarCanvas = document.getElementById('radarCanvas');
+      const hudMiniRadarCanvas = document.getElementById('hudMiniRadarCanvas');
       const citizenDialog = document.getElementById('citizenDialog');
 
       function escapeHtml(str) {
@@ -1137,6 +1786,82 @@
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
+      }
+
+      function plumbobColorCss(agent, isNight) {
+        const hp = Number(agent.hp ?? 20);
+        const food = Number(agent.food ?? 20);
+        if (hp <= 7) return '#ef4444';
+        if (isNight && hp >= 12) return '#c084fc';
+        if (hp <= 13 || food <= 8) return '#f59e0b';
+        return '#10b981';
+      }
+
+      function setLayoutMode(nextMode) {
+        layoutMode = nextMode;
+        appShell.dataset.layout = layoutMode;
+        const isHud = layoutMode === 'hud';
+        btnToggleHudMode.classList.toggle('active', isHud);
+        lblHudMode.textContent = isHud ? 'Painel Estúdio' : 'Visão Total HUD';
+        if (!isHud) {
+          hudCamerasOpen = false;
+          activeDrawerTab = null;
+          cameraDock.classList.remove('hud-popover-open');
+          inspectorSidebar.classList.remove('hud-drawer-open');
+          inspectorSidebar.querySelectorAll('[data-section-group]').forEach((s) => { s.style.display = ''; });
+        }
+        updateHudToolbarStates();
+        // Notifica iframes p/ ajustar aspect ratio Three.js imediatamente
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
+      }
+
+      function toggleHudDrawer(tabName) {
+        if (layoutMode !== 'hud') setLayoutMode('hud');
+        hudCamerasOpen = false;
+        cameraDock.classList.remove('hud-popover-open');
+
+        if (activeDrawerTab === tabName) {
+          activeDrawerTab = null;
+          inspectorSidebar.classList.remove('hud-drawer-open');
+          hudCornerRadar.classList.remove('hidden-by-drawer');
+        } else {
+          activeDrawerTab = tabName;
+          inspectorSidebar.classList.add('hud-drawer-open');
+          hudCornerRadar.classList.add('hidden-by-drawer');
+          const titles = {
+            brains: 'CÉREBROS BICAMERAIS, SKINS & SONHOS REM',
+            economy: 'CIDADE, TESOURO & PLANO DIRETOR',
+            chat: 'CHAT IN-GAME & CRÔNICA EM TEMPO REAL',
+          };
+          document.getElementById('drawerTitleLabel').textContent = titles[tabName] || 'INSPETOR MIRANTIA 3D';
+          inspectorSidebar.querySelectorAll('[data-section-group]').forEach((sec) => {
+            const groups = (sec.dataset.sectionGroup || '').split(' ');
+            sec.style.display = groups.includes(tabName) ? '' : 'none';
+          });
+        }
+        updateHudToolbarStates();
+      }
+
+      function toggleHudCamerasPopover() {
+        if (layoutMode !== 'hud') setLayoutMode('hud');
+        hudCamerasOpen = !hudCamerasOpen;
+        if (hudCamerasOpen) {
+          activeDrawerTab = null;
+          inspectorSidebar.classList.remove('hud-drawer-open');
+          hudCornerRadar.classList.remove('hidden-by-drawer');
+        }
+        cameraDock.classList.toggle('hud-popover-open', hudCamerasOpen);
+        updateHudToolbarStates();
+      }
+
+      function updateHudToolbarStates() {
+        const activeCamId = slots[isMosaic ? selectedSlot : 0].camId;
+        document.getElementById('hudBtnDirector')?.classList.toggle('active', activeCamId === 'auto_director');
+        document.getElementById('hudBtnFreecam')?.classList.toggle('active', activeCamId === 'freecam');
+        document.getElementById('hudBtnCameras')?.classList.toggle('active', hudCamerasOpen);
+        document.getElementById('hudBtnBrains')?.classList.toggle('active', activeDrawerTab === 'brains');
+        document.getElementById('hudBtnEconomy')?.classList.toggle('active', activeDrawerTab === 'economy');
+        document.getElementById('hudBtnChat')?.classList.toggle('active', activeDrawerTab === 'chat');
       }
 
       function getCamMeta(camId) {
@@ -1159,6 +1884,7 @@
         for (const a of latestState.agents || []) {
           vitals[a.name] = {
             hp: a.hp,
+            food: a.food,
             action: a.action,
             heldItem: a.held_item || a.offhand_item || '',
             speech: a.speech_bubble || '',
@@ -1233,12 +1959,6 @@
         Array.from(viewportGrid.children).forEach((el, idx) => {
           el.classList.toggle('selected-slot', isMosaic && idx === selectedSlot);
         });
-        const hint = document.getElementById('activeSlotHint');
-        if (hint) {
-          hint.textContent = isMosaic
-            ? `Controlando TELA ${selectedSlot + 1} do Mosaico (clique em qualquer tela para trocar)`
-            : 'Atalhos: [A] Diretor · [M] Mosaico · [N] Luz Noturna · [1-5] Agentes · [F] Voo Livre';
-        }
       }
 
       async function selectCamera(camId, targetSlot = selectedSlot) {
@@ -1270,10 +1990,76 @@
             overlay.innerHTML = `<span class="slot-badge-tag">${isMosaic ? `TELA ${idx + 1} · ` : ''}${escapeHtml(meta.badge)}</span><span>${escapeHtml(meta.label)}</span>`;
           }
         }
+        if (hudCamerasOpen) {
+          hudCamerasOpen = false;
+          cameraDock.classList.remove('hud-popover-open');
+        }
         syncViewportsPostMessage();
         renderCameraButtons();
+        renderSimsNavbarDock();
+        updateHudToolbarStates();
         updateChyron();
-        drawRadarMap();
+        drawAllRadars();
+      }
+
+      function renderSimsNavbarDock() {
+        if (!latestState || !simsPortraitsDock) return;
+        const activeCamId = slots[isMosaic ? selectedSlot : 0].camId;
+        const effectiveCam = activeCamId === 'auto_director'
+          ? (latestState.director?.currentCamId || '')
+          : activeCamId;
+
+        simsPortraitsDock.innerHTML = (latestState.agents || []).map((a) => {
+          const is3p = activeCamId === `agent_3p_${a.name}`;
+          const is1p = activeCamId === `agent_1p_${a.name}`;
+          const isActive = is3p || is1p || effectiveCam.endsWith(a.name);
+          const pColor = plumbobColorCss(a, latestState.is_night);
+          const hpPct = Math.max(5, Math.min(100, Math.round((Number(a.hp ?? 20) / 20) * 100)));
+          const rPct = Math.max(10, Math.min(90, a.rational_pct || 50));
+          const avatarUrl = a.avatar_url || `/skins/${encodeURIComponent(a.name)}_avatar.png?v=31`;
+          const modeHint = is3p ? '3ªP (clique p/ POV)' : (is1p ? 'POV 1ªP (clique p/ Skin)' : `${a.role} · Nv.${a.wisdom_level}`);
+
+          return `
+            <button type="button" class="sim-skewer-btn ${isActive ? 'active' : ''}" data-sim-agent="${escapeHtml(a.name)}" title="${escapeHtml(a.name)} (${escapeHtml(a.full_title || a.role)}) — Clique: 3ª Pessoa | 2º clique: POV 1ª Pessoa | Shift+Clique: Vitrine Skin 3D">
+              <div class="sim-portrait-box" style="color:${escapeHtml(a.color || '#38bdf8')}">
+                <img src="${escapeHtml(avatarUrl)}" alt="Skin de ${escapeHtml(a.name)}" />
+                <svg class="sim-plumbob-svg" viewBox="0 0 24 24" aria-hidden="true">
+                  <polygon points="12,1 21,12 12,23 3,12" fill="${pColor}" stroke="#090d16" stroke-width="2" />
+                  <polygon points="12,1 21,12 12,12" fill="rgba(255,255,255,0.28)" />
+                </svg>
+              </div>
+              <div class="sim-skewer-meta">
+                <span class="sim-skewer-name">${escapeHtml(a.name)}</span>
+                <span class="sim-skewer-role">${escapeHtml(modeHint)}</span>
+                <div class="sim-mini-bars">
+                  <div class="sim-bar-track"><div style="width:${hpPct}%;background:${pColor};height:100%"></div></div>
+                  <div class="sim-bar-track">
+                    <div style="width:${rPct}%;background:#38bdf8;height:100%"></div>
+                    <div style="width:${100 - rPct}%;background:#c084fc;height:100%"></div>
+                  </div>
+                </div>
+              </div>
+            </button>
+          `;
+        }).join('');
+
+        simsPortraitsDock.querySelectorAll('[data-sim-agent]').forEach((btn) => {
+          btn.addEventListener('click', (ev) => {
+            const name = btn.dataset.simAgent;
+            if (ev.shiftKey) {
+              openCitizenDossier(name);
+              return;
+            }
+            const cur = slots[isMosaic ? selectedSlot : 0].camId;
+            if (cur === `agent_3p_${name}`) {
+              selectCamera(`agent_1p_${name}`);
+            } else if (cur === `agent_1p_${name}`) {
+              openCitizenDossier(name);
+            } else {
+              selectCamera(`agent_3p_${name}`);
+            }
+          });
+        });
       }
 
       function renderCameraButtons() {
@@ -1287,7 +2073,7 @@
 
         camButtonsGrid.innerHTML = filtered.map((c) => {
           const avatarImg = c.agent
-            ? `<img class="cam-mini-avatar" src="/skins/${encodeURIComponent(c.agent)}_avatar.png?v=30" alt="${escapeHtml(c.agent)}" />`
+            ? `<img class="cam-mini-avatar" src="/skins/${encodeURIComponent(c.agent)}_avatar.png?v=31" alt="Retrato ${escapeHtml(c.agent)}" />`
             : `<span class="cam-code">${escapeHtml(c.badge)}</span>`;
           return `
             <button type="button" class="cam-btn ${c.id === activeCamId ? 'active' : ''}" data-cam="${escapeHtml(c.id)}" title="${escapeHtml(c.desc || c.label)}">
@@ -1315,29 +2101,29 @@
         if (activeCamId === 'auto_director' && latestState.director) {
           const dirCam = getCamMeta(latestState.director.currentCamId);
           focusAgentName = dirCam.agent || null;
-          kicker.textContent = `MIRANTIA DIRETOR 24H · CORTE EM ${dirCam.badge} (${dirCam.label})`;
+          kicker.textContent = `MIRANTIA DIRETOR 24H · ${dirCam.badge} (${dirCam.label})`;
           headline.textContent = latestState.director.headline || meta.desc;
         } else if (meta.agent) {
           const ag = (latestState.agents || []).find((a) => a.name === meta.agent);
           kicker.textContent = `${meta.badge} · ${meta.label}`;
           headline.textContent = ag
-            ? `${ag.speech_bubble ? '💬 "' + ag.speech_bubble + '" · ' : ''}${ag.action}`
+            ? `${ag.speech_bubble ? '"' + ag.speech_bubble + '" · ' : ''}${ag.action}`
             : (meta.desc || meta.label);
         } else {
           kicker.textContent = `${meta.badge} · ${meta.label}`;
-          headline.textContent = meta.desc || 'Observatório 3D ao vivo da República Cooperativa da Nova Alvorada · TECHFERNANDES';
+          headline.textContent = meta.desc || 'Observatório 3D ao vivo da República Cooperativa da Nova Alvorada';
         }
 
         if (focusAgentName) {
           const ag = (latestState.agents || []).find((a) => a.name === focusAgentName);
-          avatarEl.src = `/skins/${encodeURIComponent(focusAgentName)}_avatar.png?v=30`;
+          avatarEl.src = `/skins/${encodeURIComponent(focusAgentName)}_avatar.png?v=31`;
           avatarEl.style.borderColor = ag?.color || '#38bdf8';
           avatarEl.style.display = 'block';
         } else {
           avatarEl.style.display = 'none';
         }
 
-        sub.textContent = `TECHFERNANDES · ${latestState.is_night ? 'Noite (Sonhos REM)' : 'Dia Solar'} #${latestState.mc_day} · Plano Diretor ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+        sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
       }
 
       const WORLD_BOUNDS = { xMin: -88, xMax: 88, zMin: 172, zMax: 266 };
@@ -1348,21 +2134,22 @@
         return [Math.max(8, Math.min(w - 8, px)), Math.max(8, Math.min(h - 8, py))];
       }
 
-      function drawRadarMap() {
-        if (!radarCanvas) return;
-        const ctx = radarCanvas.getContext('2d');
-        const w = radarCanvas.width;
-        const h = radarCanvas.height;
+      function paintRadarOnCanvas(canvasEl, compact = false) {
+        if (!canvasEl) return;
+        const ctx = canvasEl.getContext('2d');
+        const w = canvasEl.width;
+        const h = canvasEl.height;
 
         ctx.fillStyle = '#070d1a';
         ctx.fillRect(0, 0, w, h);
 
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
         ctx.lineWidth = 1;
-        for (let gx = 0; gx < w; gx += 32) {
+        const step = compact ? 28 : 32;
+        for (let gx = 0; gx < w; gx += step) {
           ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
         }
-        for (let gy = 0; gy < h; gy += 32) {
+        for (let gy = 0; gy < h; gy += step) {
           ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
         }
 
@@ -1373,20 +2160,24 @@
         const [roadX1, roadY] = worldToRadar(-70, 216, w, h);
         const [roadX2] = worldToRadar(74, 216, w, h);
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-        ctx.lineWidth = 5;
+        ctx.lineWidth = compact ? 3 : 5;
         ctx.beginPath(); ctx.moveTo(roadX1, roadY); ctx.lineTo(roadX2, roadY); ctx.stroke();
 
-        ctx.font = '600 10px system-ui, sans-serif';
+        ctx.font = compact ? '600 8px system-ui, sans-serif' : '600 10px system-ui, sans-serif';
         ctx.textAlign = 'center';
         for (const lm of LANDMARKS) {
           const [lx, ly] = worldToRadar(lm.x, lm.z, w, h);
           ctx.fillStyle = lm.color + '33';
           ctx.strokeStyle = lm.color + '88';
           ctx.lineWidth = 1;
-          ctx.fillRect(lx - 9, ly - 6, 18, 12);
-          ctx.strokeRect(lx - 9, ly - 6, 18, 12);
-          ctx.fillStyle = '#94a3b8';
-          ctx.fillText(lm.label, lx, ly - 9);
+          const bw = compact ? 10 : 16;
+          const bh = compact ? 7 : 11;
+          ctx.fillRect(lx - bw / 2, ly - bh / 2, bw, bh);
+          ctx.strokeRect(lx - bw / 2, ly - bh / 2, bw, bh);
+          if (!compact) {
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(lm.label, lx, ly - 8);
+          }
         }
 
         if (!latestState) return;
@@ -1400,7 +2191,7 @@
           const trail = agentTrails[ag.name] || [];
           if (trail.length > 1) {
             ctx.strokeStyle = color + '66';
-            ctx.lineWidth = 2;
+            ctx.lineWidth = compact ? 1.5 : 2;
             ctx.beginPath();
             trail.forEach((pt, i) => {
               const [tx, ty] = worldToRadar(pt.x, pt.z, w, h);
@@ -1414,56 +2205,64 @@
           const isFocused = effectiveCam.endsWith(ag.name);
           if (isFocused) {
             ctx.beginPath();
-            ctx.arc(ax, ay, 11, 0, Math.PI * 2);
+            ctx.arc(ax, ay, compact ? 8 : 11, 0, Math.PI * 2);
             ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 2;
+            ctx.lineWidth = 1.8;
             ctx.stroke();
           }
 
           ctx.beginPath();
-          ctx.arc(ax, ay, 5.5, 0, Math.PI * 2);
+          ctx.arc(ax, ay, compact ? 4.2 : 5.5, 0, Math.PI * 2);
           ctx.fillStyle = color;
           ctx.fill();
           ctx.strokeStyle = '#090d16';
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.2;
           ctx.stroke();
 
-          ctx.font = '700 10px system-ui, sans-serif';
+          ctx.font = compact ? '700 8.5px system-ui, sans-serif' : '700 10px system-ui, sans-serif';
           ctx.fillStyle = '#f8fafc';
-          ctx.fillText(ag.name, ax, ay + 15);
+          ctx.fillText(compact ? ag.name.slice(0, 5) : ag.name, ax, ay + (compact ? 11 : 15));
         }
       }
 
-      radarCanvas?.addEventListener('click', (ev) => {
-        if (!latestState) return;
-        const rect = radarCanvas.getBoundingClientRect();
-        const scaleX = radarCanvas.width / rect.width;
-        const scaleY = radarCanvas.height / rect.height;
-        const cx = (ev.clientX - rect.left) * scaleX;
-        const cz = (ev.clientY - rect.top) * scaleY;
+      function drawAllRadars() {
+        paintRadarOnCanvas(radarCanvas, false);
+        paintRadarOnCanvas(hudMiniRadarCanvas, true);
+      }
 
-        let bestCam = null;
-        let bestDist = 26;
-        for (const ag of latestState.agents || []) {
-          const [ax, ay] = worldToRadar(ag.pos.x, ag.pos.z, radarCanvas.width, radarCanvas.height);
-          const d = Math.hypot(cx - ax, cz - ay);
-          if (d < bestDist) {
-            bestDist = d;
-            bestCam = `agent_3p_${ag.name}`;
-          }
-        }
-        if (!bestCam) {
-          for (const lm of LANDMARKS) {
-            const [lx, ly] = worldToRadar(lm.x, lm.z, radarCanvas.width, radarCanvas.height);
-            const d = Math.hypot(cx - lx, cz - ly);
-            if (d < 30) {
+      function bindRadarClick(canvasEl) {
+        canvasEl?.addEventListener('click', (ev) => {
+          if (!latestState) return;
+          const rect = canvasEl.getBoundingClientRect();
+          const cx = (ev.clientX - rect.left) * (canvasEl.width / rect.width);
+          const cz = (ev.clientY - rect.top) * (canvasEl.height / rect.height);
+
+          let bestCam = null;
+          let bestDist = 26;
+          for (const ag of latestState.agents || []) {
+            const [ax, ay] = worldToRadar(ag.pos.x, ag.pos.z, canvasEl.width, canvasEl.height);
+            const d = Math.hypot(cx - ax, cz - ay);
+            if (d < bestDist) {
               bestDist = d;
-              bestCam = lm.cam;
+              bestCam = `agent_3p_${ag.name}`;
             }
           }
-        }
-        if (bestCam) selectCamera(bestCam);
-      });
+          if (!bestCam) {
+            for (const lm of LANDMARKS) {
+              const [lx, ly] = worldToRadar(lm.x, lm.z, canvasEl.width, canvasEl.height);
+              const d = Math.hypot(cx - lx, cz - ly);
+              if (d < 28) {
+                bestDist = d;
+                bestCam = lm.cam;
+              }
+            }
+          }
+          if (bestCam) selectCamera(bestCam);
+        });
+      }
+
+      bindRadarClick(radarCanvas);
+      bindRadarClick(hudMiniRadarCanvas);
 
       function pushChronicle(actor, color, text) {
         const key = `${actor}:${text}`;
@@ -1520,7 +2319,6 @@
         }
       }
 
-      // Renderiza Corpo Inteiro Frente + Costas (64x64 Dual-Layer Mojang) no Canvas do Modal
       function renderFullBodySkinShowcase(canvas, skinUrl, themeColor) {
         const ctx = canvas.getContext('2d');
         ctx.imageSmoothingEnabled = false;
@@ -1536,42 +2334,30 @@
           ctx.fillStyle = (themeColor || '#38bdf8') + '1e';
           ctx.fillRect(8, 8, canvas.width - 16, canvas.height - 16);
 
-          const s = 4; // escala 4px por texel (personagem de 32px altura -> 128px)
-          // --- FRENTE (centro x = 52) ---
+          const s = 4;
           const fx = 20, fy = 22;
-          // Cabeça + Hat 3D
           ctx.drawImage(img, 8, 8, 8, 8, fx + 4 * s, fy, 8 * s, 8 * s);
           ctx.drawImage(img, 40, 8, 8, 8, fx + 4 * s - 2, fy - 2, 8 * s + 4, 8 * s + 4);
-          // Tronco + Jacket 3D
           ctx.drawImage(img, 20, 20, 8, 12, fx + 4 * s, fy + 8 * s, 8 * s, 12 * s);
           ctx.drawImage(img, 20, 36, 8, 12, fx + 4 * s, fy + 8 * s, 8 * s, 12 * s);
-          // Braço Dir + Sleeve
           ctx.drawImage(img, 44, 20, 4, 12, fx, fy + 8 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 44, 36, 4, 12, fx, fy + 8 * s, 4 * s, 12 * s);
-          // Braço Esq + Sleeve
           ctx.drawImage(img, 36, 52, 4, 12, fx + 12 * s, fy + 8 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 52, 52, 4, 12, fx + 12 * s, fy + 8 * s, 4 * s, 12 * s);
-          // Perna Dir + Pants
           ctx.drawImage(img, 4, 20, 4, 12, fx + 4 * s, fy + 20 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 4, 36, 4, 12, fx + 4 * s, fy + 20 * s, 4 * s, 12 * s);
-          // Perna Esq + Pants
           ctx.drawImage(img, 20, 52, 4, 12, fx + 8 * s, fy + 20 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 4, 52, 4, 12, fx + 8 * s, fy + 20 * s, 4 * s, 12 * s);
 
-          // --- COSTAS (centro x = 142) ---
           const bx = 112, by = 22;
-          // Cabeça costas (24,8) + Hat costas (56,8)
           ctx.drawImage(img, 24, 8, 8, 8, bx + 4 * s, by, 8 * s, 8 * s);
           ctx.drawImage(img, 56, 8, 8, 8, bx + 4 * s - 2, by - 2, 8 * s + 4, 8 * s + 4);
-          // Tronco costas (32,20) + Jacket costas (32,36)
           ctx.drawImage(img, 32, 20, 8, 12, bx + 4 * s, by + 8 * s, 8 * s, 12 * s);
           ctx.drawImage(img, 32, 36, 8, 12, bx + 4 * s, by + 8 * s, 8 * s, 12 * s);
-          // Braços costas
           ctx.drawImage(img, 44, 52, 4, 12, bx, by + 8 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 60, 52, 4, 12, bx, by + 8 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 52, 20, 4, 12, bx + 12 * s, by + 8 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 52, 36, 4, 12, bx + 12 * s, by + 8 * s, 4 * s, 12 * s);
-          // Pernas costas
           ctx.drawImage(img, 28, 52, 4, 12, bx + 4 * s, by + 20 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 12, 52, 4, 12, bx + 4 * s, by + 20 * s, 4 * s, 12 * s);
           ctx.drawImage(img, 12, 20, 4, 12, bx + 8 * s, by + 20 * s, 4 * s, 12 * s);
@@ -1591,7 +2377,7 @@
         const a = (latestState.agents || []).find((x) => x.name === agentName);
         if (!a) return;
         const content = document.getElementById('citizenDialogContent');
-        const skinUrl = a.skin_url || `/skins/${encodeURIComponent(a.name)}.png?v=30`;
+        const skinUrl = a.skin_url || `/skins/${encodeURIComponent(a.name)}.png?v=31`;
 
         const dreamsHtml = (a.dreams_list || []).length
           ? `<ul class="dossier-list">${a.dreams_list.map((d) => `<li><strong>Sonho:</strong> ${escapeHtml(d.narrative)}${d.aspiration ? ` <em>(Meta: ${escapeHtml(d.aspiration)})</em>` : ''}</li>`).join('')}</ul>`
@@ -1667,18 +2453,30 @@
         const freeChip = document.getElementById('freeRatioChip');
 
         dayChip.innerHTML = `${state.is_night ? 'Noite' : 'Dia'} <strong>#${state.mc_day}</strong>`;
-        eraChip.innerHTML = `Sociedade <strong>${state.society?.era_pct ?? 0}%</strong>`;
-        backlogChip.innerHTML = `Obras <strong>${state.backlog?.done_count ?? 0}/${(state.backlog?.done_count ?? 0) + (state.backlog?.open_count ?? 0)}</strong>`;
+        eraChip.innerHTML = `Plano <strong>${Number(state.society?.master_plan_score || 8.1).toFixed(1)}/10</strong>`;
+        const doneCount = state.backlog?.done_count ?? 0;
+        const totalTasks = doneCount + (state.backlog?.open_count ?? 0);
+        backlogChip.innerHTML = `Obras <strong>${doneCount}/${totalTasks}</strong>`;
 
         const totalCalls = state.router_economics?.recent_window_calls || 0;
         const freeCalls = state.router_economics?.free_zero_cost_calls || 0;
         freeChip.innerHTML = totalCalls > 0
-          ? `IA $0 Free <strong>${freeCalls}/${totalCalls}</strong>`
-          : `IA Híbrida <strong>Free + DeepSeek</strong>`;
+          ? `IA $0 <strong>${freeCalls}/${totalCalls}</strong>`
+          : `IA <strong>Free+DS</strong>`;
 
-        // Tesouro & Suprimentos
+        // Atualiza Medidores RCI estilo SimCity / Cities: Skylines
+        const agents = state.agents || [];
+        const avgFoodPct = agents.length
+          ? Math.round((agents.reduce((s, a) => s + Number(a.food ?? 15), 0) / (agents.length * 20)) * 100)
+          : 75;
+        const engPct = totalTasks > 0 ? Math.max(18, Math.round((doneCount / totalTasks) * 100)) : 50;
+        const synPct = Math.max(20, Math.min(100, Number(state.society?.synergy_pct ?? 75)));
+        document.getElementById('rciNutricao').style.height = `${Math.max(15, avgFoodPct)}%`;
+        document.getElementById('rciEngenharia').style.height = `${engPct}%`;
+        document.getElementById('rciSabedoria').style.height = `${synPct}%`;
+
         const ledger = state.society?.ledger || {};
-        document.getElementById('synergyBadge').textContent = `Sinergia ${state.society?.synergy_pct ?? 75}%`;
+        document.getElementById('synergyBadge').textContent = `Sinergia ${synPct}%`;
         const treasuryGrid = document.getElementById('treasuryGrid');
         if (treasuryGrid) {
           treasuryGrid.innerHTML = `
@@ -1696,7 +2494,6 @@
           bottleneckTags.innerHTML = bns.slice(0, 5).map((b) => `<span class="bottleneck-tag">${escapeHtml(String(b).replace(/_/g, ' '))}</span>`).join('');
         }
 
-        // Chat In-Game Feed
         const chatFeedContainer = document.getElementById('chatFeedContainer');
         if (chatFeedContainer) {
           const chats = state.chat_feed || [];
@@ -1705,7 +2502,7 @@
                 const tStr = new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
                 return `
                   <div class="chat-row">
-                    <img class="chat-avatar" src="/skins/${encodeURIComponent(m.speaker)}_avatar.png?v=30" alt="${escapeHtml(m.speaker)}" />
+                    <img class="chat-avatar" src="/skins/${encodeURIComponent(m.speaker)}_avatar.png?v=31" alt="Avatar ${escapeHtml(m.speaker)}" />
                     <div style="flex:1;min-width:0;">
                       <strong style="color:${escapeHtml(m.color || '#38bdf8')}">${escapeHtml(m.speaker)}</strong>
                       <span style="color:var(--text-muted);font-size:0.67rem;"> · ${tStr}</span><br/>
@@ -1717,7 +2514,6 @@
             : '<div class="backlog-item">Escutando conversas e cooperação in-game dos 5 cidadãos...</div>';
         }
 
-        const agents = state.agents || [];
         const onlineCount = agents.filter((a) => a.online).length;
         document.getElementById('onlineCountLabel').textContent = `${onlineCount}/${agents.length} online`;
 
@@ -1726,12 +2522,12 @@
           const rPct = Math.max(10, Math.min(90, a.rational_pct || 50));
           const cPct = 100 - rPct;
           const color = a.color || '#38bdf8';
-          const avatarUrl = a.avatar_url || `/skins/${encodeURIComponent(a.name)}_avatar.png?v=30`;
+          const avatarUrl = a.avatar_url || `/skins/${encodeURIComponent(a.name)}_avatar.png?v=31`;
           const heldLabel = a.held_item
             ? `<span class="tool-tag">${escapeHtml(a.held_item.replace('minecraft:', ''))}</span>`
             : '';
           const speechHtml = a.speech_bubble
-            ? `<div class="speech-live-pill">💬 "${escapeHtml(a.speech_bubble.slice(0, 115))}"</div>`
+            ? `<div class="speech-live-pill"><svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>"${escapeHtml(a.speech_bubble.slice(0, 115))}"</span></div>`
             : '';
           const dreamHtml = a.dream && a.dream.narrative
             ? `<div class="dream-box"><strong>Sonho REM:</strong> ${escapeHtml(a.dream.narrative.slice(0, 125))}${a.dream.aspiration ? `<br/><em>Meta ao acordar:</em> ${escapeHtml(a.dream.aspiration.slice(0, 95))}` : ''}</div>`
@@ -1828,11 +2624,51 @@
           }
           updateTrailsAndChronicle(data);
           renderSidebar(data);
+          renderSimsNavbarDock();
+          updateHudToolbarStates();
           updateChyron();
-          drawRadarMap();
+          drawAllRadars();
           syncViewportsPostMessage();
         } catch {}
       }
+
+      // Controles da Topbar e Navbar SimCity / Cities: Skylines
+      btnToggleHudMode.addEventListener('click', () => {
+        setLayoutMode(layoutMode === 'hud' ? 'studio' : 'hud');
+      });
+
+      btnFullscreenSim.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          setLayoutMode('hud');
+          document.documentElement.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      });
+
+      document.addEventListener('fullscreenchange', () => {
+        btnFullscreenSim.classList.toggle('active', Boolean(document.fullscreenElement));
+      });
+
+      document.getElementById('hudBtnDirector')?.addEventListener('click', () => selectCamera('auto_director'));
+      document.getElementById('hudBtnFreecam')?.addEventListener('click', () => selectCamera('freecam'));
+      document.getElementById('hudBtnCameras')?.addEventListener('click', () => toggleHudCamerasPopover());
+      document.getElementById('hudBtnBrains')?.addEventListener('click', () => toggleHudDrawer('brains'));
+      document.getElementById('hudBtnEconomy')?.addEventListener('click', () => toggleHudDrawer('economy'));
+      document.getElementById('hudBtnChat')?.addEventListener('click', () => toggleHudDrawer('chat'));
+
+      function toggleZenMode() {
+        zenMode = !zenMode;
+        appShell.dataset.zen = zenMode ? '1' : '0';
+      }
+      document.getElementById('hudBtnZen')?.addEventListener('click', toggleZenMode);
+      document.getElementById('btnRestoreZen')?.addEventListener('click', toggleZenMode);
+      document.getElementById('btnCloseDrawer')?.addEventListener('click', () => {
+        activeDrawerTab = null;
+        inspectorSidebar.classList.remove('hud-drawer-open');
+        hudCornerRadar.classList.remove('hidden-by-drawer');
+        updateHudToolbarStates();
+      });
 
       document.getElementById('dockTabs').querySelectorAll('.tab-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1846,32 +2682,33 @@
       btnNightVision.addEventListener('click', () => {
         nightVisionBoost = !nightVisionBoost;
         btnNightVision.classList.toggle('active', nightVisionBoost);
-        btnNightVision.textContent = nightVisionBoost ? 'Luz Noturna: ON' : 'Luz Noturna';
         syncViewportsPostMessage();
       });
 
       btnToggleMosaic.addEventListener('click', () => {
         isMosaic = !isMosaic;
         btnToggleMosaic.classList.toggle('active', isMosaic);
-        btnToggleMosaic.textContent = isMosaic ? '1 Câmera Cinema' : 'Mosaico 2x2';
         selectedSlot = 0;
         renderViewports();
         renderCameraButtons();
       });
 
-      btnFullscreen.addEventListener('click', () => {
-        const el = document.documentElement;
-        if (!document.fullscreenElement) {
-          el.requestFullscreen?.();
-        } else {
-          document.exitFullscreen?.();
-        }
-      });
-
       window.addEventListener('keydown', (ev) => {
         if (ev.target && ['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) return;
         const k = ev.key.toLowerCase();
-        if (k === 'a') selectCamera('auto_director');
+        if (k === 'escape') {
+          if (zenMode) toggleZenMode();
+          else if (hudCamerasOpen) toggleHudCamerasPopover();
+          else if (activeDrawerTab) document.getElementById('btnCloseDrawer')?.click();
+          return;
+        }
+        if (k === 'h') setLayoutMode(layoutMode === 'hud' ? 'studio' : 'hud');
+        else if (k === 'z') toggleZenMode();
+        else if (k === 'a') selectCamera('auto_director');
+        else if (k === 'c') toggleHudCamerasPopover();
+        else if (k === 'b') toggleHudDrawer('brains');
+        else if (k === 'o') toggleHudDrawer('economy');
+        else if (k === 't') toggleHudDrawer('chat');
         else if (k === 'm') btnToggleMosaic.click();
         else if (k === 'n') btnNightVision.click();
         else if (k === 'f') selectCamera('freecam');
@@ -1883,6 +2720,8 @@
         }
       });
 
+      // Inicia já no modo Visão Total HUD estilo Cities: Skylines / The Sims!
+      setLayoutMode('hud');
       pollState();
       setInterval(pollState, 2200);
     })();

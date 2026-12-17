@@ -1,14 +1,15 @@
 /**
- * Mirantia 3D WebGL Enhancer v30.0 — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v31.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
- *   2. Renderiza Crachás Flutuantes 3D HD com cargo, cor oficial, item equipado na mão e barra de HP,
- *      além de Balões de Fala 3D dinâmicos acima da cabeça sempre que o agente fala no chat;
- *   3. Anima braços e pernas (`THREE.Skeleton` bones) conforme cada agente caminha ou trabalha;
- *   4. Oculta a malha interna do próprio agente apenas quando a câmera está em POV 1ª pessoa dele;
- *   5. Sincroniza iluminação atmosférica 3D com o relógio do servidor + suporte a Visão Noturna Clara.
+ *   2. Adiciona o Cristal 3D Giratório ("Plumbob" estilo The Sims) acima de cada agente, mudando de cor
+ *      em tempo real conforme saúde/humor/sonho REM (Verde Esmeralda, Âmbar, Vermelho Alerta, Violeta Sonho),
+ *      além do Anel Luminoso de Seleção no chão estilo Cities: Skylines quando o agente está em foco;
+ *   3. Renderiza Crachás Flutuantes 3D HD com cargo, item na mão, barra de HP e Balões de Fala 3D;
+ *   4. Anima braços e pernas (`THREE.Skeleton` bones) conforme cada agente caminha ou trabalha;
+ *   5. Sincroniza iluminação atmosférica 3D com o relógio do servidor + Modo Luz Noturna Clara.
  */
 (() => {
   const AGENT_META = {
@@ -23,7 +24,7 @@
   let activeCamId = urlParams.get('cam') || 'auto_director';
   let currentTod = 6000;
   let nightVisionBoost = false;
-  let agentVitals = {}; // name -> { hp, heldItem, speech }
+  let agentVitals = {}; // name -> { hp, food, heldItem, speech, isNight }
 
   window.addEventListener('message', (ev) => {
     const d = ev.data;
@@ -79,6 +80,16 @@
     return l1 ? [l1, l2].filter(Boolean) : [clean.slice(0, maxChars)];
   }
 
+  function computePlumbobHex(info = {}, tod = 6000) {
+    const hp = Number(info.hp ?? 20);
+    const food = Number(info.food ?? 20);
+    const isNight = tod >= 12542 && tod <= 23458;
+    if (hp <= 7) return 0xef4444;        // Vermelho Alerta Crítico
+    if (isNight && hp >= 12) return 0xc084fc; // Violeta Sonho REM Noturno
+    if (hp <= 13 || food <= 8) return 0xf59e0b; // Âmbar Atenção / Fome
+    return 0x10b981;                     // Verde Esmeralda Pleno (The Sims)
+  }
+
   function drawHdNameplateAndBubbleCanvas(username, info = {}) {
     const meta = AGENT_META[username] || { role: 'VISITANTE', color: '#e2e8f0', accent: '#38bdf8' };
     const hp = Number(info.hp ?? 20);
@@ -91,9 +102,8 @@
     canvas.height = hasBubble ? 268 : 156;
     const ctx = canvas.getContext('2d');
 
-    let plateY = hasBubble ? 126 : 16;
+    const plateY = hasBubble ? 126 : 16;
 
-    // 1. Balão de Fala 3D (quando o cidadão falou nos últimos 18s)
     if (hasBubble) {
       drawRoundedRect(ctx, 20, 10, 520, 96, 20);
       ctx.fillStyle = 'rgba(248, 250, 252, 0.95)';
@@ -102,7 +112,6 @@
       ctx.strokeStyle = meta.color;
       ctx.stroke();
 
-      // Pontinha triangular do balão apontando para a cabeça do agente
       ctx.beginPath();
       ctx.moveTo(266, 106);
       ctx.lineTo(280, 122);
@@ -123,7 +132,6 @@
       }
     }
 
-    // 2. Crachá 3D HD da TECHFERNANDES
     drawRoundedRect(ctx, 48, plateY, 464, 124, 24);
     ctx.fillStyle = 'rgba(9, 13, 24, 0.86)';
     ctx.fill();
@@ -142,7 +150,6 @@
     ctx.fillStyle = '#f8fafc';
     ctx.fillText(username, 280, plateY + 38);
 
-    // Barra de vida (HP / 20)
     const pct = Math.max(0, Math.min(1, hp / 20));
     const bx = 140, by = plateY + 95, bw = 280, bh = 10;
     ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
@@ -163,7 +170,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=30`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=31`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -192,13 +199,49 @@
       }
       if (hasBubble) {
         sprite.scale.set(2.55, 1.22, 1);
-        sprite.position.y = 2.75;
+        sprite.position.y = 3.12;
       } else {
         sprite.scale.set(2.2, 0.62, 1);
-        sprite.position.y = 2.38;
+        sprite.position.y = 2.74;
       }
       sprite.renderOrder = 999;
       entityRoot.userData.lastPlateSig = `${Math.round(info.hp ?? 20)}|${info.heldItem || ''}|${info.speech || ''}`;
+    }
+
+    function attachSimsPlumbobAndSelectionRing(entityRoot, username) {
+      if (!AGENT_META[username] || entityRoot.userData.plumbobMesh) return;
+      const meta = AGENT_META[username];
+
+      // 1. Cristal 3D Plumbob (Octaedro alongado estilo The Sims)
+      const plumbobGeo = new THREE.OctahedronGeometry(0.16, 0);
+      const plumbobMat = new THREE.MeshLambertMaterial({
+        color: 0x10b981,
+        emissive: 0x064e3b,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const plumbob = new THREE.Mesh(plumbobGeo, plumbobMat);
+      plumbob.scale.set(0.85, 1.48, 0.85);
+      plumbob.position.set(0, 2.24, 0);
+      plumbob.userData.isMirantiaAux = true;
+      origAdd.call(entityRoot, plumbob);
+      entityRoot.userData.plumbobMesh = plumbob;
+
+      // 2. Anel Luminoso de Seleção no Chão (estilo Cities: Skylines / SimCity)
+      const ringGeo = new THREE.RingGeometry(0.42, 0.58, 28);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(meta.color),
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(0, 0.06, 0);
+      ring.visible = false;
+      ring.userData.isMirantiaAux = true;
+      origAdd.call(entityRoot, ring);
+      entityRoot.userData.selectionRing = ring;
     }
 
     function applyCustomSkinToEntityRoot(entityRoot, username) {
@@ -224,6 +267,7 @@
         setTimeout(applyTex, 150);
         setTimeout(applyTex, 650);
         setTimeout(applyTex, 1800);
+        attachSimsPlumbobAndSelectionRing(entityRoot, username);
       }
 
       trackedCitizens.add(entityRoot);
@@ -233,7 +277,7 @@
     THREE.Object3D.prototype.add = function (...objs) {
       const res = origAdd.apply(this, objs);
       for (const obj of objs) {
-        if (obj && obj.isSprite && pendingUsername) {
+        if (obj && obj.isSprite && pendingUsername && !obj.userData?.isMirantiaAux) {
           const uname = pendingUsername;
           pendingUsername = null;
           this.userData.nameplateSprite = obj;
@@ -287,6 +331,9 @@
       }
 
       const povOwner = activeCamId.startsWith('agent_1p_') ? activeCamId.slice('agent_1p_'.length) : null;
+      const focusedOwner = activeCamId.startsWith('agent_3p_')
+        ? activeCamId.slice('agent_3p_'.length)
+        : povOwner;
       const shouldCheckPlates = now - lastPlateSyncMs > 1200;
       if (shouldCheckPlates) lastPlateSyncMs = now;
 
@@ -304,6 +351,28 @@
           if (sm.material && sm.material.map !== expectedTex) {
             sm.material.map = expectedTex;
             sm.material.needsUpdate = true;
+          }
+        }
+
+        // Anima Plumbob 3D (rotação + flutuação suave + cor vital estilo The Sims)
+        const plumbob = root.userData.plumbobMesh;
+        if (plumbob) {
+          plumbob.rotation.y = now * 0.0024;
+          plumbob.position.y = 2.18 + Math.sin(now * 0.004 + (root.userData.walkPhase || 0)) * 0.06;
+          const pHex = computePlumbobHex(agentVitals[uname], currentTod);
+          if (plumbob.material.color.getHex() !== pHex) {
+            plumbob.material.color.setHex(pHex);
+            plumbob.material.emissive.setHex(pHex).multiplyScalar(0.35);
+          }
+        }
+
+        // Anel de seleção no chão estilo Cities: Skylines quando focado em 3ª pessoa
+        const ring = root.userData.selectionRing;
+        if (ring) {
+          ring.visible = focusedOwner === uname && povOwner !== uname;
+          if (ring.visible) {
+            const pulse = 1 + Math.sin(now * 0.006) * 0.08;
+            ring.scale.set(pulse, pulse, 1);
           }
         }
 
