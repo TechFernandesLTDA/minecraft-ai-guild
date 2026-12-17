@@ -2045,6 +2045,11 @@
           <span class="hide-short">Foto 3D</span>
         </button>
 
+        <button type="button" class="action-btn hide-tablet" id="btnShareCam" title="Copiar link direto desta câmera (?cam=...) para compartilhar">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span class="hide-short" id="lblShareCam">Link</span>
+        </button>
+
         <button type="button" class="action-btn" id="btnToggleMosaic" title="Alternar Mosaico 2x2 com 4 Câmeras 3D ao vivo (Tecla M)">
           <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
           <span class="hide-short">2x2</span>
@@ -2076,7 +2081,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v50 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v51 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2290,8 +2295,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v50.0 (Edição Marco v50) — TECHFERNANDES</strong><br />
-        Observatório multiagente com Tema Claro/Observatório Escuro (Tecla E), Uptime 24/7 OCI, Barra da Era da Civilização, Reflexo Autônomo do Backlog ($0), Códice das 50 Evidências de Telhados (RF-01..RF-50), Telhados 3D Pixel-Art (*_stairs), Conselho 5/5, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v51.0 — TECHFERNANDES</strong><br />
+        Observatório multiagente 24/7 com Links Diretos de Câmera (?cam=...), Setor em Tempo Real por Cidadão, Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Barra da Era da Civilização, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -4392,6 +4397,30 @@
       window.addEventListener('resize', updateDockScrollArrows);
       setInterval(updateDockScrollArrows, 1200);
       setTimeout(updateDockScrollArrows, 400);
+
+      // v51.0: Botão Copiar Link Direto da Câmera (?cam=...) + leitura inicial da URL
+      const btnShareCam = document.getElementById('btnShareCam');
+      const lblShareCam = document.getElementById('lblShareCam');
+      btnShareCam?.addEventListener('click', async () => {
+        const curCam = slots[activeSlot]?.camId || 'auto_director';
+        const url = new URL(window.location.href);
+        url.searchParams.set('cam', curCam);
+        try {
+          await navigator.clipboard.writeText(url.toString());
+          if (lblShareCam) {
+            lblShareCam.textContent = 'Copiado!';
+            setTimeout(() => { lblShareCam.textContent = 'Link'; }, 1800);
+          }
+        } catch {
+          window.history.replaceState({}, '', url.toString());
+        }
+      });
+      try {
+        const initialCam = new URLSearchParams(window.location.search).get('cam');
+        if (initialCam) {
+          setTimeout(() => selectCamera(initialCam), 800);
+        }
+      } catch {}
 
       pollState();
       setInterval(pollState, 2200);

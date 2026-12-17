@@ -14,6 +14,7 @@
  */
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -534,6 +535,19 @@ function buildLiveMirantiaState(bot) {
                 y: Math.round(livePose.pos.y),
                 z: Math.round(livePose.pos.z),
             },
+            sector_label: (() => {
+                const px = livePose.pos.x, py = livePose.pos.y, pz = livePose.pos.z;
+                if (py < 56) return 'Subsolo / Mina';
+                if (px >= -15 && px <= 5 && pz >= 214 && pz <= 231) return 'Sítio Grande';
+                if (px >= -14 && px <= 2 && pz >= 234 && pz <= 246) return 'Grande Biblioteca';
+                if (px >= 34 && px <= 50 && pz >= 208 && pz <= 225) return 'Praça Central';
+                if (px >= 35 && px <= 49 && pz >= 231 && pz <= 241) return 'Mercado da Vila';
+                if (px >= -38 && px <= -26 && pz >= 198 && pz <= 214) return 'Entrada da Mina';
+                if (px <= -65) return 'Bosque Oeste';
+                if (px >= 50) return 'Bairro Leste';
+                if (px <= -35) return 'Bairro Oeste';
+                return 'Vila Nova Alvorada';
+            })(),
             mood: life.mood || 'focado',
             desire: life.dominant_desire || 'construir_sociedade',
             sleeps: life.nights_slept || 0,
@@ -823,7 +837,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '50.0',
+            version: '51.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -863,6 +877,7 @@ function buildLiveMirantiaState(bot) {
                 pillar_saves: Number(society.teamwork?.pillar_saves || 0),
                 avg_wisdom: Math.round(avgWisdomNow),
                 city_score: Number(architecturePayload.avg_city_score ?? 8.85),
+                server_uptime_hours: Number((os.uptime() / 3600).toFixed(1)),
             },
             grandmaster_guild_stats: {
                 grandmasters_count: grandmastersCount,
@@ -981,7 +996,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v50.0',
+        version: 'v51.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
