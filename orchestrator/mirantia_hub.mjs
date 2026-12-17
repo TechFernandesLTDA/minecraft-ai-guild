@@ -1076,7 +1076,7 @@ async function startHub() {
     const viewerSkinScriptPath = path.join(__dirname, 'mirantia_viewer_skin.js');
     app.get('/mirantia-viewer-skin.js', (_req, res) => {
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Cache-Control', 'no-store');
         res.sendFile(viewerSkinScriptPath);
     });
 
@@ -1091,7 +1091,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=31"></script>
+    <script src="/mirantia-viewer-skin.js?v=44"></script>
     <script src="index.js"></script>
   </body>
 </html>`;

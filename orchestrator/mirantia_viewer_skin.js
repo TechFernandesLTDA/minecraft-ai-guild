@@ -999,7 +999,7 @@
               if (obj.geometry && obj.geometry.dispose) obj.geometry.dispose();
               if (obj.material && obj.material.dispose) obj.material.dispose();
             });
-            fx.districtsGroup.remove(fx.stairsGroup);
+            fx.group.remove(fx.stairsGroup);
           }
           const sGroup = new THREE.Group();
           sGroup.userData.isMirantiaAux = true;
@@ -1020,6 +1020,8 @@
             const stepInst = new THREE.InstancedMesh(stepGeo, mat, arr.length);
             baseInst.userData.isMirantiaAux = true;
             stepInst.userData.isMirantiaAux = true;
+            baseInst.frustumCulled = false;
+            stepInst.frustumCulled = false;
             for (let i = 0; i < arr.length; i++) {
               const [sx, sy, sz, , fc] = arr[i];
               dummy.position.set(sx + 0.5, sy + 0.25, sz + 0.5);
@@ -1043,7 +1045,7 @@
             origAdd.call(sGroup, baseInst);
             origAdd.call(sGroup, stepInst);
           }
-          origAdd.call(fx.districtsGroup, sGroup);
+          origAdd.call(fx.group, sGroup);
           fx.stairsGroup = sGroup;
         }
       }
