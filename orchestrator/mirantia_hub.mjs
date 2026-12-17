@@ -823,7 +823,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '49.0',
+            version: '50.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -940,8 +940,48 @@ function buildLiveMirantiaState(bot) {
         } catch {}
     }
 
+    // v50.0: Pulso de Atividade & Distância ao Sítio Grande por Cidadão + Alinhamento real das escadas da Biblioteca
+    const actionsByAgent = {};
+    for (const u of usageTail) {
+        if (u?.agent) actionsByAgent[u.agent] = (actionsByAgent[u.agent] || 0) + 1;
+    }
+    const activityPulse = agents.map((a) => {
+        const px = Number(a.pos?.x ?? -5);
+        const py = Number(a.pos?.y ?? 64);
+        const pz = Number(a.pos?.z ?? 222);
+        return {
+            name: a.name,
+            role: a.role,
+            color: a.color,
+            online: Boolean(a.online),
+            hp: Math.round(Number(a.hp ?? 20)),
+            wisdom_level: Number(a.wisdom_level || 1),
+            pos: [px, py, pz],
+            dist_to_sitio: Math.round(Math.hypot(px - (-5), pz - 222)),
+            recent_actions: actionsByAgent[a.name] || 0,
+            is_critical_hp: Number(a.hp ?? 20) <= 8,
+            cam_id: `agent_3p_${a.name}`,
+        };
+    });
+
+    if (mayorBacklogPayload?.roof_status && Array.isArray(stairsOverlay) && stairsOverlay.length > 0) {
+        let libStairsTotal = 0;
+        let libStairsAligned = 0;
+        for (const st of stairsOverlay) {
+            const [sx, , sz, , fc] = st;
+            if (sx >= -12 && sx <= 0 && sz >= 236 && sz <= 244 && sz !== 240) {
+                libStairsTotal++;
+                const wantFc = sz < 240 ? 1 : 0; // 1=south, 0=north
+                if (fc === wantFc) libStairsAligned++;
+            }
+        }
+        mayorBacklogPayload.roof_status.library_stairs_alignment_pct = libStairsTotal > 0
+            ? Math.round((libStairsAligned / libStairsTotal) * 100)
+            : 100;
+    }
+
     cachedStatePayload = {
-        version: 'v49.0',
+        version: 'v50.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -983,6 +1023,7 @@ function buildLiveMirantiaState(bot) {
         frostpunk: frostpunkSnapshot,
         sacred_charter: sacredCharterPayload,
         mayor_backlog: mayorBacklogPayload,
+        activity_pulse: activityPulse,
         ai_health: aiHealthPayload,
         stairs_overlay: stairsOverlay,
         architecture: architecturePayload,
