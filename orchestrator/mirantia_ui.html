@@ -644,6 +644,44 @@
       display: none;
     }
 
+    .hud-scroll-btn {
+      appearance: none;
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      flex-shrink: 0;
+      width: 28px;
+      height: 44px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.94);
+      color: var(--text-primary);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform .14s ease, background .14s ease, opacity .16s ease;
+    }
+
+    .hud-scroll-btn:hover {
+      background: #e0f2fe;
+      border-color: rgba(2, 132, 199, 0.45);
+      transform: scale(1.05);
+    }
+
+    .hud-scroll-btn.left { left: 0; margin-right: 2px; }
+    .hud-scroll-btn.right { right: 0; margin-left: 2px; }
+    .hud-scroll-btn.visible { display: inline-flex; }
+
+    @media (max-width: 1520px) {
+      .app-shell[data-layout="hud"] .sim-hud-navbar { gap: 5px; padding: 6px 8px; }
+      .sims-portraits-dock { gap: 4px; }
+      .sim-skewer-btn { padding: 4px 6px 4px 5px; gap: 5px; min-height: 46px; }
+      .skylines-tools-dock { gap: 4px; }
+      .sky-tool-btn { min-width: 48px; padding: 5px 6px; font-size: 10px; }
+    }
+
     .sims-portraits-dock {
       display: flex;
       align-items: center;
@@ -2053,6 +2091,10 @@
 
     <!-- NAVBAR INFERIOR FLUTUANTE ESTILO THE SIMS + SIMCITY + CITIES: SKYLINES I & II -->
     <nav class="sim-hud-navbar" id="simHudNavbar" aria-label="Barra de Controle da Cidade e Cidadãos">
+      <button type="button" class="hud-scroll-btn left" id="btnDockScrollLeft" aria-label="Rolar menu para a esquerda" title="Rolar barra para a esquerda">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+
       <div class="sims-portraits-dock" id="simsPortraitsDock"></div>
 
       <div class="hud-divider"></div>
@@ -2108,6 +2150,10 @@
           <span>Cinema</span>
         </button>
       </div>
+
+      <button type="button" class="hud-scroll-btn right" id="btnDockScrollRight" aria-label="Rolar menu para a direita" title="Rolar barra para a direita">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
     </nav>
 
     <section class="camera-dock" id="cameraDock" aria-label="Central de Câmeras Mirantia">
@@ -4238,6 +4284,35 @@
 
       // Inicia já no modo Visão Total HUD estilo Cities: Skylines / The Sims!
       setLayoutMode('hud');
+
+      // Botões de rolagem horizontal (< / >) + suporte a roda do mouse no menu inferior
+      const simNavbarEl = document.getElementById('simHudNavbar');
+      const btnDockLeft = document.getElementById('btnDockScrollLeft');
+      const btnDockRight = document.getElementById('btnDockScrollRight');
+      function updateDockScrollArrows() {
+        if (!simNavbarEl || !btnDockLeft || !btnDockRight) return;
+        const maxScroll = Math.max(0, simNavbarEl.scrollWidth - simNavbarEl.clientWidth);
+        const hasOverflow = maxScroll > 6;
+        btnDockLeft.classList.toggle('visible', hasOverflow && simNavbarEl.scrollLeft > 4);
+        btnDockRight.classList.toggle('visible', hasOverflow && simNavbarEl.scrollLeft < maxScroll - 4);
+      }
+      btnDockLeft?.addEventListener('click', () => {
+        simNavbarEl?.scrollBy({ left: -280, behavior: 'smooth' });
+      });
+      btnDockRight?.addEventListener('click', () => {
+        simNavbarEl?.scrollBy({ left: 280, behavior: 'smooth' });
+      });
+      simNavbarEl?.addEventListener('scroll', updateDockScrollArrows, { passive: true });
+      simNavbarEl?.addEventListener('wheel', (ev) => {
+        if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX) && simNavbarEl.scrollWidth > simNavbarEl.clientWidth + 4) {
+          ev.preventDefault();
+          simNavbarEl.scrollLeft += ev.deltaY;
+        }
+      }, { passive: false });
+      window.addEventListener('resize', updateDockScrollArrows);
+      setInterval(updateDockScrollArrows, 1200);
+      setTimeout(updateDockScrollArrows, 400);
+
       pollState();
       setInterval(pollState, 2200);
     })();
