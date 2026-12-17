@@ -1443,9 +1443,27 @@ export class DecisionEngine {
         sk.totalMs += Math.max(0, Math.round(dtMs || 0));
         this.state.skill_stats[commandName] = sk;
 
-        // V26.0 Quadro Vivo de Pendências da Cidade: atualiza conclusão/progresso real e percebe novas pendências ao caminhar!
+        // V26.0 Quadro Vivo de Pendências da Cidade + V27.0 Aprendizado Episódico & Causal do Cérebro Bicameral:
         if (isAdaptiveMoveEnabled()) {
             try {
+                if (this.agent?.bicameral_brain) {
+                    const mcDay = Math.floor((this.bot?.time?.age ?? 0) / 24000);
+                    const alliesNear = (this.agent?.guild_board?.readActiveMembers?.(false) || [])
+                        .filter((a) => a.name && a.name !== this.agent.name)
+                        .map((a) => a.name);
+                    const expRes = this.agent.bicameral_brain.recordExperience({
+                        commandName,
+                        args,
+                        output,
+                        failed,
+                        pos: this.bot?.entity?.position || null,
+                        mcDay,
+                        nearbyAllies: alliesNear,
+                    });
+                    if (expRes?.learnedRule) {
+                        this.agent?.mind?.recordThought?.(`[Aprendizado Causal] ${expRes.learnedRule}`, 'sociedade');
+                    }
+                }
                 const backlog = getSharedCityBacklog();
                 if (!failed && this.agent?.name) {
                     const bRes = backlog.recordActionOutcome(this.agent.name, commandName, args, output);

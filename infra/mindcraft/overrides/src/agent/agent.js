@@ -19,6 +19,7 @@ import { GuildBoard } from './guild_board.js';
 import { registerTeamCoordinator } from './team_coordinator.js';
 import { AgentMind } from './agent_mind.js';
 import { SocietyEngine } from './society_engine.js';
+import { getAgentBicameralBrain } from './bicameral_brain.js';
 import { SelfPrompter } from './self_prompter.js';
 import convoManager from './conversation.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
@@ -60,10 +61,18 @@ export class Agent {
         this.team_coordinator = isAdaptiveMoveEnabled() ? registerTeamCoordinator(this) : null;
         this.mind = new AgentMind(this);
         this.society = new SocietyEngine(this);
+        this.bicameral_brain = isAdaptiveMoveEnabled() ? getAgentBicameralBrain(this.name) : null;
+        if (this.bicameral_brain && typeof this.prompter?.chat_model?.generateFreeCreativeText === 'function') {
+            this.bicameral_brain.attachFreeDreamGenerator((prompt) => this.prompter.chat_model.generateFreeCreativeText(prompt));
+        }
         if (typeof this.prompter?.chat_model?.attachAgentContext === 'function') {
-            this.prompter.chat_model.attachAgentContext(this.name, (thought) => {
-                this.mind?.recordThought(thought);
-            });
+            this.prompter.chat_model.attachAgentContext(
+                this.name,
+                (thought) => {
+                    this.mind?.recordThought(thought);
+                },
+                this.bicameral_brain
+            );
         }
         this._guildInbox = [];
         this._lastPeerWakeMs = {};

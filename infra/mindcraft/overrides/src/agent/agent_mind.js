@@ -540,8 +540,26 @@ export class AgentMind {
     recordSleep() {
         this.state.nights_slept += 1;
         this.state.vitals.energy = 1.0;
+        this.state.vitals.stress = 0.0;
         this.recordMilestone(`Dormiu seguro na cama individual (noite #${this.state.nights_slept})`);
         this.performVoluntaryFaithRitual('dawn_gratitude');
+        // V27.0 Ciclo Noturno de Sonhos REM ($0.00 Free Pool) + Consolidação de Memória Autobiográfica!
+        if (this.agent?.bicameral_brain) {
+            const mcDay = Math.floor((this.agent?.bot?.time?.age ?? 0) / 24000) || this.state.nights_slept;
+            const virtue = this.state.faith_state?.chosen_virtue || 'Harmonia';
+            const bestPeer = Object.entries(this.state.social_graph || {})
+                .filter(([k]) => k !== this.name)
+                .sort((a, b) => (b[1]?.affinity || 0) - (a[1]?.affinity || 0))[0]?.[0] || 'os irmãos da Guilda';
+            this.agent.bicameral_brain.dreamAndConsolidateNight({
+                mcDay,
+                virtue,
+                socialFavorite: bestPeer,
+            }).then((dream) => {
+                if (dream?.narrative) {
+                    this.recordThought(`[Sonho Noturno] ${dream.narrative} -> Ao acordar: ${dream.morning_aspiration}`, 'fe');
+                }
+            }).catch(() => {});
+        }
     }
 
     /**
@@ -609,13 +627,31 @@ export class AgentMind {
         const charter = CITIZEN_SOUL_CHARTERS_V26[this.name];
         const soulLine = charter ? `\n• Vocação & Livre-Arbítrio: ${charter.social_role} — cuide da sua saúde/fome/descanso e escolha com propósito!` : '';
         const lastRef = (this.state.reflections || []).slice(-1)[0]?.text || '';
+        let bicameralBlock = '';
+        if (this.agent?.bicameral_brain) {
+            try {
+                const bot = this.agent.bot;
+                const tod = bot?.time?.timeOfDay ?? 6000;
+                const led = this.agent?.society?.state?.ledger || {};
+                this.agent.bicameral_brain.computeBicameralState({
+                    health: bot?.health ?? v.health ?? 20,
+                    food: bot?.food ?? v.food ?? 20,
+                    isNight: tod >= 12542 && tod <= 23458,
+                    hasActiveWorkOrder: Boolean(bot?._activeWorkOrder),
+                    totalCookedFood: Number(led.total_cooked_food || 0) + Number(led.total_raw_edible || 0),
+                    pos: bot?.entity?.position || null,
+                });
+                bicameralBlock = this.agent.bicameral_brain.formatBicameralHUD();
+            } catch {}
+        }
         return (
             `\n[MENTE, VIDA & VONTADES — v2.0] [${civicBadge}] ${this.state.mood} E=${Math.round(v.energy * 100)}% Vontade=${domLabel}` +
             (virtue ? ` | Virtude=${virtue}` : '') +
             (spark ? ` | Arte=${spark}` : '') +
             (slotTask ? ` | Agenda=${slotTask.slice(0, 56)}` : '') +
             soulLine +
-            (lastRef ? `\n• ${lastRef.slice(0, 100)}` : '')
+            (lastRef ? `\n• ${lastRef.slice(0, 100)}` : '') +
+            bicameralBlock
         );
     }
 }

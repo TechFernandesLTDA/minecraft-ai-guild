@@ -88,6 +88,7 @@ def collect_snapshot(
     for name in GUILD_NAMES:
         member = _read_json(bots_dir / f"guild_member_{name}.json")
         life = _read_json(bots_dir / f"mind_life_{name}.json")
+        brain = _read_json(bots_dir / f"brain_{name}.json")
         metrics = _read_json(bots_dir / f"ollama_metrics_{name}.json")
         thoughts = _read_tail_jsonl(bots_dir / f"mind_thoughts_{name}.jsonl", limit=2)
 
@@ -139,6 +140,17 @@ def collect_snapshot(
             "work_leases": list((member.get("work_leases") or {}).keys()),
             "teamwork_stats": member.get("teamwork_stats") or {},
             "inventory": member.get("gear_and_bag") or member.get("inventory") or {},
+            "brain": {
+                "wisdom_level": brain.get("wisdom_level", 1),
+                "xp_total": brain.get("xp_total", 0),
+                "rational_weight": (brain.get("hemispheres") or {}).get("rational_weight", 0.5),
+                "creative_weight": (brain.get("hemispheres") or {}).get("creative_weight", 0.5),
+                "mode": (brain.get("hemispheres") or {}).get("mode", "equilibrio_bicameral"),
+                "memories_count": len(brain.get("long_term_memories") or []),
+                "dreams_count": len(brain.get("dreams") or []),
+                "lessons_count": len(brain.get("causal_lessons") or []),
+                "dream_seed": ((brain.get("active_dream_seed") or {}).get("morning_aspiration") or "")[:90],
+            },
         }
 
     return {
@@ -200,6 +212,16 @@ def format_summary(snap: dict[str, Any]) -> str:
         )
         if a["last_thought"]:
             lines.append(f"      Pensamento: {a['last_thought'][:140]}")
+        br = a.get("brain") or {}
+        if br:
+            rat_pct = round(float(br.get("rational_weight", 0.5)) * 100)
+            cre_pct = round(float(br.get("creative_weight", 0.5)) * 100)
+            d_txt = f' | Sonho="{br["dream_seed"]}"' if br.get("dream_seed") else ""
+            lines.append(
+                f"      Cérebro v27: Sabedoria=Nv.{br.get('wisdom_level', 1)}({br.get('xp_total', 0)}XP) "
+                f"Rac={rat_pct}%/Cri={cre_pct}% [{br.get('mode', '')}] Mem={br.get('memories_count', 0)} "
+                f"Lições={br.get('lessons_count', 0)} Sonhos={br.get('dreams_count', 0)}{d_txt}"
+            )
     if snap["offline_agents"]:
         lines.append(f"ALERTA OFFLINE: {snap['offline_agents']}")
     if snap["stalled_agents"]:

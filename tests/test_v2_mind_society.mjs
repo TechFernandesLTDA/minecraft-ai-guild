@@ -546,6 +546,37 @@ try {
         const createdTask = cbEngine.scanAndCreateDynamicPendencias(fakeScanBot, 'Flora');
         assert.ok(createdTask && createdTask.id === 'CID-01', 'Walking citizen must dynamically create CID-01 pendência on perceiving stone/torch clutter');
         assert.strictEqual(cbEngine.getSummary().citizen_created_total, 1);
+
+        // V27.0: Cérebro Bicameral (Racional + Criativo), Memórias, Sonhos REM, Aprendizado Causal & Roteador Free/DeepSeek
+        const { BicameralBrain, AGENT_BICAMERAL_PROFILES } = await import('../mindcraft/src/agent/bicameral_brain.js');
+        const { getOrderedFreeModelPool, selectHealthyFreeModel } = await import('../mindcraft/src/models/openrouter.js');
+        assert.strictEqual(Object.keys(AGENT_BICAMERAL_PROFILES).length, 5);
+        assert.ok(AGENT_BICAMERAL_PROFILES.Atlas.baseRational > AGENT_BICAMERAL_PROFILES.Flora.baseRational, 'Atlas must be more rational-weighted while Flora is more creative/empathetic');
+
+        const irisBrain = new BicameralBrain('Iris', tmpTw);
+        // 1. Modo sobrevivência aguda (HP baixo) deve elevar Hemisfério Racional >= 90%
+        const survHemi = irisBrain.computeBicameralState({ health: 4, food: 5, hasHostileNearby: true });
+        assert.ok(survHemi.rational_weight >= 0.90 && survHemi.recommended_temperature <= 0.25);
+
+        // 2. Falha seguida de superação extrai regra causal aprendida e compartilha na Sabedoria Coletiva!
+        irisBrain.recordExperience({ commandName: '!buildGrandLibrary', args: [], output: 'Could not place roof: missing stairs', failed: true, pos: { x: -6, y: 64, z: 240 }, mcDay: 10 });
+        const exp2 = irisBrain.recordExperience({ commandName: '!prepareBuildMaterials', args: ['library'], output: 'CONCLUÍDA retirada de 32x oak_stairs!', failed: false, pos: { x: -6, y: 64, z: 240 }, mcDay: 10 });
+        assert.ok(exp2.learnedRule && exp2.learnedRule.includes('!prepareBuildMaterials'), 'Must learn causal rule from failure -> recovery');
+        assert.ok(irisBrain.getRelevantCollectiveKnowledge(2).length >= 1, 'Causal discovery must propagate to collective wisdom');
+
+        // 3. Ciclo Noturno de Sonho REM ($0.00 Free generator) + Consolidação Autobiográfica + Fluxo Criativo Matinal
+        irisBrain.attachFreeDreamGenerator(async () => 'SONHO: Vi a Grande Biblioteca coberta por um telhado dourado abrigando nossos livros.\nPROPÓSITO: Erguer o telhado completo da Biblioteca logo ao amanhecer.');
+        const dream = await irisBrain.dreamAndConsolidateNight({ mcDay: 10, virtue: 'Sabedoria', socialFavorite: 'Antigravity' });
+        assert.ok(dream && dream.narrative.includes('Grande Biblioteca') && dream.morning_aspiration.includes('telhado'));
+        const flowHemi = irisBrain.computeBicameralState({ health: 20, food: 20, isNight: false });
+        assert.strictEqual(flowHemi.mode, 'fluxo_criativo_e_prosperidade');
+        assert.ok(irisBrain.formatBicameralHUD().includes('CÉREBRO BICAMERAL v27.0'));
+
+        // 4. Roteador Inteligente Free + DeepSeek no OpenRouter
+        const freePool = getOrderedFreeModelPool();
+        assert.ok(freePool.includes('nvidia/nemotron-3.5-lightning:free') && freePool.includes('openrouter/free'));
+        const pickedFree = selectHealthyFreeModel({ preferUltraCreative: true, maxRpm: 9 });
+        assert.ok(pickedFree && (pickedFree.endsWith(':free') || pickedFree === 'openrouter/free'));
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;

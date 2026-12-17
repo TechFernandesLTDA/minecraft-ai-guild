@@ -62,6 +62,112 @@ function isStopUnsupportedError(err) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// ============================================================================
+// V27.0 SmartFreeAndDeepSeekRouter — Pool Dinâmico `:free` + DeepSeek V4.1 Flash
+// ============================================================================
+// Pool verificado ao vivo (<1.7s, $0.00/M) + autodescoberta automática a cada 30 min
+// (se o OpenRouter liberar qualquer SKU `deepseek/*:free`, ele sobe automaticamente p/ Slot #0!).
+const BASE_VERIFIED_FREE_MODELS = [
+    'nvidia/nemotron-3.5-lightning:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'openrouter/free',
+];
+
+const _freeRouterState = {
+    discoveredDeepSeekFree: [],
+    discoveredExtraFree: [],
+    lastCatalogFetchMs: 0,
+    catalogInFlight: false,
+    freeReqTimestamps: [],
+    quarantineUntilByModel: new Map(),
+    roundRobinIdx: 0,
+    stats: { free_calls: 0, free_ok: 0, deepseek_calls: 0 },
+};
+
+export function getFreeRouterStats() {
+    return {
+        ..._freeRouterState.stats,
+        active_free_pool: getOrderedFreeModelPool(),
+    };
+}
+
+export function getOrderedFreeModelPool() {
+    return [
+        ...new Set([
+            ..._freeRouterState.discoveredDeepSeekFree,
+            ...BASE_VERIFIED_FREE_MODELS,
+            ..._freeRouterState.discoveredExtraFree,
+        ]),
+    ];
+}
+
+function markFreeModelFailure(modelId, cooldownMs = 90000) {
+    if (!modelId) return;
+    _freeRouterState.quarantineUntilByModel.set(modelId, Date.now() + cooldownMs);
+}
+
+export function selectHealthyFreeModel({ preferUltraCreative = false, maxRpm = 9 } = {}) {
+    const now = Date.now();
+    _freeRouterState.freeReqTimestamps = _freeRouterState.freeReqTimestamps.filter((ts) => now - ts < 60000);
+    if (_freeRouterState.freeReqTimestamps.length >= maxRpm) {
+        return null; // Protege os 5 agentes contra rate-limit 429 global da camada :free
+    }
+    let pool = getOrderedFreeModelPool().filter((m) => (_freeRouterState.quarantineUntilByModel.get(m) || 0) <= now);
+    if (pool.length === 0) return null;
+
+    // Se houver um DeepSeek :free ativo no catálogo, ele tem prioridade máxima sempre!
+    const dsFree = pool.find((m) => m.toLowerCase().includes('deepseek'));
+    if (dsFree) return dsFree;
+
+    if (preferUltraCreative) {
+        const ultra = pool.find((m) => m.includes('ultra-550b'));
+        if (ultra) return ultra;
+    }
+    const chosen = pool[_freeRouterState.roundRobinIdx % pool.length];
+    _freeRouterState.roundRobinIdx += 1;
+    return chosen;
+}
+
+function registerFreeCallStarted() {
+    _freeRouterState.freeReqTimestamps.push(Date.now());
+    _freeRouterState.stats.free_calls += 1;
+}
+
+async function refreshOpenRouterFreeCatalogIfNeeded(baseURL) {
+    if (!String(baseURL || '').includes('openrouter.ai')) return;
+    const now = Date.now();
+    if (_freeRouterState.catalogInFlight || now - _freeRouterState.lastCatalogFetchMs < 30 * 60 * 1000) return;
+    _freeRouterState.catalogInFlight = true;
+    _freeRouterState.lastCatalogFetchMs = now;
+    try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4500);
+        const res = await fetch('https://openrouter.ai/api/v1/models', {
+            signal: ctrl.signal,
+            headers: { 'User-Agent': 'minecraft-ai-guild/27.0' },
+        });
+        clearTimeout(timer);
+        if (!res.ok) return;
+        const payload = await res.json();
+        const list = Array.isArray(payload?.data) ? payload.data : [];
+        const dsFree = [];
+        for (const m of list) {
+            const id = String(m?.id || '');
+            const pr = m?.pricing || {};
+            const isZero = Number(pr.prompt ?? 1) === 0 && Number(pr.completion ?? 1) === 0;
+            if ((id.endsWith(':free') || isZero) && id.toLowerCase().includes('deepseek')) {
+                dsFree.push(id);
+            }
+        }
+        _freeRouterState.discoveredDeepSeekFree = dsFree;
+        if (dsFree.length > 0) {
+            console.log(`[OpenRouter/FreeDiscovery] Modelo(s) DeepSeek FREE detectado(s) e promovido(s) ao topo: ${dsFree.join(', ')}`);
+        }
+    } catch {} finally {
+        _freeRouterState.catalogInFlight = false;
+    }
+}
+
 export function classifyDualFlashRoute(turns, dynamicTail = '', turnCounter = 0, agentName = '') {
     // V10.0 (Ultra-Inteligência Híbrida): decide em 0ms entre Fast-Flash (Qwen4-35B-A3B, US$0,024/1M, cache US$0,0012)
     // e o Cérebro Ultra do agente (Gemini 4 Neon no Antigravity; MiniMax M4 2,74T nos outros 4).
@@ -146,6 +252,9 @@ function buildReasoningConfig(modelId) {
     }
     if (
         id.includes('deepseek-v4.1-flash') ||
+        id.includes('nemotron-3.5-lightning') ||
+        id.includes('nemotron-3-ultra') ||
+        id === 'openrouter/free' ||
         id.includes('solar-mini') ||
         id.includes('qwen3.7-flash') ||
         id.includes('qwen3.6-flash') ||
@@ -166,7 +275,7 @@ function resolveModelMaxTokens(modelId, baseMaxTokens, adaptiveMode) {
 
 function supportsStopSequence(modelId) {
     const id = String(modelId || '').toLowerCase();
-    return !id.includes('solar-mini') && !id.includes('qwen3.7-flash') && !id.includes('nemotron-3.5-lightning');
+    return !id.includes('solar-mini') && !id.includes('qwen3.7-flash') && !id.includes('nemotron') && !id.endsWith(':free') && id !== 'openrouter/free';
 }
 
 export class OpenRouter {
@@ -278,20 +387,55 @@ export class OpenRouter {
         let selectedModel = primaryModel;
         let routeTag = primaryModel.toLowerCase().includes('deepseek') ? 'deepseek_shared' : 'ultra_primary';
         let dualDecision = null;
-        if (adaptiveMode && this.dualFlashModel && isOpenRouterHost) {
-            if (isMemoryPrompt) {
-                selectedModel = this.dualFlashModel;
-                routeTag = 'dual_flash_memory';
+        let usedOpportunisticFree = false;
+
+        if (adaptiveMode && isOpenRouterHost) {
+            // Dispara autodescoberta em background (não bloqueia o turno!)
+            refreshOpenRouterFreeCatalogIfNeeded(this.baseURL).catch(() => {});
+        }
+
+        // V27.0 Roteamento Bicameral Inteligente (Free-First em Memória/Fluxo Criativo + DeepSeek V4.1 Flash Racional):
+        const brainHemi = adaptiveMode ? this.bicameralBrain?.state?.hemispheres : null;
+        const dynamicTemp = brainHemi?.recommended_temperature ?? null;
+
+        if (adaptiveMode && isOpenRouterHost && isMemoryPrompt) {
+            const freeMemModel = selectHealthyFreeModel({ preferUltraCreative: false, maxRpm: 9 });
+            if (freeMemModel) {
+                selectedModel = freeMemModel;
+                routeTag = 'bicameral_free_memory';
+                usedOpportunisticFree = true;
+                registerFreeCallStarted();
             } else {
-                this._turnCounter += 1;
-                dualDecision = classifyDualFlashRoute(turns, dynamicTail, this._turnCounter, this.agentName || '');
-                if (dualDecision.useFast) {
-                    selectedModel = this.dualFlashModel;
-                    routeTag = dualDecision.route;
-                } else {
-                    selectedModel = primaryModel;
-                    routeTag = dualDecision.route;
+                selectedModel = 'deepseek/deepseek-v4.1-flash-1017';
+                routeTag = 'deepseek_1017_memory';
+            }
+        } else if (adaptiveMode && this.dualFlashModel && isOpenRouterHost) {
+            this._turnCounter += 1;
+            dualDecision = classifyDualFlashRoute(turns, dynamicTail, this._turnCounter, this.agentName || '');
+            if (dualDecision.useFast) {
+                selectedModel = this.dualFlashModel;
+                routeTag = dualDecision.route;
+            } else {
+                selectedModel = primaryModel;
+                routeTag = dualDecision.route;
+            }
+        } else if (adaptiveMode && isOpenRouterHost && !isMemoryPrompt) {
+            this._turnCounter += 1;
+            const checkSafety = classifyDualFlashRoute(turns, dynamicTail, this._turnCounter, this.agentName || '');
+            const inCreativeFlow = !brainHemi || brainHemi.mode === 'fluxo_criativo_e_prosperidade' || brainHemi.creative_weight >= 0.48;
+            // Colheita inteligente de slots :free ($0.00) em turnos criativos/rotineiros seguros sem sacrificar 100% de validade!
+            if (checkSafety.useFast && inCreativeFlow && this._turnCounter % 3 === 0) {
+                const freeTurnModel = selectHealthyFreeModel({ preferUltraCreative: false, maxRpm: 8 });
+                if (freeTurnModel) {
+                    selectedModel = freeTurnModel;
+                    routeTag = 'bicameral_free_creative';
+                    usedOpportunisticFree = true;
+                    registerFreeCallStarted();
                 }
+            }
+            if (!usedOpportunisticFree) {
+                _freeRouterState.stats.deepseek_calls += 1;
+                routeTag = brainHemi && brainHemi.rational_weight >= 0.72 ? 'bicameral_rational_deepseek' : 'deepseek_shared';
             }
         }
 
@@ -313,6 +457,9 @@ export class OpenRouter {
                 messages: packMessages,
                 max_tokens: resolveModelMaxTokens(modelId, maxTokens, adaptiveMode),
             };
+            if (adaptiveMode && !isMemoryPrompt && typeof dynamicTemp === 'number') {
+                p.temperature = dynamicTemp;
+            }
             if (isOpenRouterHost) {
                 p.usage = { include: true };
                 if (adaptiveMode) {
@@ -338,11 +485,23 @@ export class OpenRouter {
             console.log(`Awaiting openrouter api response (${activeModel} [${routeTag}])...`);
             let completion;
             try {
-                completion = await this._callModelWithRetry(pack, adaptiveMode ? 4 : 2);
+                completion = await this._callModelWithRetry(pack, usedOpportunisticFree ? 1 : (adaptiveMode ? 4 : 2));
+                if (usedOpportunisticFree) _freeRouterState.stats.free_ok += 1;
             } catch (primaryErr) {
+                if (usedOpportunisticFree) {
+                    markFreeModelFailure(selectedModel, 90000);
+                    console.warn(`[OpenRouter/FreePool] ${selectedModel} indisponível (${primaryErr?.status || primaryErr?.message}); failover imediato p/ ${primaryModel}...`);
+                    activeModel = primaryModel;
+                    routeTag = 'free_to_deepseek_rescue';
+                    try {
+                        completion = await this._callModelWithRetry(buildPack(primaryModel, false), 2);
+                    } catch (dsErr) {
+                        primaryErr = dsErr;
+                    }
+                }
                 // Se `max_price` não achar provedor momentaneamente, tenta sem teto antes do fallback de modelo
-                if (pack.provider?.max_price && [400, 404, 429, 502, 503].includes(Number(primaryErr?.status || 0))) {
-                    const relaxedPack = buildPack(selectedModel, true);
+                if (!completion && pack.provider?.max_price && [400, 404, 429, 502, 503].includes(Number(primaryErr?.status || 0))) {
+                    const relaxedPack = buildPack(activeModel, true);
                     try {
                         completion = await this._callModelWithRetry(relaxedPack, 2);
                     } catch (relaxedErr) {
@@ -360,8 +519,16 @@ export class OpenRouter {
                         primaryErr = escErr;
                     }
                 }
-                // Fallback resiliente (V19.5: Qwen4-35B-A3B -> DeepSeek 1017 -> Meta Muse Ember 1.1 Free -> fallback env)
-                const fallbackChain = [...new Set(['qwen/qwen4-35b-a3b', 'deepseek/deepseek-v4.1-flash-1017', 'meta/muse-ember-1.1:free', this.dualFlashModel, fallbackModel].filter((m) => m && m !== activeModel))];
+                // V27.0 Fallback resiliente verificado ao vivo: DeepSeek 1017 ($0.25/M out) -> Qwen4-35B ($0.14/M out) -> Nemotron 3.5 Free -> OpenRouter Free
+                const fallbackChain = [...new Set([
+                    primaryModel,
+                    'deepseek/deepseek-v4.1-flash-1017',
+                    'qwen/qwen4-35b-a3b',
+                    'nvidia/nemotron-3.5-lightning:free',
+                    'openrouter/free',
+                    this.dualFlashModel,
+                    fallbackModel,
+                ].filter((m) => m && m !== activeModel))];
                 for (const fb of fallbackChain) {
                     if (completion) break;
                     if (adaptiveMode && (isRetryableStatus(primaryErr) || [400, 402, 404].includes(Number(primaryErr?.status || 0)))) {
@@ -394,6 +561,17 @@ export class OpenRouter {
                         routeTag = 'length_rescue';
                         completion = await this._callModelWithRetry(buildPack(rescueModel, true), 2);
                     }
+                }
+            }
+
+            // V27.0 Garantia 100% de Comando em Turnos :free: se o modelo :free respondeu prosa pura sem `!comando`,
+            // resgata na hora com o Hemisfério Racional DeepSeek Flash para nunca desperdiçar turno!
+            if (adaptiveMode && !isMemoryPrompt && usedOpportunisticFree && activeModel === selectedModel && completion?.choices?.[0]) {
+                const txtCheck = String(completion.choices[0]?.message?.content ?? '');
+                if (!/![a-zA-Z]{3,}/.test(txtCheck)) {
+                    activeModel = primaryModel;
+                    routeTag = 'free_no_cmd_rational_rescue';
+                    completion = await this._callModelWithRetry(buildPack(primaryModel, false), 2);
                 }
             }
 
@@ -477,9 +655,69 @@ export class OpenRouter {
         return this.sendRequest(imageMessages, systemMessage);
     }
 
-    attachAgentContext(agentName, onThought) {
+    attachAgentContext(agentName, onThought, bicameralBrain = null) {
         this.agentName = agentName;
         this.onThought = typeof onThought === 'function' ? onThought : null;
+        this.bicameralBrain = bicameralBrain || null;
+    }
+
+    /**
+     * V27.0 Hemisfério Criativo & Gerador de Sonhos REM 100% Free-First ($0.00/M):
+     * Usa prioritariamente os modelos `:free` verificados (incluindo DeepSeek `:free` se ativo,
+     * Nemotron 3 Ultra 550B `:free` e Nemotron 3.5 Lightning `:free`), com failover limpo para DeepSeek 1017.
+     */
+    async generateFreeCreativeText(prompt) {
+        const isOpenRouterHost = String(this.baseURL || '').includes('openrouter.ai');
+        if (!isOpenRouterHost) return null;
+        await refreshOpenRouterFreeCatalogIfNeeded(this.baseURL).catch(() => {});
+
+        const freeCandidates = [
+            selectHealthyFreeModel({ preferUltraCreative: true, maxRpm: 10 }),
+            'nvidia/nemotron-3.5-lightning:free',
+            'openrouter/free',
+            'deepseek/deepseek-v4.1-flash-1017',
+        ].filter(Boolean);
+
+        const tried = new Set();
+        for (const mid of freeCandidates) {
+            if (tried.has(mid)) continue;
+            tried.add(mid);
+            const isFree = mid.endsWith(':free') || mid === 'openrouter/free';
+            if (isFree && (_freeRouterState.quarantineUntilByModel.get(mid) || 0) > Date.now()) continue;
+            const t0 = Date.now();
+            try {
+                if (isFree) registerFreeCallStarted();
+                const pack = {
+                    model: mid,
+                    messages: [{ role: 'user', content: String(prompt || '') }],
+                    max_tokens: 200,
+                    temperature: 0.78,
+                    usage: { include: true },
+                };
+                const reas = buildReasoningConfig(mid);
+                if (reas) pack.reasoning = reas;
+                const comp = await this._callModelWithRetry(pack, 1);
+                const txt = stripReasoningBlocks(comp?.choices?.[0]?.message?.content || '');
+                if (txt && txt.length >= 16) {
+                    if (isFree) _freeRouterState.stats.free_ok += 1;
+                    logUsage({
+                        ts: t0,
+                        agent: this.agentName || null,
+                        kind: 'dream_creative_free',
+                        route: isFree ? 'free_rem_dream' : 'flash_rem_dream',
+                        elapsed_ms: Date.now() - t0,
+                        model: mid,
+                        provider: comp?.provider ?? null,
+                        total_tokens: comp?.usage?.total_tokens ?? null,
+                        cost_usd: comp?.usage?.cost ?? 0,
+                    });
+                    return txt;
+                }
+            } catch {
+                if (isFree) markFreeModelFailure(mid, 90000);
+            }
+        }
+        return null;
     }
 
     async embed(_text) {

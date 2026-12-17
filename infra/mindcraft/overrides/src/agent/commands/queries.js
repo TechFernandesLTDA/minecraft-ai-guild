@@ -15,6 +15,7 @@ import {
 import { getSharedKnowledgeLedger } from '../ecology_codex.js';
 import { queryMasterPlan } from '../urban_master_plan.js';
 import { getSharedCityBacklog } from '../city_backlog.js';
+import { getAgentBicameralBrain } from '../bicameral_brain.js';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 
@@ -423,6 +424,34 @@ export const queryList = [
             description: 'Inspect the live City Backlog v26.0 (open/completed/citizen-created pendências, your social charter, inner free-will initiatives, and priority urban repairs).',
             perform: function (agent) {
                 return pad(getSharedCityBacklog().formatBacklogReport(agent.name));
+            }
+        },
+        {
+            name: '!inspectBrainAndDreams',
+            description: 'Inspect your Bicameral Brain v27.0 (Rational vs Creative hemisphere weights, Wisdom Level, procedural mastery, latest REM dream, long-term memories, causal lessons, and collective wisdom).',
+            perform: function (agent) {
+                const brain = agent.bicameral_brain || getAgentBicameralBrain(agent.name);
+                const st = brain.state;
+                const skillsTxt = Object.values(st.procedural_skills || {})
+                    .sort((a, b) => b.mastery - a.mastery)
+                    .map((s) => `${s.domain}=${Math.round(s.mastery * 100)}% (${s.successes}/${s.attempts})`)
+                    .join(', ') || 'iniciando jornada';
+                const lastDream = st.active_dream_seed
+                    ? `Sonho: "${st.active_dream_seed.narrative}" | Propósito do Dia: "${st.active_dream_seed.morning_aspiration}"`
+                    : 'Ainda aguarda a primeira noite de sono para sonhar.';
+                const mems = (st.long_term_memories || []).slice(-3).map((m) => `  - ${m.summary}`).join('\n') || '  - Em formação';
+                const lessons = (st.causal_lessons || []).slice(-3).map((l) => `  - ${l.rule}`).join('\n') || '  - Observando causas e efeitos';
+                const col = brain.getRelevantCollectiveKnowledge(3).map((c) => `  - ${c.insight}`).join('\n') || '  - Sabedoria coletiva nascendo';
+                return pad(
+                    `=== CÉREBRO BICAMERAL VIVO v27.0 (${agent.name} · ${st.archetype}) ===\n` +
+                    `Nível de Sabedoria: ${st.wisdom_level} (${st.xp_total} XP) | Racional=${Math.round(st.hemispheres.rational_weight * 100)}% vs Criativo=${Math.round(st.hemispheres.creative_weight * 100)}% (${st.hemispheres.mode}, temp=${st.hemispheres.recommended_temperature})\n` +
+                    `Síntese do Corpo Caloso: ${st.hemispheres.corpus_callosum_synthesis}\n` +
+                    `Maestria Procedural: ${skillsTxt}\n` +
+                    `Último Sonho REM: ${lastDream}\n` +
+                    `Memórias Autobiográficas:\n${mems}\n` +
+                    `Lições Causais Aprendidas:\n${lessons}\n` +
+                    `Sabedoria Coletiva da Sociedade:\n${col}`
+                );
             }
         }
     ] : []),
