@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v42.0 — Observatório Vivo Multi-Câmeras 24/7 com Controle de Camadas 3D, Alerta Ártico Frostpunk, Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, PiP 3D e Altar dos 10 Mandamentos + Fé, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v43.0 — Observatório Vivo Multi-Câmeras 24/7 com Recordes da Civilização Viva, Controle de Camadas 3D, Alerta Ártico Frostpunk, Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban do Prefeito Antigravity, PiP 3D e Altar dos 10 Mandamentos + Fé, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -2221,7 +2221,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Quadro Kanban do Prefeito (Backlog v42.0)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v43.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2235,8 +2235,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v42.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Controle de Camadas 3D (Tecla V), Selo Climático Ártico Frostpunk, Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Janela 3D PiP, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v43.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Recordes da Civilização Viva, Controle de Camadas 3D (Tecla V), Selo Climático Ártico Frostpunk, Arcos 3D de Cooperação Fraterna, Faróis 3D de Obras do Sprint, Quadro Kanban Vivo do Prefeito Antigravity, Janela 3D PiP, Altar dos 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3468,7 +3468,26 @@
             ...persistedChron.slice(0, 3).map((c) => `<div class="backlog-item"><div><span class="backlog-id">${escapeHtml(c.title)}</span><br/><span style="color:var(--text-secondary)">${escapeHtml(c.text.slice(0, 155))}</span></div></div>`),
           ].join('');
 
+          const civRec = state.mayor_backlog?.civilization_records || null;
+          const recordsHtml = civRec
+            ? `
+              <div class="fp-card" style="margin-bottom:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <strong style="font-size:11.5px;color:#c084fc;">Recordes da Civilização Viva</strong>
+                  <span class="fp-pill" style="border-color:rgba(192,132,252,.4);color:#e9d5ff;">Nota ${Number(civRec.city_score || 8.9).toFixed(2)}/10</span>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;text-align:center;">
+                  <div class="treasury-cell" style="padding:5px 4px;">Noites<strong>${Number(civRec.sleeps_total || 0).toLocaleString('pt-BR')}</strong></div>
+                  <div class="treasury-cell" style="padding:5px 4px;">Ordens<strong>${Number(civRec.orders_done || 0).toLocaleString('pt-BR')}</strong></div>
+                  <div class="treasury-cell" style="padding:5px 4px;">Sonhos<strong>${civRec.dreams_total || 0}</strong></div>
+                  <div class="treasury-cell" style="padding:5px 4px;">Sabed.<strong>Nv.${civRec.avg_wisdom || 100}</strong></div>
+                </div>
+              </div>
+            `
+            : '';
+
           dreamsContainer.innerHTML = `
+            ${recordsHtml}
             <div style="display:flex;flex-direction:column;gap:6px;">${dreamCardsHtml}</div>
             ${bondsHtml ? `<div style="margin-top:4px;"><div class="section-title" style="margin-bottom:5px;"><span>Laços Fraternos &amp; Cooperação Real</span></div><div style="display:flex;flex-direction:column;gap:5px;">${bondsHtml}</div></div>` : ''}
             ${historyHtml ? `<details class="fp-details"><summary>Obras Concluídas (${state.backlog?.done_count ?? 0}) &amp; Atas das Assembleias</summary><div class="backlog-list" style="margin-top:6px;">${historyHtml}</div></details>` : ''}

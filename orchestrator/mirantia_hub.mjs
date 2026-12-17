@@ -787,9 +787,14 @@ function buildLiveMirantiaState(bot) {
         }
         socialLinks3d.sort((x, y) => x.dist_blocks - y.dist_blocks);
 
+        const sleepsTotal = agents.reduce((s, a) => s + Number(a.sleeps || 0), 0);
+        const dreamsTotal = agents.reduce((s, a) => s + Number(a.dreams_count || 0), 0);
+        const memoriesTotal = agents.reduce((s, a) => s + Number(a.memories_count || 0), 0);
+        const lessonsTotal = agents.reduce((s, a) => s + Number(a.lessons_count || 0), 0);
+
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '42.0',
+            version: '43.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -817,6 +822,16 @@ function buildLiveMirantiaState(bot) {
                 city_score: Number(architecturePayload.avg_city_score ?? 8.85),
                 synergy_pct: Number(society.teamwork?.synergy_score ?? 75),
             },
+            civilization_records: {
+                sleeps_total: sleepsTotal,
+                dreams_total: dreamsTotal,
+                memories_total: memoriesTotal,
+                lessons_total: lessonsTotal,
+                orders_done: Number(society.completed_orders_count || 0),
+                pillar_saves: Number(society.teamwork?.pillar_saves || 0),
+                avg_wisdom: Math.round(avgWisdomNow),
+                city_score: Number(architecturePayload.avg_city_score ?? 8.85),
+            },
             grandmaster_guild_stats: {
                 grandmasters_count: grandmastersCount,
                 total_citizens: agents.length,
@@ -840,7 +855,7 @@ function buildLiveMirantiaState(bot) {
     } catch {}
 
     cachedStatePayload = {
-        version: 'v42.0',
+        version: 'v43.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
