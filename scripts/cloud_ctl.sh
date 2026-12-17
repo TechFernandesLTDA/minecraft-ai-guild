@@ -4,7 +4,7 @@ set -euo pipefail
 
 SSH_HOST="${MC_OCI_HOST:-tf-minecraft-guild}"
 REMOTE_DIR="${MC_OCI_DIR:-/opt/minecraft-ai-guild}"
-PUBLIC_URL="${MC_PUBLIC_URL:-https://mirantia.163.176.117.117.nip.io}"
+PUBLIC_URL="${MC_PUBLIC_URL:-https://mirantia.techfernandes.com.br}"
 LOCAL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 usage() {
