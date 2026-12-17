@@ -477,6 +477,52 @@ async function startHub() {
             checkTimeoutInterval: 60000,
         });
 
+        // Protocolo 1.21.4+ / 26.4: envia tick_end após pacotes de movimento e limpa fila em teleport_confirm
+        let lastPositionUpdate = 0;
+        let pendingPositionPacket = null;
+        const POSITION_THROTTLE_MS = 55;
+        const originalWrite = bot._client.write.bind(bot._client);
+        const writeWithTick = (packetName, packetData) => {
+            const res = originalWrite(packetName, packetData);
+            if (packetName === 'position' || packetName === 'position_look' || packetName === 'look' || packetName === 'flying') {
+                try { originalWrite('tick_end', {}); } catch {}
+            }
+            return res;
+        };
+        bot._client.write = function (name, data) {
+            if (name === 'teleport_confirm') {
+                if (pendingPositionPacket) {
+                    clearTimeout(pendingPositionPacket);
+                    pendingPositionPacket = null;
+                }
+                lastPositionUpdate = 0;
+                return originalWrite(name, data);
+            }
+            if (name === 'position' || name === 'position_look' || name === 'look') {
+                const snapshot = data && typeof data === 'object' ? { ...data } : data;
+                if (!Number.isFinite(snapshot?.x ?? 0) || !Number.isFinite(snapshot?.y ?? 0) || !Number.isFinite(snapshot?.z ?? 0)) {
+                    return;
+                }
+                const now = Date.now();
+                if (now - lastPositionUpdate < POSITION_THROTTLE_MS) {
+                    if (pendingPositionPacket) clearTimeout(pendingPositionPacket);
+                    pendingPositionPacket = setTimeout(() => {
+                        pendingPositionPacket = null;
+                        lastPositionUpdate = Date.now();
+                        writeWithTick(name, snapshot);
+                    }, POSITION_THROTTLE_MS - (now - lastPositionUpdate));
+                    return;
+                }
+                lastPositionUpdate = now;
+                if (pendingPositionPacket) {
+                    clearTimeout(pendingPositionPacket);
+                    pendingPositionPacket = null;
+                }
+                return writeWithTick(name, snapshot);
+            }
+            return writeWithTick(name, data);
+        };
+
         bot.on('login', () => {
             bot.physicsEnabled = false;
         });
