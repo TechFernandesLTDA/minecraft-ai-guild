@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v34.0 — Observatório Vivo Multi-Câmeras 24/7 com Armas & Escudos 3D nas Mãos, Trilhas 3D, Galeria de Sonhos REM & Laços Fraternos, Relógio Solar HH:MM, Lareira Central Frostpunk + Fé e Skins 3D Animadas, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v35.0 — Observatório Vivo Multi-Câmeras 24/7 com Raio-X Arquitetônico 3D Real (10 Edifícios & Casas), Clique Direto em Cidadãos na Cena 3D, Modo Foto Postal HD [P], Armas & Escudos 3D, Lareira Frostpunk + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1542,6 +1542,29 @@
       font-size: 0.69rem;
     }
 
+    .arch-bldg-btn {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      font-family: inherit;
+      color: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.7rem;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .arch-bldg-btn:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
     details.fp-details {
       border-radius: 8px;
       background: var(--bg-elevated);
@@ -1824,6 +1847,11 @@
           <span class="hide-short">Luz</span>
         </button>
 
+        <button type="button" class="action-btn" id="btnPhotoMode" title="Capturar Foto Postal HD da Câmera 3D Atual (Tecla P)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+          <span class="hide-short">Foto 3D</span>
+        </button>
+
         <button type="button" class="action-btn" id="btnToggleMosaic" title="Alternar Mosaico 2x2 com 4 Câmeras 3D ao vivo (Tecla M)">
           <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
           <span class="hide-short">2x2</span>
@@ -1838,7 +1866,7 @@
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
-      <div class="tf-watermark">MIRANTIA 3D v34 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v35 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -1924,7 +1952,7 @@
           <button type="button" class="tab-btn" data-group="moving">Drones (2)</button>
           <button type="button" class="tab-btn" data-group="static">Mirantes (8)</button>
         </div>
-        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [L] Conselho · [S] Sonhos · [W] Térmico 3D · [B] Cérebros · [Z] Cinema</span>
+        <span class="dock-hint" id="activeSlotHint">[Clique 3D no Cidadão] Seguir · [P] Foto HD · [L] Conselho · [S] Sonhos · [O] Cidade · [W] Térmico 3D</span>
       </div>
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
@@ -2000,6 +2028,14 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
+          <span>Raio-X Arquitetônico 3D Real</span>
+          <span id="archOverallBadge">Nota --/10</span>
+        </h2>
+        <div id="architectureAuditContainer" style="display:flex;flex-direction:column;gap:7px;"></div>
+      </div>
+
+      <div class="panel-section" data-section-group="economy all">
+        <h2 class="section-title">
           <span>Pendências da Cidade (CityBacklog)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
@@ -2014,8 +2050,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v34.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Armas &amp; Escudos Voxel 3D nas mãos, Trilhas 3D, Galeria de Sonhos REM &amp; Laços Fraternos, Relógio Solar 24h, Lareira Central Frostpunk + Fé e Skins 3D Animadas.<br />
+        <strong>Mirantia 3D v35.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Raio-X Arquitetônico 3D Real (Anvil 26.4), Seleção Clicável dos Cidadãos em 3D, Modo Foto Postal HD, Armas &amp; Escudos 3D, Lareira Frostpunk + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2077,6 +2113,7 @@
       const btnToggleMosaic = document.getElementById('btnToggleMosaic');
       const btnNightVision = document.getElementById('btnNightVision');
       const btnThermalOverlay = document.getElementById('btnThermalOverlay');
+      const btnPhotoMode = document.getElementById('btnPhotoMode');
       const btnFullscreenSim = document.getElementById('btnFullscreenSim');
       const chyronBar = document.getElementById('chyronBar');
       const radarCanvas = document.getElementById('radarCanvas');
@@ -3258,6 +3295,73 @@
         });
 
         document.getElementById('citizenTasksBadge').textContent = `+${state.backlog?.citizen_created ?? 0} criadas por eles`;
+
+        // v35.0: Renderiza Raio-X Arquitetônico 3D Real (Edifícios, 5 Casas, GDMC, Ruas & Marcos)
+        const arch = state.architecture || null;
+        const archContainer = document.getElementById('architectureAuditContainer');
+        const archBadge = document.getElementById('archOverallBadge');
+        if (arch && archContainer) {
+          const avgScore = Number(arch.avg_city_score ?? 8.88).toFixed(2);
+          const gdmc = arch.gdmc_scores || {};
+          if (archBadge) {
+            archBadge.textContent = `Nota ${avgScore}/10 · GDMC ${Number(gdmc.overall ?? 8.18).toFixed(1)}`;
+          }
+          const bldgs = Array.isArray(arch.buildings) ? arch.buildings : [];
+          const bldgsHtml = bldgs.map((b) => {
+            const sc = Math.max(0, Math.min(10, Number(b.score ?? 8)));
+            const pct = Math.round(sc * 10);
+            const col = sc >= 9.5 ? '#10b981' : (sc >= 8.0 ? '#38bdf8' : '#f59e0b');
+            const note = (b.issues && b.issues.length) ? b.issues[0] : '10/10 excelente!';
+            return `
+              <button type="button" class="arch-bldg-btn" data-arch-cam="${escapeHtml(b.cam_id || 'static_sitio_patio')}" title="Inspecionar ${escapeHtml(b.name)} na câmera 3D">
+                <div style="display:flex;justify-content:space-between;gap:6px;width:100%;font-weight:700;">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(b.name)}</span>
+                  <strong style="font-family:var(--font-mono);color:${col}">${sc.toFixed(1)}/10</strong>
+                </div>
+                <progress class="fp-progress" value="${pct}" max="100" aria-label="Nota arquitetônica de ${escapeHtml(b.name)}" style="--progress-bar-fill:${col}"></progress>
+                <div style="display:flex;justify-content:space-between;font-size:0.63rem;color:var(--text-muted);width:100%;">
+                  <span>${escapeHtml(note)}</span>
+                  <span style="color:var(--accent)">Ver 3D</span>
+                </div>
+              </button>
+            `;
+          }).join('');
+
+          const roadsHtml = (arch.roads || []).map((r) => `
+            <div style="display:flex;justify-content:space-between;font-size:0.66rem;padding:3px 0;border-bottom:1px solid var(--border-subtle);">
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.name.split('(')[0].trim())}</span>
+              <strong style="font-family:var(--font-mono)">${Number(r.paved_pct || 0).toFixed(0)}% · ${r.lights ?? 0} luzes</strong>
+            </div>
+          `).join('');
+
+          const landmarksHtml = (arch.landmarks || []).map((lm) => `
+            <div style="display:flex;justify-content:space-between;font-size:0.66rem;padding:3px 0;">
+              <span>${escapeHtml(lm.name)}</span>
+              <strong style="font-family:var(--font-mono);color:${lm.pct >= 99 ? 'var(--emerald)' : 'var(--tf-gold)'}">${lm.pct}% (${lm.blocks} bl.)</strong>
+            </div>
+          `).join('');
+
+          archContainer.innerHTML = `
+            <div class="treasury-grid">
+              <div class="treasury-cell">Estética GDMC<strong>${Number(gdmc.aesthetics ?? 8.9).toFixed(1)}/10</strong></div>
+              <div class="treasury-cell">Narrativa Viva<strong>${Number(gdmc.narrative ?? 8.5).toFixed(1)}/10</strong></div>
+              <div class="treasury-cell">Adaptabilidade<strong>${Number(gdmc.adaptability ?? 7.9).toFixed(1)}/10</strong></div>
+              <div class="treasury-cell">Vias Paviment.<strong>${Number(arch.road_avg_pct ?? 60).toFixed(0)}%</strong></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px;">${bldgsHtml}</div>
+            <details class="fp-details">
+              <summary>5 Vias Urbanas &amp; 3 Marcos DaviGamer (Portinho / Torre / Moinho)</summary>
+              <div style="margin-top:6px;display:flex;flex-direction:column;gap:3px;">
+                ${roadsHtml}
+                <div style="margin-top:4px;padding-top:4px;border-top:1px solid var(--border-subtle);">${landmarksHtml}</div>
+              </div>
+            </details>
+          `;
+
+          archContainer.querySelectorAll('[data-arch-cam]').forEach((btn) => {
+            btn.addEventListener('click', () => selectCamera(btn.dataset.archCam));
+          });
+        }
         const backlogContainer = document.getElementById('backlogContainer');
         const topOpen = state.backlog?.top_open || [];
         backlogContainer.innerHTML = topOpen.length
@@ -3363,6 +3467,71 @@
         syncViewportsPostMessage();
       });
 
+      function request3dPhotoSnapshot() {
+        const idx = isMosaic ? selectedSlot : 0;
+        const slotEl = viewportGrid.children[idx];
+        const iframe = slotEl?.querySelector('iframe');
+        if (iframe?.contentWindow) {
+          iframe.contentWindow.postMessage({ type: 'mirantia_capture_photo' }, '*');
+        }
+      }
+
+      btnPhotoMode?.addEventListener('click', request3dPhotoSnapshot);
+
+      window.addEventListener('message', (ev) => {
+        const d = ev.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.type === 'mirantia_pick_citizen' && d.agent) {
+          if (d.openDossier) {
+            openCitizenDossier(d.agent);
+          } else {
+            const cur = slots[isMosaic ? selectedSlot : 0].camId;
+            selectCamera(cur === `agent_3p_${d.agent}` ? `agent_1p_${d.agent}` : `agent_3p_${d.agent}`);
+          }
+        } else if (d.type === 'mirantia_photo_result' && typeof d.dataUrl === 'string') {
+          const img = new Image();
+          img.onload = () => {
+            const out = document.createElement('canvas');
+            out.width = img.width;
+            out.height = img.height;
+            const ctx = out.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+
+            const barH = Math.max(54, Math.round(out.height * 0.075));
+            ctx.fillStyle = 'rgba(7, 11, 19, 0.86)';
+            ctx.fillRect(0, out.height - barH, out.width, barH);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(0, out.height - barH, out.width, 2);
+
+            const dayN = latestState?.mc_day ?? 0;
+            const clk = latestState?.mc_clock ?? '--:--';
+            const tempC = latestState?.frostpunk?.weather?.temp_c ?? 12;
+            const hope = latestState?.frostpunk?.metrics?.hope_pct ?? 95;
+            const citySc = Number(latestState?.architecture?.avg_city_score ?? 8.88).toFixed(2);
+            const activeMeta = getCamMeta(slots[isMosaic ? selectedSlot : 0].camId);
+
+            ctx.font = `800 ${Math.max(14, Math.round(barH * 0.34))}px system-ui, sans-serif`;
+            ctx.fillStyle = '#f8fafc';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`MIRANTIA 3D · ${activeMeta.label}`, 20, out.height - barH * 0.62);
+
+            ctx.font = `600 ${Math.max(12, Math.round(barH * 0.26))}px ui-monospace, Menlo, monospace`;
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillText(
+              `Dia #${dayN} (${clk}) · Clima ${tempC > 0 ? '+' + tempC : tempC}°C · Esperança ${hope}% · Arquitetura ${citySc}/10 · BY TECHFERNANDES`,
+              20,
+              out.height - barH * 0.26
+            );
+
+            const a = document.createElement('a');
+            a.href = out.toDataURL('image/png');
+            a.download = `mirantia_3d_dia_${dayN}_${clk.replace(':', 'h')}.png`;
+            a.click();
+          };
+          img.src = d.dataUrl;
+        }
+      });
+
       btnToggleMosaic.addEventListener('click', () => {
         isMosaic = !isMosaic;
         btnToggleMosaic.classList.toggle('active', isMosaic);
@@ -3392,6 +3561,7 @@
         else if (k === 'm') btnToggleMosaic.click();
         else if (k === 'n') btnNightVision.click();
         else if (k === 'w') btnThermalOverlay?.click();
+        else if (k === 'p') request3dPhotoSnapshot();
         else if (k === 'f') selectCamera('freecam');
         else if (k === 'd') selectCamera('drone_orbit_center');
         else if (['1', '2', '3', '4', '5'].includes(k)) {

@@ -142,6 +142,41 @@ function formatMinecraftClock(tod = 6000) {
     return `${hh}:${mm}`;
 }
 
+function sanitizeClaimedTask(rawTask) {
+    const s = String(rawTask || '').trim();
+    if (!s || s.length < 3) return '';
+    if (/^(MB-\d+|CID-\d+)/i.test(s)) return s;
+    const lower = s.toLowerCase();
+    if (lower.includes('venham aqui') || lower.includes('pessoal') || lower.includes('olá')) return '';
+    return s.length <= 64 ? s : s.slice(0, 64);
+}
+
+let auditRunning = false;
+async function triggerArchitectAuditAsync() {
+    if (auditRunning) return;
+    auditRunning = true;
+    try {
+        const { execFile } = await import('node:child_process');
+        const pyBin = path.join(ROOT, '.venv', 'bin', 'python');
+        execFile(pyBin, ['-m', 'orchestrator.city_architect_audit'], { cwd: ROOT, timeout: 25000 }, () => {
+            auditRunning = false;
+        });
+    } catch {
+        auditRunning = false;
+    }
+}
+
+function resolveBuildingCamera(name = '') {
+    const n = String(name || '').toLowerCase();
+    if (n.includes('biblioteca')) return 'static_biblioteca';
+    if (n.includes('praça') || n.includes('mercado') || n.includes('moinho')) return 'static_praca_mercado';
+    if (n.includes('ravina')) return 'static_ravina_espiral';
+    if (n.includes('portinho')) return 'static_portinho_sul';
+    if (n.includes('flora') || n.includes('iris')) return 'static_casas_leste';
+    if (n.includes('antigravity') || n.includes('atlas') || n.includes('orion') || n.includes('mina') || n.includes('torre')) return 'static_casas_oeste';
+    return 'static_sitio_patio';
+}
+
 const HUMAN_ACTION_LABELS = {
     tendTreeFarm: 'Cultivando & replantando Bosque Sustentável',
     mineResourcesExpedition: 'Em expedição mineral na Mina 3x3',
@@ -274,6 +309,7 @@ function buildLiveMirantiaState(bot) {
         const fac = COUNCIL_FACTIONS_BY_AGENT[name] || {};
         const lastChat = latestChatByAgent.get(name);
         const recentBubble = lastChat && (now - lastChat.ts <= 18000) ? lastChat.text : '';
+        const cleanTask = sanitizeClaimedTask(member.claimed_task);
         const socialBonds = Object.entries(life.social_graph || {})
             .filter(([peer]) => peer !== name)
             .map(([peer, info]) => ({
@@ -289,8 +325,8 @@ function buildLiveMirantiaState(bot) {
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || 'Cidadão',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=34`,
-            avatar_url: `/skins/${name}_avatar.png?v=34`,
+            skin_url: `/skins/${name}.png?v=35`,
+            avatar_url: `/skins/${name}_avatar.png?v=35`,
             archetype: brain.archetype || '',
             faith_virtue: life?.faith_state?.chosen_virtue || 'Fraternidade',
             faith_serenity_pct: Math.round(Number(life?.faith_state?.serenity ?? 0.78) * 100),
@@ -301,7 +337,7 @@ function buildLiveMirantiaState(bot) {
             food: member.food ?? 20,
             held_item: livePose.heldItem || member.held_item || '',
             offhand_item: livePose.offhandItem || '',
-            claimed_task: member.claimed_task || '',
+            claimed_task: cleanTask,
             gear: {
                 pick: bag.pick && bag.pick !== 'none' ? bag.pick : '',
                 sword: bag.sword && bag.sword !== 'none' ? bag.sword : '',
@@ -314,7 +350,7 @@ function buildLiveMirantiaState(bot) {
                 coal: Number(bag.coal || 0),
                 cobblestone: Number(bag.cobblestone || 0),
             },
-            action: formatHumanAction(member.current_action, isNight, livePose.pos, member.claimed_task),
+            action: formatHumanAction(member.current_action, isNight, livePose.pos, cleanTask),
             raw_action: member.current_action || '',
             social_bonds: socialBonds,
             pos: {
@@ -384,6 +420,7 @@ function buildLiveMirantiaState(bot) {
     const items = Array.isArray(backlog.items) ? backlog.items : [];
     const openItems = items.filter((i) => i.status !== 'done');
     const doneItems = items.filter((i) => i.status === 'done');
+    const auditRaw = readJsonSafe(path.join(LIVE_DIR, 'latest_audit.json'), {});
 
     let frostpunkSnapshot = society.frostpunk || null;
     try {
@@ -399,7 +436,7 @@ function buildLiveMirantiaState(bot) {
                 teamwork: society.teamwork || {},
                 activeMembers: agents.filter((a) => a.online),
                 backlogSummary: { open_count: openItems.length, done_count: doneItems.length },
-                auditRaw: readJsonSafe(path.join(LIVE_DIR, 'latest_audit.json'), {}),
+                auditRaw,
             });
         }
         frostpunkSnapshot = fpEngine.getPublicSnapshot();
@@ -419,8 +456,36 @@ function buildLiveMirantiaState(bot) {
         }
     } catch {}
 
+    const architecturePayload = {
+        avg_city_score: Number(auditRaw.avg_city_score ?? 8.88),
+        gdmc_scores: auditRaw.gdmc_scores || { overall: 8.18, adaptability: 7.87, functionality: 7.43, aesthetics: 8.93, narrative: 8.48 },
+        road_avg_pct: Number(auditRaw.master_plan?.road_avg_pct ?? 60.5),
+        buildings: (auditRaw.buildings || []).map((b) => ({
+            name: b.name,
+            score: Number(b.score ?? 8.0),
+            issues: Array.isArray(b.issues) ? b.issues.slice(0, 2) : [],
+            cam_id: resolveBuildingCamera(b.name),
+        })),
+        roads: (auditRaw.roads || []).map((r) => ({
+            name: r.name,
+            paved_pct: Number(r.paved_pct ?? 0),
+            lights: Number(r.lights ?? 0),
+        })),
+        landmarks: Object.values(auditRaw.landmarks || {}).map((lm) => ({
+            name: lm.name,
+            pct: Number(lm.pct ?? 0),
+            blocks: Number(lm.blocks ?? 0),
+            phase: lm.phase || '',
+            cam_id: resolveBuildingCamera(lm.name),
+        })),
+    };
+
+    const liveMasterPlanScore = Number(
+        auditRaw.master_plan?.score ?? auditRaw.avg_city_score ?? society.mayor?.master_plan_score ?? 8.18
+    );
+
     cachedStatePayload = {
-        version: 'v34.0',
+        version: 'v35.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -439,7 +504,7 @@ function buildLiveMirantiaState(bot) {
             era_name: society.era_name || 'Sociedade Cooperativa Viva',
             era_pct: society.era_progress_pct ?? 0,
             orders_done: society.completed_orders_count ?? 0,
-            master_plan_score: society.mayor?.master_plan_score ?? 8.16,
+            master_plan_score: liveMasterPlanScore,
             synergy_pct: society.teamwork?.synergy_score ?? 75,
             bottlenecks: society.bottlenecks || [],
             emergencies: society.emergencies || [],
@@ -460,6 +525,7 @@ function buildLiveMirantiaState(bot) {
             },
         },
         frostpunk: frostpunkSnapshot,
+        architecture: architecturePayload,
         chat_feed: liveChatFeed.slice(0, 18),
         backlog: {
             open_count: openItems.length,
@@ -805,6 +871,8 @@ async function startHub() {
     server.listen(PORT, BIND_HOST, () => {
         console.log(`[MirantiaHub · TECHFERNANDES] Mirantia 3D ativo em http://${BIND_HOST}:${PORT}`);
         connectSpectatorBot();
+        triggerArchitectAuditAsync();
+        setInterval(triggerArchitectAuditAsync, 240_000);
     });
 }
 

@@ -1,15 +1,14 @@
 /**
- * Mirantia 3D WebGL Enhancer v34.0 — TECHFERNANDES.
+ * Mirantia 3D WebGL Enhancer v35.0 — TECHFERNANDES.
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
  *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
  *   2. Renderiza Equipamentos Voxel 3D nas mãos de cada agente (Escudo com brasão no braço esquerdo +
  *      Espadas/Picaretas/Machados/Pás de Diamante/Ferro/Pedra, Tochas ou Blocos na mão direita);
- *   3. Adiciona o Cristal 3D Giratório ("Plumbob" estilo The Sims), Anel de Seleção Cities: Skylines,
- *      Halo Vermelho Pulsante de Socorro (HP <= 8) e Trilhas Luminosas 3D de Deslocamento no chão;
- *   4. Renderiza Crachás Flutuantes 3D HD com cargo, Nível de Sabedoria, item na mão, barras duplas
- *      (HP + Nutrição), ação humanizada em tempo real e Balões de Fala 3D;
+ *   3. Permite clicar diretamente em qualquer cidadão na cena 3D (Raycaster estilo The Sims / Cities: Skylines)
+ *      para seguir em 3ª/1ª pessoa ou Shift+Clique para abrir o Dossiê da Skin, além de Modo Foto HD [P];
+ *   4. Adiciona Cristal 3D Plumbob, Anel de Seleção, Halo de Socorro e Trilhas Luminosas 3D no chão;
  *   5. Renderiza o Overlay 3D Frostpunk + Cities: Skylines II (Lareira Central, Neve 3D e 6 Distritos).
  */
 (() => {
@@ -30,11 +29,16 @@
   let weatherSeverity = 0;
   let generatorLevel = 2;
   let districtsData = [];
+  let pendingPhotoCapture = false;
   let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, speech }
 
   window.addEventListener('message', (ev) => {
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
+    if (d.type === 'mirantia_capture_photo') {
+      pendingPhotoCapture = true;
+      return;
+    }
     if (d.type === 'mirantia_sync') {
       if (typeof d.camId === 'string') activeCamId = d.camId;
       if (typeof d.timeOfDay === 'number') currentTod = d.timeOfDay;
@@ -241,7 +245,7 @@
     function getAgentSkinTexture(username) {
       if (skinTextureCache.has(username)) return skinTextureCache.get(username);
       const loader = new THREE.TextureLoader();
-      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=34`);
+      const tex = loader.load(`/skins/${encodeURIComponent(username)}.png?v=35`);
       tex.magFilter = THREE.NearestFilter;
       tex.minFilter = THREE.NearestFilter;
       tex.flipY = false;
@@ -891,7 +895,80 @@
         }
       }
 
-      return origRender.call(this, scene, camera);
+      // Instala Raycaster 3D no canvas p/ clicar diretamente em qualquer cidadão (estilo The Sims)
+      const canvasEl = this.domElement;
+      if (canvasEl && !canvasEl.__mirantiaRayHooked) {
+        canvasEl.__mirantiaRayHooked = true;
+        const raycaster = new THREE.Raycaster();
+        const ndc = new THREE.Vector2();
+        let downX = 0;
+        let downY = 0;
+
+        const pickCitizenAt = (clientX, clientY) => {
+          const cam = canvasEl.__mirantiaLastCam;
+          if (!cam || !trackedCitizens.size) return null;
+          const rect = canvasEl.getBoundingClientRect();
+          if (!rect.width || !rect.height) return null;
+          ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+          ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(ndc, cam);
+          const roots = Array.from(trackedCitizens).filter((r) => r.visible && AGENT_META[r.userData?.mirantiaUsername]);
+          const hits = raycaster.intersectObjects(roots, true);
+          for (const h of hits) {
+            let cur = h.object;
+            while (cur) {
+              if (cur.userData?.mirantiaUsername && AGENT_META[cur.userData.mirantiaUsername]) {
+                return cur.userData.mirantiaUsername;
+              }
+              cur = cur.parent;
+            }
+          }
+          return null;
+        };
+
+        canvasEl.addEventListener('pointerdown', (ev) => {
+          downX = ev.clientX;
+          downY = ev.clientY;
+        });
+
+        canvasEl.addEventListener('pointerup', (ev) => {
+          if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 7) return;
+          const picked = pickCitizenAt(ev.clientX, ev.clientY);
+          if (picked && window.parent && window.parent !== window) {
+            window.parent.postMessage({
+              type: 'mirantia_pick_citizen',
+              agent: picked,
+              openDossier: Boolean(ev.shiftKey || ev.button === 2),
+            }, '*');
+          }
+        });
+
+        let lastHoverMs = 0;
+        canvasEl.addEventListener('pointermove', (ev) => {
+          const t = performance.now();
+          if (t - lastHoverMs < 90) return;
+          lastHoverMs = t;
+          const picked = pickCitizenAt(ev.clientX, ev.clientY);
+          canvasEl.style.cursor = picked ? 'pointer' : '';
+        });
+      }
+      if (canvasEl) {
+        canvasEl.__mirantiaLastCam = camera;
+      }
+
+      const renderRes = origRender.call(this, scene, camera);
+
+      if (pendingPhotoCapture && canvasEl) {
+        pendingPhotoCapture = false;
+        try {
+          const dataUrl = canvasEl.toDataURL('image/png');
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage({ type: 'mirantia_photo_result', dataUrl }, '*');
+          }
+        } catch {}
+      }
+
+      return renderRes;
     };
   }
 
