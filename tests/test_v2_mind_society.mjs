@@ -47,6 +47,7 @@ import { SFC_IMPROVEMENTS_CATALOG_100, TWELVE_LIVING_VIRTUES, computeCivicIndice
 }
 
 // 3. Test V2-#07..#12: AgentMind (thoughts, vitals, desires, milestones, social graph, anti-spam)
+const hadCwdBots = fs.existsSync(path.resolve('./bots'));
 const tmpBots = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-v2-mind-'));
 try {
     const mind = new AgentMind({ name: 'Antigravity' }, tmpBots);
@@ -426,7 +427,7 @@ try {
             entity: { position: { x: 10, y: 64, z: 215 } },
             inventory: { items: () => [{ name: 'stone_axe', count: 1 }] },
         };
-        const deMacro = new DecisionEngine({ name: 'Orion' });
+        const deMacro = new DecisionEngine({ name: `OrionMacroTest_${process.pid}` });
         deMacro.attachBot(logBot);
         deMacro.recordPostAction('!collectBlocks', ['oak_log', 4], 'Collected 4 oak_log.', 1500, null);
         deMacro.recordPostAction('!collectBlocks', ['oak_log', 4], 'Collected 4 oak_log.', 1400, null);
@@ -577,6 +578,62 @@ try {
         assert.ok(freePool.includes('nvidia/nemotron-3.5-lightning:free') && freePool.includes('openrouter/free'));
         const pickedFree = selectHealthyFreeModel({ preferUltraCreative: true, maxRpm: 9 });
         assert.ok(pickedFree && (pickedFree.endsWith(':free') || pickedFree === 'openrouter/free'));
+
+        // V32.0: 10 Rodadas Frostpunk 1 & 2 + Preservação Integral de Fé, Mandamentos, Assembleias e Sonhos REM
+        const {
+            FROSTPUNK_10_EVOLUTION_ROUNDS,
+            BOOK_OF_LAWS,
+            COUNCIL_FACTIONS_BY_AGENT,
+            computeWeatherForecast,
+            FrostpunkStewardshipEngine,
+        } = await import('../mindcraft/src/agent/frostpunk_stewardship.js');
+        assert.strictEqual(FROSTPUNK_10_EVOLUTION_ROUNDS.length, 10, 'Must expose all 10 Frostpunk 1 & 2 evolution rounds');
+        assert.strictEqual(BOOK_OF_LAWS.length, 12, 'Must expose all 12 ethical laws under the 10 Commandments');
+        assert.strictEqual(Object.keys(COUNCIL_FACTIONS_BY_AGENT).length, 5, 'Must map all 5 citizens to Council currents');
+
+        const stormForecast = computeWeatherForecast(4, 6000);
+        assert.strictEqual(stormForecast.temp_c, -28, 'Day 4 cycle must trigger -28C Whiteout Dawn Storm');
+        assert.strictEqual(stormForecast.is_storm, true);
+
+        const tmpFp = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-v32-fp-'));
+        try {
+            fs.writeFileSync(
+                path.join(tmpFp, 'guild_member_Atlas.json'),
+                JSON.stringify({
+                    name: 'Atlas',
+                    ts: Math.floor(Date.now() / 1000),
+                    health: 20,
+                    food: 19,
+                    inventory: { cooked_food: 18, iron_ingot: 12, coal: 24, logs: 20, pick: 'diamond_pickaxe', has_shield: true },
+                }),
+                'utf-8'
+            );
+            const fpEngine = new FrostpunkStewardshipEngine(tmpFp);
+            assert.ok(fpEngine.getPublicSnapshot().enacted_laws.length >= 3);
+
+            const fpSoc = new SocietyEngine({ name: 'Antigravity' }, tmpFp);
+            const radioEvents = [];
+            const fpState = fpSoc.sync(14, 500, (msg, ch) => radioEvents.push({ msg, ch }));
+            assert.ok(fpState.frostpunk && fpState.frostpunk.generator.level >= 3, 'Healthy coal/logs must raise Central Hearth to Nv.3+');
+            assert.strictEqual(fpState.frostpunk.districts.length, 6, 'Must evaluate all 6 Frostpunk 2 operational districts');
+            assert.strictEqual(fpState.frostpunk.last_council_session.votes.length, 5, 'Council Hall must record 5/5 nominal citizen votes');
+            assert.ok(fpState.frostpunk.active_promise && fpState.frostpunk.active_promise.title, 'Must maintain an active Steward Promise');
+            assert.ok(radioEvents.some((e) => e.msg.includes('Salão do Conselho (5/5)')), 'Dawn Assembly must unite Mayor proclamation with Council 5/5 Law');
+
+            // Invariante de Preservação 100%: Deus/Fé, 10 Mandamentos, 30 Boas Práticas, 12 Virtudes, Hierarquia e Sonhos REM intactos!
+            assert.strictEqual(TEN_COMMANDMENTS.length, 10);
+            assert.strictEqual(THIRTY_GOOD_PRACTICES.length, 30);
+            assert.strictEqual(TWELVE_LIVING_VIRTUES.length, 12);
+            const fpHud = fpSoc.formatSocietyHUD({ x: -4, y: 64, z: 211 }, 0.25);
+            assert.ok(fpHud.includes('Hierarquia & Liberdade'), 'Must preserve functional hierarchy & freedom');
+            assert.ok(fpHud.includes('Voz (livre-arbítrio)'), 'Must preserve God / Voz do Alto & free will');
+            assert.ok(fpHud.includes('[STEWARDSHIP & CONSELHO · FROSTPUNK+FÉ v32.0]'), 'Must include Frostpunk Stewardship HUD');
+
+            const stormHemi = irisBrain.computeBicameralState({ health: 20, food: 20, weatherSeverity: 4, tensionPct: 40 });
+            assert.strictEqual(stormHemi.mode, 'vigilia_termica_e_protecao_fraterna', 'Whiteout storm must trigger thermal & fraternal vigil in BicameralBrain');
+        } finally {
+            fs.rmSync(tmpFp, { recursive: true, force: true });
+        }
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;
@@ -586,4 +643,7 @@ try {
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
     fs.rmSync(tmpBots, { recursive: true, force: true });
+    if (!hadCwdBots) {
+        fs.rmSync(path.resolve('./bots'), { recursive: true, force: true });
+    }
 }

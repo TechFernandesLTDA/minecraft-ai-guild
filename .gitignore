@@ -11,6 +11,7 @@ __pycache__/
 
 # framework clonado por `make mindcraft` (commit pinado em Makefile)
 /mindcraft/
+/bots/
 
 # dados de execução e runtimes portáteis (grandes e reproduzíveis)
 runs/

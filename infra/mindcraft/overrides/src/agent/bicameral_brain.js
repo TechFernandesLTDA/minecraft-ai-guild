@@ -197,6 +197,9 @@ export class BicameralBrain {
         const hasActiveContract = Boolean(context.hasActiveWorkOrder);
         const recentFailure = Boolean(context.recentFailure);
         const cookedFoodStock = Number(context.totalCookedFood ?? 12);
+        const weatherSeverity = Number(context.weatherSeverity ?? 0);
+        const hopePct = Number(context.hopePct ?? 78);
+        const tensionPct = Number(context.tensionPct ?? 22);
         const pos = context.pos || null;
 
         let rat = this.profile.baseRational;
@@ -208,6 +211,11 @@ export class BicameralBrain {
             rat = 0.92;
             cre = 0.08;
             mode = 'sobrevivencia_racional_aguda';
+        } else if (weatherSeverity >= 4 || tensionPct >= 68) {
+            // Rodada 9 Frostpunk: Tempestade Branca ou Alta Tensão -> disciplina térmica, Lareira e proteção fraterna
+            rat = clamp(this.profile.baseRational + 0.22, 0.72, 0.88);
+            cre = clamp(1 - rat, 0.12, 0.28);
+            mode = 'vigilia_termica_e_protecao_fraterna';
         } else if (this.name === 'Flora' && cookedFoodStock < 5) {
             rat = 0.84;
             cre = 0.16;
@@ -225,9 +233,10 @@ export class BicameralBrain {
             cre = clamp(1 - rat, 0.18, 0.7);
             mode = 'execucao_engenharia_com_estetica';
         } else if (hp >= 17 && food >= 15) {
-            // Bem alimentado e seguro: estado de fluxo criativo + inspiração dos sonhos!
-            cre = clamp(this.profile.baseCreative + (this.state.active_dream_seed ? 0.16 : 0.10), 0.25, 0.72);
-            rat = clamp(1 - cre, 0.28, 0.75);
+            // Bem alimentado, Lareira aquecida e alta Esperança: estado de fluxo criativo + inspiração dos sonhos e da Fé!
+            const hopeBoost = hopePct >= 80 ? 0.05 : 0;
+            cre = clamp(this.profile.baseCreative + (this.state.active_dream_seed ? 0.16 : 0.10) + hopeBoost, 0.25, 0.74);
+            rat = clamp(1 - cre, 0.26, 0.75);
             mode = 'fluxo_criativo_e_prosperidade';
         }
 
@@ -441,7 +450,7 @@ export class BicameralBrain {
      * Consolida os episódios do dia em Memória Autobiográfica + Lição Aprendida e gera um Sonho
      * (via modelo `:free` do OpenRouter em background $0.00, ou síntese poética local instantânea).
      */
-    async dreamAndConsolidateNight({ mcDay = 0, virtue = 'Harmonia', socialFavorite = 'os irmãos da Guilda' } = {}) {
+    async dreamAndConsolidateNight({ mcDay = 0, virtue = 'Harmonia', socialFavorite = 'os irmãos da Guilda', weatherLabel = 'Alvorada Serena', councilLaw = 'Vigília Fraterna' } = {}) {
         if (this._dreamInFlight || (mcDay > 0 && this._lastDreamMcDay === mcDay)) {
             return this.state.active_dream_seed;
         }
@@ -462,18 +471,18 @@ export class BicameralBrain {
 
             // 2. Semente base determinística imediata (garante sonho mesmo sem rede / 0ms de bloqueio)
             const theme = this.profile.dreamThemes[Math.abs(mcDay) % this.profile.dreamThemes.length];
-            let dreamNarrative = `Sonhei com ${theme}, caminhando ao lado de ${socialFavorite} sob a virtude da ${virtue}, enquanto o Sítio Grande brilhava sem uma única ruína.`;
-            let morningAspiration = `Transformar meu sonho em realidade: ${this.profile.creativeFocus.split(',')[0]} com técnica limpa.`;
+            let dreamNarrative = `Sonhei com ${theme} aquecido pela Lareira Central após ${weatherLabel}, caminhando ao lado de ${socialFavorite} sob a virtude da ${virtue} e a luz da Voz do Alto.`;
+            let morningAspiration = `Transformar meu sonho em realidade sob a lei "${councilLaw}": ${this.profile.creativeFocus.split(',')[0]} com técnica limpa.`;
 
             // 3. Se houver gerador `:free` do OpenRouter anexado, enriquece o sonho com criatividade LLM gratuita ($0.00)!
             if (this._dreamGeneratorFn) {
                 try {
                     const lastLesson = this.state.causal_lessons.slice(-1)[0]?.rule || 'trabalhar unido e com as ferramentas certas';
                     const prompt =
-                        `Você é o subconsciente sonhador (hemisfério criativo REM) de ${this.name} (${this.profile.archetype}) dormindo na cama da vila no Minecraft.\n` +
-                        `Resumo vivido hoje: ${dayDigest}\nLição aprendida: ${lastLesson}\nVirtude: ${virtue} | Amigo próximo: ${socialFavorite}\n` +
+                        `Você é o subconsciente sonhador (hemisfério criativo REM) de ${this.name} (${this.profile.archetype}) dormindo aquecido junto à Lareira Central da vila no Minecraft.\n` +
+                        `Resumo vivido hoje: ${dayDigest}\nLição aprendida: ${lastLesson}\nVirtude e Fé: ${virtue} | Irmão próximo: ${socialFavorite} | Clima: ${weatherLabel} | Lei do Conselho: ${councilLaw}\n` +
                         `Escreva EXATAMENTE 2 linhas curtas em português do Brasil (sem markdown):\n` +
-                        `SONHO: <1 frase poética e simbólica sobre o que viveu e a cidade bela que deseja>\n` +
+                        `SONHO: <1 frase poética unindo a Lareira aquecida, a fé/esperança e a cidade bela que deseja>\n` +
                         `PROPÓSITO: <1 frase prática e inspirada do que fará ao acordar amanhã>`;
                     const rawDream = await Promise.race([
                         this._dreamGeneratorFn(prompt),

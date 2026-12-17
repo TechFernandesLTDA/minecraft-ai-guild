@@ -18,6 +18,7 @@ import { MAYOR_AGENT_NAME, MAYOR_TITLE, MUNICIPAL_SECRETARIATS, isMayor, compute
 import { computeCivicIndices, evaluateCitizenHonors, formatMayorProclamation } from './civic_faith_creativity.js';
 import { evaluateGrandCivilizationGoals, SOCIETY_ROUNDS_V25 } from './civilization_architecture_v25.js';
 import { getSharedCityBacklog } from './city_backlog.js';
+import { getSharedFrostpunkStewardship } from './frostpunk_stewardship.js';
 
 export const TEN_COMMANDMENTS = [
     '1. Honra a tua vida e o teu descanso (come antes de enfraquecer e dorme na tua cama ao anoitecer).',
@@ -532,23 +533,59 @@ export class SocietyEngine {
         };
         this.state.civic_indices = civicIndices;
         this.state.citizen_honors = honors;
+
+        // v32.0 (10 Rodadas Frostpunk 1 & 2 + Fé em Deus + Mandamentos + Assembleias + Sonhos):
+        let fpResult = null;
+        try {
+            const backlogRef = getSharedCityBacklog(this.botsRoot);
+            const bSummary = backlogRef.getSummary(this.name);
+            const fpEngine = getSharedFrostpunkStewardship(this.botsRoot);
+            fpResult = fpEngine.evaluateStewardship({
+                mcDay: this.state.day,
+                timeOfDay,
+                ledger,
+                bottlenecks,
+                emergencies,
+                teamwork: this.state.teamwork,
+                activeMembers: members,
+                backlogSummary: bSummary,
+                auditRaw,
+            });
+            this.state.frostpunk = fpEngine.getPublicSnapshot();
+            if (fpResult.promiseJustFulfilled) {
+                const prm = fpResult.promiseJustFulfilled;
+                this.appendChronicle(
+                    `Promessa Solene Cumprida — ${prm.id}`,
+                    `${prm.title} concluída! Esperança (${this.state.frostpunk.metrics.hope_pct}%) e Confiança (${this.state.frostpunk.metrics.trust_pct}%) fortalecidas sob os 10 Mandamentos.`,
+                    'promessa'
+                );
+                if (isMayor(this.name) && typeof radioCallback === 'function') {
+                    radioCallback(`[Promessa Cumprida · Esperança ${this.state.frostpunk.metrics.hope_pct}%] ${prm.title}! Gratidão aos irmãos e à Voz do Alto.`, 'council');
+                }
+            }
+        } catch {}
+
         this.state.updated_at = Math.floor(now / 1000);
 
         if (eraId > prevEraId) {
             this.appendChronicle(`Avanço de Era: ${eraObj.name}`, `A Guilda alcançou ${score}% (Dia ${this.state.day}) com ${ledger.active_agents} agentes ativos.`, 'era');
         }
 
-        // V2-#16 & v18.0: Assembleia de Alvorada + Boletim do Prefeito na Crônica Viva
+        // V2-#16, v18.0 & v32.0: Assembleia de Alvorada + Salão do Conselho (5 Votos) + Boletim do Prefeito + 10 Mandamentos
         if (isMayor(this.name) && currentDay > this._lastDawnDay && timeOfDay >= 0 && timeOfDay < 1500) {
             this._lastDawnDay = currentDay;
             const bn = bottlenecks.length ? `Foco: ${bottlenecks.slice(0, 2).join(', ')}.` : 'Estoques saudáveis — avançar urbanismo e escala!';
             const cmdt = TEN_COMMANDMENTS[Math.max(0, currentDay) % TEN_COMMANDMENTS.length];
             const mayorProclaim = formatMayorProclamation(currentDay, eraObj.name, mpReport);
-            const councilMsg = `[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}`;
+            const fpSnap = this.state.frostpunk;
+            const councilLawStr = fpSnap?.last_council_session
+                ? ` | Salão do Conselho (5/5): ${fpSnap.last_council_session.law_title} [Clima ${fpSnap.weather.label} ${fpSnap.weather.temp_c}°C · Lareira Nv.${fpSnap.generator.level} · Esperança ${fpSnap.metrics.hope_pct}%]`
+                : '';
+            const councilMsg = `[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}${councilLawStr}`;
             if (typeof radioCallback === 'function') {
-                radioCallback(mayorProclaim, 'council');
+                radioCallback(`${mayorProclaim}${councilLawStr}`, 'council');
             }
-            this.appendChronicle(`Assembleia de Alvorada — Dia ${currentDay}`, `${councilMsg} | ${mayorProclaim} | Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
+            this.appendChronicle(`Assembleia de Alvorada & Salão do Conselho — Dia ${currentDay}`, `${councilMsg} | ${mayorProclaim} | Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
         }
 
         if (this.name === 'Antigravity' && !this.state.divine_decree_v14_proclaimed) {
@@ -891,6 +928,14 @@ export class SocietyEngine {
         if (archBrief && archBrief.length > 0) {
             lines.push(...archBrief);
         }
+        try {
+            const fpEngine = getSharedFrostpunkStewardship(this.botsRoot);
+            const bot = this.agent?.bot;
+            lines.push(fpEngine.formatAgentStewardshipHUD(this.name, pos, {
+                health: bot?.health ?? 20,
+                food: bot?.food ?? 20,
+            }));
+        } catch {}
         if (s.emergencies && s.emergencies.length > 0) {
             const selfEmerg = s.emergencies.find((e) => String(e).startsWith(`${this.name} `));
             if (selfEmerg) {

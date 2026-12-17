@@ -269,8 +269,12 @@ export class AgentMind {
         const nightProgress = isNight ? clamp01((timeOfDay - 12100) / 6000) : 0;
         const energy = clamp01(1.0 - (nightProgress * 0.65) - (food < 10 ? 0.25 : 0) - (hp < 12 ? 0.2 : 0));
         const serenity = Number(this.state.faith_state?.serenity ?? 0.75);
-        const rawStress = clamp01((hostilesNearby * 0.28) + (hp < 14 ? (14 - hp) / 14 : 0) + (food < 8 ? 0.35 : 0));
-        const stress = clamp01(rawStress - serenity * 0.12);
+        const fpMetrics = this.agent?.society?.state?.frostpunk?.metrics || {};
+        const fpWeather = this.agent?.society?.state?.frostpunk?.weather || {};
+        const hopeRelief = (Number(fpMetrics.hope_pct ?? 78) / 100) * 0.08;
+        const stormPressure = Number(fpWeather.severity || 0) >= 3 ? 0.08 : 0;
+        const rawStress = clamp01((hostilesNearby * 0.28) + (hp < 14 ? (14 - hp) / 14 : 0) + (food < 8 ? 0.35 : 0) + stormPressure);
+        const stress = clamp01(rawStress - serenity * 0.12 - hopeRelief);
 
         this.state.vitals = {
             health: Math.round(hp),
@@ -550,10 +554,13 @@ export class AgentMind {
             const bestPeer = Object.entries(this.state.social_graph || {})
                 .filter(([k]) => k !== this.name)
                 .sort((a, b) => (b[1]?.affinity || 0) - (a[1]?.affinity || 0))[0]?.[0] || 'os irmãos da Guilda';
+            const fpSnap = this.agent?.society?.state?.frostpunk || {};
             this.agent.bicameral_brain.dreamAndConsolidateNight({
                 mcDay,
                 virtue,
                 socialFavorite: bestPeer,
+                weatherLabel: fpSnap.weather?.label || 'Alvorada Serena',
+                councilLaw: fpSnap.last_council_session?.law_title || 'Vigília Fraterna',
             }).then((dream) => {
                 if (dream?.narrative) {
                     this.recordThought(`[Sonho Noturno] ${dream.narrative} -> Ao acordar: ${dream.morning_aspiration}`, 'fe');
@@ -633,12 +640,16 @@ export class AgentMind {
                 const bot = this.agent.bot;
                 const tod = bot?.time?.timeOfDay ?? 6000;
                 const led = this.agent?.society?.state?.ledger || {};
+                const fpSnap = this.agent?.society?.state?.frostpunk || {};
                 this.agent.bicameral_brain.computeBicameralState({
                     health: bot?.health ?? v.health ?? 20,
                     food: bot?.food ?? v.food ?? 20,
                     isNight: tod >= 12542 && tod <= 23458,
                     hasActiveWorkOrder: Boolean(bot?._activeWorkOrder),
                     totalCookedFood: Number(led.total_cooked_food || 0) + Number(led.total_raw_edible || 0),
+                    weatherSeverity: fpSnap.weather?.severity ?? 0,
+                    hopePct: fpSnap.metrics?.hope_pct ?? 78,
+                    tensionPct: fpSnap.metrics?.tension_pct ?? 22,
                     pos: bot?.entity?.position || null,
                 });
                 bicameralBlock = this.agent.bicameral_brain.formatBicameralHUD();

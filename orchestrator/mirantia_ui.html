@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v31.0 — Observatório Vivo Multi-Câmeras 24/7 com HUD Visão Total estilo Cities: Skylines, SimCity e The Sims, Skins 3D Exclusivas e Cérebro Bicameral, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v32.0 — Observatório Vivo Multi-Câmeras 24/7 com Salão do Conselho & Lareira Central (Frostpunk 1 & 2 + Fé, Mandamentos e Sonhos REM), HUD Visão Total estilo Cities: Skylines, SimCity e The Sims, e Skins 3D Exclusivas, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -1324,6 +1324,204 @@
       color: var(--tf-gold);
     }
 
+    /* =========================================================================
+       FROSTPUNK 1 & 2 + FÉ & CONSELHO (v32.0) — Semantic <progress> & Cards
+       ========================================================================= */
+    button.fp-topbar-btn {
+      cursor: pointer;
+      font-family: inherit;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    button.fp-topbar-btn:hover {
+      border-color: var(--tf-gold);
+      background: var(--tf-gold-soft);
+    }
+
+    button.fp-topbar-btn.is-cold {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.14);
+    }
+
+    button.fp-topbar-btn.is-storm {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: rgba(239, 68, 68, 0.18);
+    }
+
+    progress.fp-progress {
+      appearance: none;
+      border: 0 solid;
+      overflow: clip;
+      inline-size: 100%;
+      block-size: 7px;
+      --progress-bar-radius: 1e5px;
+      --progress-bar-fill: var(--accent);
+      border-radius: var(--progress-bar-radius);
+      background: var(--bg-chip);
+      box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.18);
+      display: block;
+    }
+
+    progress.fp-progress::-webkit-progress-bar {
+      background: transparent;
+    }
+
+    progress.fp-progress::-webkit-progress-value {
+      background: var(--progress-bar-fill);
+      border-radius: var(--progress-bar-radius);
+      transition: inline-size 0.3s ease;
+    }
+
+    progress.fp-progress::-moz-progress-bar {
+      background: var(--progress-bar-fill);
+      border-radius: var(--progress-bar-radius);
+      transition: inline-size 0.3s ease;
+    }
+
+    .fp-hearth-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 11px;
+      border-radius: 10px;
+      background: linear-gradient(145deg, rgba(245, 158, 11, 0.13), rgba(56, 189, 248, 0.08));
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      font-size: 0.72rem;
+    }
+
+    .fp-hearth-card.cold-alert {
+      background: linear-gradient(145deg, rgba(56, 189, 248, 0.16), rgba(15, 23, 42, 0.6));
+      border-color: rgba(56, 189, 248, 0.48);
+    }
+
+    .fp-thermo-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .fp-thermo-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.7rem;
+    }
+
+    .fp-thermo-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .fp-thermo-head strong {
+      font-family: var(--font-mono);
+      color: var(--text-primary);
+    }
+
+    .fp-promise-box,
+    .fp-council-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 9px 10px;
+      border-radius: 9px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.72rem;
+    }
+
+    .fp-vote-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 7px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.68rem;
+    }
+
+    .fp-vote-badge {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.42);
+      color: var(--emerald);
+      font-weight: 700;
+      font-size: 0.62rem;
+      white-space: nowrap;
+    }
+
+    .fp-districts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .fp-district-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.69rem;
+    }
+
+    details.fp-details {
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      padding: 7px 9px;
+      font-size: 0.71rem;
+    }
+
+    details.fp-details > summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: var(--tf-gold);
+      user-select: none;
+    }
+
+    .faith-council-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .faith-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.34);
+      color: var(--tf-gold);
+      font-size: 0.65rem;
+      font-weight: 600;
+    }
+
+    .faction-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--bg-chip);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-size: 0.65rem;
+    }
+
     /* Native <dialog> Citizen Skin Showcase & Dossier */
     dialog.citizen-dialog {
       width: min(640px, 94vw);
@@ -1537,6 +1735,10 @@
         </div>
 
         <span class="metric-chip" id="dayNightChip">Dia <strong>--</strong></span>
+        <button type="button" class="metric-chip fp-topbar-btn" id="frostpunkChip" title="Salão do Conselho, Lareira Central &amp; Clima Frostpunk + Fé (Tecla L)">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1.5 3.5 4 5.5 4 9a4 4 0 1 1-8 0c0-2 1-3.5 2-5 0 1.5 1 2.5 2 2.5 0-2.5-.5-4.5 0-6.5Z"/><path d="M5 20h14"/></svg>
+          <span id="frostpunkChipLabel">Lareira <strong>--</strong></span>
+        </button>
         <span class="metric-chip hide-tablet" id="eraChip">Plano <strong>--</strong></span>
         <span class="metric-chip hide-tablet" id="backlogChip">Obras <strong>--/--</strong></span>
         <span class="metric-chip hide-short hide-tablet" id="freeRatioChip">IA Free <strong>--</strong></span>
@@ -1565,7 +1767,7 @@
 
     <main class="stage-wrap" id="stageWrap">
       <div class="viewport-grid" id="viewportGrid"></div>
-      <div class="tf-watermark">MIRANTIA 3D v31 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v32 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -1614,6 +1816,11 @@
           <span>Cérebros</span>
         </button>
 
+        <button type="button" class="sky-tool-btn" id="hudBtnCouncil" data-drawer="council" title="Salão do Conselho, Livro das Leis, Lareira Central &amp; Fé (Tecla L)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="m14 13-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/></svg>
+          <span>Conselho</span>
+        </button>
+
         <button type="button" class="sky-tool-btn" id="hudBtnEconomy" data-drawer="economy" title="Tesouro da Cidade, Obras do Plano Diretor e Sabedoria (Tecla O)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
           <span>Cidade</span>
@@ -1641,7 +1848,7 @@
           <button type="button" class="tab-btn" data-group="moving">Drones (2)</button>
           <button type="button" class="tab-btn" data-group="static">Mirantes (8)</button>
         </div>
-        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [B] Cérebros · [Z] Cinema</span>
+        <span class="dock-hint" id="activeSlotHint">[H] HUD/Estúdio · [A] Diretor · [C] Câmeras · [L] Conselho &amp; Leis · [B] Cérebros · [Z] Cinema</span>
       </div>
       <div class="cam-buttons-grid" id="camButtonsGrid"></div>
     </section>
@@ -1650,6 +1857,14 @@
       <div class="drawer-close-row">
         <strong style="font-size:0.82rem;color:var(--accent)" id="drawerTitleLabel">INSPETOR DA CIDADE · MIRANTIA 3D</strong>
         <button type="button" class="mini-btn" id="btnCloseDrawer">Fechar [Esc]</button>
+      </div>
+
+      <div class="panel-section" data-section-group="council all">
+        <h2 class="section-title">
+          <span>Lareira Central, Conselho &amp; Fé (v32)</span>
+          <span id="fpCouncilBadge">Consenso 5/5</span>
+        </h2>
+        <div id="frostpunkStewardshipContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
 
       <div class="panel-section" data-section-group="economy all">
@@ -1715,8 +1930,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v31.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com HUD estilo Cities: Skylines &amp; The Sims, Skins 3D Exclusivas, Plumbobs Vitais, Cérebro Bicameral e Sonhos REM.<br />
+        <strong>Mirantia 3D v32.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Salão do Conselho &amp; Lareira Central (Frostpunk 1 &amp; 2 + Fé, 10 Mandamentos, Assembleias e Sonhos REM), HUD Cities: Skylines &amp; The Sims e Skins 3D Exclusivas.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -1829,6 +2044,7 @@
           inspectorSidebar.classList.add('hud-drawer-open');
           hudCornerRadar.classList.add('hidden-by-drawer');
           const titles = {
+            council: 'CONSELHO, LIVRO DAS LEIS, LAREIRA & FÉ (v32.0)',
             brains: 'CÉREBROS BICAMERAIS, SKINS & SONHOS REM',
             economy: 'CIDADE, TESOURO & PLANO DIRETOR',
             chat: 'CHAT IN-GAME & CRÔNICA EM TEMPO REAL',
@@ -1859,6 +2075,7 @@
         document.getElementById('hudBtnDirector')?.classList.toggle('active', activeCamId === 'auto_director');
         document.getElementById('hudBtnFreecam')?.classList.toggle('active', activeCamId === 'freecam');
         document.getElementById('hudBtnCameras')?.classList.toggle('active', hudCamerasOpen);
+        document.getElementById('hudBtnCouncil')?.classList.toggle('active', activeDrawerTab === 'council');
         document.getElementById('hudBtnBrains')?.classList.toggle('active', activeDrawerTab === 'brains');
         document.getElementById('hudBtnEconomy')?.classList.toggle('active', activeDrawerTab === 'economy');
         document.getElementById('hudBtnChat')?.classList.toggle('active', activeDrawerTab === 'chat');
@@ -2123,7 +2340,10 @@
           avatarEl.style.display = 'none';
         }
 
-        sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+        const fpTemp = latestState.frostpunk?.weather?.temp_c;
+        const fpHope = latestState.frostpunk?.metrics?.hope_pct;
+        const fpStr = fpTemp !== undefined ? ` · ${fpTemp > 0 ? '+' + fpTemp : fpTemp}°C · Esp. ${fpHope ?? 78}%` : '';
+        sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day}${fpStr} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
       }
 
       const WORLD_BOUNDS = { xMin: -88, xMax: 88, zMin: 172, zMax: 266 };
@@ -2408,6 +2628,10 @@
                 <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 · Noites dormidas: ${a.sleeps}</span>
               </div>
               <div class="agent-line"><strong>Hemisférios:</strong> Racional ${a.rational_pct}% vs Criativo ${a.creative_pct}% (${escapeHtml(a.brain_mode)})</div>
+              <div class="faith-council-tags">
+                <span class="faith-pill">Fé Voluntária: ${escapeHtml(a.faith_virtue || 'Fraternidade')} (${a.faith_serenity_pct ?? 78}%)</span>
+                <span class="faction-pill">Conselho: ${escapeHtml(a.council_faction || 'Nova Alvorada')}</span>
+              </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
                 <a class="action-btn" href="${escapeHtml(skinUrl)}" download="${escapeHtml(a.name)}_techfernandes_skin.png">Baixar Skin .PNG (64x64)</a>
                 <button type="button" class="action-btn active" id="btnDossierWatch">Seguir em 3D Agora</button>
@@ -2474,6 +2698,172 @@
         document.getElementById('rciNutricao').style.height = `${Math.max(15, avgFoodPct)}%`;
         document.getElementById('rciEngenharia').style.height = `${engPct}%`;
         document.getElementById('rciSabedoria').style.height = `${synPct}%`;
+
+        // v32.0: Renderiza Barômetro, Lareira Central, Termômetros Frostpunk 1 & 2, Salão do Conselho (5/5) + Fé
+        const fp = state.frostpunk || null;
+        const fpChip = document.getElementById('frostpunkChip');
+        const fpChipLabel = document.getElementById('frostpunkChipLabel');
+        if (fp && fpChip && fpChipLabel) {
+          const tempC = fp.weather?.temp_c ?? 16;
+          const tempStr = tempC > 0 ? `+${tempC}°C` : `${tempC}°C`;
+          const genLvl = fp.generator?.level ?? 2;
+          const hopePct = fp.metrics?.hope_pct ?? 78;
+          fpChip.classList.toggle('is-cold', Boolean(fp.weather?.is_cold));
+          fpChip.classList.toggle('is-storm', Boolean(fp.weather?.is_storm));
+          fpChipLabel.innerHTML = `${escapeHtml(tempStr)} · Lar.<strong>Nv.${genLvl}</strong> · Esp.<strong>${hopePct}%</strong>`;
+        }
+
+        const fpContainer = document.getElementById('frostpunkStewardshipContainer');
+        if (fp && fpContainer) {
+          const w = fp.weather || {};
+          const g = fp.generator || {};
+          const m = fp.metrics || {};
+          const sess = fp.last_council_session || null;
+          const prm = fp.active_promise || null;
+          const districts = Array.isArray(fp.districts) ? fp.districts : [];
+          const enacted = Array.isArray(fp.enacted_laws) ? fp.enacted_laws : [];
+          const rounds = Array.isArray(fp.rounds) ? fp.rounds : [];
+          const tempDisp = (w.temp_c ?? 16) > 0 ? `+${w.temp_c}°C` : `${w.temp_c ?? 16}°C`;
+          const nextTempDisp = (w.next_day_temp_c ?? 12) > 0 ? `+${w.next_day_temp_c}°C` : `${w.next_day_temp_c ?? 12}°C`;
+
+          const councilBadge = document.getElementById('fpCouncilBadge');
+          if (councilBadge) {
+            councilBadge.textContent = `${enacted.length}/${fp.total_laws_catalog || 12} Leis · 5/5 Votos`;
+          }
+
+          const prmMax = Math.max(1, Number(prm?.target || 1));
+          const prmVal = Math.min(prmMax, Math.max(0, Number(prm?.current || 0)));
+
+          const votesHtml = sess && Array.isArray(sess.votes)
+            ? sess.votes.map((v) => `
+                <div class="fp-vote-row">
+                  <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+                    <img class="chat-avatar" style="width:20px;height:20px;" src="/skins/${encodeURIComponent(v.citizen)}_avatar.png?v=32" alt="Voto de ${escapeHtml(v.citizen)}" />
+                    <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                      <strong>${escapeHtml(v.citizen)}</strong>
+                      <span style="color:var(--text-muted)"> · ${escapeHtml(v.faction)}</span>
+                    </div>
+                  </div>
+                  <span class="fp-vote-badge">${escapeHtml(v.vote)}</span>
+                </div>
+              `).join('')
+            : '';
+
+          const districtsHtml = districts.map((d) => {
+            const eff = Math.max(5, Math.min(100, Number(d.efficiency_pct || 60)));
+            const fillCol = eff >= 75 ? '#10b981' : (eff >= 48 ? '#38bdf8' : '#f59e0b');
+            return `
+              <div class="fp-district-card">
+                <div style="display:flex;justify-content:space-between;gap:4px;font-weight:700;">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(d.name)}">${escapeHtml(d.name.replace('Distrito ', ''))}</span>
+                  <strong style="font-family:var(--font-mono)">${eff}%</strong>
+                </div>
+                <progress class="fp-progress" value="${eff}" max="100" aria-label="Eficiência de ${escapeHtml(d.name)}" style="--progress-bar-fill:${fillCol}"></progress>
+                <div style="display:flex;justify-content:space-between;color:var(--text-muted);font-size:0.63rem;">
+                  <span>${escapeHtml(d.steward)}</span>
+                  <span>${escapeHtml(d.heat_status)}</span>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          const lawsListHtml = enacted.map((l) => `
+            <div style="padding:5px 0;border-bottom:1px solid var(--border-subtle);">
+              <strong>${escapeHtml(l.id)} · ${escapeHtml(l.title)}</strong><br/>
+              <span style="color:var(--text-secondary)">${escapeHtml(l.summary)}</span><br/>
+              <span style="color:var(--tf-gold);font-size:0.65rem;">Voz do Alto: ${escapeHtml(l.mandate_ref)}</span>
+            </div>
+          `).join('');
+
+          const roundsListHtml = rounds.map((r) => `
+            <div style="font-size:0.66rem;color:var(--text-secondary);padding:2px 0;">
+              <strong style="color:var(--accent)">${escapeHtml(r.code)}</strong> · ${escapeHtml(r.title)}
+            </div>
+          `).join('');
+
+          fpContainer.innerHTML = `
+            <div class="fp-hearth-card ${w.is_cold ? 'cold-alert' : ''}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div>
+                  <strong style="color:var(--tf-gold);font-size:0.78rem;">Lareira Central · Nível ${g.level ?? 1}/4</strong>
+                  <div style="color:var(--text-secondary)">${escapeHtml(g.status || 'Chama Estável')} · Núcleo +${g.core_temp_c ?? 18}°C</div>
+                </div>
+                <div style="text-align:right;font-family:var(--font-mono);">
+                  <strong style="font-size:0.86rem;color:${w.is_cold ? '#38bdf8' : '#fbbf24'}">${escapeHtml(tempDisp)}</strong>
+                  <div style="font-size:0.65rem;color:var(--text-muted)">${escapeHtml(w.label || 'Sol da Alvorada')}</div>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;gap:8px;font-size:0.67rem;color:var(--text-muted);border-top:1px solid var(--border-subtle);padding-top:5px;">
+                <span>Combustível: <strong style="color:var(--text-primary)">${g.fuel_units ?? 0} u.</strong> (${g.autonomy_mc_days ?? 0}d)</span>
+                <span>Próx.: ${escapeHtml(w.next_day_label || '--')} (${escapeHtml(nextTempDisp)})</span>
+              </div>
+            </div>
+
+            <div class="fp-thermo-grid">
+              <div class="fp-thermo-cell">
+                <div class="fp-thermo-head"><span>Esperança (Fé+Sonhos)</span><strong>${m.hope_pct ?? 78}%</strong></div>
+                <progress class="fp-progress" value="${m.hope_pct ?? 78}" max="100" aria-label="Esperança da Sociedade" style="--progress-bar-fill:#10b981"></progress>
+              </div>
+              <div class="fp-thermo-cell">
+                <div class="fp-thermo-head"><span>Confiança Cívica</span><strong>${m.trust_pct ?? 84}%</strong></div>
+                <progress class="fp-progress" value="${m.trust_pct ?? 84}" max="100" aria-label="Confiança no Steward e Conselho" style="--progress-bar-fill:#38bdf8"></progress>
+              </div>
+              <div class="fp-thermo-cell">
+                <div class="fp-thermo-head"><span>Descontentamento</span><strong>${m.discontent_pct ?? 14}%</strong></div>
+                <progress class="fp-progress" value="${m.discontent_pct ?? 14}" max="100" aria-label="Descontentamento Social" style="--progress-bar-fill:#f59e0b"></progress>
+              </div>
+              <div class="fp-thermo-cell">
+                <div class="fp-thermo-head"><span>Tensão Social</span><strong>${m.tension_pct ?? 22}%</strong></div>
+                <progress class="fp-progress" value="${m.tension_pct ?? 22}" max="100" aria-label="Tensão entre Correntes" style="--progress-bar-fill:#ef4444"></progress>
+              </div>
+            </div>
+
+            ${prm ? `
+              <div class="fp-promise-box">
+                <div style="display:flex;justify-content:space-between;gap:6px;">
+                  <strong style="color:var(--accent)">Promessa Solene Ativa</strong>
+                  <span style="font-family:var(--font-mono);font-size:0.67rem;color:var(--emerald)">Cumpridas: ${fp.promises_fulfilled ?? 0}</span>
+                </div>
+                <div style="color:var(--text-secondary)">${escapeHtml(prm.title)}</div>
+                <progress class="fp-progress" value="${prmVal}" max="${prmMax}" aria-label="Progresso da Promessa Solene" style="--progress-bar-fill:#fbbf24"></progress>
+                <div style="display:flex;justify-content:space-between;font-size:0.65rem;color:var(--text-muted);">
+                  <span>Responsáveis: ${escapeHtml(prm.steward || 'Prefeitura')}</span>
+                  <span style="font-family:var(--font-mono)">${prm.current ?? 0}/${prm.target ?? 1}</span>
+                </div>
+              </div>
+            ` : ''}
+
+            ${sess ? `
+              <div class="fp-council-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong>Salão do Conselho · ${escapeHtml(sess.law_id)}</strong>
+                  <span class="fp-vote-badge">5/5 APROVADA</span>
+                </div>
+                <div style="font-weight:700;color:var(--tf-gold)">${escapeHtml(sess.law_title)}</div>
+                <div style="color:var(--text-secondary);font-size:0.69rem;">${escapeHtml(sess.law_summary)}</div>
+                <div style="color:var(--text-muted);font-size:0.65rem;">Alinhamento Divino: ${escapeHtml(sess.mandate_ref || '10 Mandamentos & Livre-Arbítrio')}</div>
+                <div style="display:flex;flex-direction:column;gap:4px;margin-top:2px;">
+                  ${votesHtml}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="fp-districts-grid">
+              ${districtsHtml}
+            </div>
+
+            <details class="fp-details">
+              <summary>Livro das Leis (${enacted.length}/12) &amp; 10 Rodadas Frostpunk + Fé</summary>
+              <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+                ${lawsListHtml}
+                <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">
+                  <strong style="color:var(--text-primary);font-size:0.69rem;">10 Rodadas Ativas + Preservação Integral (Deus, 10 Mandamentos, Assembleias &amp; Sonhos REM):</strong>
+                  ${roundsListHtml}
+                </div>
+              </div>
+            </details>
+          `;
+        }
 
         const ledger = state.society?.ledger || {};
         document.getElementById('synergyBadge').textContent = `Sinergia ${synPct}%`;
@@ -2560,6 +2950,10 @@
               <div class="vitals-row">
                 <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 ${heldLabel}</span>
                 <span>(${a.pos.x}, ${a.pos.y}, ${a.pos.z})</span>
+              </div>
+              <div class="faith-council-tags">
+                <span class="faith-pill">Fé: ${escapeHtml(a.faith_virtue || 'Fraternidade')}</span>
+                <span class="faction-pill">${escapeHtml(a.council_faction || 'Conselho da Alvorada')}</span>
               </div>
               <div class="bicameral-bar-wrap">
                 <div class="bicameral-labels">
@@ -2653,6 +3047,8 @@
       document.getElementById('hudBtnDirector')?.addEventListener('click', () => selectCamera('auto_director'));
       document.getElementById('hudBtnFreecam')?.addEventListener('click', () => selectCamera('freecam'));
       document.getElementById('hudBtnCameras')?.addEventListener('click', () => toggleHudCamerasPopover());
+      document.getElementById('hudBtnCouncil')?.addEventListener('click', () => toggleHudDrawer('council'));
+      document.getElementById('frostpunkChip')?.addEventListener('click', () => toggleHudDrawer('council'));
       document.getElementById('hudBtnBrains')?.addEventListener('click', () => toggleHudDrawer('brains'));
       document.getElementById('hudBtnEconomy')?.addEventListener('click', () => toggleHudDrawer('economy'));
       document.getElementById('hudBtnChat')?.addEventListener('click', () => toggleHudDrawer('chat'));
@@ -2706,6 +3102,7 @@
         else if (k === 'z') toggleZenMode();
         else if (k === 'a') selectCamera('auto_director');
         else if (k === 'c') toggleHudCamerasPopover();
+        else if (k === 'l') toggleHudDrawer('council');
         else if (k === 'b') toggleHudDrawer('brains');
         else if (k === 'o') toggleHudDrawer('economy');
         else if (k === 't') toggleHudDrawer('chat');

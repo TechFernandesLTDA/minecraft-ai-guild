@@ -18,6 +18,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { AGENT_VISUAL_PROFILES, ensureAllAgentSkins } from './agent_skins.mjs';
+import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship } from '../infra/mindcraft/overrides/src/agent/frostpunk_stewardship.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -218,6 +219,7 @@ function buildLiveMirantiaState(bot) {
         const lastLesson = (brain.causal_lessons || []).slice(-1)[0]?.rule || '';
 
         const vis = AGENT_VISUAL_PROFILES[name] || {};
+        const fac = COUNCIL_FACTIONS_BY_AGENT[name] || {};
         const lastChat = latestChatByAgent.get(name);
         const recentBubble = lastChat && (now - lastChat.ts <= 18000) ? lastChat.text : '';
         return {
@@ -225,9 +227,13 @@ function buildLiveMirantiaState(bot) {
             role: vis.role || 'Cidadão',
             full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
             color: vis.color || '#38bdf8',
-            skin_url: `/skins/${name}.png?v=31`,
-            avatar_url: `/skins/${name}_avatar.png?v=31`,
+            skin_url: `/skins/${name}.png?v=32`,
+            avatar_url: `/skins/${name}_avatar.png?v=32`,
             archetype: brain.archetype || '',
+            faith_virtue: life?.faith_state?.chosen_virtue || 'Fraternidade',
+            faith_serenity_pct: Math.round(Number(life?.faith_state?.serenity ?? 0.78) * 100),
+            council_faction: fac.faction || 'Conselho da Nova Alvorada',
+            council_seat: fac.seatTitle || 'Assento Cívico',
             online: (Math.floor(now / 1000) - Number(member.updated_ts || member.ts || 0)) <= 180 || livePose.liveEntity,
             hp: member.hp ?? member.health ?? 20,
             food: member.food ?? 20,
@@ -298,8 +304,28 @@ function buildLiveMirantiaState(bot) {
     const openItems = items.filter((i) => i.status !== 'done');
     const doneItems = items.filter((i) => i.status === 'done');
 
+    let frostpunkSnapshot = society.frostpunk || null;
+    try {
+        const fpEngine = getSharedFrostpunkStewardship(BOTS_DIR);
+        const snap0 = fpEngine.getPublicSnapshot();
+        if (!snap0?.last_council_session || !Array.isArray(snap0?.districts) || !snap0.districts.length || snap0.weather?.temp_c === undefined) {
+            fpEngine.evaluateStewardship({
+                mcDay,
+                timeOfDay: tod,
+                ledger: society.ledger || {},
+                bottlenecks: society.bottlenecks || [],
+                emergencies: society.emergencies || [],
+                teamwork: society.teamwork || {},
+                activeMembers: agents.filter((a) => a.online),
+                backlogSummary: { open_count: openItems.length, done_count: doneItems.length },
+                auditRaw: readJsonSafe(path.join(LIVE_DIR, 'latest_audit.json'), {}),
+            });
+        }
+        frostpunkSnapshot = fpEngine.getPublicSnapshot();
+    } catch {}
+
     cachedStatePayload = {
-        version: 'v31.0',
+        version: 'v32.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -322,7 +348,15 @@ function buildLiveMirantiaState(bot) {
             bottlenecks: society.bottlenecks || [],
             emergencies: society.emergencies || [],
             ledger: society.ledger || {},
+            faith_pillars: {
+                divine_voice: 'Voz do Alto (Livre-Arbítrio & Fé Voluntária)',
+                commandments_count: 10,
+                good_practices_count: 30,
+                virtues_count: 12,
+                assemblies: 'Assembleia da Alvorada + Salão do Conselho (5/5)',
+            },
         },
+        frostpunk: frostpunkSnapshot,
         chat_feed: liveChatFeed.slice(0, 18),
         backlog: {
             open_count: openItems.length,
