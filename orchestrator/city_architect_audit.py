@@ -295,11 +295,25 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
                 elif not in_house_core and y >= 65 and b_sitio in col_junk_mats:
                     sitio_pillars_and_spills += 1
 
+    sitio_roof_holes = 0
+    for z_gap in (219, 221, 225, 227):
+        for x_gap in range(-13, 3):
+            if not any(reader.get_block(x_gap, y_gap, z_gap) not in AIR_LIKE for y_gap in range(69, 73)):
+                sitio_roof_holes += 1
+
+    library_roof_holes = 0
+    for lx in range(-11, 0):
+        for lz in range(237, 244):
+            if not any(reader.get_block(lx, ly, lz) not in AIR_LIKE for ly in range(67, 72)):
+                library_roof_holes += 1
+
     return {
         "acacia_box_in_sitio": acacia_in_sitio,
         "acacia_sample": acacia_coords,
         "roof_junk": roof_junk,
         "sitio_roof_debris": sitio_roof_debris,
+        "sitio_roof_holes": sitio_roof_holes,
+        "library_roof_holes": library_roof_holes,
         "sitio_pillars_and_spills": sitio_pillars_and_spills,
         "old_library_ruin_blocks": old_library_ruin_blocks,
         "unauthorized_debris": unauthorized_debris,

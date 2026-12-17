@@ -538,7 +538,16 @@ export class SocietyEngine {
         let fpResult = null;
         try {
             const backlogRef = getSharedCityBacklog(this.botsRoot);
+            let mayorMgmt = null;
+            if (isMayor(this.name) || !backlogRef.getSummary(this.name)?.mayor_management) {
+                mayorMgmt = backlogRef.triageAndRebalanceByMayor({
+                    auditRaw,
+                    ledger,
+                    mcDay: this.state.day,
+                });
+            }
             const bSummary = backlogRef.getSummary(this.name);
+            this.state.mayor_backlog = mayorMgmt || bSummary.mayor_management || null;
             const fpEngine = getSharedFrostpunkStewardship(this.botsRoot);
             fpResult = fpEngine.evaluateStewardship({
                 mcDay: this.state.day,
@@ -581,9 +590,13 @@ export class SocietyEngine {
             const councilLawStr = fpSnap?.last_council_session
                 ? ` | Salão do Conselho (5/5): ${fpSnap.last_council_session.law_title} [Clima ${fpSnap.weather.label} ${fpSnap.weather.temp_c}°C · Lareira Nv.${fpSnap.generator.level} · Esperança ${fpSnap.metrics.hope_pct}%]`
                 : '';
-            const councilMsg = `[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}${councilLawStr}`;
+            const mb = this.state.mayor_backlog;
+            const sprintStr = mb
+                ? ` | Sprint Prefeito v39.0: Sítio ${mb.roof_status?.sitio_roof_holes ?? '?'} vãos · Biblioteca ${mb.roof_status?.library_roof_holes ?? '?'} vãos · Pedidos Humanos ${mb.human_requests_open ?? 0} · Rebalanceados ${mb.rebalanced_total ?? 0}`
+                : '';
+            const councilMsg = `[Assembleia Dia ${currentDay}] ${eraObj.name} (${score}%). ${bn}${councilLawStr}${sprintStr}`;
             if (typeof radioCallback === 'function') {
-                radioCallback(`${mayorProclaim}${councilLawStr}`, 'council');
+                radioCallback(`${mayorProclaim}${councilLawStr}${sprintStr}`, 'council');
             }
             this.appendChronicle(`Assembleia de Alvorada & Salão do Conselho — Dia ${currentDay}`, `${councilMsg} | ${mayorProclaim} | Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
         }

@@ -19,6 +19,7 @@ import { GuildBoard } from './guild_board.js';
 import { registerTeamCoordinator } from './team_coordinator.js';
 import { AgentMind } from './agent_mind.js';
 import { SocietyEngine } from './society_engine.js';
+import { getSharedCityBacklog } from './city_backlog.js';
 import { getAgentBicameralBrain } from './bicameral_brain.js';
 import { SelfPrompter } from './self_prompter.js';
 import convoManager from './conversation.js';
@@ -472,9 +473,23 @@ export class Agent {
             }
             const isComeHere = /\b(venham|vem|v[eê]m|venha|aqui|c[aá]|come here|follow me|me sig|siga|reunir|juntar|chega aqui)\b/i.test(String(message || ''));
             const botY = this.bot?.entity?.position?.y ?? 64;
+            let backlogDirectiveSuffix = '';
+            if (!isComeHere) {
+                try {
+                    const backlog = getSharedCityBacklog();
+                    const reqRes = backlog.queueHumanRequests(source, message);
+                    if (reqRes.queued.length > 0 || reqRes.reconfirmed.length > 0) {
+                        const mySummary = backlog.getSummary(this.name);
+                        const mySprint = mySummary.mayor_management?.sprint_by_citizen?.[this.name];
+                        if (mySprint) {
+                            backlogDirectiveSuffix = ` [BACKLOG DO PREFEITO ANTIGRAVITY v39.0]: Todos os pedidos foram organizados sem perda. Sua tarefa atribuída agora é [${mySprint.id} P${mySprint.priority}] ${mySprint.title} -> execute ${mySprint.action_cmd}!`;
+                        }
+                    }
+                } catch {}
+            }
             const directiveNote = isComeHere
                 ? `[ORDEM DIRETA DO HUMANO ${source} — PRIORIDADE MÁXIMA ABSOLUTA]: ${source} chamou você ("${message}"). PARE tudo o que estava fazendo! Responda em 1 frase curta e respeitosa (máx 10 palavras) e execute IMEDIATAMENTE ${botY < 56 ? `!goToSurface() e em seguida !goToPlayer("${source}", 3)` : `!goToPlayer("${source}", 3)`}!`
-                : `[ORDEM DIRETA DO HUMANO ${source} — PRIORIDADE MÁXIMA ABSOLUTA]: ${source} pediu: "${message}". Obedeça IMEDIATAMENTE antes de qualquer obra autônoma da guilda. Responda em no máximo 1 frase curta e objetiva e execute o !comando correspondente!`;
+                : `[ORDEM DIRETA DO HUMANO ${source} — PRIORIDADE MÁXIMA ABSOLUTA]: ${source} pediu: "${message}". Obedeça IMEDIATAMENTE antes de qualquer obra autônoma da guilda. Responda em no máximo 1 frase curta e objetiva e execute o !comando correspondente!${backlogDirectiveSuffix}`;
             await this.history.add(source, `${message}\n${directiveNote}`);
         } else {
             await this.history.add(source, message);

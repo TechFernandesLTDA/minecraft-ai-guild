@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { AGENT_VISUAL_PROFILES, ensureAllAgentSkins } from './agent_skins.mjs';
 import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship } from '../infra/mindcraft/overrides/src/agent/frostpunk_stewardship.js';
 import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES } from '../infra/mindcraft/overrides/src/agent/society_engine.js';
+import { getSharedCityBacklog, TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 } from '../infra/mindcraft/overrides/src/agent/city_backlog.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -686,8 +687,60 @@ function buildLiveMirantiaState(bot) {
         avgWisdom: avgWisdomNow,
     });
 
+    let mayorBacklogPayload = null;
+    try {
+        const backlogEngine = getSharedCityBacklog(BOTS_DIR);
+        const mgmt = backlogEngine.triageAndRebalanceByMayor({
+            auditRaw,
+            ledger: society.ledger || {},
+            mcDay,
+        });
+        const freshBacklog = readJsonSafe(path.join(BOTS_DIR, 'city_backlog.json'), { items: [] });
+        const freshItems = Array.isArray(freshBacklog.items) ? freshBacklog.items : items;
+        const freshOpen = freshItems
+            .filter((i) => i.status !== 'done')
+            .sort((a, b) => (Number(a.priority ?? 2) - Number(b.priority ?? 2)) || ((a.created_at || 0) - (b.created_at || 0)));
+        const freshInProgress = freshOpen.filter((i) => i.status === 'in_progress');
+        const freshHumanReqs = freshOpen.filter((i) => String(i.id || '').startsWith('REQ-'));
+        const freshDone = freshItems
+            .filter((i) => i.status === 'done')
+            .sort((a, b) => Number(b.completed_at || 0) - Number(a.completed_at || 0));
+
+        mayorBacklogPayload = {
+            mayor: 'Antigravity',
+            version: '39.0',
+            open_count: freshOpen.length,
+            in_progress_count: freshInProgress.length,
+            done_count: freshDone.length,
+            human_requests_open: freshHumanReqs.length,
+            rebalanced_total: Number(mgmt?.rebalanced_total || 0),
+            workload_counts: mgmt?.workload_counts || {},
+            p0_counts: mgmt?.p0_counts || {},
+            sprint_by_citizen: mgmt?.sprint_by_citizen || {},
+            roof_status: {
+                sitio_roof_holes: mgmt?.roof_status?.sitio_roof_holes ?? auditRaw.defects?.sitio_roof_holes ?? null,
+                library_roof_holes: mgmt?.roof_status?.library_roof_holes ?? auditRaw.defects?.library_roof_holes ?? null,
+                sitio_total_slots: 64,
+                library_total_slots: 77,
+            },
+            human_requests: freshHumanReqs.slice(0, 8).map((i) => ({
+                id: i.id, title: i.title, owner: i.owner, priority: i.priority, status: i.status, created_by: i.created_by,
+            })),
+            in_progress: freshInProgress.slice(0, 8).map((i) => ({
+                id: i.id, title: i.title, owner: i.owner, priority: i.priority, claimed_by: i.claimed_by, audit_metric: i.audit_metric || null,
+            })),
+            queued_priority: freshOpen.slice(0, 10).map((i) => ({
+                id: i.id, title: i.title, owner: i.owner, priority: i.priority, status: i.status, reassigned_by: i.reassigned_by || null, audit_metric: i.audit_metric || null,
+            })),
+            done_recent: freshDone.slice(0, 8).map((i) => ({
+                id: i.id, title: i.title, owner: i.owner, completed_by: i.completed_by || i.owner,
+            })),
+            rounds_v39: TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39,
+        };
+    } catch {}
+
     cachedStatePayload = {
-        version: 'v38.0',
+        version: 'v39.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -728,6 +781,7 @@ function buildLiveMirantiaState(bot) {
         },
         frostpunk: frostpunkSnapshot,
         sacred_charter: sacredCharterPayload,
+        mayor_backlog: mayorBacklogPayload,
         architecture: architecturePayload,
         warehouse: warehousePayload,
         telemetry_history: historyPoints,

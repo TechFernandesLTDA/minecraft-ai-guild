@@ -2867,9 +2867,9 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         const doorCheckInterval = startDoorInterval(bot);
         let reached = false;
         try {
-            // V18.8 / V19.0: Resgate subterraneo + bolsao raso (y <= 62) antes da navegacao de superficie!
+            // V18.8 / V19.0 / V39.0 (M10-R04): Resgate subterraneo + bolsao raso (y <= 62.5, ex.: Atlas preso em -44,62,219)!
             const startP = bot.entity?.position;
-            if (startP && process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && startP.y <= 62 && y >= 63
+            if (startP && startP.y <= 62.5 && y >= 63
                 && !bot._surfaceEscapeActive && !bot.interrupt_code && !bot._isStaleAction?.()) {
                 bot._surfaceEscapeActive = true;
                 try {
@@ -2894,7 +2894,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                             }
                         }
                     }
-                    if ((bot.entity?.position?.y ?? 0) <= 62.2 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                    if ((bot.entity?.position?.y ?? 0) <= 62.5 && !bot.interrupt_code && !bot._isStaleAction?.()) {
                         let surfTimeout = false;
                         try {
                             await Promise.race([
@@ -2904,6 +2904,32 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                         } catch {}
                         if (surfTimeout) {
                             try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                        }
+                    }
+                    // M10-R04: Micro-escape de vala rasa a céu aberto (y=61..62.5) colocando 1 bloco de terra/pedregulho sob os pés
+                    if ((bot.entity?.position?.y ?? 0) <= 62.5 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+                        const fp = bot.entity.position.floored();
+                        const above1 = bot.blockAt(fp.offset(0, 2, 0));
+                        const above2 = bot.blockAt(fp.offset(0, 3, 0));
+                        const skyClear = (!above1 || above1.name === 'air') && (!above2 || above2.name === 'air');
+                        if (skyClear) {
+                            const pillarItem = bot.inventory.items().find((it) =>
+                                ['dirt', 'cobblestone', 'cobbled_deepslate', 'andesite', 'oak_planks', 'spruce_planks'].includes(it.name)
+                            );
+                            if (pillarItem) {
+                                try {
+                                    await bot.equip(pillarItem, 'hand');
+                                    bot.setControlState('jump', true);
+                                    await new Promise((r) => setTimeout(r, 240));
+                                    const refBelow = bot.blockAt(fp.offset(0, -1, 0));
+                                    if (refBelow && refBelow.name !== 'air') {
+                                        await bot.placeBlock(refBelow, new Vec3(0, 1, 0)).catch(() => {});
+                                    }
+                                    await new Promise((r) => setTimeout(r, 180));
+                                } catch {} finally {
+                                    bot.setControlState('jump', false);
+                                }
+                            }
                         }
                     }
                     // V19.0 Resgate de cavidade rasa selada (y=58..62 sob piso/gramado sem abertura direta no teto, ex: -5,61,211):
@@ -3524,7 +3550,22 @@ export async function sleepInPersonalBed(bot) {
         }
     }
 
-    await navBedSafe(spec.stand.x, spec.stand.y, spec.stand.z, 1.0, 26000);
+    // M10-R05: Roteamento Seguro de Cama Noturna via porta frontal da Casa Grande (-5, 64, 215) -> corredor (-5, 64, 221)
+    // Evita 'Unable to reach' contra muros/cercas laterais ao tentar ir direto para spec.stand!
+    const curBedPos = bot.entity?.position;
+    if (curBedPos) {
+        const outsideCasaGrande = curBedPos.x < -14 || curBedPos.x > 4 || curBedPos.z < 216 || curBedPos.z > 230;
+        if (outsideCasaGrande) {
+            await navBedSafe(-5, 64, 215, 1.5, 14000);
+            try {
+                const doorVec = new Vec3(-5, 64, 217);
+                _openBothDoorLeaves(bot, doorVec);
+            } catch {}
+            await navBedSafe(-5, 64, 221, 1.5, 10000);
+        }
+    }
+
+    await navBedSafe(spec.stand.x, spec.stand.y, spec.stand.z, 1.0, 20000);
 
     let footBlk = bot.blockAt(spec.foot);
     let headBlk = bot.blockAt(spec.head);

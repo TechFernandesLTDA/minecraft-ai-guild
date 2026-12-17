@@ -475,19 +475,383 @@ export class CityBacklogEngine {
     getSummary(agentName = null) {
         const data = this._load();
         const openItems = data.items.filter((i) => i.status !== 'done');
+        const inProgressItems = openItems.filter((i) => i.status === 'in_progress');
         const doneItems = data.items.filter((i) => i.status === 'done');
+        const humanOpen = openItems.filter((i) => String(i.id || '').startsWith('REQ-'));
         const myOpen = agentName
-            ? openItems.filter((i) => i.owner === agentName).sort((a, b) => (a.priority - b.priority))
+            ? openItems.filter((i) => i.owner === agentName).sort((a, b) => (a.priority - b.priority) || ((a.created_at || 0) - (b.created_at || 0)))
             : openItems;
         return {
             total: data.items.length,
             open_count: openItems.length,
+            in_progress_count: inProgressItems.length,
             done_count: doneItems.length,
             citizen_created_total: data.citizen_created_total || 0,
+            human_requests_open: humanOpen.length,
+            mayor_management: data.mayor_management || null,
             my_open_count: myOpen.length,
             my_top: myOpen.slice(0, 3),
-            global_top: openItems.sort((a, b) => a.priority - b.priority).slice(0, 5),
+            global_top: [...openItems].sort((a, b) => (a.priority - b.priority) || ((a.created_at || 0) - (b.created_at || 0))).slice(0, 6),
         };
+    }
+
+    /**
+     * M10-R03: Enfileira múltiplos pedidos humanos (ou da Voz do Alto) como cards REQ-xx
+     * no backlog sem sobrescrever pedidos anteriores, deixando o Prefeito organizar e distribuir.
+     */
+    queueHumanRequests(source, rawMessage) {
+        const msg = String(rawMessage || '').trim();
+        if (!msg || msg.length < 4) return { queued: [], reconfirmed: [], immediate_only: true };
+
+        // Ignora comandos puramente de reunião imediata ("venham aqui") sem pedido de obra
+        const isPureMovement = /^\s*(venham|vem|venha|aqui|me sig|siga|parem|oi|ol[aá]|bom dia|boa noite)[^a-zA-Z0-9]*$/i.test(msg);
+        if (isPureMovement) return { queued: [], reconfirmed: [], immediate_only: true };
+
+        // Divide pedidos compostos por quebra de linha, ponto-e-vírgula, vírgula ou " e "
+        const rawClauses = msg
+            .split(/(?:\r?\n|[;.]|\s+,\s+|,\s+|\s+e\s+(?=(?:fa[cç]|arrum|consert|constru|termin|limp|plant|miner|ilumin|reform|melhor|cri|fech|tamp|coloc|fazer|precis|quero|telhad|bibliot|s[ií]tio|pra[cç]a|mercad|estrad|ravin|mina|casas?|comid|arvor|[aá]rvor)))/i)
+            .map((s) => s.trim())
+            .filter((s) => s.length >= 4);
+
+        const clauses = rawClauses.length > 0 ? rawClauses : [msg];
+        const data = this._load();
+        const nowSec = Math.floor(Date.now() / 1000);
+        const queued = [];
+        const reconfirmed = [];
+        const seenRulesInMsg = new Set();
+
+        for (const clause of clauses) {
+            const matchedRule = HUMAN_REQUEST_ROUTING_RULES_V39.find((r) => r.pattern.test(clause));
+            if (!matchedRule) continue;
+            if (seenRulesInMsg.has(matchedRule.key)) continue;
+            seenRulesInMsg.add(matchedRule.key);
+
+            // Deduplica contra qualquer card aberto com a mesma skill de execução
+            const existingOpen = data.items.find(
+                (it) => it.status !== 'done' && String(it.action_cmd || '') === matchedRule.action_cmd
+            );
+            if (existingOpen) {
+                existingOpen.priority = 0;
+                existingOpen.reconfirmed_by = source;
+                existingOpen.reconfirmed_at = nowSec;
+                if (!existingOpen.human_note) {
+                    existingOpen.human_note = clause.slice(0, 140);
+                }
+                reconfirmed.push(existingOpen);
+                continue;
+            }
+
+            const nextReq = Number(data.human_requests_total || 0) + 1;
+            const id = `REQ-${String(nextReq).padStart(2, '0')}`;
+            const entry = {
+                id,
+                title: `[Pedido ${source}] ${clause.slice(0, 110)}`,
+                category: matchedRule.category,
+                owner: matchedRule.owner,
+                backup_owner: matchedRule.backup_owner,
+                priority: matchedRule.priority,
+                x: matchedRule.x,
+                y: matchedRule.y,
+                z: matchedRule.z,
+                radius: matchedRule.radius,
+                evidence_photos: `Solicitado por ${source} em tempo real`,
+                action_cmd: matchedRule.action_cmd,
+                target_ops: 2,
+                status: 'open',
+                progress_ops: 0,
+                source_type: 'human_request',
+                created_by: source,
+                created_at: nowSec,
+                claimed_by: null,
+                claimed_until: 0,
+                completed_by: null,
+                completed_at: null,
+            };
+            data.items.push(entry);
+            data.human_requests_total = nextReq;
+            queued.push(entry);
+        }
+
+        if (queued.length > 0 || reconfirmed.length > 0) {
+            this._save(data);
+            this.triageAndRebalanceByMayor({});
+        }
+        return { queued, reconfirmed, immediate_only: queued.length === 0 && reconfirmed.length === 0 };
+    }
+
+    /**
+     * M10-R01 + M10-R02 + M10-R07:
+     * Orquestrador Executivo do Prefeito Antigravity:
+     *  1) Sincroniza o backlog com a auditoria 3D real do mundo Anvil (fecha cards zerados, eleva telhados abertos);
+     *  2) Garante guardas vitais recorrentes (SYS-FOOD e SYS-FUEL) quando estoques caem;
+     *  3) Rebalanceia automaticamente a carga entre os 5 cidadãos para que ninguém fique gargalado
+     *     enquanto um colega compatível está ocioso (ex: Iris na Biblioteca + Orion no Sítio Grande).
+     */
+    triageAndRebalanceByMayor({ auditRaw = null, ledger = null, mcDay = null } = {}) {
+        const data = this._load();
+        const nowSec = Math.floor(Date.now() / 1000);
+        let autoClosed = 0;
+        let autoOpened = 0;
+        let rebalancedNow = 0;
+
+        // 1. M10-R02: Auto-Sync com Auditoria 3D Anvil
+        let roofStatus = data.mayor_management?.roof_status || {
+            sitio_roof_holes: null,
+            library_roof_holes: null,
+            sitio_score: null,
+            library_score: null,
+        };
+        if (auditRaw && typeof auditRaw === 'object') {
+            const defects = auditRaw.defects || {};
+            const buildings = Array.isArray(auditRaw.buildings) ? auditRaw.buildings : [];
+            const sitioBld = buildings.find((b) => /s[ií]tio grande/i.test(String(b.name || '')));
+            const libBld = buildings.find((b) => /grande biblioteca/i.test(String(b.name || '')));
+
+            const sitioHoles = Number.isFinite(Number(defects.sitio_roof_holes))
+                ? Number(defects.sitio_roof_holes)
+                : (sitioBld && Number.isFinite(Number(sitioBld.roof_holes)) ? Number(sitioBld.roof_holes) : null);
+            const libHoles = Number.isFinite(Number(defects.library_roof_holes))
+                ? Number(defects.library_roof_holes)
+                : (libBld && Number.isFinite(Number(libBld.roof_holes)) ? Number(libBld.roof_holes) : null);
+
+            roofStatus = {
+                sitio_roof_holes: sitioHoles,
+                library_roof_holes: libHoles,
+                sitio_score: sitioBld ? Number(sitioBld.score) : null,
+                library_score: libBld ? Number(libBld.score) : null,
+            };
+
+            const syncRoofCard = (cardId, cmdName, holes, score, label) => {
+                if (holes === null) return;
+                const matching = data.items.filter(
+                    (it) => it.id === cardId || String(it.action_cmd || '') === cmdName
+                );
+                if (holes === 0 && (score === null || score >= 9.5)) {
+                    for (const it of matching) {
+                        if (it.status !== 'done') {
+                            it.status = 'done';
+                            it.completed_by = 'Auditoria_3D_Anvil';
+                            it.completed_at = nowSec;
+                            it.audit_metric = `0 vãos abertos (${label} 100% fechado)`;
+                            data.completed_total = Number(data.completed_total || 0) + 1;
+                            autoClosed++;
+                        }
+                    }
+                } else if (holes > 0) {
+                    const primary = data.items.find((it) => it.id === cardId);
+                    if (primary) {
+                        if (primary.status === 'done') {
+                            primary.status = 'open';
+                            primary.completed_at = null;
+                            primary.completed_by = null;
+                            autoOpened++;
+                        }
+                        primary.priority = 0;
+                        primary.audit_metric = `${holes} vãos abertos no telhado`;
+                    }
+                }
+            };
+
+            syncRoofCard('MB-01', '!renovateSitioGrande()', sitioHoles, roofStatus.sitio_score, 'Sítio Grande');
+            syncRoofCard('MB-03', '!buildGrandLibrary()', libHoles, roofStatus.library_score, 'Grande Biblioteca');
+
+            // Sincroniza edifícios com nota baixa (< 8.5) exceto Sítio/Biblioteca (já cobertos acima)
+            for (const b of buildings) {
+                const name = String(b.name || '');
+                if (/s[ií]tio grande|grande biblioteca/i.test(name)) continue;
+                const slug = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 14);
+                const audId = `AUD-${slug}`;
+                const existing = data.items.find((it) => it.id === audId);
+                const score = Number(b.score ?? 10);
+                if (score >= 9.5 && existing && existing.status !== 'done') {
+                    existing.status = 'done';
+                    existing.completed_by = 'Auditoria_3D_Anvil';
+                    existing.completed_at = nowSec;
+                    data.completed_total = Number(data.completed_total || 0) + 1;
+                    autoClosed++;
+                } else if (score < 8.4 && !existing) {
+                    const owner = /mercado/i.test(name) ? 'Orion' : (/pra[cç]a/i.test(name) ? 'Flora' : 'Iris');
+                    const cmd = /mercado/i.test(name)
+                        ? '!buildCivicSpace("market", 42, 64, 236)'
+                        : (/pra[cç]a/i.test(name) ? '!buildCivicSpace("plaza", 21, 64, 217)' : '!inspectAndRepairHouses()');
+                    data.items.push({
+                        id: audId,
+                        title: `[Auditoria 3D] Elevar padrão de ${name} (nota atual ${score}/10)`,
+                        category: 'Auditoria 3D Automática',
+                        owner,
+                        priority: 1,
+                        x: Number(b.x || 0), y: 64, z: Number(b.z || 220), radius: 16,
+                        evidence_photos: `Raio-X 3D Anvil: nota ${score}/10`,
+                        action_cmd: cmd,
+                        target_ops: 2,
+                        status: 'open',
+                        progress_ops: 0,
+                        source_type: 'audit_3d',
+                        created_by: 'Auditoria_3D_Anvil',
+                        created_at: nowSec,
+                        claimed_by: null,
+                        claimed_until: 0,
+                        completed_by: null,
+                        completed_at: null,
+                    });
+                    autoOpened++;
+                }
+            }
+        }
+
+        // 2. M10-R07: Guardas Vitais Recorrentes (SYS-FOOD & SYS-FUEL)
+        // Só aciona quando há telemetria real de inventário/agentes (evita falso alarme em boot a frio)
+        const hasTelemetry = ledger && typeof ledger === 'object' && (
+            Number(ledger.active_agents || 0) > 0 ||
+            Number(ledger.total_cooked_food || 0) > 0 ||
+            Number(ledger.total_coal || 0) > 0 ||
+            Number(ledger.total_logs || 0) > 0
+        );
+        if (hasTelemetry) {
+            const totalFood = Number(ledger.total_cooked_food || 0) + Number(ledger.total_raw_edible || 0);
+            const totalFuel = Number(ledger.total_coal || 0) + Number(ledger.total_logs || 0);
+
+            const upsertVitalCard = (id, needed, healthy, spec) => {
+                const existing = data.items.find((it) => it.id === id);
+                if (needed) {
+                    if (!existing) {
+                        data.items.push({
+                            id,
+                            ...spec,
+                            target_ops: 1,
+                            status: 'open',
+                            progress_ops: 0,
+                            source_type: 'vital_guard',
+                            created_by: 'Prefeito_Antigravity',
+                            created_at: nowSec,
+                            claimed_by: null,
+                            claimed_until: 0,
+                            completed_by: null,
+                            completed_at: null,
+                        });
+                        autoOpened++;
+                    } else if (existing.status === 'done') {
+                        existing.status = 'open';
+                        existing.priority = 0;
+                        existing.completed_at = null;
+                        existing.completed_by = null;
+                        autoOpened++;
+                    }
+                } else if (healthy && existing && existing.status !== 'done') {
+                    existing.status = 'done';
+                    existing.completed_by = 'Estoque_Verificado';
+                    existing.completed_at = nowSec;
+                    data.completed_total = Number(data.completed_total || 0) + 1;
+                    autoClosed++;
+                }
+            };
+
+            upsertVitalCard('SYS-FOOD', totalFood < 6, totalFood >= 12, {
+                title: 'Guarda Vital: Estoque de comida baixo (<6) — caçar, colher e assar para a cidade',
+                category: 'Guarda Vital · Segurança Alimentar',
+                owner: 'Flora',
+                backup_owner: 'Antigravity',
+                priority: 0,
+                x: 10, y: 64, z: 205, radius: 18,
+                evidence_photos: `Estoque atual: ${totalFood} itens`,
+                action_cmd: Number(ledger.total_smeltable_food || 0) >= 4 ? '!smartSmelt()' : '!huntFoodDaytime()',
+            });
+
+            upsertVitalCard('SYS-FUEL', totalFuel < 12, totalFuel >= 24, {
+                title: 'Guarda Vital: Combustível da Lareira Central baixo (<12) — minerar carvão/madeira',
+                category: 'Guarda Vital · Lareira Central',
+                owner: 'Atlas',
+                backup_owner: 'Orion',
+                priority: 0,
+                x: -40, y: 64, z: 218, radius: 18,
+                evidence_photos: `Estoque atual: ${totalFuel} carvão+troncos`,
+                action_cmd: '!mineResourcesExpedition(10)',
+            });
+        }
+
+        // 3. M10-R01: Rebalanceamento Executivo de Carga pelo Prefeito Antigravity
+        const openItems = data.items
+            .filter((i) => i.status !== 'done')
+            .sort((a, b) => (a.priority - b.priority) || ((a.created_at || 0) - (b.created_at || 0)));
+
+        const p0Counts = Object.fromEntries(MAYOR_CITIZENS_ORDER.map((c) => [c, 0]));
+        const totalOpenCounts = Object.fromEntries(MAYOR_CITIZENS_ORDER.map((c) => [c, 0]));
+        for (const it of openItems) {
+            if (MAYOR_CITIZENS_ORDER.includes(it.owner)) {
+                totalOpenCounts[it.owner]++;
+                if (Number(it.priority) <= 0) p0Counts[it.owner]++;
+            }
+        }
+
+        // Se alguém acumular >= 2 tarefas P0 enquanto um colega compatível tem 0 P0, o Prefeito rebalanceia!
+        for (const owner of MAYOR_CITIZENS_ORDER) {
+            if (p0Counts[owner] < 2) continue;
+            const ownerP0s = openItems.filter((it) => it.owner === owner && Number(it.priority) <= 0);
+            for (let idx = 1; idx < ownerP0s.length; idx++) {
+                const task = ownerP0s[idx];
+                const candidates = [
+                    ...(task.backup_owner ? [task.backup_owner] : []),
+                    ...(COMPATIBLE_BACKUP_OWNERS[owner] || []),
+                ].filter((c, pos, arr) => MAYOR_CITIZENS_ORDER.includes(c) && c !== owner && arr.indexOf(c) === pos);
+
+                const freePeer = candidates.find((c) => p0Counts[c] === 0);
+                if (freePeer) {
+                    task.reassigned_from = task.reassigned_from || owner;
+                    task.reassigned_by = 'Prefeito Antigravity';
+                    task.owner = freePeer;
+                    p0Counts[owner]--;
+                    p0Counts[freePeer]++;
+                    totalOpenCounts[owner]--;
+                    totalOpenCounts[freePeer]++;
+                    rebalancedNow++;
+                }
+            }
+        }
+
+        // Monta o Sprint Executivo sem colisão: 1 tarefa principal por cidadão
+        const sprintByCitizen = {};
+        const usedIds = new Set();
+        for (const citizen of MAYOR_CITIZENS_ORDER) {
+            let pick = openItems.find((it) => it.owner === citizen && !usedIds.has(it.id));
+            if (!pick) {
+                pick = openItems.find((it) => !usedIds.has(it.id));
+            }
+            if (pick) {
+                usedIds.add(pick.id);
+                sprintByCitizen[citizen] = {
+                    id: pick.id,
+                    title: pick.title,
+                    priority: pick.priority,
+                    status: pick.status,
+                    action_cmd: pick.action_cmd,
+                    reassigned_by: pick.reassigned_by || null,
+                    audit_metric: pick.audit_metric || null,
+                };
+            } else {
+                sprintByCitizen[citizen] = null;
+            }
+        }
+
+        const prevRebalanced = Number(data.mayor_management?.rebalanced_total || 0);
+        data.mayor_management = {
+            version: '39.0',
+            mayor: 'Antigravity',
+            last_triage_day: mcDay ?? data.mayor_management?.last_triage_day ?? 0,
+            last_triage_at: nowSec,
+            rebalanced_total: prevRebalanced + rebalancedNow,
+            rebalanced_last_run: rebalancedNow,
+            auto_closed_last_run: autoClosed,
+            auto_opened_last_run: autoOpened,
+            workload_counts: totalOpenCounts,
+            p0_counts: p0Counts,
+            sprint_by_citizen: sprintByCitizen,
+            roof_status: roofStatus,
+            human_requests_open: openItems.filter((i) => String(i.id || '').startsWith('REQ-')).length,
+            audit_synced: Boolean(auditRaw),
+        };
+
+        this._save(data);
+        return data.mayor_management;
     }
 
     /**
@@ -772,8 +1136,14 @@ export class CityBacklogEngine {
         const sum = this.getSummary(agentName);
         const charter = agentName ? this.getCitizenCharter(agentName) : null;
         const lines = [
-            `=== QUADRO VIVO DE PENDÊNCIAS DA CIDADE v26.0 (Abertas=${sum.open_count} | Concluídas=${sum.done_count} | Criadas pelos Cidadãos=${sum.citizen_created_total}) ===`,
+            `=== QUADRO VIVO DE PENDÊNCIAS DA CIDADE v39.0 — GESTÃO DO PREFEITO ANTIGRAVITY (Abertas=${sum.open_count} | Em Curso=${sum.in_progress_count} | Concluídas=${sum.done_count} | Pedidos Humanos=${sum.human_requests_open}) ===`,
         ];
+        if (sum.mayor_management?.roof_status) {
+            const rs = sum.mayor_management.roof_status;
+            if (rs.sitio_roof_holes !== null || rs.library_roof_holes !== null) {
+                lines.push(`Monitor de Telhados 3D: Sítio Grande=${rs.sitio_roof_holes ?? '?'} vãos | Grande Biblioteca=${rs.library_roof_holes ?? '?'} vãos`);
+            }
+        }
         if (charter) {
             lines.push(`Seu Papel Social (${charter.agent}): ${charter.social_role}`);
             lines.push(`Sua Essência & Vontade Própria: ${charter.inner_desires_and_free_will}`);
@@ -791,6 +1161,104 @@ export class CityBacklogEngine {
         return lines.join('\n');
     }
 }
+
+export const TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 = Object.freeze([
+    { id: 'M10-R01', title: 'Orquestração Executiva do Backlog pelo Prefeito', focus: 'Triagem, priorização P0-P3 e rebalanceamento dinâmico de carga entre os 5 cidadãos sem colisões.' },
+    { id: 'M10-R02', title: 'Auto-Sync Auditoria 3D Anvil <-> Backlog', focus: 'Defeitos reais de blocos (telhados, ruas, prédios) abrem/fecham cards automaticamente.' },
+    { id: 'M10-R03', title: 'Fila Multi-Pedidos Humanos (REQ-xx)', focus: 'Pedidos compostos no chat viram cards REQ-xx triados pelo Prefeito sem sobrescrever pedidos anteriores.' },
+    { id: 'M10-R04', title: 'Desbloqueio de Poço & Picareta do Atlas', focus: 'Escape automático de valas (Y<=62) para superfície Y=64 e proteção contra loop de craft.' },
+    { id: 'M10-R05', title: 'Roteamento Seguro de Cama Noturna', focus: 'Entrada pela porta frontal (-5, 64, 215) e corredor (-5, 64, 222) antes de clicar na cama pessoal.' },
+    { id: 'M10-R06', title: 'Raio-X 3D dos Telhados (Sítio + Biblioteca)', focus: 'Contagem exata de vãos abertos em sitio_roof_holes e library_roof_holes na auditoria Anvil.' },
+    { id: 'M10-R07', title: 'Guardas Vitais Recorrentes (SYS-FOOD & SYS-FUEL)', focus: 'Cards P0 automáticos de comida e combustível da Lareira Central quando o estoque baixa.' },
+    { id: 'M10-R08', title: 'Assembleia da Alvorada com Sprint Review do Prefeito', focus: 'Prefeito Antigravity publica boletim do Sprint junto às Leis Frostpunk, Fé, Mandamentos e Sonhos.' },
+    { id: 'M10-R09', title: 'Quadro Kanban Vivo do Prefeito no Mirantia 3D v39.0', focus: 'Painel interativo com Sprint dos 5 cidadãos, progresso dos telhados e fila REQ-xx em tempo real.' },
+    { id: 'M10-R10', title: 'Validação Integrada & Deploy Zero-Downtime OCI', focus: 'Seção 17 de testes automatizados + 45 testes Python + hot-reload sem derrubar o mundo.' },
+]);
+
+const MAYOR_CITIZENS_ORDER = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+
+const HUMAN_REQUEST_ROUTING_RULES_V39 = [
+    {
+        key: 'sitio_telhado',
+        pattern: /\b(telhad|cobert|goteir|teto|reforma|renov)\w*.*\b(s[ií]tio|casa grande|sede)\b|\b(s[ií]tio|casa grande)\b.*\b(telhad|cobert|teto|reforma|renov)/i,
+        owner: 'Iris', backup_owner: 'Orion', category: 'Pedido Humano · Telhado Sítio Grande',
+        action_cmd: '!renovateSitioGrande()', x: -5, y: 69, z: 222, radius: 18, priority: 0,
+    },
+    {
+        key: 'biblioteca_telhado',
+        pattern: /\b(biblioteca|estante|livros)\b/i,
+        owner: 'Iris', backup_owner: 'Antigravity', category: 'Pedido Humano · Grande Biblioteca',
+        action_cmd: '!buildGrandLibrary()', x: -6, y: 69, z: 240, radius: 16, priority: 0,
+    },
+    {
+        key: 'praca',
+        pattern: /\b(pra[cç]a|fonte|coreto|banco|jardim central)\b/i,
+        owner: 'Flora', backup_owner: 'Iris', category: 'Pedido Humano · Praça Central',
+        action_cmd: '!buildCivicSpace("plaza", 21, 64, 217)', x: 21, y: 64, z: 217, radius: 16, priority: 0,
+    },
+    {
+        key: 'mercado',
+        pattern: /\b(mercado|feira|barraca|com[eé]rcio)\b/i,
+        owner: 'Orion', backup_owner: 'Iris', category: 'Pedido Humano · Mercado da Vila',
+        action_cmd: '!buildCivicSpace("market", 42, 64, 236)', x: 42, y: 64, z: 236, radius: 16, priority: 0,
+    },
+    {
+        key: 'estrada',
+        pattern: /\b(estrada|rua|cal[cç]ada|avenida|paviment|caminho)\b/i,
+        owner: 'Orion', backup_owner: 'Antigravity', category: 'Pedido Humano · Urbanismo & Vias',
+        action_cmd: '!buildVillageRoads()', x: 18, y: 64, z: 216, radius: 30, priority: 0,
+    },
+    {
+        key: 'ravina',
+        pattern: /\b(ravina|escadaria|penhasco|abismo)\b/i,
+        owner: 'Atlas', backup_owner: 'Orion', category: 'Pedido Humano · Escadaria da Ravina',
+        action_cmd: '!buildRavineSpiralStaircase()', x: 0, y: 64, z: 188, radius: 18, priority: 0,
+    },
+    {
+        key: 'mina',
+        pattern: /\b(mina|minerar|ferro|carv[aã]o|diamante|cobre|pedreira)\b/i,
+        owner: 'Atlas', backup_owner: 'Orion', category: 'Pedido Humano · Mineração & Forja',
+        action_cmd: '!mineResourcesExpedition(10)', x: -40, y: 64, z: 218, radius: 18, priority: 0,
+    },
+    {
+        key: 'comida',
+        pattern: /\b(comida|alimento|fome|assar|carne|p[aã]o|planta[cç][aã]o|trigo|fazenda|horta)\b/i,
+        owner: 'Flora', backup_owner: 'Antigravity', category: 'Pedido Humano · Agricultura & Comida',
+        action_cmd: '!harvestAndReplant()', x: 10, y: 64, z: 205, radius: 18, priority: 0,
+    },
+    {
+        key: 'floresta',
+        pattern: /\b([aá]rvore|muda|madeira|floresta|reflorest|copa|flutuante|tronco)\b/i,
+        owner: 'Flora', backup_owner: 'Orion', category: 'Pedido Humano · Silvicultura',
+        action_cmd: '!pruneFloatingTreesAndBlocks(0, 220, 26)', x: 0, y: 64, z: 220, radius: 26, priority: 0,
+    },
+    {
+        key: 'limpeza',
+        pattern: /\b(buraco|entulho|limpar|limpeza|pedra solta|gramado|arrumar|nivelar|tocha)\b/i,
+        owner: 'Orion', backup_owner: 'Flora', category: 'Pedido Humano · Zeladoria & Limpeza',
+        action_cmd: '!healLawnAndTorchClutter(0, 220, 24)', x: 0, y: 64, z: 220, radius: 24, priority: 0,
+    },
+    {
+        key: 'casas',
+        pattern: /\b(casa|casas|moradia|telhado|parede|janela|porta|c[oô]modo)\b/i,
+        owner: 'Iris', backup_owner: 'Orion', category: 'Pedido Humano · Arquitetura Residencial',
+        action_cmd: '!inspectAndRepairHouses()', x: 40, y: 64, z: 216, radius: 28, priority: 0,
+    },
+    {
+        key: 'torre_ou_moinho',
+        pattern: /\b(torre|farol|moinho|ponte|cais|observat[oó]rio|museu)\b/i,
+        owner: 'Antigravity', backup_owner: 'Iris', category: 'Pedido Humano · Marco Arquitetônico',
+        action_cmd: '!beautifyCivicDetail("auto")', x: 20, y: 64, z: 216, radius: 24, priority: 1,
+    },
+];
+
+const COMPATIBLE_BACKUP_OWNERS = {
+    Iris: ['Orion', 'Antigravity', 'Flora'],
+    Orion: ['Antigravity', 'Iris', 'Atlas'],
+    Antigravity: ['Orion', 'Iris', 'Flora'],
+    Flora: ['Antigravity', 'Orion', 'Iris'],
+    Atlas: ['Orion', 'Antigravity', 'Flora'],
+};
 
 let _sharedBacklogSingleton = null;
 export function getSharedCityBacklog(botsRootDir = null) {

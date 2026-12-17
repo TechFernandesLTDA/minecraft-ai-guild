@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v38.0 — Observatório Vivo Multi-Câmeras 24/7 com Janela 3D Picture-in-Picture (PiP), Nuvens 3D de Pensamento Interno, Brasões 3D das 5 Casas, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v39.0 — Observatório Vivo Multi-Câmeras 24/7 com Quadro Kanban do Prefeito Antigravity, Monitor 3D dos Telhados, Multi-Pedidos Humanos REQ-xx, PiP 3D, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -2216,7 +2216,7 @@
 
       <div class="panel-section" data-section-group="economy all">
         <h2 class="section-title">
-          <span>Pendências da Cidade (CityBacklog)</span>
+          <span>Quadro Kanban do Prefeito (Backlog v39.0)</span>
           <span id="citizenTasksBadge">+0 criadas por eles</span>
         </h2>
         <div class="backlog-list" id="backlogContainer"></div>
@@ -2230,8 +2230,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v38.0 — Desenvolvido pela TECHFERNANDES</strong><br />
-        Observatório multiagente com Janela 3D Picture-in-Picture (PiP), Nuvens 3D de Pensamento Interno, Brasões 3D das 5 Casas, Altar dos 10 Mandamentos + Fé, Gráficos SVG, Tour Guiado 3D, Lareira Frostpunk e Sonhos REM.<br />
+        <strong>Mirantia 3D v39.0 — Desenvolvido pela TECHFERNANDES</strong><br />
+        Observatório multiagente com Quadro Kanban Vivo do Prefeito Antigravity, Fila Multi-Pedidos Humanos (REQ-xx), Monitor 3D de Telhados, Janela 3D PiP, Altar dos 10 Mandamentos + Fé, Lareira Frostpunk e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3705,15 +3705,134 @@
             buildSparkCard('Clima / Temp.', 'temp_c', '#c084fc', '°C');
         }
         const backlogContainer = document.getElementById('backlogContainer');
-        const topOpen = state.backlog?.top_open || [];
-        backlogContainer.innerHTML = topOpen.length
-          ? topOpen.map((item) => `
-              <div class="backlog-item">
-                <div><span class="backlog-id">${escapeHtml(item.id)}</span>${escapeHtml(item.title)}</div>
-                <span class="backlog-owner">${escapeHtml(item.owner || 'Guilda')}</span>
+        const mb = state.mayor_backlog || null;
+        if (mb) {
+          const rs = mb.roof_status || {};
+          const sitioHoles = rs.sitio_roof_holes;
+          const libHoles = rs.library_roof_holes;
+          const sitioPct = sitioHoles !== null && sitioHoles !== undefined
+            ? Math.max(0, Math.min(100, Math.round(((64 - Number(sitioHoles)) / 64) * 100)))
+            : null;
+          const libPct = libHoles !== null && libHoles !== undefined
+            ? Math.max(0, Math.min(100, Math.round(((77 - Number(libHoles)) / 77) * 100)))
+            : null;
+
+          const roofCardsHtml = `
+            <div class="fp-card" style="margin-bottom:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;">
+                <strong style="font-size:11.5px;color:#38bdf8;">Monitor 3D dos Telhados &amp; Sprint do Prefeito</strong>
+                <span class="fp-pill" style="border-color:rgba(56,189,248,.35);color:#38bdf8;">${mb.done_count} OK · ${mb.in_progress_count} Curso · ${mb.open_count} Fila</span>
               </div>
-            `).join('')
-          : '<div class="backlog-item">Todas as pendências prioritárias foram concluídas!</div>';
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">
+                <button type="button" class="quick-btn" data-jump-cam="static_sitio_patio" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:3px;">
+                  <span style="font-size:10.5px;color:var(--text-primary);font-weight:700;">Sítio Grande ${sitioPct !== null ? `${sitioPct}%` : '--'}</span>
+                  <span style="font-size:10px;color:${Number(sitioHoles || 0) === 0 ? 'var(--emerald)' : '#fbbf24'};">${sitioHoles !== null && sitioHoles !== undefined ? `${sitioHoles} vãos abertos` : 'Auditando...'}</span>
+                </button>
+                <button type="button" class="quick-btn" data-jump-cam="static_biblioteca" style="text-align:left;padding:6px 8px;display:flex;flex-direction:column;gap:3px;">
+                  <span style="font-size:10.5px;color:var(--text-primary);font-weight:700;">Biblioteca ${libPct !== null ? `${libPct}%` : '--'}</span>
+                  <span style="font-size:10px;color:${Number(libHoles || 0) === 0 ? 'var(--emerald)' : '#fbbf24'};">${libHoles !== null && libHoles !== undefined ? `${libHoles} vãos abertos` : 'Auditando...'}</span>
+                </button>
+              </div>
+              <div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">
+                <span>Pedidos Humanos (REQ): <strong style="color:#f472b6;">${mb.human_requests_open ?? 0}</strong></span>
+                <span>Rebalanceados pelo Prefeito: <strong style="color:#10b981;">${mb.rebalanced_total ?? 0}</strong></span>
+              </div>
+            </div>
+          `;
+
+          const sprintEntries = Object.entries(mb.sprint_by_citizen || {});
+          const sprintHtml = sprintEntries.length
+            ? `
+              <div style="font-size:10.5px;font-weight:700;color:var(--text-secondary);margin:4px 0 2px;">Sprint Atual dos 5 Cidadãos (Sem Colisão)</div>
+              ${sprintEntries.map(([citizen, task]) => {
+                const load = Number((mb.workload_counts || {})[citizen] || 0);
+                if (!task) {
+                  return `<div class="backlog-item"><div><span class="backlog-id">${escapeHtml(citizen)}</span>Livre · Pronto para novos projetos</div><span class="backlog-owner">0 fila</span></div>`;
+                }
+                const badge = task.reassigned_by ? ' · Rebal.' : '';
+                return `
+                  <div class="backlog-item">
+                    <div>
+                      <span class="backlog-id">${escapeHtml(citizen)} · ${escapeHtml(task.id)} P${task.priority}${badge}</span>
+                      ${escapeHtml(task.title)}
+                      ${task.audit_metric ? `<div style="font-size:10px;color:#fbbf24;margin-top:2px;">Raio-X 3D: ${escapeHtml(task.audit_metric)}</div>` : ''}
+                    </div>
+                    <span class="backlog-owner">${load} fila</span>
+                  </div>
+                `;
+              }).join('')}
+            `
+            : '';
+
+          const reqList = mb.human_requests || [];
+          const reqHtml = reqList.length
+            ? `
+              <div style="font-size:10.5px;font-weight:700;color:#f472b6;margin:6px 0 2px;">Pedidos Humanos Enfileirados (${reqList.length})</div>
+              ${reqList.map((r) => `
+                <div class="backlog-item" style="border-color:rgba(244,114,182,.35);">
+                  <div><span class="backlog-id" style="color:#f472b6;">${escapeHtml(r.id)} P${r.priority}</span>${escapeHtml(r.title)}</div>
+                  <span class="backlog-owner">${escapeHtml(r.owner || 'Guilda')}</span>
+                </div>
+              `).join('')}
+            `
+            : '';
+
+          const queueList = (mb.queued_priority || []).slice(0, 6);
+          const queueHtml = queueList.length
+            ? `
+              <details class="fp-details" style="margin-top:6px;">
+                <summary>Fila Prioritária P0–P1 (${mb.open_count}) &amp; Concluídas (${mb.done_count})</summary>
+                <div class="backlog-list" style="margin-top:6px;">
+                  ${queueList.map((item) => `
+                    <div class="backlog-item">
+                      <div><span class="backlog-id">${escapeHtml(item.id)} P${item.priority}</span>${escapeHtml(item.title)}</div>
+                      <span class="backlog-owner">${escapeHtml(item.owner || 'Guilda')}</span>
+                    </div>
+                  `).join('')}
+                  ${(mb.done_recent || []).slice(0, 4).map((d) => `
+                    <div class="backlog-item">
+                      <div><span class="backlog-id" style="color:var(--emerald);">${escapeHtml(d.id)} OK</span>${escapeHtml(d.title)}</div>
+                      <span class="backlog-owner">${escapeHtml(d.completed_by || d.owner || 'Guilda')}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </details>
+            `
+            : '';
+
+          const roundsHtml = Array.isArray(mb.rounds_v39) && mb.rounds_v39.length
+            ? `
+              <details class="fp-details" style="margin-top:6px;">
+                <summary>10 Rodadas de Melhoria &amp; Gestão do Prefeito (v39.0)</summary>
+                <div class="backlog-list" style="margin-top:6px;">
+                  ${mb.rounds_v39.map((rd) => `
+                    <div class="backlog-item">
+                      <div><span class="backlog-id" style="color:#38bdf8;">${escapeHtml(rd.id)}</span>${escapeHtml(rd.title)}<br/><span style="color:var(--text-secondary);font-size:10px;">${escapeHtml(rd.focus)}</span></div>
+                    </div>
+                  `).join('')}
+                </div>
+              </details>
+            `
+            : '';
+
+          backlogContainer.innerHTML = roofCardsHtml + reqHtml + sprintHtml + queueHtml + roundsHtml;
+          backlogContainer.querySelectorAll('[data-jump-cam]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const cid = btn.getAttribute('data-jump-cam');
+              if (cid) selectCameraForSlot(activeSlot, cid);
+            });
+          });
+        } else {
+          const topOpen = state.backlog?.top_open || [];
+          backlogContainer.innerHTML = topOpen.length
+            ? topOpen.map((item) => `
+                <div class="backlog-item">
+                  <div><span class="backlog-id">${escapeHtml(item.id)}</span>${escapeHtml(item.title)}</div>
+                  <span class="backlog-owner">${escapeHtml(item.owner || 'Guilda')}</span>
+                </div>
+              `).join('')
+            : '<div class="backlog-item">Todas as pendências prioritárias foram concluídas!</div>';
+        }
 
         const wisdomContainer = document.getElementById('wisdomContainer');
         const wisdom = state.collective_wisdom || [];

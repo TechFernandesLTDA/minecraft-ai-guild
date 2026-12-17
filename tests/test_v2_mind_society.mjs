@@ -11,6 +11,7 @@ import { TeamCoordinator } from '../mindcraft/src/agent/team_coordinator.js';
 import { GuildBoard } from '../mindcraft/src/agent/guild_board.js';
 import { MAYOR_AGENT_NAME, MASTER_PLAN_DISTRICTS, URBAN_IMPROVEMENTS_CATALOG_100, URBAN_STRUCTURAL_AXES, computeMasterPlanReport, isMayor, queryMasterPlan, validateUrbanPermit } from '../mindcraft/src/agent/urban_master_plan.js';
 import { SFC_IMPROVEMENTS_CATALOG_100, TWELVE_LIVING_VIRTUES, computeCivicIndices, inspireCreativeSpark } from '../mindcraft/src/agent/civic_faith_creativity.js';
+import { CityBacklogEngine, TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 } from '../mindcraft/src/agent/city_backlog.js';
 
 // 1. Test V2-#02 & V2-#03: thought extraction + slash-command sanitization
 {
@@ -517,10 +518,10 @@ try {
         assert.strictEqual(isSpectatorObserverUsername('Renan_kakinho', { players: { Renan_kakinho: { gamemode: 0 } } }), false);
         assert.strictEqual(isSpectatorObserverUsername('QualquerCam', { players: { QualquerCam: { gamemode: 3 } } }), true);
 
-        const { CityBacklogEngine, INITIAL_SPECTATOR_BACKLOG_22, CITIZEN_SOUL_CHARTERS_V26 } = await import('../mindcraft/src/agent/city_backlog.js');
+        const { INITIAL_SPECTATOR_BACKLOG_22, CITIZEN_SOUL_CHARTERS_V26 } = await import('../mindcraft/src/agent/city_backlog.js');
         assert.strictEqual(INITIAL_SPECTATOR_BACKLOG_22.length, 22, 'Must seed all 22 Master Backlog items from the 108-photo audit');
         assert.strictEqual(Object.keys(CITIZEN_SOUL_CHARTERS_V26).length, 5, 'Must define deep soul charters for all 5 citizens');
-        const cbEngine = new CityBacklogEngine(tmpTw);
+        const cbEngine = new CityBacklogEngine(path.join(tmpTw, 'v26_backlog_iso'));
         const sum0 = cbEngine.getSummary('Orion');
         assert.strictEqual(sum0.open_count, 22);
         assert.ok(sum0.my_open_count >= 4, 'Orion must own forestry/sky/torch/lawn pendências');
@@ -633,6 +634,65 @@ try {
             assert.strictEqual(stormHemi.mode, 'vigilia_termica_e_protecao_fraterna', 'Whiteout storm must trigger thermal & fraternal vigil in BicameralBrain');
         } finally {
             fs.rmSync(tmpFp, { recursive: true, force: true });
+        }
+
+        // 17. v39.0: 10 Rodadas de Avaliação & Melhorias — Backlog Organizado pelo Prefeito, Multi-Pedidos REQ-xx & Auto-Sync 3D
+        assert.strictEqual(TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39.length, 10, 'Must expose all 10 v39.0 rounds (M10-R01..M10-R10)');
+        assert.strictEqual(TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39[0].id, 'M10-R01');
+        assert.strictEqual(TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39[9].id, 'M10-R10');
+
+        const tmpMayor = fs.mkdtempSync(path.join(os.tmpdir(), 'v39_mayor_backlog_'));
+        try {
+            const mayorBacklog = new CityBacklogEngine(tmpMayor);
+
+            // M10-R03: Pedido composto humano com múltiplos alvos cria/reconfirma sem sobrescrever pedidos anteriores
+            const reqOut = mayorBacklog.queueHumanRequests(
+                'Renan_kakinho',
+                'façam o telhado do sitio grande, terminem o telhado da biblioteca, melhorem a praca e construam a torre do farol'
+            );
+            assert.ok((reqOut.queued.length + reqOut.reconfirmed.length) >= 3, 'Compound human request must queue/reconfirm multiple items');
+
+            // Deduplicação: repetir o mesmo pedido não infla cards duplicados
+            const beforeCount = mayorBacklog.getSummary().total;
+            const reqDup = mayorBacklog.queueHumanRequests('Renan_kakinho', 'construam a torre do farol');
+            assert.strictEqual(mayorBacklog.getSummary().total, beforeCount, 'Duplicate human request must deduplicate instead of inflating backlog');
+            assert.ok(reqDup.reconfirmed.length >= 1, 'Duplicate open request must be reconfirmed at P0');
+
+            // M10-R01 + M10-R02 + M10-R07: Triagem + Rebalanceamento + Auto-Sync 3D + Guardas Vitais
+            const mgmt1 = mayorBacklog.triageAndRebalanceByMayor({
+                auditRaw: {
+                    defects: { sitio_roof_holes: 64, library_roof_holes: 45 },
+                    buildings: [
+                        { name: 'Grande Biblioteca Sítio (-6,64,240)', score: 8.6 },
+                        { name: 'Mercado (42,64,236)', score: 7.5 },
+                    ],
+                },
+                ledger: { total_cooked_food: 2, total_raw_edible: 1, total_coal: 4, total_logs: 2 },
+                mcDay: 15,
+            });
+            assert.strictEqual(mgmt1.roof_status.sitio_roof_holes, 64);
+            assert.strictEqual(mgmt1.roof_status.library_roof_holes, 45);
+            assert.ok(mgmt1.rebalanced_total >= 1, 'Mayor must rebalance overloaded P0 tasks across compatible peers');
+            const sprintTaskIds = Object.values(mgmt1.sprint_by_citizen).filter(Boolean).map((t) => t.id);
+            assert.strictEqual(new Set(sprintTaskIds).size, sprintTaskIds.length, 'Mayor sprint assignments must be collision-free');
+
+            // Auto-fechamento real quando a auditoria 3D confirma 0 vãos e estoques saudáveis
+            const mgmt2 = mayorBacklog.triageAndRebalanceByMayor({
+                auditRaw: {
+                    defects: { sitio_roof_holes: 0, library_roof_holes: 0 },
+                    buildings: [
+                        { name: 'Grande Biblioteca Sítio (-6,64,240)', score: 10.0 },
+                        { name: 'Mercado (42,64,236)', score: 9.8 },
+                    ],
+                },
+                ledger: { total_cooked_food: 20, total_raw_edible: 8, total_coal: 30, total_logs: 20 },
+                mcDay: 16,
+            });
+            assert.strictEqual(mgmt2.roof_status.sitio_roof_holes, 0);
+            assert.strictEqual(mgmt2.roof_status.library_roof_holes, 0);
+            assert.ok(mgmt2.auto_closed_last_run >= 3, 'Must auto-close roofs, audit cards and vital guards when verified healthy');
+        } finally {
+            fs.rmSync(tmpMayor, { recursive: true, force: true });
         }
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
