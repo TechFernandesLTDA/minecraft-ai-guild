@@ -13214,6 +13214,142 @@ export async function renovateSitioGrande(bot) {
 
     try {
       try {
+        // 0. PRIORIDADE ZERO (v43.1): Selamento Organizado das 4 Faixas Abertas do Telhado do Sítio Grande
+        //    (z=219 y=69, z=221 y=71, z=225 y=71, z=227 y=69; x=-13..2) usando estações INTERNAS (z=220 e z=226)
+        //    para alcance real <= 3.8 blocos, com saque automático de oak_slab/spruce_slab dos baús comunitários!
+        const sitioRoofRows = [
+            { z: 219, y: 69 },
+            { z: 221, y: 71 },
+            { z: 225, y: 71 },
+            { z: 227, y: 69 },
+        ];
+        const scanSitioRoofGaps = () => {
+            const gaps = [];
+            for (const row of sitioRoofRows) {
+                for (let rx = -13; rx <= 2; rx++) {
+                    let covered = false;
+                    for (let cy = 69; cy <= 72; cy++) {
+                        const cb = bot.blockAt(new Vec3(rx, cy, row.z));
+                        if (cb && cb.name !== 'air' && cb.name !== 'cave_air' && cb.name !== 'void_air') {
+                            covered = true;
+                            break;
+                        }
+                    }
+                    if (!covered) gaps.push({ x: rx, y: row.y, z: row.z });
+                }
+            }
+            return gaps;
+        };
+
+        let priorityRoofGaps = scanSitioRoofGaps();
+        if (priorityRoofGaps.length > 0 && !timeUp()) {
+            let roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab']);
+            const countRoofMat = () => {
+                const inv = world.getInventoryCounts(bot);
+                return ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab'].reduce((s, k) => s + (inv[k] || 0), 0);
+            };
+            if (countRoofMat() < 16 && !timeUp()) {
+                const rChests = _findNearbyChests(bot, 20, 4);
+                for (const ch of rChests) {
+                    if (timeUp() || countRoofMat() >= 32) break;
+                    const cont = await openContainerSafe(bot, ch, 2600);
+                    if (!cont) continue;
+                    try {
+                        for (const nm of ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab']) {
+                            const hit = cont.containerItems().find(it => it.name === nm && it.count > 0);
+                            if (hit) {
+                                try { await cont.withdraw(hit.type, null, Math.min(36, hit.count)); } catch {}
+                                if (countRoofMat() >= 32) break;
+                            }
+                        }
+                        if (!_pickInventoryBlock(bot, ['dirt', 'coarse_dirt', 'cobblestone', 'andesite'])) {
+                            const scHit = cont.containerItems().find(it => ['dirt', 'cobblestone', 'andesite'].includes(it.name) && it.count > 0);
+                            if (scHit) {
+                                try { await cont.withdraw(scHit.type, null, Math.min(12, scHit.count)); } catch {}
+                            }
+                        }
+                    } finally { try { await cont.close(); } catch {} }
+                }
+                roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab']);
+            }
+
+            if (roofMatP0 && !timeUp()) {
+                // Estações internas simétricas (Ala Norte z=220 e Ala Sul z=226) -> alcance direto a Y=69..71 sem paredes no meio!
+                const innerStations = [
+                    { sx: -11, sz: 220, zSet: [219, 221] },
+                    { sx: -7,  sz: 220, zSet: [219, 221] },
+                    { sx: -3,  sz: 220, zSet: [219, 221] },
+                    { sx: 1,   sz: 220, zSet: [219, 221] },
+                    { sx: -11, sz: 226, zSet: [225, 227] },
+                    { sx: -7,  sz: 226, zSet: [225, 227] },
+                    { sx: -3,  sz: 226, zSet: [225, 227] },
+                    { sx: 1,   sz: 226, zSet: [225, 227] },
+                ];
+                let roofFixed = 0;
+                const scafP0 = [];
+                try {
+                    for (const st of innerStations) {
+                        if (fixed >= MAX_OPS || timeUp()) break;
+                        const localGaps = priorityRoofGaps.filter(
+                            (g) => st.zSet.includes(g.z) && Math.abs(g.x - st.sx) <= 3
+                        );
+                        if (!localGaps.length) continue;
+                        await navSafeRen(st.sx, 64, st.sz, 1.5, 6500);
+                        const yBefore = Math.floor(bot.entity.position.y);
+                        const hasScaf = Boolean(_pickInventoryBlock(bot, ['dirt', 'coarse_dirt', 'cobblestone', 'andesite']));
+                        if (hasScaf && yBefore < 67 && Math.hypot(bot.entity.position.x - st.sx, bot.entity.position.z - st.sz) <= 2.6) {
+                            const cxS = Math.floor(bot.entity.position.x);
+                            const czS = Math.floor(bot.entity.position.z);
+                            tcSitio?.registerScaffold(cxS, yBefore, 68, czS, 'sitio_inner_roof', 60);
+                            try {
+                                await Promise.race([
+                                    adaptivePillarUp(bot, Math.min(3, 67 - yBefore)),
+                                    new Promise((r) => setTimeout(r, 5200)),
+                                ]);
+                            } catch {}
+                            const yAfter = Math.floor(bot.entity.position.y);
+                            for (let sy = yBefore; sy < yAfter; sy++) scafP0.push(new Vec3(cxS, sy, czS));
+                        }
+                        const standY = Math.floor(bot.entity.position.y);
+                        for (const g of localGaps) {
+                            if (fixed >= MAX_OPS || timeUp()) break;
+                            roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab']);
+                            if (!roofMatP0) break;
+                            const cur = bot.blockAt(new Vec3(g.x, g.y, g.z));
+                            if (!cur || cur.name !== 'air') continue;
+                            if (await _safePlaceAt(bot, roofMatP0, g.x, g.y, g.z, standY, 'side')
+                                || await _safePlaceAt(bot, roofMatP0, g.x, g.y, g.z, standY, 'bottom')) {
+                                fixed++;
+                                roofFixed++;
+                            }
+                        }
+                        for (const sp of scafP0.splice(0).reverse()) {
+                            const sb = bot.blockAt(sp);
+                            if (sb && sb.name !== 'air') {
+                                try {
+                                    await bot.tool.equipForBlock(sb);
+                                    await bot.dig(sb, true);
+                                    await new Promise((r) => setTimeout(r, 80));
+                                } catch {}
+                            }
+                        }
+                    }
+                } finally {
+                    for (const sp of scafP0.splice(0).reverse()) {
+                        const sb = bot.blockAt(sp);
+                        if (sb && sb.name !== 'air') {
+                            try { await bot.tool.equipForBlock(sb); await bot.dig(sb, true); } catch {}
+                        }
+                    }
+                }
+                if (roofFixed > 0) {
+                    const remGaps = scanSitioRoofGaps().length;
+                    log(bot, `Telhado do Sítio Grande: ${roofFixed} blocos selados com ${roofMatP0 || 'oak_slab'} (${remGaps} vãos abertos restantes${remGaps === 0 ? ' — 100% CONCLUÍDO!' : ''}).`);
+                    if (remGaps === 0) return true;
+                }
+            }
+        }
+
         // 1. Drena água vazada no Jardim Leste do Sítio Grande (x=6..13, z=217..225, y=66..63)
         let fillDirt = _pickInventoryBlock(bot, ['dirt', 'coarse_dirt', 'cobblestone', 'andesite', 'diorite', 'granite', 'oak_planks']);
         if (!fillDirt && !timeUp()) {
