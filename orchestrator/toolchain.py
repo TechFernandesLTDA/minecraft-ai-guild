@@ -451,6 +451,10 @@ def sync_mindcraft_overrides() -> int:
     patches_src = ROOT / "infra" / "mindcraft" / "patches"
     if patches_src.is_dir():
         patches_dst = mc_dir / "patches"
+        if patches_dst.is_dir():
+            for old_p in patches_dst.glob("*.patch"):
+                if not (patches_src / old_p.name).exists():
+                    old_p.unlink(missing_ok=True)
         patches_dst.mkdir(parents=True, exist_ok=True)
         for p in patches_src.glob("*.patch"):
             shutil.copy2(p, patches_dst / p.name)
