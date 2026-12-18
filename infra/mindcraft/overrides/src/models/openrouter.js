@@ -461,7 +461,7 @@ export class OpenRouter {
 
                 const ROLE_ROTATION = {
                     Antigravity: [
-                        { title: 'Renovar Sítio Grande e telhado', cmd: '!renovateSitioGrande()' },
+                        { title: 'Colher e plantar no Bosque Sustentável', cmd: '!tendTreeFarm("auto")' },
                         { title: 'Vistoriar telhados e vãos abertos', cmd: '!cleanRoofAndHoles()' },
                         { title: 'Preparar materiais de obra comunitária', cmd: '!prepareBuildMaterials("roof")' },
                         { title: 'Curar entorno do Sítio Grande', cmd: '!healSitioPerimeter()' },
@@ -501,6 +501,7 @@ export class OpenRouter {
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText);
+                const isStuckPath = (lastTurnText.match(/Unable to reach/gi) || []).length >= 2 || /Chest busy or unreachable/i.test(lastTurnText);
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
                 const wasBlockedOrFailed = /DecisionGuard blocked|failed|requires \d+ args|hallucinated command/i.test(lastTurnText);
@@ -515,6 +516,9 @@ export class OpenRouter {
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                } else if (isStuckPath) {
+                    cmd = this._lastReflexCmd === '!moveAway(6)' ? '!goToSurface()' : '!moveAway(6)';
+                    title = 'Saindo de obstáculo/vala no terreno para retomar rota';
                 } else if (needsPickOrWood) {
                     this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
                     const pickSeq = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];
