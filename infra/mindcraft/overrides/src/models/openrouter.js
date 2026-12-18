@@ -82,10 +82,11 @@ function _recordAnthropicSpend(costUsd) {
 }
 
 function _selectAnthropicModel(agentName) {
+    // v80.0: Pacing calibrado p/ 24h dentro de $3.20/dia ($96/mês <= $100/mês) sem bater o teto cedo!
     if (ANTHROPIC_OPUS_AGENTS.has(agentName)) {
-        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 45000 };
+        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 180000 };
     }
-    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 28000 };
+    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 120000 };
 }
 
 function _computeAnthropicCost(tier, usage) {
@@ -99,13 +100,13 @@ function _computeAnthropicCost(tier, usage) {
 
 async function callAnthropicDirect(apiKey, agentName, messages, stopSeq) {
     const { model, tier } = _selectAnthropicModel(agentName);
-    const sysText = String(messages?.[0]?.role === 'system' ? messages[0].content : '').slice(0, 14000);
-    // Histórico enxuto: apenas os últimos 6 turnos (truncados a 900 chars) para máxima eficiência no orçamento de $100/mês!
-    const rawTurns = (Array.isArray(messages) ? messages.slice(messages[0]?.role === 'system' ? 1 : 0) : []).slice(-6);
+    const sysText = String(messages?.[0]?.role === 'system' ? messages[0].content : '').slice(0, 8500);
+    // Histórico enxuto: apenas os últimos 4 turnos (truncados a 650 chars) para máxima eficiência no orçamento de $100/mês!
+    const rawTurns = (Array.isArray(messages) ? messages.slice(messages[0]?.role === 'system' ? 1 : 0) : []).slice(-4);
     const anthMessages = [];
     for (const m of rawTurns) {
         const role = m?.role === 'assistant' ? 'assistant' : 'user';
-        const txt = String(m?.content || '').slice(0, 900).trim();
+        const txt = String(m?.content || '').slice(0, 650).trim();
         if (!txt) continue;
         if (anthMessages.length > 0 && anthMessages[anthMessages.length - 1].role === role) {
             anthMessages[anthMessages.length - 1].content += '\n' + txt;
@@ -118,7 +119,7 @@ async function callAnthropicDirect(apiKey, agentName, messages, stopSeq) {
     }
     const payload = {
         model,
-        max_tokens: 220,
+        max_tokens: 180,
         system: [
             {
                 type: 'text',
@@ -813,8 +814,17 @@ export class OpenRouter {
 
         // v79.0: Rota prioritária Anthropic Direta (Opus 5.5 p/ Antigravity & Iris; Sonnet 5.5 p/ Orion, Flora & Atlas)
         // com Prompt Caching nativo, pacing por agente e teto rígido de $3.20/dia ($96/mês <= $100/mês)!
+        // v80.0: Guarda Vital Instantânea ($0.00) — em HP crítico (<=8/20), age imediatamente via Reflex (comer/cama/baú) sem gastar LLM!
         const anthropicKey = _resolveAnthropicApiKey();
         if (anthropicKey && this.agentName && !isMemoryPrompt) {
+            const sysTxtCheck = String(messages?.[0]?.content || '');
+            const lastTxtCheck = Array.isArray(turns) && turns.length > 0 ? String(turns[turns.length - 1]?.content || '') : '';
+            const hpQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\bHP\s*=\s*(\d+)\s*\/\s*20|\bHealth:\s*(\d+)\s*\/\s*20/i);
+            const hpValQuick = hpQuick ? Number(hpQuick[1] || hpQuick[2]) : null;
+            if (Number.isFinite(hpValQuick) && hpValQuick <= 8) {
+                const rescueReflex = await buildReflexResponse();
+                if (rescueReflex) return rescueReflex;
+            }
             const spend = _readAnthropicSpend();
             const { model: anthModel, tier: anthTier, minIntervalMs } = _selectAnthropicModel(this.agentName);
             const nowMs = Date.now();
