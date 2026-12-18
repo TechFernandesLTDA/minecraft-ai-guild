@@ -1915,7 +1915,7 @@
           }
         }
 
-        // v54.0: Coroa Orbital Dourada (Grão-Mestre Nv. 100+) e Coroa Diamante Ciano (Lenda Nv. 200+)
+        // v54.0 / v63.0: Coroa Orbital Dourada (Grão-Mestre Nv. 100+) e Coroa Diamante Ciano (Lenda Nv. 200+) acompanhando bob do rig
         const crownHalo = root.userData.masterCrownHalo;
         if (crownHalo) {
           const wLv = Number(info.wisdomLevel || 0);
@@ -1923,10 +1923,12 @@
           const isLegend = wLv >= 200;
           crownHalo.visible = isMaster && povOwner !== uname;
           if (crownHalo.visible) {
+            const rigBobY = root.userData.nativeRig?.rigRoot?.position?.y || 0;
+            crownHalo.position.y = 1.98 + rigBobY + Math.sin(now * 0.0035 + (root.id || 0)) * 0.03;
             crownHalo.material.color.setHex(isLegend ? 0x38bdf8 : 0xfbbf24);
-            const pulseS = isLegend ? (1.12 + Math.sin(now * 0.0045) * 0.08) : 1.0;
+            const pulseS = isLegend ? (1.14 + Math.sin(now * 0.0045) * 0.09) : 1.0;
             crownHalo.scale.set(pulseS, pulseS, 1);
-            crownHalo.rotation.z = -now * (isLegend ? 0.0032 : 0.0018);
+            crownHalo.rotation.z = -now * (isLegend ? 0.0034 : 0.0018);
           }
         }
 
