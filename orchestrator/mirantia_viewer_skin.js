@@ -1279,13 +1279,18 @@
           }
         }
 
-        // Coroa Orbital Dourada p/ Cidadãos Grão-Mestres (Sabedoria Nv. >= 100)
+        // v54.0: Coroa Orbital Dourada (Grão-Mestre Nv. 100+) e Coroa Diamante Ciano (Lenda Nv. 200+)
         const crownHalo = root.userData.masterCrownHalo;
         if (crownHalo) {
-          const isMaster = Number(info.wisdomLevel || 0) >= 100;
+          const wLv = Number(info.wisdomLevel || 0);
+          const isMaster = wLv >= 100;
+          const isLegend = wLv >= 200;
           crownHalo.visible = isMaster && povOwner !== uname;
           if (crownHalo.visible) {
-            crownHalo.rotation.z = -now * 0.0018;
+            crownHalo.material.color.setHex(isLegend ? 0x38bdf8 : 0xfbbf24);
+            const pulseS = isLegend ? (1.12 + Math.sin(now * 0.0045) * 0.08) : 1.0;
+            crownHalo.scale.set(pulseS, pulseS, 1);
+            crownHalo.rotation.z = -now * (isLegend ? 0.0032 : 0.0018);
           }
         }
 

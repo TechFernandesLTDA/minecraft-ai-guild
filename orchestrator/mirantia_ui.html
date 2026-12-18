@@ -2081,7 +2081,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v53 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v54 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2295,8 +2295,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v53.0 — TECHFERNANDES</strong><br />
-        Observatório multiagente 24/7 com Ranking de Sabedoria &amp; Setor Ao Vivo, Taxa de Conclusão do Backlog, Links Diretos de Câmera (?cam=...), Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v54.0 — TECHFERNANDES</strong><br />
+        Observatório multiagente 24/7 com Coroa Diamante 3D para Lendas Nv. 200+, Ranking de Sabedoria &amp; Setor Ao Vivo, Taxa de Conclusão do Backlog, Links Diretos de Câmera (?cam=...), Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3564,7 +3564,7 @@
               <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
                 ${lbList.map((row) => `
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;padding:3px 6px;border-radius:7px;background:rgba(255,255,255,.04);">
-                    <span><strong style="color:${escapeHtml(row.color)};">#${row.rank} ${escapeHtml(row.name)}</strong> · Nv.${row.wisdom_level} · <span style="color:var(--text-muted)">${escapeHtml(row.sector)}</span></span>
+                    <span><strong style="color:${escapeHtml(row.color)};">#${row.rank} ${escapeHtml(row.name)}</strong> · Nv.${row.wisdom_level}${row.wisdom_level >= 200 ? ' <span style="color:#38bdf8;font-weight:700;">LENDA</span>' : ''} · <span style="color:var(--text-muted)">${escapeHtml(row.sector)}</span></span>
                     <button type="button" class="mini-btn" data-lb-cam="agent_3p_${escapeHtml(row.name)}">Ver</button>
                   </div>
                 `).join('')}
