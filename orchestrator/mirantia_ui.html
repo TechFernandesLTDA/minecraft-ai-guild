@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v65 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v66 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v65.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v66.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -2738,11 +2738,16 @@
           const heldClean = a.held_item ? String(a.held_item).replace('minecraft:', '') : 'mãos livres';
           const armorCnt = [a.armor?.helmet, a.armor?.chestplate, a.armor?.leggings, a.armor?.boots].filter(Boolean).length || Number(a.gear?.armor_pieces || 0);
           const posStr = a.pos ? `(${a.pos.x}, ${a.pos.y}, ${a.pos.z})` : '';
-          const isLegend = Number(a.wisdom_level || 0) >= 200;
-          const legendStyle = isLegend ? ' style="box-shadow:0 0 0 1px rgba(56,189,248,0.55), 0 0 10px rgba(56,189,248,0.22);"' : '';
+          const wLvNum = Number(a.wisdom_level || 0);
+          const isMythic = wLvNum >= 300;
+          const isLegend = wLvNum >= 200;
+          const legendStyle = isMythic
+            ? ' style="box-shadow:0 0 0 1.5px rgba(251,191,36,0.72), 0 0 12px rgba(56,189,248,0.34);"'
+            : (isLegend ? ' style="box-shadow:0 0 0 1px rgba(56,189,248,0.55), 0 0 10px rgba(56,189,248,0.22);"' : '');
+          const rankBadge = isMythic ? ' · CELESTIAL Nv.300+' : (isLegend ? ' · LENDA Nv.200+' : '');
 
           return `
-            <button type="button" class="sim-skewer-btn ${isActive ? 'active' : ''}"${legendStyle} data-sim-agent="${escapeHtml(a.name)}" title="${escapeHtml(a.name)} (${escapeHtml(a.full_title || a.role)})${isLegend ? ' · LENDA Nv.200+' : ''} · ${escapeHtml(mState || 'Ativo')} · Item: ${escapeHtml(heldClean)} · Armadura: ${armorCnt}/4 · ${posStr} — Clique: 3ª Pessoa | 2º clique: POV | Shift+Clique: Skin 3D | Tab: Próximo">
+            <button type="button" class="sim-skewer-btn ${isActive ? 'active' : ''}"${legendStyle} data-sim-agent="${escapeHtml(a.name)}" title="${escapeHtml(a.name)} (${escapeHtml(a.full_title || a.role)})${rankBadge} · ${escapeHtml(mState || 'Ativo')} · Item: ${escapeHtml(heldClean)} · Armadura: ${armorCnt}/4 · ${posStr} — Clique: 3ª Pessoa | 2º clique: POV | Shift+Clique: Skin 3D | Tab: Próximo">
               <div class="sim-portrait-box" style="color:${escapeHtml(a.color || '#38bdf8')}">
                 <img src="${escapeHtml(avatarUrl)}" alt="Skin de ${escapeHtml(a.name)}" />
                 <svg class="sim-plumbob-svg" viewBox="0 0 24 24" aria-hidden="true">

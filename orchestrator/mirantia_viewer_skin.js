@@ -395,6 +395,7 @@
 
       origAdd.call(entityRoot, ringGroup);
       entityRoot.userData.selectionRing = ringGroup;
+      entityRoot.userData.selectionArrow = arrowMesh;
 
       // 3. Halo Pulsante de Socorro Crítico (HP <= 8)
       const emergGeo = new THREE.RingGeometry(0.62, 0.84, 32);
@@ -1960,13 +1961,19 @@
           }
         }
 
-        // Anel de seleção no chão estilo Cities: Skylines quando focado em 3ª pessoa
+        // Anel de seleção no chão estilo Cities: Skylines quando focado em 3ª pessoa (v66.0: seta destaca em ouro durante obra/combate)
         const ring = root.userData.selectionRing;
         if (ring) {
           ring.visible = focusedOwner === uname && povOwner !== uname;
           if (ring.visible) {
             const pulse = 1 + Math.sin(now * 0.006) * 0.08;
             ring.scale.set(pulse, pulse, 1);
+            const arr = root.userData.selectionArrow;
+            if (arr && arr.material) {
+              const ms = String(info.motionState || '').toLowerCase();
+              const arrHex = ms === 'em combate' ? 0xf87171 : (ms === 'trabalhando' ? 0xfbbf24 : new THREE.Color(AGENT_META[uname]?.color || '#38bdf8').getHex());
+              arr.material.color.setHex(arrHex);
+            }
           }
         }
 
