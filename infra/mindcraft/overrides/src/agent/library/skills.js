@@ -13394,21 +13394,22 @@ export async function renovateSitioGrande(bot) {
                         await navSafeRen(st.sx, 64, st.sz, 1.5, 6500);
                         const yBefore = Math.floor(bot.entity.position.y);
                         const hasScaf = Boolean(_pickInventoryBlock(bot, ['dirt', 'coarse_dirt', 'cobblestone', 'andesite']));
-                        if (hasScaf && yBefore < 67 && Math.hypot(bot.entity.position.x - st.sx, bot.entity.position.z - st.sz) <= 2.6) {
+                        // v72.0: Basta subir 1..2 blocos (Y=65..66) para olhos em 66.6..67.6 alcançarem Y=70..71 sem bater em vigas de Y=68!
+                        if (hasScaf && yBefore < 66 && Math.hypot(bot.entity.position.x - st.sx, bot.entity.position.z - st.sz) <= 3.0) {
                             const cxS = Math.floor(bot.entity.position.x);
                             const czS = Math.floor(bot.entity.position.z);
-                            tcSitio?.registerScaffold(cxS, yBefore, 68, czS, 'sitio_inner_roof', 60);
+                            tcSitio?.registerScaffold(cxS, yBefore, 67, czS, 'sitio_inner_roof', 60);
                             try {
                                 await Promise.race([
-                                    adaptivePillarUp(bot, Math.min(3, 67 - yBefore)),
-                                    new Promise((r) => setTimeout(r, 5200)),
+                                    adaptivePillarUp(bot, Math.min(2, 66 - yBefore)),
+                                    new Promise((r) => setTimeout(r, 4500)),
                                 ]);
                             } catch {}
                             const yAfter = Math.floor(bot.entity.position.y);
                             for (let sy = yBefore; sy < yAfter; sy++) scafP0.push(new Vec3(cxS, sy, czS));
                         }
                         const standY = Math.floor(bot.entity.position.y);
-                        // v67.0: Quando em cima do andaime (standY >= 66), coloca diretamente sem chamar goToPosition para nunca cair do andaime!
+                        // v67.0 / v72.0: A partir de standY >= 65 (olhos >= 66.62), coloca diretamente sem chamar goToPosition!
                         for (const g of localGaps) {
                             if (fixed >= MAX_OPS || timeUp()) break;
                             roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab', 'oak_planks', 'spruce_planks']);
@@ -13416,13 +13417,13 @@ export async function renovateSitioGrande(bot) {
                             const cur = bot.blockAt(new Vec3(g.x, g.y, g.z));
                             if (!cur || cur.name !== 'air') continue;
                             const stairFacing = g.z < 223 ? 'south' : 'north';
-                            const placedDirect = standY >= 66
+                            const placedDirect = standY >= 65
                                 ? await _placeFromScaffoldNoMove(bot, roofMatP0, g.x, g.y, g.z, stairFacing)
                                 : false;
-                            if (placedDirect || (standY < 66 && await _safePlaceOrientedStair(bot, roofMatP0, g.x, g.y, g.z, standY, stairFacing))) {
+                            if (placedDirect || (standY < 65 && await _safePlaceOrientedStair(bot, roofMatP0, g.x, g.y, g.z, standY, stairFacing))) {
                                 fixed++;
                                 roofFixed++;
-                                log(bot, `Placed ${roofMatP0} at (${g.x}, ${g.y}, ${g.z}) [sitio_roof_v67].`);
+                                log(bot, `Placed ${roofMatP0} at (${g.x}, ${g.y}, ${g.z}) [sitio_roof_v72].`);
                             }
                         }
                         for (const sp of scafP0.splice(0).reverse()) {
