@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v60 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v61 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v60.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v61.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -3338,7 +3338,12 @@
         eraChip.innerHTML = `Plano <strong>${Number(state.society?.master_plan_score || 8.1).toFixed(1)}/10</strong>`;
         const doneCount = state.backlog?.done_count ?? 0;
         const totalTasks = doneCount + (state.backlog?.open_count ?? 0);
-        backlogChip.innerHTML = `Obras <strong>${doneCount}/${totalTasks}</strong>`;
+        const donePct = totalTasks > 0 ? Math.round((doneCount / totalTasks) * 100) : 0;
+        backlogChip.innerHTML = `Obras <strong>${doneCount}/${totalTasks}</strong> <span style="opacity:.78">(${donePct}%)</span>`;
+        const rs = state.mayor_backlog?.roof_status;
+        if (rs) {
+          backlogChip.title = `Backlog do Prefeito: ${doneCount}/${totalTasks} (${donePct}%) · Telhado Biblioteca: ${rs.library_pct ?? 0}% (${rs.library_roof_holes ?? 0} vãos) · Sítio Grande: ${rs.sitio_pct ?? 0}% (${rs.sitio_roof_holes ?? 0} vãos)`;
+        }
 
         const totalCalls = state.router_economics?.recent_window_calls || 0;
         const freeCalls = state.router_economics?.free_zero_cost_calls || 0;

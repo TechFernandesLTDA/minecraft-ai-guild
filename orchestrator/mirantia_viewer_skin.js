@@ -1271,19 +1271,26 @@
         }
       }
 
-      // Partículas 3D de trabalho (faíscas) ou poeira de corrida (somente quando realmente trabalhando ou correndo!)
+      // Partículas 3D: trabalho (faíscas), corrida (poeira) ou Sonhos REM noturnos (espiral violeta suave!)
       const sparks = root.userData.workSparks;
       if (sparks) {
-        const showParticles = qualityMode !== 'balanced' && (isActivelyWorking || isSprinting);
+        const isNightRem = (currentTod >= 12542 && currentTod <= 23458) && isResting && !isMoving;
+        const showParticles = qualityMode !== 'balanced' && (isActivelyWorking || isSprinting || isNightRem);
         sparks.visible = showParticles;
         if (showParticles) {
-          sparks.material.color.setHex(isSprinting && !isActivelyWorking ? 0xa8a29e : (isPickOrAxe ? 0x38bdf8 : 0xfbbf24));
+          sparks.material.color.setHex(
+            isNightRem ? 0xc084fc : (isSprinting && !isActivelyWorking ? 0xa8a29e : (isPickOrAxe ? 0x38bdf8 : 0xfbbf24))
+          );
           const arr = sparks.geometry.getAttribute('position').array;
           const seeds = root.userData.sparkSeeds || [];
           for (let i = 0; i < seeds.length; i++) {
-            const t = ((now * 0.0022 + seeds[i]) % 1.0);
-            const ang = seeds[i] * 6.28;
-            if (isSprinting && !isActivelyWorking) {
+            const t = ((now * (isNightRem ? 0.0011 : 0.0022) + seeds[i]) % 1.0);
+            const ang = seeds[i] * 6.28 + (isNightRem ? t * 2.8 : 0);
+            if (isNightRem) {
+              arr[i * 3] = Math.cos(ang) * (0.28 + t * 0.22);
+              arr[i * 3 + 1] = 1.65 + t * 0.95;
+              arr[i * 3 + 2] = Math.sin(ang) * (0.28 + t * 0.22);
+            } else if (isSprinting && !isActivelyWorking) {
               arr[i * 3] = Math.cos(ang) * (0.18 + t * 0.30);
               arr[i * 3 + 1] = 0.06 + t * 0.35;
               arr[i * 3 + 2] = Math.sin(ang) * (0.18 + t * 0.30);
