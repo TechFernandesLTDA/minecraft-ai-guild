@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v58 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v59 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v58.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v59.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -2729,10 +2729,18 @@
           const hpPct = Math.max(5, Math.min(100, Math.round((Number(a.hp ?? 20) / 20) * 100)));
           const rPct = Math.max(10, Math.min(90, a.rational_pct || 50));
           const avatarUrl = a.avatar_url || `/skins/${encodeURIComponent(a.name)}_avatar.png?v=31`;
-          const modeHint = is3p ? '3ªP (clique p/ POV)' : (is1p ? 'POV 1ªP (clique p/ Skin)' : `${a.role} · Nv.${a.wisdom_level}`);
+          const mState = String(a.motion_state || '');
+          const mTag = mState === 'Em Combate' ? 'Combate' : (mState === 'Trabalhando' ? 'Obra' : (mState === 'Explorando' ? 'Explora' : ''));
+          const mDot = mState === 'Em Combate' ? '#f87171' : (mState === 'Trabalhando' ? '#10b981' : (mState === 'Explorando' ? '#38bdf8' : '#94a3b8'));
+          const modeHint = is3p
+            ? '3ªP (clique p/ POV)'
+            : (is1p ? 'POV 1ªP (clique p/ Skin)' : `${a.role} · Nv.${a.wisdom_level}${mTag ? ' · ' + mTag : ''}`);
+          const heldClean = a.held_item ? String(a.held_item).replace('minecraft:', '') : 'mãos livres';
+          const armorCnt = [a.armor?.helmet, a.armor?.chestplate, a.armor?.leggings, a.armor?.boots].filter(Boolean).length || Number(a.gear?.armor_pieces || 0);
+          const posStr = a.pos ? `(${a.pos.x}, ${a.pos.y}, ${a.pos.z})` : '';
 
           return `
-            <button type="button" class="sim-skewer-btn ${isActive ? 'active' : ''}" data-sim-agent="${escapeHtml(a.name)}" title="${escapeHtml(a.name)} (${escapeHtml(a.full_title || a.role)}) — Clique: 3ª Pessoa | 2º clique: POV 1ª Pessoa | Shift+Clique: Vitrine Skin 3D">
+            <button type="button" class="sim-skewer-btn ${isActive ? 'active' : ''}" data-sim-agent="${escapeHtml(a.name)}" title="${escapeHtml(a.name)} (${escapeHtml(a.full_title || a.role)}) · ${escapeHtml(mState || 'Ativo')} · Item: ${escapeHtml(heldClean)} · Armadura: ${armorCnt}/4 · ${posStr} — Clique: 3ª Pessoa | 2º clique: POV | Shift+Clique: Skin 3D">
               <div class="sim-portrait-box" style="color:${escapeHtml(a.color || '#38bdf8')}">
                 <img src="${escapeHtml(avatarUrl)}" alt="Skin de ${escapeHtml(a.name)}" />
                 <svg class="sim-plumbob-svg" viewBox="0 0 24 24" aria-hidden="true">
@@ -2741,7 +2749,7 @@
                 </svg>
               </div>
               <div class="sim-skewer-meta">
-                <span class="sim-skewer-name">${escapeHtml(a.name)}</span>
+                <span class="sim-skewer-name" style="display:flex;align-items:center;gap:4px;">${escapeHtml(a.name)}<span style="width:6px;height:6px;border-radius:50%;background:${mDot};display:inline-block;flex-shrink:0;" title="${escapeHtml(mState || 'Ativo')}"></span></span>
                 <span class="sim-skewer-role">${escapeHtml(modeHint)}</span>
                 <div class="sim-mini-bars">
                   <div class="sim-bar-track"><div style="width:${hpPct}%;background:${pColor};height:100%"></div></div>

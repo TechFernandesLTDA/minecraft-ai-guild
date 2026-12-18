@@ -611,6 +611,22 @@
       swingArcMesh.visible = false;
       origAdd.call(rigRoot, swingArcMesh);
 
+      // v59.0: Halo Quente de Tocha/Lanterna 3D sob o cidadão durante exploração noturna ou subterrânea
+      const torchGlowGeo = new THREE.CircleGeometry(1.55, 24);
+      const torchGlowMat = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const torchGlowMesh = new THREE.Mesh(torchGlowGeo, torchGlowMat);
+      torchGlowMesh.userData.isMirantiaAux = true;
+      torchGlowMesh.rotation.x = -Math.PI / 2;
+      torchGlowMesh.position.set(0, 0.04, 0);
+      torchGlowMesh.visible = false;
+      origAdd.call(rigRoot, torchGlowMesh);
+
       origAdd.call(entityRoot, rigRoot);
 
       const rig = {
@@ -625,6 +641,7 @@
         leftHandMount,
         rightHandMount,
         swingArcMesh,
+        torchGlowMesh,
       };
       entityRoot.userData.nativeRig = rig;
       return rig;
@@ -1275,6 +1292,19 @@
         }
       }
 
+      // v59.0: Halo Quente de Tocha/Lanterna 3D em cavernas (Y < 58) ou à noite
+      if (rig.torchGlowMesh) {
+        const isDarkOrCave = (currentTod >= 12542 && currentTod <= 23458) || py < 58;
+        const holdingLight = /(torch|lantern)/.test(held);
+        const showGlow = qualityMode !== 'balanced' && isDarkOrCave && holdingLight;
+        rig.torchGlowMesh.visible = showGlow;
+        if (showGlow) {
+          const flick = 0.94 + Math.sin(now * 0.015 + (root.id || 0)) * 0.08;
+          rig.torchGlowMesh.scale.set(flick, flick, 1);
+          rig.torchGlowMesh.material.opacity = 0.18 + Math.sin(now * 0.012) * 0.05;
+        }
+      }
+
       // Sombra de contato escala levemente ao pular
       if (root.userData.contactShadow) {
         const shScale = isAirborne ? 0.72 : 1.0;
@@ -1860,10 +1890,10 @@
           }
         }
 
-        // Halo vermelho de emergência quando HP <= 8
+        // Halo vermelho de emergência quando HP <= 8 ou Fome crítica <= 6
         const emergRing = root.userData.emergencyRing;
         if (emergRing) {
-          const isCritical = Number(info.hp ?? 20) <= 8;
+          const isCritical = Number(info.hp ?? 20) <= 8 || Number(info.food ?? 20) <= 6;
           emergRing.visible = isCritical && povOwner !== uname;
           if (emergRing.visible) {
             const ep = 1 + Math.sin(now * 0.011) * 0.16;
