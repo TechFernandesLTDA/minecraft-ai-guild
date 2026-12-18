@@ -594,6 +594,23 @@
       origAdd.call(rightLegPivot, rightLegMesh);
 
       origAdd.call(rigRoot, waistPivot, leftLegPivot, rightLegPivot);
+
+      // v58.0: Arco Luminoso 3D de Golpe/Ação (visível em modo Ultra durante combate ou obra ativa!)
+      const arcGeo = new THREE.RingGeometry(0.46, 0.58, 16, 1, -Math.PI * 0.35, Math.PI * 0.7);
+      const arcMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      });
+      const swingArcMesh = new THREE.Mesh(arcGeo, arcMat);
+      swingArcMesh.userData.isMirantiaAux = true;
+      swingArcMesh.position.set(-0.22, 1.18, -0.58);
+      swingArcMesh.rotation.y = Math.PI * 0.5;
+      swingArcMesh.visible = false;
+      origAdd.call(rigRoot, swingArcMesh);
+
       origAdd.call(entityRoot, rigRoot);
 
       const rig = {
@@ -607,6 +624,7 @@
         rightLegPivot,
         leftHandMount,
         rightHandMount,
+        swingArcMesh,
       };
       entityRoot.userData.nativeRig = rig;
       return rig;
@@ -1242,6 +1260,18 @@
             }
           }
           sparks.geometry.getAttribute('position').needsUpdate = true;
+        }
+      }
+
+      // v58.0: Arco Luminoso 3D de Golpe/Ação sincronizado com a batida do braço direito
+      if (rig.swingArcMesh) {
+        const showArc = qualityMode !== 'balanced' && ((isCombatAlert && isSword) || (isActivelyWorking && isPickOrAxe));
+        rig.swingArcMesh.visible = showArc;
+        if (showArc) {
+          const pulse = Math.max(0, Math.sin(now * (isCombatAlert ? 0.0085 : 0.0075) + (root.id || 0)));
+          rig.swingArcMesh.material.color.setHex(isCombatAlert ? 0xf87171 : 0x38bdf8);
+          rig.swingArcMesh.material.opacity = pulse * 0.55;
+          rig.swingArcMesh.rotation.x = -0.5 + pulse * 0.9;
         }
       }
 

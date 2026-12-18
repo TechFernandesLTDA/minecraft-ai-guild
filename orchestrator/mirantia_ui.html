@@ -158,7 +158,11 @@
       -webkit-backdrop-filter: blur(14px);
       border: 1px solid var(--border-glass);
       box-shadow: var(--shadow-hud);
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
+    .app-shell[data-layout="hud"] .topbar::-webkit-scrollbar { display: none; }
 
     .app-shell[data-layout="hud"] .camera-dock {
       display: none;
@@ -210,7 +214,7 @@
     .app-shell[data-layout="hud"] .chyron-bar {
       left: max(14px, env(safe-area-inset-left));
       right: auto;
-      max-width: min(520px, calc(100vw - 28px));
+      max-width: min(560px, calc(100vw - 28px));
       bottom: calc(max(12px, env(safe-area-inset-bottom)) + 86px);
       padding: 7px 12px;
     }
@@ -575,6 +579,7 @@
       align-items: center;
       gap: 10px;
       min-width: 0;
+      flex: 1 1 auto;
     }
 
     .chyron-avatar {
@@ -597,6 +602,9 @@
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: #38bdf8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .chyron-headline {
@@ -2086,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v57 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v58 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2300,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v57.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v58.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -3708,9 +3716,15 @@
           const heldLabel = a.held_item
             ? `<span class="tool-tag">${escapeHtml(a.held_item.replace('minecraft:', ''))}</span>`
             : '';
-          const motionLabel = a.motion_state
-            ? `<span class="tool-tag" style="background:rgba(56,189,248,0.14);color:#38bdf8;border-color:rgba(56,189,248,0.35);">${escapeHtml(a.motion_state)}</span>`
+          const mState = String(a.motion_state || '');
+          const mColor = mState === 'Em Combate'
+            ? '#f87171'
+            : (mState === 'Trabalhando' ? '#10b981' : (mState === 'Explorando' ? '#38bdf8' : '#94a3b8'));
+          const motionLabel = mState
+            ? `<span class="tool-tag" style="background:${mColor}22;color:${mColor};border-color:${mColor}55;">${escapeHtml(mState)}</span>`
             : '';
+          const armorCnt = [a.armor?.helmet, a.armor?.chestplate, a.armor?.leggings, a.armor?.boots].filter(Boolean).length || Number(a.gear?.armor_pieces || 0);
+          const armorLabel = `<span class="gear-chip" style="color:${armorCnt >= 3 ? 'var(--emerald)' : 'var(--text-secondary)'}">armadura ${armorCnt}/4</span>`;
           const speechHtml = a.speech_bubble
             ? `<div class="speech-live-pill"><svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>"${escapeHtml(a.speech_bubble.slice(0, 115))}"</span></div>`
             : '';
@@ -3751,6 +3765,7 @@
                 <span class="faction-pill">${escapeHtml(a.council_faction || 'Conselho da Alvorada')}</span>
               </div>
               <div class="gear-tags-row">
+                ${armorLabel}
                 ${a.gear?.sword ? `<span class="gear-chip">${escapeHtml(a.gear.sword)}</span>` : ''}
                 ${a.gear?.pick ? `<span class="gear-chip">${escapeHtml(a.gear.pick)}</span>` : ''}
                 ${a.gear?.has_shield ? `<span class="gear-chip" style="color:var(--emerald)">escudo</span>` : ''}
