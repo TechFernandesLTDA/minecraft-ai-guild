@@ -537,6 +537,12 @@ export class OpenRouter {
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                } else if (needsPickOrWood) {
+                    // v73.0: Prioridade sobre dgSuggestMatch para alternar baú -> viveiro -> oak_log sem ficar preso no baú!
+                    this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
+                    const pickSeq = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];
+                    cmd = pickSeq[(this._equipRetryCount - 1) % pickSeq.length];
+                    title = 'Reabastecendo madeira e picareta nos baús/viveiro antes de minerar';
                 } else if (dgSuggestMatch && dgSuggestMatch[1] && dgSuggestMatch[1] !== this._lastReflexCmd) {
                     cmd = sanitizeReflexCmd(dgSuggestMatch[1]);
                     title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';
@@ -552,11 +558,6 @@ export class OpenRouter {
                     this._pendingBuildAfterApproach = null;
                     cmd = '!goToCoordinates(-4, 64, 212, 3)';
                     title = 'Retornando ao pátio central do Sítio Grande para retomar obras';
-                } else if (needsPickOrWood) {
-                    this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
-                    const pickSeq = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];
-                    cmd = pickSeq[(this._equipRetryCount - 1) % pickSeq.length];
-                    title = 'Reabastecendo madeira e picareta nos baús/viveiro antes de minerar';
                 } else if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
                     // v68.0: Alterna sono REM, horta e organização à noite (elimina loop de !smartSmelt bloqueado!)
                     this._nightAltIdx = Number(this._nightAltIdx || 0) + 1;
