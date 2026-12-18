@@ -43,6 +43,7 @@
       .catch(() => {});
   } catch {}
   let layerPrefs = { beacons: true, coop: true, houses: true };
+  let qualityMode = 'ultra'; // VM-R28: 'ultra' | 'balanced'
   let pendingPhotoCapture = false;
   let agentVitals = {}; // name -> { hp, food, wisdomLevel, heldItem, action, thought, speech }
 
@@ -66,6 +67,7 @@
       if (Array.isArray(d.sprintBeacons)) sprintBeaconsData = d.sprintBeacons;
       if (Array.isArray(d.socialLinks)) socialLinksData = d.socialLinks;
       if (Array.isArray(d.stairsOverlay)) stairsOverlayData = d.stairsOverlay;
+      if (typeof d.qualityMode === 'string') qualityMode = d.qualityMode;
       if (d.layerPrefs && typeof d.layerPrefs === 'object') {
         layerPrefs = {
           beacons: d.layerPrefs.beacons !== false,
@@ -425,6 +427,42 @@
       crownHalo.visible = false;
       crownHalo.userData.isMirantiaAux = true;
       origAdd.call(entityRoot, crownHalo);
+      // 6. VM-R24: Sombra de Contato 3D sob os Pés (ancoragem visual realista no chão)
+      const shadowGeo = new THREE.CircleGeometry(0.46, 20);
+      const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x050811,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+      contactShadow.rotation.x = -Math.PI / 2;
+      contactShadow.position.set(0, 0.03, 0);
+      contactShadow.userData.isMirantiaAux = true;
+      origAdd.call(entityRoot, contactShadow);
+      entityRoot.userData.contactShadow = contactShadow;
+
+      // 7. VM-R10 / VM-R11: Emissor de Partículas Voxel 3D (faíscas de obra & poeira de passos)
+      const SPARK_N = 10;
+      const sparkPos = new Float32Array(SPARK_N * 3);
+      const sparkGeo = new THREE.BufferGeometry();
+      sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+      const sparkMat = new THREE.PointsMaterial({
+        color: 0xfbbf24,
+        size: 0.14,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+      sparkPoints.userData.isMirantiaAux = true;
+      sparkPoints.frustumCulled = false;
+      sparkPoints.visible = false;
+      origAdd.call(entityRoot, sparkPoints);
+      entityRoot.userData.workSparks = sparkPoints;
+      entityRoot.userData.sparkSeeds = Array.from({ length: SPARK_N }, (_, i) => i * 0.63);
+
       entityRoot.userData.masterCrownHalo = crownHalo;
     }
 
@@ -690,83 +728,111 @@
       };
     }
 
-    // v55.0: Ferramentas & Armas Voxel 3D detalhadas (escala 1.24x bem visível na transmissão!)
+    // v56.0 (VM-R17..VM-R20): Ferramentas & Armas Voxel 3D de alta fidelidade (escala 1.22x!)
     function buildRightHandVoxelItem(itemName) {
       const clean = String(itemName || '').replace('minecraft:', '').toLowerCase();
       if (!clean || clean === 'air') return null;
       const grp = new THREE.Group();
       grp.userData.isMirantiaAux = true;
       const handleMat = new THREE.MeshLambertMaterial({ color: 0x6b3e1b });
+      const leatherMat = new THREE.MeshLambertMaterial({ color: 0x451a03 });
       const headHex = resolveTierColorHex(clean);
-      const isShiny = clean.includes('diamond') || clean.includes('gold') || clean.includes('iron');
+      const isDiamond = clean.includes('diamond');
+      const isGold = clean.includes('gold');
+      const isShiny = isDiamond || isGold || clean.includes('iron');
       const headMat = new THREE.MeshLambertMaterial({
         color: headHex,
-        emissive: clean.includes('diamond') ? 0x0c4a6e : (clean.includes('gold') ? 0x713f12 : (isShiny ? 0x1e293b : 0x000000)),
+        emissive: isDiamond ? 0x0c4a6e : (isGold ? 0x713f12 : (isShiny ? 0x1e293b : 0x000000)),
       });
+      grp.userData.shinyMat = isDiamond || isGold ? headMat : null;
+      grp.userData.isDiamond = isDiamond;
 
       if (clean.includes('sword')) {
-        const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.08), headMat);
-        pommel.position.set(0, -0.04, 0);
-        const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.06), handleMat);
+        // VM-R17: Espada 5 peças (pomo + empunhadura couro + guarda-mão + lâmina + ponta)
+        const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, 0.09), headMat);
+        pommel.position.set(0, -0.05, 0);
+        const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.18, 0.065), leatherMat);
         hilt.position.set(0, 0.06, 0);
-        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.28), headMat);
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.065, 0.30), headMat);
         guard.position.set(0, 0.16, 0);
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.54, 0.11), headMat);
-        blade.position.set(0, 0.45, 0);
-        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.10, 0.07), headMat);
-        tip.position.set(0, 0.75, 0);
-        origAdd.call(grp, pommel, hilt, guard, blade, tip);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.56, 0.12), headMat);
+        blade.position.set(0, 0.46, 0);
+        const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.42, 0.04), new THREE.MeshBasicMaterial({ color: isDiamond ? 0x7dd3fc : 0xf8fafc }));
+        fuller.position.set(0, 0.44, 0);
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.075), headMat);
+        tip.position.set(0, 0.77, 0);
+        origAdd.call(grp, pommel, hilt, guard, blade, fuller, tip);
         grp.rotation.x = Math.PI * 0.34;
       } else if (clean.includes('pickaxe')) {
-        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.06), handleMat);
+        // VM-R18: Picareta 5 peças (cabo + anel + arco + 2 pontas inclinadas)
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.54, 0.065), handleMat);
         stick.position.set(0, 0.18, 0);
-        const crown = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.38), headMat);
-        crown.position.set(0, 0.42, 0);
-        const tipF = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.09), headMat);
-        tipF.position.set(0, 0.34, 0.21);
-        const tipB = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.14, 0.09), headMat);
-        tipB.position.set(0, 0.34, -0.21);
-        origAdd.call(grp, stick, crown, tipF, tipB);
+        const collar = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.08, 0.09), leatherMat);
+        collar.position.set(0, 0.39, 0);
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.095, 0.40), headMat);
+        crown.position.set(0, 0.44, 0);
+        const tipF = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.16, 0.095), headMat);
+        tipF.position.set(0, 0.35, 0.22);
+        tipF.rotation.x = 0.28;
+        const tipB = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.16, 0.095), headMat);
+        tipB.position.set(0, 0.35, -0.22);
+        tipB.rotation.x = -0.28;
+        origAdd.call(grp, stick, collar, crown, tipF, tipB);
         grp.rotation.x = Math.PI * 0.32;
       } else if (clean.includes('axe')) {
-        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.50, 0.06), handleMat);
+        // VM-R19: Machado com lâmina chanfrada e contrapeso traseiro
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.52, 0.065), handleMat);
         stick.position.set(0, 0.18, 0);
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.22), headMat);
-        head.position.set(0, 0.38, 0.10);
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.08), headMat);
-        edge.position.set(0, 0.37, 0.21);
-        origAdd.call(grp, stick, head, edge);
+        const backPoll = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.10), headMat);
+        backPoll.position.set(0, 0.40, -0.05);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.23, 0.22), headMat);
+        head.position.set(0, 0.39, 0.10);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.09), headMat);
+        edge.position.set(0, 0.38, 0.22);
+        origAdd.call(grp, stick, backPoll, head, edge);
         grp.rotation.x = Math.PI * 0.32;
       } else if (clean.includes('shovel')) {
-        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 0.06), handleMat);
+        // VM-R20: Pá com empunhadura em T e concha larga
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.50, 0.06), handleMat);
         stick.position.set(0, 0.16, 0);
-        const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.20, 0.18), headMat);
-        scoop.position.set(0, 0.44, 0);
-        origAdd.call(grp, stick, scoop);
+        const gripT = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.16), leatherMat);
+        gripT.position.set(0, -0.08, 0);
+        const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.22, 0.20), headMat);
+        scoop.position.set(0, 0.46, 0);
+        origAdd.call(grp, stick, gripT, scoop);
         grp.rotation.x = Math.PI * 0.32;
       } else if (clean.includes('hoe')) {
-        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 0.06), handleMat);
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.50, 0.06), handleMat);
         stick.position.set(0, 0.16, 0);
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.24), headMat);
-        blade.position.set(0, 0.40, 0.10);
-        const hook = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.10, 0.07), headMat);
-        hook.position.set(0, 0.33, 0.20);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.09, 0.26), headMat);
+        blade.position.set(0, 0.42, 0.11);
+        const hook = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.12, 0.075), headMat);
+        hook.position.set(0, 0.34, 0.22);
         origAdd.call(grp, stick, blade, hook);
         grp.rotation.x = Math.PI * 0.32;
       } else if (clean.includes('bow') || clean.includes('crossbow')) {
-        const bowArc = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.48, 0.14), handleMat);
-        bowArc.position.set(0, 0.22, 0.06);
-        const bowString = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.46, 0.02), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
-        bowString.position.set(0, 0.22, -0.04);
-        origAdd.call(grp, bowArc, bowString);
-        grp.rotation.x = Math.PI * 0.25;
+        // VM-R14: Arco curvo 3 segmentos + corda
+        const bowTop = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.07), handleMat);
+        bowTop.position.set(0, 0.36, 0.05);
+        bowTop.rotation.x = -0.35;
+        const bowMid = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.20, 0.07), leatherMat);
+        bowMid.position.set(0, 0.20, 0.09);
+        const bowBot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.07), handleMat);
+        bowBot.position.set(0, 0.04, 0.05);
+        bowBot.rotation.x = 0.35;
+        const bowString = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.50, 0.02), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+        bowString.position.set(0, 0.20, -0.04);
+        origAdd.call(grp, bowTop, bowMid, bowBot, bowString);
+        grp.rotation.x = Math.PI * 0.24;
       } else if (clean.includes('torch') || clean.includes('lantern')) {
-        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.30, 0.07), handleMat);
+        // VM-R13: Tocha / Lanterna com chama viva pulsante
+        const stick = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.32, 0.075), handleMat);
         const flame = new THREE.Mesh(
-          new THREE.BoxGeometry(0.11, 0.11, 0.11),
+          new THREE.BoxGeometry(0.12, 0.13, 0.12),
           new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
         );
-        flame.position.set(0, 0.19, 0);
+        flame.position.set(0, 0.21, 0);
+        grp.userData.flameMesh = flame;
         origAdd.call(grp, stick, flame);
       } else {
         const blkColor = clean.includes('spruce') || clean.includes('dark_oak')
@@ -774,15 +840,15 @@
           : (clean.includes('oak') || clean.includes('plank') || clean.includes('log') || clean.includes('slab') || clean.includes('stairs')
             ? 0xb8945f
             : (clean.includes('dirt') || clean.includes('grass') ? 0x7c5332
-              : (clean.includes('bread') || clean.includes('beef') || clean.includes('pork') || clean.includes('carrot') ? 0xd97706 : 0x94a3b8)));
+              : (clean.includes('bread') || clean.includes('beef') || clean.includes('pork') || clean.includes('carrot') || clean.includes('apple') ? 0xd97706 : 0x94a3b8)));
         const cube = new THREE.Mesh(
-          new THREE.BoxGeometry(0.26, 0.26, 0.26),
+          new THREE.BoxGeometry(0.28, 0.28, 0.28),
           new THREE.MeshLambertMaterial({ color: blkColor })
         );
         origAdd.call(grp, cube);
       }
 
-      grp.scale.set(1.18, 1.18, 1.18);
+      grp.scale.set(1.22, 1.22, 1.22);
       grp.position.set(-0.04, -0.50, 0.14);
       return grp;
     }
@@ -880,49 +946,155 @@
       root.userData.armorMeshes3D = created;
     }
 
-    // v55.0: Animação Fluida de Caminhada, Balanço de Braços/Pernas e Movimento de Trabalho/Mineração!
+    // v56.0 (VM-R01..VM-R16): Animação Cinemática Completa — Caminhada, Corrida, Pulo, Combate, Golpe por Ferramenta, Cabeça Viva & Partículas!
     function animateCitizenMotion3D(root, sm, info, now, dt) {
       const b = resolveSkeletonBones(sm);
       if (!b.rightArm || !b.leftArm) return;
 
       const px = root.position.x;
+      const py = root.position.y;
       const pz = root.position.z;
       const prev = root.userData.prevMotionPos;
       let instSpeed = 0;
+      let instVy = 0;
       if (prev && dt > 0.001) {
         const dist = Math.hypot(px - prev.x, pz - prev.z);
         if (dist < 6.0) instSpeed = dist / dt;
+        const dy = py - prev.y;
+        if (Math.abs(dy) < 4.0) instVy = dy / dt;
       }
-      root.userData.prevMotionPos = { x: px, z: pz };
-      const smoothSpeed = (root.userData.smoothSpeed || 0) * 0.78 + Math.min(6.0, instSpeed) * 0.22;
+      root.userData.prevMotionPos = { x: px, y: py, z: pz };
+      const smoothSpeed = (root.userData.smoothSpeed || 0) * 0.76 + Math.min(6.5, instSpeed) * 0.24;
       root.userData.smoothSpeed = smoothSpeed;
+      const smoothVy = (root.userData.smoothVy || 0) * 0.7 + instVy * 0.3;
+      root.userData.smoothVy = smoothVy;
 
-      const phase = (root.userData.walkPhase || 0) + dt * (2.5 + smoothSpeed * 2.4);
+      const phase = (root.userData.walkPhase || 0) + dt * (2.6 + smoothSpeed * 2.5);
       root.userData.walkPhase = phase;
-      const walkAmp = Math.min(0.68, smoothSpeed * 0.24);
+      const walkAmp = Math.min(0.72, smoothSpeed * 0.25);
+      const isSprinting = smoothSpeed > 3.1;
+      const isAirborne = Math.abs(smoothVy) > 1.25;
 
+      // VM-R02 / VM-R03 / VM-R08: Inclinação de corrida + respiração orgânica no tronco
+      if (b.body) {
+        const targetLean = isSprinting ? 0.13 : (smoothSpeed > 0.3 ? 0.05 : Math.sin(now * 0.002 + (root.id || 0)) * 0.018);
+        b.body.rotation.x = (b.body.rotation.x || 0) * 0.8 + targetLean * 0.2;
+      }
+
+      // VM-R04: Olhar vivo da cabeça em repouso/patrulha
+      if (b.head && smoothSpeed < 0.8) {
+        const headSway = Math.sin(now * 0.0011 + (root.id || 0) * 1.7) * 0.22;
+        b.head.rotation.y = (b.head.rotation.y || 0) * 0.88 + headSway * 0.12;
+      }
+
+      // VM-R07: Pernas em caminhada ou pose de pulo/escalada
       if (b.rightLeg && b.leftLeg && b.rightLeg !== b.leftLeg) {
-        b.rightLeg.rotation.x = Math.sin(phase) * walkAmp;
-        b.leftLeg.rotation.x = -Math.sin(phase) * walkAmp;
+        if (isAirborne) {
+          b.rightLeg.rotation.x = 0.42;
+          b.leftLeg.rotation.x = -0.34;
+        } else {
+          b.rightLeg.rotation.x = Math.sin(phase) * walkAmp;
+          b.leftLeg.rotation.x = -Math.sin(phase) * walkAmp;
+        }
       }
 
       const held = String(info.heldItem || '').toLowerCase();
       const actStr = String(info.action || '').toLowerCase();
-      const isWorking = /(pickaxe|axe|shovel|hoe|sword|slab|stairs|planks)/.test(held)
+      const hpVal = Number(info.hp ?? 20);
+      const isFood = /(bread|beef|pork|mutton|chicken|carrot|apple|potato|salmon|cod)/.test(held);
+      const isBow = /(bow|crossbow)/.test(held);
+      const isSword = held.includes('sword');
+      const isPickOrAxe = /(pickaxe|axe)/.test(held);
+      const isDigTool = /(shovel|hoe)/.test(held);
+      const isCombatAlert = hpVal <= 10 || (isSword && /(combate|hostil|defend|luta)/.test(actStr));
+      const isWorking = isPickOrAxe || isDigTool || isSword
+        || /(slab|stairs|planks|cobblestone|log)/.test(held)
         || /(constru|miner|repar|telhad|colh|plant|podand|limp|forj|renov|paviment)/.test(actStr);
 
-      // Braço esquerdo acompanha caminhada (ou firme segurando escudo)
+      // VM-R06 / VM-R14: Braço esquerdo (guarda com escudo, mira de arco ou caminhada)
       const hasSh = Boolean(info.hasShield) || String(info.offhandItem || '').includes('shield');
-      b.leftArm.rotation.x = hasSh
-        ? (-0.42 + Math.sin(phase) * (walkAmp * 0.22))
-        : (Math.sin(phase) * (walkAmp * 0.75) + Math.sin(now * 0.0022) * 0.04);
-
-      // Braço direito: golpe/trabalho rítmico quando usando ferramenta/obra, ou balanço natural na caminhada
-      if (isWorking) {
-        const swing = Math.sin(now * 0.0085 + (root.id || 0)) * 0.52;
-        b.rightArm.rotation.x = -0.88 + swing;
+      if (isBow) {
+        b.leftArm.rotation.x = -1.35;
+      } else if (hasSh) {
+        b.leftArm.rotation.x = isCombatAlert
+          ? (-0.82 + Math.sin(now * 0.006) * 0.05)
+          : (-0.42 + Math.sin(phase) * (walkAmp * 0.22));
       } else {
-        b.rightArm.rotation.x = -Math.sin(phase) * (walkAmp * 0.75) - Math.sin(now * 0.0022) * 0.04;
+        b.leftArm.rotation.x = Math.sin(phase) * (walkAmp * 0.78) + Math.sin(now * 0.0022) * 0.04;
+      }
+
+      // VM-R09 / VM-R14 / VM-R15: Braço direito especializado por ferramenta/ação
+      if (isBow) {
+        b.rightArm.rotation.x = -1.42;
+        b.rightArm.rotation.y = 0.12;
+      } else if (isFood) {
+        b.rightArm.rotation.x = -1.05 + Math.sin(now * 0.012) * 0.18;
+        b.rightArm.rotation.y = 0.35;
+      } else if (isSword) {
+        const slash = Math.sin(now * 0.009 + (root.id || 0));
+        b.rightArm.rotation.x = -0.92 + slash * 0.48;
+        b.rightArm.rotation.y = slash * 0.28;
+      } else if (isPickOrAxe) {
+        const chop = Math.sin(now * 0.0085 + (root.id || 0));
+        b.rightArm.rotation.x = -1.05 + chop * 0.62;
+        b.rightArm.rotation.y = 0;
+      } else if (isDigTool) {
+        const dig = Math.sin(now * 0.0075 + (root.id || 0));
+        b.rightArm.rotation.x = -0.68 + dig * 0.42;
+        b.rightArm.rotation.y = 0;
+      } else if (isWorking) {
+        const placePulse = Math.sin(now * 0.008 + (root.id || 0)) * 0.45;
+        b.rightArm.rotation.x = -0.82 + placePulse;
+        b.rightArm.rotation.y = 0;
+      } else {
+        b.rightArm.rotation.x = -Math.sin(phase) * (walkAmp * 0.78) - Math.sin(now * 0.0022) * 0.04;
+        b.rightArm.rotation.y = 0;
+      }
+
+      // VM-R12 / VM-R13: Pulso de brilho em ferramentas Diamante/Ouro e chama viva em Tocha/Lanterna
+      const rhMesh = root.userData.rightHandMesh3D;
+      if (rhMesh) {
+        if (rhMesh.userData.shinyMat) {
+          const glow = 0.55 + Math.sin(now * 0.0045) * 0.35;
+          rhMesh.userData.shinyMat.emissiveIntensity = glow;
+        }
+        if (rhMesh.userData.flameMesh) {
+          const fs = 0.88 + Math.sin(now * 0.018) * 0.18;
+          rhMesh.userData.flameMesh.scale.set(fs, fs * 1.15, fs);
+          rhMesh.userData.flameMesh.material.color.setHex(Math.sin(now * 0.014) > 0 ? 0xfbbf24 : 0xf97316);
+        }
+      }
+
+      // VM-R10 / VM-R11: Partículas 3D de trabalho (faíscas) ou poeira de corrida (modo Ultra)
+      const sparks = root.userData.workSparks;
+      if (sparks) {
+        const showParticles = qualityMode !== 'balanced' && (isWorking || isSprinting);
+        sparks.visible = showParticles;
+        if (showParticles) {
+          sparks.material.color.setHex(isSprinting && !isWorking ? 0xa8a29e : (isPickOrAxe ? 0x38bdf8 : 0xfbbf24));
+          const arr = sparks.geometry.getAttribute('position').array;
+          const seeds = root.userData.sparkSeeds || [];
+          for (let i = 0; i < seeds.length; i++) {
+            const t = ((now * 0.0024 + seeds[i]) % 1.0);
+            const ang = seeds[i] * 6.28;
+            if (isSprinting && !isWorking) {
+              arr[i * 3] = Math.cos(ang) * (0.22 + t * 0.35);
+              arr[i * 3 + 1] = 0.08 + t * 0.42;
+              arr[i * 3 + 2] = Math.sin(ang) * (0.22 + t * 0.35);
+            } else {
+              arr[i * 3] = 0.32 + Math.cos(ang) * (0.14 + t * 0.48);
+              arr[i * 3 + 1] = 0.95 + (t - t * t) * 0.95;
+              arr[i * 3 + 2] = 0.38 + Math.sin(ang) * (0.14 + t * 0.48);
+            }
+          }
+          sparks.geometry.getAttribute('position').needsUpdate = true;
+        }
+      }
+
+      // VM-R24: Sombra de contato escala levemente ao pular
+      if (root.userData.contactShadow) {
+        const shScale = isAirborne ? 0.72 : 1.0;
+        root.userData.contactShadow.scale.set(shScale, shScale, 1);
       }
     }
 

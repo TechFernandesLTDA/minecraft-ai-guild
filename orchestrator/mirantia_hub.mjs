@@ -24,6 +24,39 @@ import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES } from '../infra/mindcraft/over
 import { getSharedCityBacklog, TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 } from '../infra/mindcraft/overrides/src/agent/city_backlog.js';
 import { ROOF_MASTERY_50_EVIDENCES_V47 } from '../infra/mindcraft/overrides/src/agent/roof_architecture_codex.js';
 
+const VISUAL_MOTION_30_ROUNDS_V56 = [
+    { id: 'VM-R01', pillar: 'Movimento', title: 'Caminhada senoidal de pernas e braços', focus: 'Sincronização de passo com velocidade horizontal real (walkPhase)' },
+    { id: 'VM-R02', pillar: 'Movimento', title: 'Inclinação frontal de corrida (Sprint Lean)', focus: 'Tronco inclina para frente proporcionalmente ao deslocamento rápido' },
+    { id: 'VM-R03', pillar: 'Movimento', title: 'Oscilação natural de quadris e passo', focus: 'Pequeno bob vertical e balanço orgânico durante caminhada' },
+    { id: 'VM-R04', pillar: 'Movimento', title: 'Olhar vivo da cabeça (Idle Look-Around)', focus: 'Rotação sutil yaw/pitch da cabeça ao observar a cidade em repouso' },
+    { id: 'VM-R05', pillar: 'Movimento', title: 'Suavização de transição de pose (Lerp)', focus: 'Interpolação contínua sem estalos entre repouso, passo e golpe' },
+    { id: 'VM-R06', pillar: 'Movimento', title: 'Postura defensiva com escudo (Shield Guard)', focus: 'Braço esquerdo ergue e rotaciona o escudo em combate ou alerta' },
+    { id: 'VM-R07', pillar: 'Movimento', title: 'Pose aérea de salto e escalada', focus: 'Pernas e braços abrem em arco quando o cidadão salta ou sobe blocos' },
+    { id: 'VM-R08', pillar: 'Movimento', title: 'Respiração sutil em repouso (Idle Breathing)', focus: 'Expansão rítmica dos ombros e torso quando parado' },
+    { id: 'VM-R09', pillar: 'Animação', title: 'Golpe vertical de picareta e machado', focus: 'Arco amplo acima da cabeça com impacto direcionado ao bloco' },
+    { id: 'VM-R10', pillar: 'Animação', title: 'Faíscas voxel 3D de trabalho', focus: 'Partículas cúbicas coloridas ejetadas durante mineração e obra' },
+    { id: 'VM-R11', pillar: 'Animação', title: 'Poeira 3D nos pés ao correr', focus: 'Nuvem leve de partículas terrosas sob os passos em sprint' },
+    { id: 'VM-R12', pillar: 'Animação', title: 'Brilho especular em diamante e ouro', focus: 'Pulso luminoso sutil em ferramentas e armaduras nobres' },
+    { id: 'VM-R13', pillar: 'Animação', title: 'Chama viva em tochas e lanternas', focus: 'Oscilação de escala e emissividade quente na mão do cidadão' },
+    { id: 'VM-R14', pillar: 'Animação', title: 'Corte diagonal de espada e escavação de pá', focus: 'Trajetórias distintas para combate, terraplanagem e enxada' },
+    { id: 'VM-R15', pillar: 'Animação', title: 'Mira de arco e gesto de alimentação', focus: 'Postura lateral de disparo com arco e elevação de comida à boca' },
+    { id: 'VM-R16', pillar: 'Animação', title: 'Pulso de assentamento de blocos', focus: 'Movimento rápido de encaixe ao construir paredes e telhados' },
+    { id: 'VM-R17', pillar: 'Ferramentas', title: 'Espada voxel 3D de 6 peças', focus: 'Pomo, empunhadura de couro, guarda, lâmina, canal brilhante e ponta' },
+    { id: 'VM-R18', pillar: 'Ferramentas', title: 'Picareta voxel 3D de 5 peças', focus: 'Cabo, colar reforçado e pontas anguladas de mineração' },
+    { id: 'VM-R19', pillar: 'Ferramentas', title: 'Machado chanfrado com contrapeso', focus: 'Lâmina dupla com chanfro frontal e batente traseiro' },
+    { id: 'VM-R20', pillar: 'Ferramentas', title: 'Pá em T, enxada e arco curvo com corda', focus: 'Geometria dedicada para cada família de ferramenta do Minecraft' },
+    { id: 'VM-R21', pillar: 'Armaduras', title: 'Elmo 3D com viseira e crista', focus: 'Encaixe exato no osso da cabeça preservando o rosto da skin' },
+    { id: 'VM-R22', pillar: 'Armaduras', title: 'Peitoral 3D com ombreiras articuladas', focus: 'Placas torácicas e proteção de ombros seguindo o torso' },
+    { id: 'VM-R23', pillar: 'Armaduras', title: 'Calças e botas 3D sincronizadas às pernas', focus: 'Grevas e solados acoplados diretamente às pernas esquerda/direita' },
+    { id: 'VM-R24', pillar: 'Visualização', title: 'Sombra de contato 3D sob os pés', focus: 'Disco suave no chão que reduz escala e opacidade no salto' },
+    { id: 'VM-R25', pillar: 'Visualização', title: 'Coroa Diamante Nv. 200+ flutuante', focus: 'Halo rotativo sobre cidadãos lendários da Nova Alvorada' },
+    { id: 'VM-R26', pillar: 'Visualização', title: 'Renderização 3D Pixel-Art de 498 telhados', focus: 'BufferGeometry com textura 16x16 de tábuas nas escadas (*_stairs)' },
+    { id: 'VM-R27', pillar: 'Visualização', title: 'Sincronização em tempo real dos 6 slots', focus: 'Mapeamento ao vivo de mão principal, offhand e 4 peças de armadura' },
+    { id: 'VM-R28', pillar: 'UX & Controle', title: 'Seletor de Qualidade 3D (Ultra / Leve · Q)', focus: 'Alterna partículas e densidade visual em tempo real em todos os viewports' },
+    { id: 'VM-R29', pillar: 'UX & Controle', title: 'Estado de movimento e item no Dossiê', focus: 'Exibe postura atual (Combate, Trabalho, Exploração, Repouso) e ferramenta' },
+    { id: 'VM-R30', pillar: 'UX & Controle', title: 'Catálogo interativo das 30 rodadas no HUD', focus: 'Auditoria transparente de cada melhoria VM-R01..VM-R30 no painel da cidade' },
+];
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
@@ -530,6 +563,21 @@ function buildLiveMirantiaState(bot) {
             food: member.food ?? 20,
             held_item: livePose.heldItem || member.held_item || (bag.pick && bag.pick !== 'none' ? bag.pick : (bag.sword && bag.sword !== 'none' ? bag.sword : '')),
             offhand_item: livePose.offhandItem || (bag.has_shield ? 'shield' : ''),
+            motion_state: (() => {
+                const rawAct = String(member.current_action || '').toLowerCase();
+                const held = String(livePose.heldItem || member.held_item || '').toLowerCase();
+                const hpNow = Number(member.hp ?? member.health ?? 20);
+                if (rawAct.includes('attack') || rawAct.includes('defend') || rawAct.includes('combat') || rawAct.includes('fight') || (hpNow < 15 && held.includes('sword'))) {
+                    return 'Em Combate';
+                }
+                if (rawAct.includes('sleep') || rawAct.includes('bed') || rawAct.includes('idle') || rawAct.includes('rest') || rawAct.includes('wait')) {
+                    return 'Repouso';
+                }
+                if (rawAct.includes('build') || rawAct.includes('roof') || rawAct.includes('mine') || rawAct.includes('dig') || rawAct.includes('craft') || rawAct.includes('place') || rawAct.includes('farm') || rawAct.includes('repair') || rawAct.includes('seal') || cleanTask) {
+                    return 'Trabalhando';
+                }
+                return 'Explorando';
+            })(),
             armor: (() => {
                 const a = { ...(livePose.armor || { helmet: '', chestplate: '', leggings: '', boots: '' }) };
                 const cnt = Number(bag.armor_pieces || 0);
@@ -864,7 +912,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '55.0',
+            version: '56.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -895,6 +943,7 @@ function buildLiveMirantiaState(bot) {
             },
             vanilla_rounds_v46: VANILLA_MINECRAFT_ROUNDS_V46,
             roof_codex_50: ROOF_MASTERY_50_EVIDENCES_V47,
+            visual_motion_rounds_30: VISUAL_MOTION_30_ROUNDS_V56,
             civilization_records: {
                 sleeps_total: sleepsTotal,
                 dreams_total: dreamsTotal,
@@ -1034,7 +1083,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v55.0',
+        version: 'v56.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -1215,7 +1264,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=51"></script>
+    <script src="/mirantia-viewer-skin.js?v=52"></script>
     <script src="index.js"></script>
   </body>
 </html>`;

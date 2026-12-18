@@ -2040,6 +2040,11 @@
           <span class="hide-short" id="lblThemeToggle">Tema</span>
         </button>
 
+        <button type="button" class="action-btn active" id="btnQuality3d" title="Alternar Qualidade 3D: Ultra (partículas, sombras e brilhos) / Leve (Tecla Q)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+          <span class="hide-short" id="lblQuality3d">Ultra 3D</span>
+        </button>
+
         <button type="button" class="action-btn" id="btnPhotoMode" title="Capturar Foto Postal HD da Câmera 3D Atual (Tecla P)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
           <span class="hide-short">Foto 3D</span>
@@ -2081,7 +2086,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v55 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v56 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2295,8 +2300,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v55.0 — TECHFERNANDES</strong><br />
-        Observatório multiagente 24/7 com Animação Fluida de Movimentos &amp; Trabalho, Armaduras 3D Completas nos Ossos, Ferramentas Voxel 3D Detalhadas, Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
+        <strong>Mirantia 3D v56.0 — TECHFERNANDES</strong><br />
+        Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2386,6 +2391,27 @@
       }
       applyThemeMode();
       btnThemeToggle?.addEventListener('click', cycleThemeMode);
+
+      const btnQuality3d = document.getElementById('btnQuality3d');
+      const lblQuality3d = document.getElementById('lblQuality3d');
+      let qualityMode = 'ultra';
+      try {
+        const savedQ = localStorage.getItem('mirantia_quality_v56');
+        if (savedQ === 'ultra' || savedQ === 'balanced') qualityMode = savedQ;
+      } catch {}
+      function applyQuality3d() {
+        const isUltra = qualityMode === 'ultra';
+        if (lblQuality3d) lblQuality3d.textContent = isUltra ? 'Ultra 3D' : 'Leve 3D';
+        btnQuality3d?.classList.toggle('active', isUltra);
+      }
+      function toggleQuality3d() {
+        qualityMode = qualityMode === 'ultra' ? 'balanced' : 'ultra';
+        try { localStorage.setItem('mirantia_quality_v56', qualityMode); } catch {}
+        applyQuality3d();
+        syncViewportsPostMessage();
+      }
+      applyQuality3d();
+      btnQuality3d?.addEventListener('click', toggleQuality3d);
       const btnLayers3d = document.getElementById('btnLayers3d');
       const lblLayers3d = document.getElementById('lblLayers3d');
       const LAYER_PRESETS = [
@@ -2558,6 +2584,7 @@
           socialLinks,
           stairsOverlay,
           layerPrefs: LAYER_PRESETS[layerPresetIdx],
+          qualityMode,
           vitals,
         });
 
@@ -3680,6 +3707,9 @@
           const heldLabel = a.held_item
             ? `<span class="tool-tag">${escapeHtml(a.held_item.replace('minecraft:', ''))}</span>`
             : '';
+          const motionLabel = a.motion_state
+            ? `<span class="tool-tag" style="background:rgba(56,189,248,0.14);color:#38bdf8;border-color:rgba(56,189,248,0.35);">${escapeHtml(a.motion_state)}</span>`
+            : '';
           const speechHtml = a.speech_bubble
             ? `<div class="speech-live-pill"><svg class="ico" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>"${escapeHtml(a.speech_bubble.slice(0, 115))}"</span></div>`
             : '';
@@ -3712,7 +3742,7 @@
                 </div>
               </div>
               <div class="vitals-row">
-                <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 ${heldLabel}</span>
+                <span>HP ${Math.round(a.hp)}/20 · Fome ${Math.round(a.food)}/20 ${motionLabel} ${heldLabel}</span>
                 <span>(${a.pos.x}, ${a.pos.y}, ${a.pos.z})</span>
               </div>
               <div class="faith-council-tags">
@@ -4063,7 +4093,22 @@
             `
             : '';
 
-          backlogContainer.innerHTML = roofCardsHtml + coopHtml + reqHtml + sprintHtml + queueHtml + roundsHtml + roofCodexHtml;
+          const visualMotionHtml = Array.isArray(mb.visual_motion_rounds_30) && mb.visual_motion_rounds_30.length
+            ? `
+              <details class="fp-details" style="margin-top:6px;">
+                <summary>30 Rodadas de Animação, Ferramentas, Visualização &amp; Movimentos (VM-R01..VM-R30)</summary>
+                <div class="backlog-list" style="margin-top:6px;max-height:240px;overflow-y:auto;">
+                  ${mb.visual_motion_rounds_30.map((vm) => `
+                    <div class="backlog-item">
+                      <div><span class="backlog-id" style="color:#38bdf8;">${escapeHtml(vm.id)} · ${escapeHtml(vm.pillar)}</span> ${escapeHtml(vm.title)}<br/><span style="color:var(--text-secondary);font-size:10px;">${escapeHtml(vm.focus)}</span></div>
+                    </div>
+                  `).join('')}
+                </div>
+              </details>
+            `
+            : '';
+
+          backlogContainer.innerHTML = roofCardsHtml + coopHtml + reqHtml + sprintHtml + queueHtml + roundsHtml + roofCodexHtml + visualMotionHtml;
           backlogContainer.querySelectorAll('[data-jump-cam]').forEach((btn) => {
             btn.addEventListener('click', () => {
               const cid = btn.getAttribute('data-jump-cam');
@@ -4376,6 +4421,7 @@
         else if (k === 'w') btnThermalOverlay?.click();
         else if (k === 'v') cycleLayers3d();
         else if (k === 'e') cycleThemeMode();
+        else if (k === 'q') toggleQuality3d();
         else if (k === 'p') request3dPhotoSnapshot();
         else if (k === 'f') selectCamera('freecam');
         else if (k === 'd') selectCamera('drone_orbit_center');
