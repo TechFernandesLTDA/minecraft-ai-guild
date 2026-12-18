@@ -456,22 +456,25 @@ export class OpenRouter {
                     if (c === '!buildGrandLibrary()') c = '!buildGrandLibrary(-6, 64, 240)';
                     if (c === '!buildOrganizedMine(-32, 64, 206, 12)') c = '!buildOrganizedMine(-32, 64, 206)';
                     if (c === '!inspectAndRepairHouses()') c = '!cleanRoofAndHoles()';
+                    if (/^!beautifyHouse\s*\(\s*\)$/i.test(c)) return '!beautifyHouse("oak_planks", -48, 64, 220, 8, 8)';
+                    if (/^!executeCivicBacklog\s*\(\s*\)$/i.test(c)) return '!executeCivicBacklog("auto")';
                     return c;
                 };
 
                 const ROLE_ROTATION = {
                     Antigravity: [
+                        { title: 'Executar próxima pendência oficial do Backlog Municipal', cmd: '!executeCivicBacklog("auto")' },
                         { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
                         { title: 'Reparar paredes, pilares e telhados das 5 casas', cmd: '!cleanRoofAndHoles()' },
-                        { title: 'Embelezar e finalizar acabamento das casas', cmd: '!beautifyHouse()' },
+                        { title: 'Acabamento e piso da Casa Antigravity', cmd: '!beautifyHouse("oak_planks", -48, 64, 220, 8, 8)' },
                         { title: 'Colher e plantar no Bosque Sustentável', cmd: '!tendTreeFarm("auto")' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Iris: [
+                        { title: 'Executar próxima pendência oficial do Backlog Municipal', cmd: '!executeCivicBacklog("auto")' },
                         { title: 'Reparar paredes, pilares e telhados das 5 casas', cmd: '!cleanRoofAndHoles()' },
-                        { title: 'Concluir Grande Biblioteca (selar último vão)', cmd: '!buildGrandLibrary(-6, 64, 240)' },
                         { title: 'Consolidar Mercado Leste', cmd: '!buildCivicSpace("market", 42, 64, 236)' },
-                        { title: 'Embelezar e finalizar acabamento das casas', cmd: '!beautifyHouse()' },
+                        { title: 'Acabamento e piso da Casa Iris', cmd: '!beautifyHouse("oak_planks", 54, 64, 224, 8, 8)' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Orion: [
@@ -557,8 +560,12 @@ export class OpenRouter {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
                 } else if (criticalHp) {
-                    // v76.0 (EO-04 Protocolo Ético): Preservação da vida em HP crítico (<=8/20) — recolhimento/cura imediata!
-                    if (isNightBlocked && this._lastReflexCmd !== '!goToBed()') {
+                    // v77.0 (EO-04 Protocolo Ético): Preservação da vida em HP crítico (<=8/20) — come imediatamente se tiver comida ou recolhe/reabastece!
+                    const edibleMatch = sysPromptText.match(/\b(cooked_beef|cooked_porkchop|cooked_mutton|cooked_chicken|baked_potato|bread|cooked_salmon|cooked_cod|apple|carrot)\b/i);
+                    if (edibleMatch && this._lastReflexCmd !== `!consume("${edibleMatch[1]}")`) {
+                        cmd = `!consume("${edibleMatch[1]}")`;
+                        title = `HP crítico (${ownHp}/20): consumindo ${edibleMatch[1]} para regenerar vida imediatamente`;
+                    } else if (isNightBlocked && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
                         title = 'HP crítico à noite: recolher-se na cama para sobreviver e recuperar vida';
                     } else {
