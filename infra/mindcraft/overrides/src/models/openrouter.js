@@ -500,8 +500,13 @@ export class OpenRouter {
                 const lastTurnText = Array.isArray(turns) && turns.length > 0
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
-                const hadConcreteWork = /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
+                const isZeroOp = /deposited 0 items|0 blocos|0 operações|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
+                const hadConcreteWork = !isZeroOp && /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText);
+                // v70.0: Quando o DecisionGuard sugere comandos alternativos explícitos (ex: "Execute !buildCivicSpace(...), ...!"), extrai o 1º comando sugerido!
+                const dgSuggestMatch = /DecisionGuard/i.test(lastTurnText)
+                    ? lastTurnText.match(/Execute\s+(![A-Za-z0-9_]+\([^)]*\))/i)
+                    : null;
                 // v68.0: Quando uma obra pede explicitamente aproximação (!goToCoordinates), aproxima e guarda a obra para executar logo ao chegar!
                 const approachMatch = lastTurnText.match(/aproxime-se[^!]*(!goToCoordinates\([^)]+\))/i);
                 // v66.1: Só aciona escape de rota se NÃO houve progresso concreto E teve 4+ falhas reais de alcance (elimina spam de !moveAway!)
@@ -532,6 +537,9 @@ export class OpenRouter {
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                } else if (dgSuggestMatch && dgSuggestMatch[1] && dgSuggestMatch[1] !== this._lastReflexCmd) {
+                    cmd = sanitizeReflexCmd(dgSuggestMatch[1]);
+                    title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';
                 } else if (approachMatch && approachMatch[1] && this._lastReflexCmd !== approachMatch[1]) {
                     this._pendingBuildAfterApproach = { cmd: this._lastReflexCmd || cmd, title };
                     cmd = approachMatch[1];
