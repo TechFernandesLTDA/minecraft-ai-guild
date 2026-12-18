@@ -461,17 +461,17 @@ export class OpenRouter {
 
                 const ROLE_ROTATION = {
                     Antigravity: [
-                        { title: 'Selar telhado e restaurar Sítio Grande', cmd: '!renovateSitioGrande()' },
+                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
+                        { title: 'Reparar paredes, pilares e telhados das 5 casas', cmd: '!cleanRoofAndHoles()' },
+                        { title: 'Embelezar e finalizar acabamento das casas', cmd: '!beautifyHouse()' },
                         { title: 'Colher e plantar no Bosque Sustentável', cmd: '!tendTreeFarm("auto")' },
-                        { title: 'Construir Praça Cívica e calçamento', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
-                        { title: 'Curar entorno do Sítio Grande', cmd: '!healSitioPerimeter()' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Iris: [
-                        { title: 'Ajudar a selar telhado do Sítio Grande', cmd: '!renovateSitioGrande()' },
-                        { title: 'Concluir Grande Biblioteca e telhado', cmd: '!buildGrandLibrary(-6, 64, 240)' },
+                        { title: 'Reparar paredes, pilares e telhados das 5 casas', cmd: '!cleanRoofAndHoles()' },
+                        { title: 'Concluir Grande Biblioteca (selar último vão)', cmd: '!buildGrandLibrary(-6, 64, 240)' },
                         { title: 'Consolidar Mercado Leste', cmd: '!buildCivicSpace("market", 42, 64, 236)' },
-                        { title: 'Preparar materiais de telhado', cmd: '!prepareBuildMaterials("roof")' },
+                        { title: 'Embelezar e finalizar acabamento das casas', cmd: '!beautifyHouse()' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Orion: [
@@ -517,7 +517,10 @@ export class OpenRouter {
                 // v66.1: Só aciona escape de rota se NÃO houve progresso concreto E teve 4+ falhas reais de alcance (elimina spam de !moveAway!)
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
-                const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
+                const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou|recolhimento_e_protecao_noturna|Noite Estrelada|Time:\s*Night/i.test(`${sysPromptText}\n${lastTurnText}`);
+                const hpMatch = `${sysPromptText}\n${lastTurnText}`.match(/\bHP\s*=\s*(\d+)\s*\/\s*20|\bHealth:\s*(\d+)\s*\/\s*20/i);
+                const ownHp = hpMatch ? Number(hpMatch[1] || hpMatch[2]) : null;
+                const criticalHp = Number.isFinite(ownHp) && ownHp <= 8;
                 const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
                 const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
 
@@ -553,6 +556,15 @@ export class OpenRouter {
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                } else if (criticalHp) {
+                    // v76.0 (EO-04 Protocolo Ético): Preservação da vida em HP crítico (<=8/20) — recolhimento/cura imediata!
+                    if (isNightBlocked && this._lastReflexCmd !== '!goToBed()') {
+                        cmd = '!goToBed()';
+                        title = 'HP crítico à noite: recolher-se na cama para sobreviver e recuperar vida';
+                    } else {
+                        cmd = '!equipBestFromGuildChests()';
+                        title = 'HP crítico: reabastecer comida, escudo e armadura nos baús do Sítio Grande';
+                    }
                 } else if (needsPickOrWood) {
                     // v73.0: Prioridade sobre dgSuggestMatch para alternar baú -> viveiro -> oak_log sem ficar preso no baú!
                     this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
@@ -578,14 +590,20 @@ export class OpenRouter {
                     this._pendingBuildAfterApproach = null;
                     cmd = '!goToCoordinates(-4, 64, 212, 3)';
                     title = 'Retornando ao pátio central do Sítio Grande para retomar obras';
-                } else if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
-                    // v68.0: Alterna sono REM, horta e organização à noite (elimina loop de !smartSmelt bloqueado!)
+                } else if (isNightBlocked && /(huntFoodDaytime|healTerrainAndCanopies|pruneFloatingTreesAndBlocks|buildCivicSpace|buildGrandLibrary|clearVillageDebris|mineResourcesExpedition)/i.test(cmd)) {
+                    // v76.0: Proteção noturna universal — todos os 5 cidadãos priorizam cama (Sonho REM e pular a noite) e tarefas internas seguras!
                     this._nightAltIdx = Number(this._nightAltIdx || 0) + 1;
-                    const nightSeq = [
-                        { cmd: '!goToBed()', title: 'Noite ativa: recolher-se na cama para descanso e Sonho REM' },
-                        { cmd: '!buildCommunityFarm()', title: 'Noite ativa: cuidar da horta e colher trigo próximo' },
-                        { cmd: '!organizeAndDeposit()', title: 'Noite ativa: organizar mantimentos nos baús comunitários' },
-                    ];
+                    const nightSeq = this.agentName === 'Flora'
+                        ? [
+                            { cmd: '!goToBed()', title: 'Noite ativa: recolher-se na cama para descanso e Sonho REM' },
+                            { cmd: '!buildCommunityFarm()', title: 'Noite ativa: cuidar da horta e fazer pão comunitário' },
+                            { cmd: '!organizeAndDeposit()', title: 'Noite ativa: organizar mantimentos nos baús comunitários' },
+                        ]
+                        : [
+                            { cmd: '!goToBed()', title: 'Noite ativa: recolher-se na cama para descanso e Sonho REM' },
+                            { cmd: '!organizeAndDeposit()', title: 'Noite ativa: organizar estoque nos baús comunitários em segurança' },
+                            { cmd: '!smartSmelt()', title: 'Noite ativa: fundir minérios e produzir carvão vegetal nas fornalhas internas' },
+                        ];
                     const nPick = nightSeq[(this._nightAltIdx - 1) % nightSeq.length];
                     cmd = nPick.cmd;
                     title = nPick.title;
