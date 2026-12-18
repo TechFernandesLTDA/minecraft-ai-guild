@@ -516,9 +516,37 @@ export async function smeltItem(bot, itemName, num=1) {
     }
     const batchNum = isAdaptiveMoveEnabled() ? Math.min(num, 4) : num;
     console.log('smelting...');
-    const furnace = isAdaptiveMoveEnabled()
+    let furnace = isAdaptiveMoveEnabled()
         ? await openFurnaceSafe(bot, furnaceBlock, 4500)
         : await bot.openFurnace(furnaceBlock);
+    if (!furnace && isAdaptiveMoveEnabled()) {
+        // v74.0: Se a fornalha escolhida (ex.: subsolo Y=60) estiver bloqueada/inacessível, tenta outras fornalhas (priorizando superfície Y>=63)!
+        const altFurnaces = world.getNearestBlocksWhere(
+            bot,
+            (b) => Boolean(b && b.name === 'furnace' && b.position && !b.position.equals(furnaceBlock.position)),
+            furnaceRange,
+            6
+        ).sort((a, b) => {
+            const aSurf = a.position.y >= 63 ? 0 : 1;
+            const bSurf = b.position.y >= 63 ? 0 : 1;
+            if (aSurf !== bSurf) return aSurf - bSurf;
+            return bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position);
+        });
+        for (const alt of altFurnaces.slice(0, 3)) {
+            try {
+                if (bot.entity.position.distanceTo(alt.position) > 4) {
+                    await goToPosition(bot, alt.position.x, alt.position.y, alt.position.z, 2.5);
+                }
+                await bot.lookAt(alt.position);
+                const opened = await openFurnaceSafe(bot, alt, 4000);
+                if (opened) {
+                    furnaceBlock = alt;
+                    furnace = opened;
+                    break;
+                }
+            } catch {}
+        }
+    }
     if (!furnace) {
         log(bot, `Could not open furnace at ${furnaceBlock.position} (blocked or out of reach).`);
         return false;
@@ -13336,7 +13364,7 @@ export async function renovateSitioGrande(bot) {
                     const cont = await openContainerSafe(bot, ch, 2600);
                     if (!cont) continue;
                     try {
-                        for (const nm of ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab']) {
+                        for (const nm of ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'oak_log', 'spruce_log', 'oak_planks', 'spruce_planks']) {
                             const hit = cont.containerItems().find(it => it.name === nm && it.count > 0);
                             if (hit) {
                                 try { await cont.withdraw(hit.type, null, Math.min(36, hit.count)); } catch {}
@@ -13392,39 +13420,68 @@ export async function renovateSitioGrande(bot) {
                         );
                         if (!localGaps.length) continue;
                         await navSafeRen(st.sx, 64, st.sz, 1.5, 6500);
+                        // v74.0: Procura célula livre com headroom até Y=68 (para subir a Y=67, olhos 68.62 -> alcança y=71 em dx=+-3, dz=+-1!)
+                        const isAirAt = (ax, ay, az) => {
+                            const b = bot.blockAt(new Vec3(ax, ay, az));
+                            return !b || b.name === 'air' || b.name === 'cave_air' || b.name === 'void_air';
+                        };
+                        let pillarSpot = null;
+                        let targetStandY = 66;
+                        const spotOffsets = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
+                        for (const [ox, oz] of spotOffsets) {
+                            const px = st.sx + ox;
+                            const pz = st.sz + oz;
+                            if (isAirAt(px, 65, pz) && isAirAt(px, 66, pz) && isAirAt(px, 67, pz) && isAirAt(px, 68, pz)) {
+                                pillarSpot = { x: px, z: pz };
+                                targetStandY = 67;
+                                break;
+                            }
+                        }
+                        if (pillarSpot && (Math.floor(bot.entity.position.x) !== pillarSpot.x || Math.floor(bot.entity.position.z) !== pillarSpot.z)) {
+                            await navSafeRen(pillarSpot.x, 64, pillarSpot.z, 0.8, 3000);
+                        }
                         const yBefore = Math.floor(bot.entity.position.y);
                         const hasScaf = Boolean(_pickInventoryBlock(bot, ['dirt', 'coarse_dirt', 'cobblestone', 'andesite']));
-                        // v72.0: Basta subir 1..2 blocos (Y=65..66) para olhos em 66.6..67.6 alcançarem Y=70..71 sem bater em vigas de Y=68!
-                        if (hasScaf && yBefore < 66 && Math.hypot(bot.entity.position.x - st.sx, bot.entity.position.z - st.sz) <= 3.0) {
+                        if (hasScaf && yBefore < targetStandY && Math.hypot(bot.entity.position.x - st.sx, bot.entity.position.z - st.sz) <= 3.5) {
                             const cxS = Math.floor(bot.entity.position.x);
                             const czS = Math.floor(bot.entity.position.z);
-                            tcSitio?.registerScaffold(cxS, yBefore, 67, czS, 'sitio_inner_roof', 60);
+                            tcSitio?.registerScaffold(cxS, yBefore, targetStandY + 1, czS, 'sitio_inner_roof', 60);
                             try {
                                 await Promise.race([
-                                    adaptivePillarUp(bot, Math.min(2, 66 - yBefore)),
-                                    new Promise((r) => setTimeout(r, 4500)),
+                                    adaptivePillarUp(bot, Math.min(3, targetStandY - yBefore)),
+                                    new Promise((r) => setTimeout(r, 5500)),
                                 ]);
                             } catch {}
                             const yAfter = Math.floor(bot.entity.position.y);
                             for (let sy = yBefore; sy < yAfter; sy++) scafP0.push(new Vec3(cxS, sy, czS));
                         }
                         const standY = Math.floor(bot.entity.position.y);
-                        // v67.0 / v72.0: A partir de standY >= 65 (olhos >= 66.62), coloca diretamente sem chamar goToPosition!
-                        for (const g of localGaps) {
-                            if (fixed >= MAX_OPS || timeUp()) break;
-                            roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab', 'oak_planks', 'spruce_planks']);
-                            if (!roofMatP0) break;
-                            const cur = bot.blockAt(new Vec3(g.x, g.y, g.z));
-                            if (!cur || cur.name !== 'air') continue;
-                            const stairFacing = g.z < 223 ? 'south' : 'north';
-                            const placedDirect = standY >= 65
-                                ? await _placeFromScaffoldNoMove(bot, roofMatP0, g.x, g.y, g.z, stairFacing)
-                                : false;
-                            if (placedDirect || (standY < 65 && await _safePlaceOrientedStair(bot, roofMatP0, g.x, g.y, g.z, standY, stairFacing))) {
-                                fixed++;
-                                roofFixed++;
-                                log(bot, `Placed ${roofMatP0} at (${g.x}, ${g.y}, ${g.z}) [sitio_roof_v72].`);
+                        // v74.0: Ordena vãos por distância e faz 2 passadas em cascata (cada bloco colocado vira refBlock do vizinho!)
+                        const orderedGaps = [...localGaps].sort((a, b) => {
+                            const da = Math.hypot(a.x + 0.5 - bot.entity.position.x, a.y + 0.5 - (bot.entity.position.y + 1.62), a.z + 0.5 - bot.entity.position.z);
+                            const db = Math.hypot(b.x + 0.5 - bot.entity.position.x, b.y + 0.5 - (bot.entity.position.y + 1.62), b.z + 0.5 - bot.entity.position.z);
+                            return da - db;
+                        });
+                        for (let pass = 0; pass < 2; pass++) {
+                            let placedThisPass = 0;
+                            for (const g of orderedGaps) {
+                                if (fixed >= MAX_OPS || timeUp()) break;
+                                roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab', 'oak_planks', 'spruce_planks']);
+                                if (!roofMatP0) break;
+                                const cur = bot.blockAt(new Vec3(g.x, g.y, g.z));
+                                if (!cur || cur.name !== 'air') continue;
+                                const stairFacing = g.z < 223 ? 'south' : 'north';
+                                const placedDirect = standY >= 65
+                                    ? await _placeFromScaffoldNoMove(bot, roofMatP0, g.x, g.y, g.z, stairFacing)
+                                    : false;
+                                if (placedDirect || (standY < 65 && await _safePlaceOrientedStair(bot, roofMatP0, g.x, g.y, g.z, standY, stairFacing))) {
+                                    fixed++;
+                                    roofFixed++;
+                                    placedThisPass++;
+                                    log(bot, `Placed ${roofMatP0} at (${g.x}, ${g.y}, ${g.z}) [sitio_roof_v74].`);
+                                }
                             }
+                            if (placedThisPass === 0) break;
                         }
                         for (const sp of scafP0.splice(0).reverse()) {
                             const sb = bot.blockAt(sp);

@@ -513,13 +513,16 @@ export class OpenRouter {
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
-                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|failed|requires \d+ args|hallucinated command/i.test(lastTurnText);
+                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
+                const sysPromptText = String(messages?.[0]?.content || '');
+                const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
 
                 let cmd = sanitizeReflexCmd(picked?.cmd || '');
                 let title = String(picked?.title || 'obra prioritária').slice(0, 80);
 
                 this._reflexIdx = Number(this._reflexIdx || 0);
                 this._lastReflexCmd = String(this._lastReflexCmd || '');
+                this._recentReflexCmds = Array.isArray(this._recentReflexCmds) ? this._recentReflexCmds : [];
                 this._sameReflexCount = Number(this._sameReflexCount || 0);
                 this._pendingBuildAfterApproach = this._pendingBuildAfterApproach || null;
                 // v69.0 (EO-02 — Adaptação Dirigida pela Dissipação de Jeremy England):
@@ -534,6 +537,15 @@ export class OpenRouter {
                     }
                 }
 
+                // v74.0: Evita ping-pong com DecisionGuard quando a alternativa sugerida também está com rendimento negativo ou repetida nos últimos 2 turnos!
+                const dgCandidate = dgSuggestMatch && dgSuggestMatch[1] ? sanitizeReflexCmd(dgSuggestMatch[1]) : '';
+                const dgAllowed = Boolean(
+                    dgCandidate
+                    && dgCandidate !== this._lastReflexCmd
+                    && !this._recentReflexCmds.slice(-2).includes(dgCandidate)
+                    && Number(this._cmdYield[dgCandidate] || 0) > -2
+                );
+
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
@@ -543,8 +555,12 @@ export class OpenRouter {
                     const pickSeq = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];
                     cmd = pickSeq[(this._equipRetryCount - 1) % pickSeq.length];
                     title = 'Reabastecendo madeira e picareta nos baús/viveiro antes de minerar';
-                } else if (dgSuggestMatch && dgSuggestMatch[1] && dgSuggestMatch[1] !== this._lastReflexCmd) {
-                    cmd = sanitizeReflexCmd(dgSuggestMatch[1]);
+                } else if (coalCrisisActive && wasBlockedOrFailed && !this._recentReflexCmds.slice(-2).includes('!smartSmelt()') && Number(this._cmdYield['!smartSmelt()'] || 0) > -2) {
+                    // v74.0: Autocatalisador de carvão vegetal — converte toras excedentes em charcoal na fornalha de superfície quando falta carvão!
+                    cmd = '!smartSmelt()';
+                    title = 'Produzindo carvão vegetal (charcoal) a partir de toras na fornalha da superfície';
+                } else if (dgAllowed) {
+                    cmd = dgCandidate;
                     title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';
                 } else if (approachMatch && approachMatch[1] && this._lastReflexCmd !== approachMatch[1]) {
                     this._pendingBuildAfterApproach = { cmd: this._lastReflexCmd || cmd, title };
@@ -589,6 +605,7 @@ export class OpenRouter {
                     this._lastReflexCmd = cmd;
                     this._sameReflexCount = 1;
                 }
+                this._recentReflexCmds = [...this._recentReflexCmds.slice(-3), cmd];
 
                 await new Promise((r) => setTimeout(r, 2200));
                 logUsage({
