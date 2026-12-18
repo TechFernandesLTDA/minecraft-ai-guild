@@ -463,26 +463,27 @@ export class OpenRouter {
 
                 const ROLE_ROTATION = {
                     Antigravity: [
-                        { title: 'Executar próxima pendência oficial do Backlog Municipal', cmd: '!executeCivicBacklog("auto")' },
+                        { title: '[P0] Limpar terra sobre Estrada Oeste e nivelar passagem', cmd: '!buildPavedRoad(-15, 216, -62, 216, 64)' },
+                        { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
+                        { title: '[P0] Fechar buracos nas paredes e pilares das Casas Oeste', cmd: '!cleanRoofAndHoles()' },
+                        { title: '[P0] Purgar tochas extras, mesas e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
                         { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
-                        { title: 'Reparar paredes, pilares e telhados das 5 casas', cmd: '!cleanRoofAndHoles()' },
-                        { title: 'Acabamento e piso da Casa Antigravity', cmd: '!beautifyHouse("oak_planks", -48, 64, 220, 8, 8)' },
-                        { title: 'Colher e plantar no Bosque Sustentável', cmd: '!tendTreeFarm("auto")' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Iris: [
-                        { title: 'Executar próxima pendência oficial do Backlog Municipal', cmd: '!executeCivicBacklog("auto")' },
-                        { title: 'Reparar paredes, pilares e telhados das 5 casas', cmd: '!cleanRoofAndHoles()' },
+                        { title: '[P0] Limpar terra sobre Estrada Leste e nivelar passagem', cmd: '!buildPavedRoad(12, 216, 56, 216, 64)' },
+                        { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
+                        { title: '[P0] Fechar buracos nas paredes e portas das Casas Leste', cmd: '!cleanRoofAndHoles()' },
+                        { title: '[P0] Faxina de buracos na Torre de Vigia, Ravina e Escadaria', cmd: '!clearVillageDebris("watchtower_ravine")' },
                         { title: 'Consolidar Mercado Leste', cmd: '!buildCivicSpace("market", 42, 64, 236)' },
-                        { title: 'Acabamento e piso da Casa Iris', cmd: '!beautifyHouse("oak_planks", 54, 64, 224, 8, 8)' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Orion: [
-                        { title: 'Podar árvores flutuantes e blocos soltos', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 28)' },
-                        { title: 'Manter viveiro de árvores da vila', cmd: '!tendTreeFarm("auto")' },
+                        { title: '[P0] Purgar excesso de tochas, crafting tables e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
+                        { title: '[P0] Remover folhas órfãs de árvores sem tronco', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 42)' },
+                        { title: '[P0] Tapar buracos perto da Torre de Vigia, Ravina e Escadaria', cmd: '!clearVillageDebris("watchtower_ravine")' },
+                        { title: '[P0] Tapar todos os buracos no chão da vila', cmd: '!clearVillageDebris("craters")' },
                         { title: 'Curar terreno e copas flutuantes', cmd: '!healTerrainAndCanopies()' },
-                        { title: 'Limpar entulhos da vila', cmd: '!clearVillageDebris("global_sweep")' },
-                        { title: 'Patrulhar e iluminar perímetro', cmd: '!patrolAndLightPerimeter()' },
                     ],
                     Flora: [
                         { title: 'Colher, plantar e fazer pão na horta comunitária', cmd: '!buildCommunityFarm()' },

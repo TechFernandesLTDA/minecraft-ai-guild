@@ -10885,13 +10885,22 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         const offsets = alongX
             ? [[0, -2, 'curb'], [0, -1, 'earth'], [0, 0, 'spine'], [0, 1, 'earth'], [0, 2, 'curb']]
             : [[-2, 0, 'curb'], [-1, 0, 'earth'], [0, 0, 'spine'], [1, 0, 'earth'], [2, 0, 'curb']];
+        const ROAD_CLEAR_MATS = new Set([
+            'grass_block', 'dirt', 'coarse_dirt', 'rooted_dirt', 'podzol',
+            'stone', 'cobblestone', 'andesite', 'diorite', 'granite', 'gravel', 'sand',
+            'acacia_planks', 'crafting_table', 'tall_grass', 'short_grass', 'fern', 'large_fern',
+            'dandelion', 'poppy', 'cornflower', 'oxeye_daisy', 'azure_bluet',
+        ]);
+        const isRoadObstruction = (ob) => Boolean(ob && (ROAD_CLEAR_MATS.has(ob.name) || ob.name.endsWith('_leaves')));
         const sliceAllPaved = offsets.every(([ox, oz]) => {
             const bx = cx + ox;
             const bz = cz + oz;
             if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) return true;
             const b = bot.blockAt(new Vec3(bx, py - 1, bz));
-            const top = bot.blockAt(new Vec3(bx, py, bz));
-            const cleanTop = !top || top.name === 'air' || top.name === 'cave_air' || top.name === 'short_grass' || top.name.endsWith('_fence') || top.name.endsWith('_wall') || top.name === 'lantern' || top.name === 'torch';
+            const top0 = bot.blockAt(new Vec3(bx, py, bz));
+            const top1 = bot.blockAt(new Vec3(bx, py + 1, bz));
+            const top2 = bot.blockAt(new Vec3(bx, py + 2, bz));
+            const cleanTop = !isRoadObstruction(top0) && !isRoadObstruction(top1) && !isRoadObstruction(top2);
             return cleanTop && b && (isAlreadyPavedName(b.name) || b.name === 'water');
         });
         if (!sliceAllPaved) {
@@ -10901,10 +10910,10 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 const bx = cx + ox;
                 const bz = cz + oz;
                 if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) continue;
-                // Limpa pedras/entulho soltos em cima do leito (py..py+1) exceto postes oficiais
-                for (const clrY of [py, py + 1]) {
+                // v78.0: Limpa COMPLETAMENTE terra, grama, pedra, folhas e mesas em cima do leito (py+3 -> py) para passagem 100% plana!
+                for (const clrY of [py + 3, py + 2, py + 1, py]) {
                     const ob = bot.blockAt(new Vec3(bx, clrY, bz));
-                    if (ob && ['cobblestone', 'dirt', 'coarse_dirt', 'acacia_planks', 'andesite', 'diorite', 'granite'].includes(ob.name)) {
+                    if (isRoadObstruction(ob)) {
                         try {
                             if (bot.entity.position.distanceTo(ob.position) > 4.2) {
                                 await Promise.race([goToPosition(bot, bx, py, bz, 2), new Promise((r) => setTimeout(r, 3500))]);
@@ -14440,8 +14449,10 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         west_alley: { label: 'Pedras Soltas Alameda Oeste (-62..-48, z=219..231)', x1: -62, x2: -48, z1: 219, z2: 231, y1: 64, y2: 71, anchor: [-55, 64, 225], roof: false },
         south_sitio: { label: 'Acácia Abandonada Sul (-14..4, z=237..249)', x1: -14, x2: 4, z1: 237, z2: 249, y1: 64, y2: 71, anchor: [-5, 64, 242], roof: false },
         sitio_roof: { label: 'Lixo no Telhado da Casa Grande (-15..5, z=214..231, y=69..77)', x1: -15, x2: 5, z1: 214, z2: 231, y1: 69, y2: 77, anchor: [-4, 64, 213], roof: true },
-        craters: { label: 'Operação Zero Buracos em Toda a Vila (-68..72, z=194..250)', x1: -68, x2: 72, z1: 194, z2: 250, y1: 63, y2: 64, anchor: null, roof: false, cratersOnly: true },
-        global_sweep: { label: 'Varredura Global de Entulhos e Buracos (-70..70, z=185..252)', x1: -70, x2: 70, z1: 185, z2: 252, y1: 64, y2: 75, anchor: null, roof: false },
+        watchtower_ravine: { label: 'Faxina Torre de Vigia, Ravina & Escadaria (-36..18, z=176..206)', x1: -36, x2: 18, z1: 176, z2: 206, y1: 64, y2: 75, anchor: [-20, 64, 196], roof: false },
+        clutter_purge: { label: 'Purga de Tochas Excessivas, Crafting Tables Sobrando, Blocos Flutuantes & Folhas Órfãs (-72..72, z=176..256)', x1: -72, x2: 72, z1: 176, z2: 256, y1: 64, y2: 78, anchor: null, roof: false, clutterPurge: true },
+        craters: { label: 'Operação Zero Buracos em Toda a Vila (-68..72, z=178..250)', x1: -68, x2: 72, z1: 178, z2: 250, y1: 63, y2: 64, anchor: null, roof: false, cratersOnly: true },
+        global_sweep: { label: 'Varredura Global de Entulhos e Buracos (-70..70, z=178..252)', x1: -70, x2: 70, z1: 178, z2: 252, y1: 64, y2: 76, anchor: null, roof: false },
     };
 
     const DEBRIS_MATS = new Set([
@@ -14457,7 +14468,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
 
     const reqKey = reqPre;
     const tcDebris = getTeamCoordinator(bot);
-    const debrisOrder = ['old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep'];
+    const debrisOrder = ['clutter_purge', 'watchtower_ravine', 'old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep'];
     const sectorHasDirty = (k) => {
         const s = SECTORS[k];
         if (!s) return false;
@@ -14593,6 +14604,25 @@ export async function clearVillageDebris(bot, sector = 'auto') {
             // Se não for modo cratersOnly, remove primeiro entulhos construídos fora dos lotes oficiais
             if (!sec.cratersOnly) {
                 const targets = [];
+                const keptLights = [];
+                const isFloatingLoose = (bx, by, bz, bname) => {
+                    if (by < 65) return false;
+                    if (!['dirt', 'grass_block', 'coarse_dirt', 'cobblestone', 'stone', 'andesite', 'diorite', 'granite', 'acacia_planks', 'oak_planks', 'birch_planks', 'spruce_planks'].includes(bname)) return false;
+                    const below = bot.blockAt(new Vec3(bx, by - 1, bz));
+                    return !below || below.name === 'air' || below.name === 'cave_air';
+                };
+                const isOrphanLeaf = (bx, by, bz, bname) => {
+                    if (!bname || !bname.endsWith('_leaves')) return false;
+                    for (let lx = bx - 3; lx <= bx + 3; lx++) {
+                        for (let lz = bz - 3; lz <= bz + 3; lz++) {
+                            for (let ly = Math.max(63, by - 4); ly <= by + 1; ly++) {
+                                const lb = bot.blockAt(new Vec3(lx, ly, lz));
+                                if (lb && lb.name && lb.name.endsWith('_log')) return false;
+                            }
+                        }
+                    }
+                    return true;
+                };
                 for (let y = sec.y2; y >= sec.y1; y--) {
                     for (let x = sec.x1; x <= sec.x2; x++) {
                         for (let z = sec.z1; z <= sec.z2; z++) {
@@ -14600,10 +14630,20 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                             const b = bot.blockAt(new Vec3(x, y, z));
                             if (!b || b.name === 'air' || b.name === 'cave_air') continue;
                             if (tcDebris?.isBlockUnderLiveAlly(bot, b.position).protected || tcDebris?.isBlockProtectedByAllyScaffold(bot, b.position).protected) continue;
+                            const isExcessTorch = (b.name === 'torch' || b.name === 'wall_torch')
+                                && keptLights.some((kl) => Math.hypot(kl.x - x, kl.z - z) < 5.0);
+                            if ((b.name === 'torch' || b.name === 'wall_torch' || b.name === 'lantern') && !isExcessTorch) {
+                                keptLights.push({ x, y, z });
+                            }
                             const isDirtPillar = (y >= 65 && (b.name === 'dirt' || b.name === 'coarse_dirt' || b.name === 'andesite' || b.name === 'diorite' || b.name === 'granite'));
                             const isOrphanLog = chosenKey !== 'global_sweep' && (b.name.endsWith('_log') && !bot.blockAt(new Vec3(x, y + 2, z))?.name?.endsWith('_leaves'));
                             const isOldRuin = Boolean(sec.demolishAll && !['water', 'lava', 'short_grass', 'tall_grass', 'dandelion', 'poppy', 'cornflower', 'oxeye_daisy', 'azure_bluet'].includes(b.name) && !b.name.endsWith('_leaves'));
-                            if (DEBRIS_MATS.has(b.name) || isDirtPillar || isOrphanLog || isOldRuin) {
+                            const isClutter = Boolean(
+                                isExcessTorch
+                                || isFloatingLoose(x, y, z, b.name)
+                                || ((sec.clutterPurge || chosenKey === 'watchtower_ravine') && isOrphanLeaf(x, y, z, b.name))
+                            );
+                            if (DEBRIS_MATS.has(b.name) || isDirtPillar || isOrphanLog || isOldRuin || isClutter) {
                                 targets.push({ pos: b.position.clone(), y });
                             }
                         }
@@ -14665,7 +14705,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                     const list = [];
                     const bp = bot.entity.position;
                     for (let x = Math.max(-68, sec.x1); x <= Math.min(72, sec.x2); x++) {
-                        for (let z = Math.max(194, sec.z1); z <= Math.min(250, sec.z2); z++) {
+                        for (let z = Math.max(178, sec.z1); z <= Math.min(250, sec.z2); z++) {
                             if (isProtected(x, 63, z)) continue;
                             if (x >= 5 && x <= 15 && z >= 247) continue; // Rio Sul
                             const g = bot.blockAt(new Vec3(x, 63, z));

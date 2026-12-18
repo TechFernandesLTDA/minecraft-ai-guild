@@ -355,6 +355,99 @@ export const INITIAL_SPECTATOR_BACKLOG_22 = [
     },
 ];
 
+export const RENAN_ORDER_DECREE_V78 = [
+    {
+        id: 'REQ-01',
+        title: '[Decreto P0] Limpar terra/grama acima das ruas de expansão (y..y+3) e nivelar Estrada Oeste',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Antigravity',
+        priority: 0,
+        x: -38, y: 64, z: 216, radius: 28,
+        action_cmd: '!buildPavedRoad(-15, 216, -62, 216, 64)',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-02',
+        title: '[Decreto P0] Fechar buracos nas paredes e restaurar pilares originais das Casas Oeste (Antigravity/Atlas/Orion)',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Antigravity',
+        priority: 0,
+        x: -44, y: 64, z: 224, radius: 24,
+        action_cmd: '!cleanRoofAndHoles()',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-03',
+        title: '[Decreto P0] Fechar buracos nas paredes, recolocar portas e pilares originais das Casas Leste (Flora/Iris)',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Iris',
+        priority: 0,
+        x: 58, y: 64, z: 220, radius: 22,
+        action_cmd: '!cleanRoofAndHoles()',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-04',
+        title: '[Decreto P0] Limpar terra/grama sobre a Estrada Leste e acabar Praça Central sem obstáculos',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Iris',
+        priority: 0,
+        x: 32, y: 64, z: 216, radius: 24,
+        action_cmd: '!buildPavedRoad(12, 216, 56, 216, 64)',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-05',
+        title: '[Decreto P0] Remover excesso de tochas (<5m), crafting tables sobrando e blocos soltos/flutuantes por toda a cidade',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Orion',
+        priority: 0,
+        x: -5, y: 64, z: 216, radius: 70,
+        action_cmd: '!clearVillageDebris("clutter_purge")',
+        target_ops: 4,
+    },
+    {
+        id: 'REQ-06',
+        title: '[Decreto P0] Remover todas as folhas órfãs de árvores cujo tronco já foi cortado',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Orion',
+        priority: 0,
+        x: -5, y: 64, z: 220, radius: 42,
+        action_cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 42)',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-07',
+        title: '[Decreto P0] Tapar buracos perto da Torre de Vigia Noroeste (-26,64,195), Ravina e Escadaria',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Orion',
+        priority: 0,
+        x: -20, y: 64, z: 196, radius: 28,
+        action_cmd: '!clearVillageDebris("watchtower_ravine")',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-08',
+        title: '[Decreto P0] Desobstruir acesso principal da Ravina e consertar buracos da Escadaria da Mina',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Atlas',
+        priority: 0,
+        x: -32, y: 64, z: 206, radius: 24,
+        action_cmd: '!buildOrganizedMine(-32, 64, 206)',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-09',
+        title: '[Decreto P0] Operação Zero Buracos no gramado de toda a vila e provisões para o mutirão',
+        category: 'Decreto de Ordem Urbana (P0)',
+        owner: 'Flora',
+        priority: 0,
+        x: 0, y: 64, z: 216, radius: 68,
+        action_cmd: '!clearVillageDebris("craters")',
+        target_ops: 3,
+    },
+];
+
 export const PROSPERITY_EXPANSION_TEMPLATES = [
     {
         key: 'PR-01',
@@ -426,17 +519,17 @@ export class CityBacklogEngine {
             if (!existsSync(this.backlogPath)) {
                 const now = Math.floor(Date.now() / 1000);
                 const initial = {
-                    version: '26.0',
-                    audit_source: 'Antigravity Spectator 108-Photo Multi-Model Audit (Hydrogen + Carbon + Neon)',
+                    version: '78.0',
+                    audit_source: 'Antigravity Spectator 108-Photo Multi-Model Audit + Decreto P0 do Renan (v78.0)',
                     created_at: now,
                     updated_at: now,
                     completed_total: 0,
                     citizen_created_total: 0,
-                    items: INITIAL_SPECTATOR_BACKLOG_22.map((it) => ({
+                    items: [...RENAN_ORDER_DECREE_V78, ...INITIAL_SPECTATOR_BACKLOG_22].map((it) => ({
                         ...it,
                         status: 'open',
                         progress_ops: 0,
-                        created_by: 'Observador_AGY (Neon+Carbon+Hydrogen)',
+                        created_by: String(it.id).startsWith('REQ-') ? 'Renan (Voz do Alto / Prefeito)' : 'Observador_AGY (Neon+Carbon+Hydrogen)',
                         created_at: now,
                         claimed_by: null,
                         claimed_until: 0,
@@ -445,6 +538,36 @@ export class CityBacklogEngine {
                     })),
                 };
                 this._save(initial);
+            } else {
+                // v78.0: Injeta automaticamente as 9 frentes P0 (REQ-01..REQ-09) do Decreto de Ordem Urbana do Renan no backlog vivo!
+                try {
+                    const existing = JSON.parse(readFileSync(this.backlogPath, 'utf8'));
+                    if (existing && Array.isArray(existing.items)) {
+                        const existingIds = new Set(existing.items.map((x) => x.id));
+                        const now = Math.floor(Date.now() / 1000);
+                        let added = 0;
+                        for (const req of RENAN_ORDER_DECREE_V78) {
+                            if (!existingIds.has(req.id)) {
+                                existing.items.unshift({
+                                    ...req,
+                                    status: 'open',
+                                    progress_ops: 0,
+                                    created_by: 'Renan (Voz do Alto / Prefeito)',
+                                    created_at: now,
+                                    claimed_by: null,
+                                    claimed_until: 0,
+                                    completed_by: null,
+                                    completed_at: null,
+                                });
+                                added++;
+                            }
+                        }
+                        if (added > 0) {
+                            existing.version = '78.0';
+                            this._save(existing);
+                        }
+                    }
+                } catch {}
             }
         } catch {}
     }
