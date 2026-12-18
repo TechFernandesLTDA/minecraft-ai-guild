@@ -517,6 +517,17 @@ export class OpenRouter {
                 this._lastReflexCmd = String(this._lastReflexCmd || '');
                 this._sameReflexCount = Number(this._sameReflexCount || 0);
                 this._pendingBuildAfterApproach = this._pendingBuildAfterApproach || null;
+                // v69.0 (EO-02 — Adaptação Dirigida pela Dissipação de Jeremy England):
+                // Pontua o rendimento negentrópico real de cada comando para favorecer ações que realmente criam ordem!
+                this._cmdYield = this._cmdYield || {};
+                if (this._lastReflexCmd) {
+                    const prevScore = Number(this._cmdYield[this._lastReflexCmd] || 0);
+                    if (hadConcreteWork) {
+                        this._cmdYield[this._lastReflexCmd] = Math.min(10, prevScore + 2);
+                    } else if (wasBlockedOrFailed || isStuckPath) {
+                        this._cmdYield[this._lastReflexCmd] = Math.max(-6, prevScore - 2);
+                    }
+                }
 
                 if (needsSurface) {
                     cmd = '!goToSurface()';
@@ -551,13 +562,14 @@ export class OpenRouter {
                     title = nPick.title;
                 } else if (!cmd || wasBlockedOrFailed || (cmd === this._lastReflexCmd && this._sameReflexCount >= 1)) {
                     const rot = ROLE_ROTATION[this.agentName] || ROLE_ROTATION.Antigravity;
-                    let chosen = rot[this._reflexIdx % rot.length];
+                    // v69.0 (EO-02): Ordena candidatos pela eficiência negentrópica observada (sem repetir o último comando!)
+                    const candidates = rot.filter((r) => r.cmd !== this._lastReflexCmd);
+                    const pool = candidates.length ? candidates : rot;
+                    const ranked = [...pool].sort((a, b) => Number(this._cmdYield[b.cmd] || 0) - Number(this._cmdYield[a.cmd] || 0));
+                    // 70% escolhe a ação de maior rendimento negentrópico, 30% explora a próxima da rotação para manter variedade
+                    const useBest = (this._reflexIdx % 3) !== 2;
+                    const chosen = useBest ? ranked[0] : pool[this._reflexIdx % pool.length];
                     this._reflexIdx += 1;
-                    // v67.0: Garante que ao rotacionar após bloqueio/ZERO_WORK_DONE nunca escolhe exatamente o mesmo comando bloqueado!
-                    if (chosen.cmd === this._lastReflexCmd && rot.length > 1) {
-                        chosen = rot[this._reflexIdx % rot.length];
-                        this._reflexIdx += 1;
-                    }
                     cmd = chosen.cmd;
                     title = chosen.title;
                 }

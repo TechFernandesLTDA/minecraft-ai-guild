@@ -20,7 +20,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { AGENT_VISUAL_PROFILES, ensureAllAgentSkins } from './agent_skins.mjs';
 import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship, computeWeatherForecast, VANILLA_MINECRAFT_ROUNDS_V46 } from '../infra/mindcraft/overrides/src/agent/frostpunk_stewardship.js';
-import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES } from '../infra/mindcraft/overrides/src/agent/society_engine.js';
+import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES, computeEntropyOriginState } from '../infra/mindcraft/overrides/src/agent/society_engine.js';
 import { getSharedCityBacklog, TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 } from '../infra/mindcraft/overrides/src/agent/city_backlog.js';
 import { ROOF_MASTERY_50_EVIDENCES_V47 } from '../infra/mindcraft/overrides/src/agent/roof_architecture_codex.js';
 
@@ -912,7 +912,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '66.0',
+            version: '69.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -1083,7 +1083,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v66.0',
+        version: 'v69.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -1108,6 +1108,14 @@ function buildLiveMirantiaState(bot) {
             emergencies: society.emergencies || [],
             designated_rescuers: society.designated_rescuers || {},
             ledger: society.ledger || {},
+            entropy_origin: computeEntropyOriginState({
+                ledger: society.ledger || {},
+                bottlenecks: society.bottlenecks || [],
+                emergencies: society.emergencies || [],
+                roofStatus: mayorBacklogPayload?.roof_status || null,
+                teamwork: society.teamwork || {},
+                mcDay,
+            }),
             persisted_chronicle: (society.chronicle || []).slice(-6).reverse().map((c) => ({
                 day: c.day ?? mcDay,
                 category: c.category || 'conselho',

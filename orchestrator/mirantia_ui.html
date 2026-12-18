@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v66 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v69 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v66.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v69.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -4178,7 +4178,34 @@
             `
             : '';
 
-          backlogContainer.innerHTML = roofCardsHtml + coopHtml + reqHtml + sprintHtml + queueHtml + roundsHtml + roofCodexHtml + visualMotionHtml;
+          const eo = state.society?.entropy_origin;
+          const entropyOriginHtml = eo && Array.isArray(eo.pillars)
+            ? `
+              <details class="fp-details" style="margin-top:6px;" open>
+                <summary>Entropia &amp; A Origem: Ordem Viva ${eo.negentropy_pct}% (${escapeHtml(eo.state_label)})</summary>
+                <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px;">
+                  <div style="display:flex;justify-content:space-between;font-size:10.5px;">
+                    <span style="color:#10b981;font-weight:700;">Negentropia (Ordem Viva): ${eo.negentropy_pct}%</span>
+                    <span style="color:#f59e0b;font-weight:700;">Entropia: ${eo.entropy_pct}%</span>
+                  </div>
+                  <div style="height:6px;border-radius:999px;background:rgba(245,158,11,0.28);overflow:hidden;">
+                    <div style="height:100%;width:${Math.max(5, Math.min(100, eo.negentropy_pct))}%;background:linear-gradient(90deg,#10b981,#38bdf8);"></div>
+                  </div>
+                  <div style="font-size:10.5px;color:var(--text-secondary);"><strong>Foco Energético:</strong> ${escapeHtml(eo.energy_focus)}</div>
+                  <div style="font-size:10px;color:#c084fc;font-style:italic;">"${escapeHtml(eo.philosophy_quote)}"</div>
+                  <div class="backlog-list" style="margin-top:2px;">
+                    ${eo.pillars.map((p) => `
+                      <div class="backlog-item">
+                        <div><span class="backlog-id" style="color:#10b981;">${escapeHtml(p.id)}</span> ${escapeHtml(p.title)}<br/><span style="color:var(--text-secondary);font-size:10px;">${escapeHtml(p.source)} — ${escapeHtml(p.detail)}</span></div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              </details>
+            `
+            : '';
+
+          backlogContainer.innerHTML = roofCardsHtml + coopHtml + reqHtml + sprintHtml + queueHtml + entropyOriginHtml + roundsHtml + roofCodexHtml + visualMotionHtml;
           backlogContainer.querySelectorAll('[data-jump-cam]').forEach((btn) => {
             btn.addEventListener('click', () => {
               const cid = btn.getAttribute('data-jump-cam');

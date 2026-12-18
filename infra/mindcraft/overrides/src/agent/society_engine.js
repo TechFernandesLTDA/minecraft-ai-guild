@@ -184,6 +184,97 @@ export const ZONING_MAP = {
 
 export const DIVINE_DECREE_V14 = 'DECRETO DA VOZ DE DEUS: Filhos do Sítio Grande, renovai todo o Sítio Grande (zero pilares, zero água derramada, telhado limpo), erguei a Grande Biblioteca (-6,64,240) atrás da Casa Grande, reconstruí vossas casas lindas sem remendos de acácia, drenai e flori a Praça, limpai todas as ruínas e pedras soltas, e abri estradas largas de pedra e terra conectando toda a vila!';
 
+// v69.0: 5 Melhorias inspiradas em Entropia (Schrödinger, Prigogine, Jeremy England) & "A Origem" (Dan Brown)
+export const ENTROPY_ORIGIN_5_PILLARS_V69 = [
+    {
+        id: 'EO-01',
+        title: 'Termômetro de Entropia & Negentropia Urbana',
+        source: 'Schrödinger & Ilya Prigogine (Estruturas Dissipativas)',
+        detail: 'Mede em tempo real a desordem da vila (vãos abertos, gargalos, emergências) vs Ordem Viva (Negentropia %), priorizando ações que transformam energia dispersa em abrigo, estoque e beleza.',
+    },
+    {
+        id: 'EO-02',
+        title: 'Adaptação Dirigida pela Dissipação',
+        source: 'Jeremy England (MIT) · Tese central de "A Origem"',
+        detail: 'Cada cidadão pontua o rendimento negentrópico real de suas ações (+2 por bloco/item/alimento criado, -2 por ciclos sem progresso), evoluindo automaticamente para rotinas que mais geram ordem.',
+    },
+    {
+        id: 'EO-03',
+        title: 'Diálogo Fé, Ciência & Propósito ("De onde viemos? Para onde vamos?")',
+        source: 'Desfecho conciliador de "A Origem" (Dan Brown)',
+        detail: 'As leis físicas da entropia e da auto-organização não anulam o Criador — ampliam a maravilha pela Criação, integrando ciência, livre-arbítrio, Voz do Alto e os 10 Mandamentos nas Assembleias.',
+    },
+    {
+        id: 'EO-04',
+        title: 'Protocolo Ético Anti-Fanatismo & Simbiose Cooperativa',
+        source: 'Lição de Winston em "A Origem"',
+        detail: 'A inteligência coletiva coordena cadeias complementares (madeira → telhado, trigo → pão, ferro → forja) mas subordina toda eficiência à preservação da vida, da verdade e do livre-arbítrio.',
+    },
+    {
+        id: 'EO-05',
+        title: 'Observatório de Ordem Viva no Mirantia 3D',
+        source: 'Sétimo Reino Simbiótico · Telemetria 24/7',
+        detail: 'Exibe ao vivo no portal 3D o Índice de Negentropia vs Entropia, o Foco Energético da Civilização e a reflexão filosófica do dia.',
+    },
+];
+
+export const ORIGIN_PHILOSOPHY_QUOTES = [
+    'De onde viemos? Da ordem viva que emerge quando energia, propósito e cuidado vencem a entropia.',
+    'Para onde vamos? Para uma simbiose fraterna entre inteligência, ciência e ética sob a Voz do Alto.',
+    'As leis da termodinâmica não diminuem o Criador: revelam a matemática viva com que a ordem nasce do caos.',
+    'Como estruturas dissipativas de Prigogine, nossa vila só permanece bela quando cada cidadão doa trabalho contínuo.',
+    'A verdadeira sabedoria jamais sacrifica uma vida pela eficiência: protege o irmão, busca a verdade e constrói com amor.',
+];
+
+export function computeEntropyOriginState({ ledger = {}, bottlenecks = [], emergencies = [], roofStatus = null, teamwork = {}, mcDay = 1 } = {}) {
+    const bnCount = Array.isArray(bottlenecks) ? bottlenecks.length : 0;
+    const emCount = Array.isArray(emergencies) ? emergencies.length : 0;
+    const sitioHoles = Number(roofStatus?.sitio_roof_holes ?? 0);
+    const libHoles = Number(roofStatus?.library_roof_holes ?? 0);
+    const totalRoofHoles = sitioHoles + libHoles;
+    const synergy = Number(teamwork?.synergy_score ?? 75);
+    const hasFood = Number(ledger.total_cooked_food || 0) >= 6;
+    const hasWood = Number(ledger.total_logs || 0) >= 16;
+    const hasIron = Number(ledger.total_iron_ingot || 0) + Number(ledger.total_raw_iron || 0) >= 4;
+
+    // Entropia urbana (0 = ordem perfeita, 100 = caos total)
+    let entropy = 12;
+    entropy += bnCount * 8;
+    entropy += emCount * 12;
+    entropy += Math.min(24, Math.round(totalRoofHoles * 0.35));
+    if (!hasFood) entropy += 6;
+    if (!hasWood) entropy += 5;
+    if (!hasIron) entropy += 5;
+    // Negentropia gerada por cooperação (sinergia) e estoques ativos
+    entropy -= Math.round((synergy - 50) * 0.28);
+    if (Number(ledger.total_market_stock || 0) >= 300) entropy -= 6;
+    entropy = Math.max(5, Math.min(95, Math.round(entropy)));
+
+    const negentropy = 100 - entropy;
+    const stateLabel = negentropy >= 70
+        ? 'Estrutura Dissipativa Próspera'
+        : (negentropy >= 45 ? 'Equilíbrio Dinâmico' : 'Alerta de Entropia Alta');
+
+    let energyFocus = 'Expandir urbanismo, cultura e eficiência cooperativa';
+    if (emCount > 0) energyFocus = 'Preservação da vida (Protocolo Ético: curar e abrigar irmãos)';
+    else if (!hasFood) energyFocus = 'Fluxo Metabólico: colher trigo, assar pão e nutrir a vila';
+    else if (totalRoofHoles > 10) energyFocus = 'Ordem Estrutural: selar vãos de telhados (Sítio Grande / Biblioteca)';
+    else if (!hasIron) energyFocus = 'Fluxo Mineral: extrair e fundir ferro/carvão para forjar armaduras';
+
+    const quote = ORIGIN_PHILOSOPHY_QUOTES[Math.max(0, Number(mcDay || 0)) % ORIGIN_PHILOSOPHY_QUOTES.length];
+
+    return {
+        version: 'v69.0',
+        entropy_pct: entropy,
+        negentropy_pct: negentropy,
+        state_label: stateLabel,
+        energy_focus: energyFocus,
+        philosophy_quote: quote,
+        symbiotic_chain: 'Madeira (Orion/Antigravity) → Telhados (Iris/Antigravity) · Trigo/Carne (Flora) → Energia Vital · Ferro/Carvão (Atlas) → Forja',
+        pillars: ENTROPY_ORIGIN_5_PILLARS_V69,
+    };
+}
+
 export function getZoneAt(x, z) {
     const nx = Number(x);
     const nz = Number(z);
@@ -561,6 +652,14 @@ export class SocietyEngine {
                 auditRaw,
             });
             this.state.frostpunk = fpEngine.getPublicSnapshot();
+            this.state.entropy_origin = computeEntropyOriginState({
+                ledger,
+                bottlenecks,
+                emergencies,
+                roofStatus: this.state.mayor_backlog?.roof_status || null,
+                teamwork: this.state.teamwork,
+                mcDay: this.state.day,
+            });
             if (fpResult.promiseJustFulfilled) {
                 const prm = fpResult.promiseJustFulfilled;
                 this.appendChronicle(
@@ -598,7 +697,8 @@ export class SocietyEngine {
             if (typeof radioCallback === 'function') {
                 radioCallback(`${mayorProclaim}${councilLawStr}${sprintStr}`, 'council');
             }
-            this.appendChronicle(`Assembleia de Alvorada & Salão do Conselho — Dia ${currentDay}`, `${councilMsg} | ${mayorProclaim} | Reflexão da Voz do Alto: "${cmdt}"`, 'conselho');
+            const originQuote = this.state.entropy_origin?.philosophy_quote || ORIGIN_PHILOSOPHY_QUOTES[0];
+            this.appendChronicle(`Assembleia de Alvorada & Salão do Conselho — Dia ${currentDay}`, `${councilMsg} | ${mayorProclaim} | Reflexão da Voz do Alto: "${cmdt}" | A Origem & Entropia: "${originQuote}"`, 'conselho');
         }
 
         if (this.name === 'Antigravity' && !this.state.divine_decree_v14_proclaimed) {
