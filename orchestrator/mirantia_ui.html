@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v63 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v64 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v63.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v64.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -3638,9 +3638,14 @@
 
           const civRec = state.mayor_backlog?.civilization_records || null;
           const lbList = Array.isArray(civRec?.wisdom_leaderboard) ? civRec.wisdom_leaderboard : [];
+          const legendsCount = lbList.filter((r) => Number(r.wisdom_level || 0) >= 200).length;
           const lbHtml = lbList.length
             ? `
               <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#38bdf8;font-weight:700;padding:2px 4px;">
+                  <span>Ranking de Sabedoria Bicameral</span>
+                  <span>${legendsCount}/${lbList.length} Lendas Nv.200+</span>
+                </div>
                 ${lbList.map((row) => `
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;padding:3px 6px;border-radius:7px;background:rgba(255,255,255,.04);">
                     <span><strong style="color:${escapeHtml(row.color)};">#${row.rank} ${escapeHtml(row.name)}</strong> · Nv.${row.wisdom_level}${row.wisdom_level >= 200 ? ' <span style="color:#38bdf8;font-weight:700;">LENDA</span>' : ''} · <span style="color:var(--text-muted)">${escapeHtml(row.sector)}</span></span>

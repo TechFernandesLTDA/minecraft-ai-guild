@@ -442,6 +442,22 @@
       crownHalo.visible = false;
       crownHalo.userData.isMirantiaAux = true;
       origAdd.call(entityRoot, crownHalo);
+
+      // v64.0: Segundo anel interno contrarrotativo para cidadãos Lenda Nv. 200+
+      const innerCrownGeo = new THREE.RingGeometry(0.18, 0.23, 6);
+      const innerCrownMat = new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const innerCrownHalo = new THREE.Mesh(innerCrownGeo, innerCrownMat);
+      innerCrownHalo.rotation.x = -Math.PI / 2;
+      innerCrownHalo.position.set(0, 2.04, 0);
+      innerCrownHalo.visible = false;
+      innerCrownHalo.userData.isMirantiaAux = true;
+      origAdd.call(entityRoot, innerCrownHalo);
+      entityRoot.userData.legendInnerCrownHalo = innerCrownHalo;
       // 6. VM-R24: Sombra de Contato 3D sob os Pés (ancoragem visual realista no chão)
       const shadowGeo = new THREE.CircleGeometry(0.46, 20);
       const shadowMat = new THREE.MeshBasicMaterial({
@@ -1929,6 +1945,15 @@
             const pulseS = isLegend ? (1.14 + Math.sin(now * 0.0045) * 0.09) : 1.0;
             crownHalo.scale.set(pulseS, pulseS, 1);
             crownHalo.rotation.z = -now * (isLegend ? 0.0034 : 0.0018);
+          }
+          const innerCrown = root.userData.legendInnerCrownHalo;
+          if (innerCrown) {
+            innerCrown.visible = isLegend && povOwner !== uname;
+            if (innerCrown.visible) {
+              const rigBobY = root.userData.nativeRig?.rigRoot?.position?.y || 0;
+              innerCrown.position.y = 2.05 + rigBobY - Math.sin(now * 0.0035 + (root.id || 0)) * 0.025;
+              innerCrown.rotation.z = now * 0.0046;
+            }
           }
         }
 
