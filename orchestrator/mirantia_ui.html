@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v64 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v65 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v64.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v65.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -3348,7 +3348,10 @@
 
         const clockLabel = state.mc_clock ? ` · ${escapeHtml(state.mc_clock)}` : '';
         dayChip.innerHTML = `${state.is_night ? 'Noite' : 'Dia'} <strong>#${state.mc_day}${clockLabel}</strong>`;
-        eraChip.innerHTML = `Plano <strong>${Number(state.society?.master_plan_score || 8.1).toFixed(1)}/10</strong>`;
+        const eraShort = String(state.society?.era_name || 'Era').split('—')[0].trim();
+        const eraPct = Number(state.society?.era_pct ?? 0);
+        eraChip.innerHTML = `${escapeHtml(eraShort)} <strong>${eraPct}%</strong> · Plano <strong>${Number(state.society?.master_plan_score || 8.1).toFixed(1)}</strong>`;
+        eraChip.title = `${state.society?.era_name || 'Sociedade Viva'} (${eraPct}%) · Nota do Plano Diretor: ${Number(state.society?.master_plan_score || 8.1).toFixed(2)}/10 · Ordens concluídas: ${(state.society?.orders_done || 0).toLocaleString('pt-BR')}`;
         const doneCount = state.backlog?.done_count ?? 0;
         const totalTasks = doneCount + (state.backlog?.open_count ?? 0);
         const donePct = totalTasks > 0 ? Math.round((doneCount / totalTasks) * 100) : 0;

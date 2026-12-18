@@ -1931,20 +1931,22 @@
           }
         }
 
-        // v54.0 / v63.0: Coroa Orbital Dourada (Grão-Mestre Nv. 100+) e Coroa Diamante Ciano (Lenda Nv. 200+) acompanhando bob do rig
+        // v54.0 / v63.0 / v65.0: Coroa Dourada (Nv. 100+), Diamante Dupla (Nv. 200+) e Celestial Dourado-Diamante (Nv. 300+)
         const crownHalo = root.userData.masterCrownHalo;
         if (crownHalo) {
           const wLv = Number(info.wisdomLevel || 0);
           const isMaster = wLv >= 100;
           const isLegend = wLv >= 200;
+          const isMythic = wLv >= 300;
           crownHalo.visible = isMaster && povOwner !== uname;
           if (crownHalo.visible) {
             const rigBobY = root.userData.nativeRig?.rigRoot?.position?.y || 0;
             crownHalo.position.y = 1.98 + rigBobY + Math.sin(now * 0.0035 + (root.id || 0)) * 0.03;
-            crownHalo.material.color.setHex(isLegend ? 0x38bdf8 : 0xfbbf24);
-            const pulseS = isLegend ? (1.14 + Math.sin(now * 0.0045) * 0.09) : 1.0;
+            const mythicColor = Math.sin(now * 0.003) > 0 ? 0xfde047 : 0x38bdf8;
+            crownHalo.material.color.setHex(isMythic ? mythicColor : (isLegend ? 0x38bdf8 : 0xfbbf24));
+            const pulseS = isMythic ? (1.20 + Math.sin(now * 0.005) * 0.10) : (isLegend ? (1.14 + Math.sin(now * 0.0045) * 0.09) : 1.0);
             crownHalo.scale.set(pulseS, pulseS, 1);
-            crownHalo.rotation.z = -now * (isLegend ? 0.0034 : 0.0018);
+            crownHalo.rotation.z = -now * (isMythic ? 0.0042 : (isLegend ? 0.0034 : 0.0018));
           }
           const innerCrown = root.userData.legendInnerCrownHalo;
           if (innerCrown) {
@@ -1952,7 +1954,8 @@
             if (innerCrown.visible) {
               const rigBobY = root.userData.nativeRig?.rigRoot?.position?.y || 0;
               innerCrown.position.y = 2.05 + rigBobY - Math.sin(now * 0.0035 + (root.id || 0)) * 0.025;
-              innerCrown.rotation.z = now * 0.0046;
+              innerCrown.material.color.setHex(isMythic ? 0xfbbf24 : 0x7dd3fc);
+              innerCrown.rotation.z = now * (isMythic ? 0.0056 : 0.0046);
             }
           }
         }
