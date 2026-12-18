@@ -236,7 +236,10 @@ export async function pillarUp(bot, height = 3) {
             if (!placeItem) break;
 
             let curFloor = bot.entity.position.floored();
-            if (isProtectedMansionAbove(curFloor.offset(0, 2, 0))) break;
+            // v75.0: Só bloqueia em zona protegida se houver bloco SÓLIDO acima (não no ar livre de andaimes internos do Sítio Grande!)
+            const aboveCheck = bot.blockAt(curFloor.offset(0, 2, 0));
+            const aboveIsAir = !aboveCheck || aboveCheck.name === 'air' || aboveCheck.name === 'cave_air' || aboveCheck.name === 'void_air';
+            if (!aboveIsAir && isProtectedMansionAbove(curFloor.offset(0, 2, 0))) break;
 
             // V25.4: Se estiver sem picareta e o teto imediato y+2 for minério/ardósia dura (hardness>=3.0, 15s na mão),
             // verifica se há coluna vizinha a 1 bloco já aberta em y..y+2 para desviar instantaneamente sem perder 15s!

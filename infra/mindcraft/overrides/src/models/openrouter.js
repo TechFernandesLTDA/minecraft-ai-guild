@@ -502,7 +502,12 @@ export class OpenRouter {
                     : '';
                 const isZeroOp = /deposited 0 items|0 blocos|0 operações|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
                 const hadConcreteWork = !isZeroOp && /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
-                const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText);
+                const sysPromptText = String(messages?.[0]?.content || '');
+                const posYMatch = sysPromptText.match(/(?:Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
+                const currentY = posYMatch ? Number(posYMatch[1]) : null;
+                const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora'].includes(this.agentName);
+                const trappedUnderground = isSurfaceCitizen && Number.isFinite(currentY) && currentY <= 61 && /Unable to reach/i.test(lastTurnText);
+                const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText) || trappedUnderground;
                 // v70.0: Quando o DecisionGuard sugere comandos alternativos explícitos (ex: "Execute !buildCivicSpace(...), ...!"), extrai o 1º comando sugerido!
                 const dgSuggestMatch = /DecisionGuard/i.test(lastTurnText)
                     ? lastTurnText.match(/Execute\s+(![A-Za-z0-9_]+\([^)]*\))/i)
@@ -514,7 +519,6 @@ export class OpenRouter {
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
                 const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
-                const sysPromptText = String(messages?.[0]?.content || '');
                 const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
 
                 let cmd = sanitizeReflexCmd(picked?.cmd || '');

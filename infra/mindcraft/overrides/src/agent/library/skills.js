@@ -4219,11 +4219,39 @@ export async function goToSurface(bot) {
             const startY = Math.floor(bot.entity.position.y);
             const needY = Math.min(12, Math.max(3, 64 - startY));
             const climbed = await adaptivePillarUp(bot, needY);
-            const endY = Math.floor(bot.entity.position.y);
+            let endY = Math.floor(bot.entity.position.y);
+            if (endY < 63) {
+                // v75.0: Se teto protegido impediu pillarUp no ponto atual (ex.: porão Y=59 sob o Sítio), busca abertura próxima até 14 blocos!
+                const bp = bot.entity.position.floored();
+                let openSpot = null;
+                outerOpen:
+                for (let r = 2; r <= 14; r += 2) {
+                    for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, r], [r, -r], [-r, -r]]) {
+                        const tx = bp.x + dx;
+                        const tz = bp.z + dz;
+                        let clearSky = true;
+                        for (let cy = bp.y; cy <= 65; cy++) {
+                            const cb = bot.blockAt(new Vec3(tx, cy, tz));
+                            if (cb && cb.boundingBox === 'block') { clearSky = false; break; }
+                        }
+                        if (clearSky) { openSpot = new Vec3(tx, bp.y, tz); break outerOpen; }
+                    }
+                }
+                if (openSpot) {
+                    try {
+                        await Promise.race([
+                            goToPosition(bot, openSpot.x, openSpot.y, openSpot.z, 1.5),
+                            new Promise((r) => setTimeout(r, 6000)),
+                        ]);
+                        await adaptivePillarUp(bot, Math.min(10, Math.max(2, 64 - Math.floor(bot.entity.position.y))));
+                        endY = Math.floor(bot.entity.position.y);
+                    } catch {}
+                }
+            }
             if (climbed > 0 || endY >= 63) {
-                ok = true;
+                ok = endY >= 63;
                 log(bot, `Escaped underground pit via pillarUp (y=${startY} -> y=${endY}).`);
-                return true;
+                return ok;
             }
         }
         log(bot, ok ? `Reached the surface at y=${Math.floor(bot.entity.position.y)}.` : `Could not reach the surface directly.`);
