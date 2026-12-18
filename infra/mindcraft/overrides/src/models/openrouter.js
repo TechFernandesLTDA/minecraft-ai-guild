@@ -119,7 +119,6 @@ async function callAnthropicDirect(apiKey, agentName, messages, stopSeq) {
     const payload = {
         model,
         max_tokens: 220,
-        temperature: tier === 'opus' ? 0.45 : 0.35,
         system: [
             {
                 type: 'text',
