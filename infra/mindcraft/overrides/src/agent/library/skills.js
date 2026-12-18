@@ -13242,6 +13242,9 @@ export async function renovateSitioGrande(bot) {
         return false;
     }
 
+    if (bot.entity?.position && bot.entity.position.y < 63) {
+        try { await goToSurface(bot); } catch {}
+    }
     await navSafeRen(-3, 64, 212, 3, 10000);
     let fixed = 0;
     const MAX_OPS = 32;
