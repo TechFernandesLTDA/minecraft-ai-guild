@@ -502,6 +502,8 @@ export class OpenRouter {
                     : '';
                 const hadConcreteWork = /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText);
+                // v68.0: Quando uma obra pede explicitamente aproximação (!goToCoordinates), aproxima e guarda a obra para executar logo ao chegar!
+                const approachMatch = lastTurnText.match(/aproxime-se[^!]*(!goToCoordinates\([^)]+\))/i);
                 // v66.1: Só aciona escape de rota se NÃO houve progresso concreto E teve 4+ falhas reais de alcance (elimina spam de !moveAway!)
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
@@ -514,11 +516,21 @@ export class OpenRouter {
                 this._reflexIdx = Number(this._reflexIdx || 0);
                 this._lastReflexCmd = String(this._lastReflexCmd || '');
                 this._sameReflexCount = Number(this._sameReflexCount || 0);
+                this._pendingBuildAfterApproach = this._pendingBuildAfterApproach || null;
 
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                } else if (approachMatch && approachMatch[1] && this._lastReflexCmd !== approachMatch[1]) {
+                    this._pendingBuildAfterApproach = { cmd: this._lastReflexCmd || cmd, title };
+                    cmd = approachMatch[1];
+                    title = 'Aproximando-se do canteiro de obra para concluir construção';
+                } else if (this._pendingBuildAfterApproach && this._lastReflexCmd.startsWith('!goToCoordinates') && !isStuckPath) {
+                    cmd = this._pendingBuildAfterApproach.cmd;
+                    title = `Chegou ao canteiro — retomando: ${this._pendingBuildAfterApproach.title}`;
+                    this._pendingBuildAfterApproach = null;
                 } else if (isStuckPath) {
+                    this._pendingBuildAfterApproach = null;
                     cmd = '!goToCoordinates(-4, 64, 212, 3)';
                     title = 'Retornando ao pátio central do Sítio Grande para retomar obras';
                 } else if (needsPickOrWood) {
@@ -527,8 +539,16 @@ export class OpenRouter {
                     cmd = pickSeq[(this._equipRetryCount - 1) % pickSeq.length];
                     title = 'Reabastecendo madeira e picareta nos baús/viveiro antes de minerar';
                 } else if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
-                    cmd = '!smartSmelt()';
-                    title = 'Noite ativa: assar mantimentos e organizar cozinha em segurança';
+                    // v68.0: Alterna sono REM, horta e organização à noite (elimina loop de !smartSmelt bloqueado!)
+                    this._nightAltIdx = Number(this._nightAltIdx || 0) + 1;
+                    const nightSeq = [
+                        { cmd: '!goToBed()', title: 'Noite ativa: recolher-se na cama para descanso e Sonho REM' },
+                        { cmd: '!buildCommunityFarm()', title: 'Noite ativa: cuidar da horta e colher trigo próximo' },
+                        { cmd: '!organizeAndDeposit()', title: 'Noite ativa: organizar mantimentos nos baús comunitários' },
+                    ];
+                    const nPick = nightSeq[(this._nightAltIdx - 1) % nightSeq.length];
+                    cmd = nPick.cmd;
+                    title = nPick.title;
                 } else if (!cmd || wasBlockedOrFailed || (cmd === this._lastReflexCmd && this._sameReflexCount >= 1)) {
                     const rot = ROLE_ROTATION[this.agentName] || ROLE_ROTATION.Antigravity;
                     let chosen = rot[this._reflexIdx % rot.length];
