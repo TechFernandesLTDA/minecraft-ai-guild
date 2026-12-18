@@ -500,6 +500,7 @@ export class OpenRouter {
                 const lastTurnText = Array.isArray(turns) && turns.length > 0
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
+                const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
                 const wasBlockedOrFailed = /DecisionGuard blocked|failed|requires \d+ args|hallucinated command/i.test(lastTurnText);
 
@@ -510,7 +511,10 @@ export class OpenRouter {
                 this._lastReflexCmd = String(this._lastReflexCmd || '');
                 this._sameReflexCount = Number(this._sameReflexCount || 0);
 
-                if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
+                if (needsSurface) {
+                    cmd = '!goToSurface()';
+                    title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                } else if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
                     cmd = '!smartSmelt()';
                     title = 'Noite ativa: assar mantimentos e organizar cozinha em segurança';
                 } else if (!cmd || wasBlockedOrFailed || (cmd === this._lastReflexCmd && this._sameReflexCount >= 1)) {
