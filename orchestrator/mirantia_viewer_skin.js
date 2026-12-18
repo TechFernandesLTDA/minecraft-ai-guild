@@ -365,7 +365,10 @@
       origAdd.call(entityRoot, plumbob);
       entityRoot.userData.plumbobMesh = plumbob;
 
-      // 2. Anel Luminoso de Seleção no Chão (estilo Cities: Skylines / SimCity)
+      // 2. Anel Luminoso de Seleção no Chão + Seta Direcional Frontal (-Z) (estilo Cities: Skylines / SimCity)
+      const ringGroup = new THREE.Group();
+      ringGroup.userData.isMirantiaAux = true;
+      ringGroup.visible = false;
       const ringGeo = new THREE.RingGeometry(0.42, 0.58, 28);
       const ringMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color(meta.color),
@@ -376,10 +379,22 @@
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(0, 0.06, 0);
-      ring.visible = false;
-      ring.userData.isMirantiaAux = true;
-      origAdd.call(entityRoot, ring);
-      entityRoot.userData.selectionRing = ring;
+      origAdd.call(ringGroup, ring);
+
+      // v62.0: Seta direcional frontal (-Z) indicando para onde o cidadão está olhando/andando
+      const arrowGeo = new THREE.ConeGeometry(0.14, 0.26, 3);
+      const arrowMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(meta.color),
+        transparent: true,
+        opacity: 0.9,
+      });
+      const arrowMesh = new THREE.Mesh(arrowGeo, arrowMat);
+      arrowMesh.rotation.x = -Math.PI / 2;
+      arrowMesh.position.set(0, 0.07, -0.74);
+      origAdd.call(ringGroup, arrowMesh);
+
+      origAdd.call(entityRoot, ringGroup);
+      entityRoot.userData.selectionRing = ringGroup;
 
       // 3. Halo Pulsante de Socorro Crítico (HP <= 8)
       const emergGeo = new THREE.RingGeometry(0.62, 0.84, 32);

@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v61 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v62 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v61.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v62.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -2847,7 +2847,18 @@
         const fpHope = latestState.frostpunk?.metrics?.hope_pct;
         const fpStr = fpTemp !== undefined ? ` · ${fpTemp > 0 ? '+' + fpTemp : fpTemp}°C · Esp. ${fpHope ?? 78}%` : '';
         const clockPart = latestState.mc_clock ? ` (${latestState.mc_clock})` : '';
-        sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day}${clockPart}${fpStr} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+        if (focusAgentName) {
+          const ag = (latestState.agents || []).find((a) => a.name === focusAgentName);
+          if (ag) {
+            const heldTxt = ag.held_item ? String(ag.held_item).replace('minecraft:', '') : 'livre';
+            const stTxt = ag.motion_state || 'Ativo';
+            sub.textContent = `Nv.${ag.wisdom_level || 1} · ${stTxt} · [${heldTxt}] · (${ag.pos?.x ?? 0}, ${ag.pos?.y ?? 64}, ${ag.pos?.z ?? 0}) · ${latestState.is_night ? 'Noite' : 'Dia'} #${latestState.mc_day}${clockPart}`;
+          } else {
+            sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day}${clockPart}${fpStr} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+          }
+        } else {
+          sub.textContent = `${latestState.is_night ? 'Noite REM' : 'Dia'} #${latestState.mc_day}${clockPart}${fpStr} · Plano ${Number(latestState.society?.master_plan_score || 8.1).toFixed(1)}/10`;
+        }
       }
 
       const WORLD_BOUNDS = { xMin: -88, xMax: 88, zMin: 172, zMax: 266 };
