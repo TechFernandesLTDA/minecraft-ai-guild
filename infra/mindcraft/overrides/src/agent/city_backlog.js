@@ -50,7 +50,7 @@ export const CITIZEN_SOUL_CHARTERS_V26 = {
             'Restaurar o Chafariz Central com água limpa e manter bancadas permanentes nas oficinas.',
         ],
         free_will_initiatives: [
-            { label: 'Cultura e organização de estantes na Grande Biblioteca', cmd: '!buildGrandLibrary()' },
+            { label: 'Cultura e organização de estantes na Grande Biblioteca', cmd: '!buildGrandLibrary(-6, 64, 240)' },
             { label: 'Refino artesanal de materiais e conforto das camas da guilda', cmd: '!craftGuildComfortAndBeds(6)' },
         ],
     },
@@ -141,7 +141,7 @@ export const INITIAL_SPECTATOR_BACKLOG_22 = [
         priority: 1,
         x: -6, y: 64, z: 240, radius: 14,
         evidence_photos: 'photo_013..photo_020, photo_103',
-        action_cmd: '!buildGrandLibrary()',
+        action_cmd: '!buildGrandLibrary(-6, 64, 240)',
         target_ops: 2,
     },
     {
@@ -207,7 +207,7 @@ export const INITIAL_SPECTATOR_BACKLOG_22 = [
         priority: 1,
         x: -32, y: 64, z: 206, radius: 20,
         evidence_photos: 'photo_085..photo_088, photo_106',
-        action_cmd: '!buildOrganizedMine(-32, 64, 206, 12)',
+        action_cmd: '!buildOrganizedMine(-32, 64, 206)',
         target_ops: 2,
     },
     {
@@ -383,7 +383,7 @@ export const PROSPERITY_EXPANSION_TEMPLATES = [
         owner: 'Iris',
         priority: 3,
         x: -6, y: 64, z: 240, radius: 12,
-        action_cmd: '!buildGrandLibrary()',
+        action_cmd: '!buildGrandLibrary(-6, 64, 240)',
         target_ops: 2,
     },
     {
@@ -653,7 +653,7 @@ export class CityBacklogEngine {
             };
 
             syncRoofCard('MB-01', '!renovateSitioGrande()', sitioHoles, roofStatus.sitio_score, 'Sítio Grande');
-            syncRoofCard('MB-03', '!buildGrandLibrary()', libHoles, roofStatus.library_score, 'Grande Biblioteca');
+            syncRoofCard('MB-03', '!buildGrandLibrary(-6, 64, 240)', libHoles, roofStatus.library_score, 'Grande Biblioteca');
 
             // Sincroniza edifícios com nota baixa (< 8.5) exceto Sítio/Biblioteca (já cobertos acima)
             for (const b of buildings) {
@@ -673,7 +673,7 @@ export class CityBacklogEngine {
                     const owner = /mercado/i.test(name) ? 'Orion' : (/pra[cç]a/i.test(name) ? 'Flora' : 'Iris');
                     const cmd = /mercado/i.test(name)
                         ? '!buildCivicSpace("market", 42, 64, 236)'
-                        : (/pra[cç]a/i.test(name) ? '!buildCivicSpace("plaza", 21, 64, 217)' : '!inspectAndRepairHouses()');
+                        : (/pra[cç]a/i.test(name) ? '!buildCivicSpace("plaza", 21, 64, 217)' : '!cleanRoofAndHoles()');
                     data.items.push({
                         id: audId,
                         title: `[Auditoria 3D] Elevar padrão de ${name} (nota atual ${score}/10)`,
@@ -1188,7 +1188,7 @@ const HUMAN_REQUEST_ROUTING_RULES_V39 = [
         key: 'biblioteca_telhado',
         pattern: /\b(biblioteca|estante|livros)\b/i,
         owner: 'Iris', backup_owner: 'Antigravity', category: 'Pedido Humano · Grande Biblioteca',
-        action_cmd: '!buildGrandLibrary()', x: -6, y: 69, z: 240, radius: 16, priority: 0,
+        action_cmd: '!buildGrandLibrary(-6, 64, 240)', x: -6, y: 69, z: 240, radius: 16, priority: 0,
     },
     {
         key: 'praca',
@@ -1242,7 +1242,7 @@ const HUMAN_REQUEST_ROUTING_RULES_V39 = [
         key: 'casas',
         pattern: /\b(casa|casas|moradia|telhado|parede|janela|porta|c[oô]modo)\b/i,
         owner: 'Iris', backup_owner: 'Orion', category: 'Pedido Humano · Arquitetura Residencial',
-        action_cmd: '!inspectAndRepairHouses()', x: 40, y: 64, z: 216, radius: 28, priority: 0,
+        action_cmd: '!cleanRoofAndHoles()', x: 40, y: 64, z: 216, radius: 28, priority: 0,
     },
     {
         key: 'torre_ou_moinho',

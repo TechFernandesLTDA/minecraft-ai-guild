@@ -439,6 +439,116 @@ export class OpenRouter {
             }
         }
 
+        const buildReflexResponse = async () => {
+            if (!this.agentName) return null;
+            try {
+                const { getSharedCityBacklog } = await import('../agent/city_backlog.js');
+                const backlog = getSharedCityBacklog();
+                const summary = backlog.getSummary(this.agentName);
+                const sprintTask = summary?.mayor_management?.sprint_by_citizen?.[this.agentName];
+                let picked = sprintTask?.action_cmd
+                    ? { cmd: sprintTask.action_cmd, title: sprintTask.title }
+                    : backlog.selectNextActionForCitizen(this.agentName, {}, {});
+
+                // v58.1: Sanitiza assinaturas legadas gravadas no city_backlog.json
+                const sanitizeReflexCmd = (raw) => {
+                    let c = String(raw || '').trim();
+                    if (c === '!buildGrandLibrary()') c = '!buildGrandLibrary(-6, 64, 240)';
+                    if (c === '!buildOrganizedMine(-32, 64, 206, 12)') c = '!buildOrganizedMine(-32, 64, 206)';
+                    if (c === '!inspectAndRepairHouses()') c = '!cleanRoofAndHoles()';
+                    return c;
+                };
+
+                const ROLE_ROTATION = {
+                    Antigravity: [
+                        { title: 'Renovar Sítio Grande e telhado', cmd: '!renovateSitioGrande()' },
+                        { title: 'Vistoriar telhados e vãos abertos', cmd: '!cleanRoofAndHoles()' },
+                        { title: 'Preparar materiais de obra comunitária', cmd: '!prepareBuildMaterials("roof")' },
+                        { title: 'Curar entorno do Sítio Grande', cmd: '!healSitioPerimeter()' },
+                        { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
+                    ],
+                    Iris: [
+                        { title: 'Concluir Grande Biblioteca e telhado', cmd: '!buildGrandLibrary(-6, 64, 240)' },
+                        { title: 'Vistoriar telhados e vãos abertos', cmd: '!cleanRoofAndHoles()' },
+                        { title: 'Preparar materiais de telhado', cmd: '!prepareBuildMaterials("roof")' },
+                        { title: 'Pavimentar vias e limpar entulho', cmd: '!clearVillageDebris("global_sweep")' },
+                        { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
+                    ],
+                    Orion: [
+                        { title: 'Curar terreno e copas flutuantes', cmd: '!healTerrainAndCanopies()' },
+                        { title: 'Podar árvores flutuantes e blocos soltos', cmd: '!pruneFloatingTreesAndBlocks()' },
+                        { title: 'Manter viveiro de árvores da vila', cmd: '!tendTreeFarm()' },
+                        { title: 'Limpar entulhos da vila', cmd: '!clearVillageDebris("global_sweep")' },
+                        { title: 'Patrulhar e iluminar perímetro', cmd: '!patrolAndLightPerimeter()' },
+                    ],
+                    Flora: [
+                        { title: 'Caçar e assar alimentos durante o dia', cmd: '!huntFoodDaytime(4)' },
+                        { title: 'Assar alimentos e minérios nas fornalhas', cmd: '!smartSmelt()' },
+                        { title: 'Cuidar da horta comunitária', cmd: '!buildCommunityFarm()' },
+                        { title: 'Cuidar do rebanho da vila', cmd: '!husbandryAndBreed()' },
+                        { title: 'Organizar mantimentos nos baús', cmd: '!organizeAndDeposit()' },
+                    ],
+                    Atlas: [
+                        { title: 'Consolidar Portal da Mina Organizada Oeste', cmd: '!buildOrganizedMine(-32, 64, 206)' },
+                        { title: 'Expedição de mineração de ferro e carvão', cmd: '!mineResourcesExpedition()' },
+                        { title: 'Assar minérios nas fornalhas', cmd: '!smartSmelt()' },
+                        { title: 'Forjar ferramentas e armaduras da equipe', cmd: '!forgeTeamGear()' },
+                        { title: 'Organizar minérios nos baús', cmd: '!organizeAndDeposit()' },
+                    ],
+                };
+
+                const lastTurnText = Array.isArray(turns) && turns.length > 0
+                    ? String(turns[turns.length - 1]?.content || '')
+                    : '';
+                const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
+                const wasBlockedOrFailed = /DecisionGuard blocked|failed|requires \d+ args|hallucinated command/i.test(lastTurnText);
+
+                let cmd = sanitizeReflexCmd(picked?.cmd || '');
+                let title = String(picked?.title || 'obra prioritária').slice(0, 80);
+
+                this._reflexIdx = Number(this._reflexIdx || 0);
+                this._lastReflexCmd = String(this._lastReflexCmd || '');
+                this._sameReflexCount = Number(this._sameReflexCount || 0);
+
+                if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
+                    cmd = '!smartSmelt()';
+                    title = 'Noite ativa: assar mantimentos e organizar cozinha em segurança';
+                } else if (!cmd || wasBlockedOrFailed || (cmd === this._lastReflexCmd && this._sameReflexCount >= 1)) {
+                    const rot = ROLE_ROTATION[this.agentName] || ROLE_ROTATION.Antigravity;
+                    const chosen = rot[this._reflexIdx % rot.length];
+                    this._reflexIdx += 1;
+                    cmd = chosen.cmd;
+                    title = chosen.title;
+                }
+
+                if (cmd === this._lastReflexCmd) {
+                    this._sameReflexCount += 1;
+                } else {
+                    this._lastReflexCmd = cmd;
+                    this._sameReflexCount = 1;
+                }
+
+                await new Promise((r) => setTimeout(r, 2200));
+                logUsage({
+                    ts: Date.now(),
+                    agent: this.agentName,
+                    route: 'reflex_backlog_offline',
+                    model: 'local/mayor-backlog-reflex',
+                    status: 200,
+                    cost_usd: 0,
+                });
+                return `Seguindo o Sprint do Prefeito em modo autônomo: ${title}. ${cmd}`;
+            } catch {
+                return null;
+            }
+        };
+
+        // v58.1: Circuit-breaker de cota — evita 8s de retries 402/429 em cada turno enquanto OpenRouter está sem saldo/limite diário
+        if (this._quotaCooldownUntil && Date.now() < this._quotaCooldownUntil && this.agentName && !isMemoryPrompt) {
+            const fastReflex = await buildReflexResponse();
+            if (fastReflex) return fastReflex;
+        }
+
         const buildPack = (modelId, relaxed = false) => {
             const idLower = String(modelId || '').toLowerCase();
             // V10.1 Explicit Prompt Caching: Gemini 4 e Claude no OpenRouter atingem 65-95% off com cache_control ephemeral!
@@ -630,32 +740,12 @@ export class OpenRouter {
                 error: errMsg.slice(0, 300),
             });
 
-            // v48.0: Reflexo Autônomo do Backlog quando OpenRouter esgota crédito (402) ou limite diário free (429)!
-            // Evita que os 5 cidadãos fiquem congelados em "My brain disconnected, try again."
+            // v48.0 / v58.1: Reflexo Autônomo do Backlog quando OpenRouter esgota crédito (402) ou limite diário free (429)!
             const isQuotaOrCredit = errStatus === 402 || errStatus === 429 || /\b(402|429|rate limit|credits|insufficient)\b/i.test(errMsg);
             if (isQuotaOrCredit && this.agentName) {
-                try {
-                    const { getSharedCityBacklog } = await import('../agent/city_backlog.js');
-                    const backlog = getSharedCityBacklog();
-                    const summary = backlog.getSummary(this.agentName);
-                    const sprintTask = summary?.mayor_management?.sprint_by_citizen?.[this.agentName];
-                    const picked = sprintTask?.action_cmd
-                        ? { cmd: sprintTask.action_cmd, title: sprintTask.title }
-                        : backlog.selectNextActionForCitizen(this.agentName, {}, {});
-                    if (picked && picked.cmd) {
-                        await new Promise((r) => setTimeout(r, 6500));
-                        logUsage({
-                            ts: Date.now(),
-                            agent: this.agentName,
-                            route: 'reflex_backlog_offline',
-                            model: 'local/mayor-backlog-reflex',
-                            status: 200,
-                            cost_usd: 0,
-                        });
-                        res = `Seguindo o Sprint do Prefeito em modo autônomo: ${String(picked.title || 'obra prioritária').slice(0, 80)}. ${picked.cmd}`;
-                        return res;
-                    }
-                } catch {}
+                this._quotaCooldownUntil = Date.now() + 180_000;
+                const reflexRes = await buildReflexResponse();
+                if (reflexRes) return reflexRes;
             }
             res = 'My brain disconnected, try again.';
         }
