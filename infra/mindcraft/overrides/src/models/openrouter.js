@@ -476,8 +476,8 @@ export class OpenRouter {
                     ],
                     Orion: [
                         { title: 'Curar terreno e copas flutuantes', cmd: '!healTerrainAndCanopies()' },
-                        { title: 'Podar árvores flutuantes e blocos soltos', cmd: '!pruneFloatingTreesAndBlocks()' },
-                        { title: 'Manter viveiro de árvores da vila', cmd: '!tendTreeFarm()' },
+                        { title: 'Podar árvores flutuantes e blocos soltos', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 28)' },
+                        { title: 'Manter viveiro de árvores da vila', cmd: '!tendTreeFarm("auto")' },
                         { title: 'Limpar entulhos da vila', cmd: '!clearVillageDebris("global_sweep")' },
                         { title: 'Patrulhar e iluminar perímetro', cmd: '!patrolAndLightPerimeter()' },
                     ],
