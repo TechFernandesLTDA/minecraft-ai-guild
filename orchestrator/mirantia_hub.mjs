@@ -1419,7 +1419,7 @@ async function startHub() {
             host: VIAPROXY_HOST,
             port: VIAPROXY_PORT,
             username: SPECTATOR_NAME,
-            version: '1.21.6',
+            version: '26.1',
             auth: 'offline',
             physicsEnabled: false,
             checkTimeoutInterval: 60000,
