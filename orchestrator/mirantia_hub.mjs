@@ -837,7 +837,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '52.0',
+            version: '53.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -878,6 +878,17 @@ function buildLiveMirantiaState(bot) {
                 avg_wisdom: Math.round(avgWisdomNow),
                 city_score: Number(architecturePayload.avg_city_score ?? 8.85),
                 server_uptime_hours: Number((os.uptime() / 3600).toFixed(1)),
+                backlog_completion_pct: Math.round((freshDone.length / Math.max(1, freshDone.length + freshOpen.length)) * 100),
+                wisdom_leaderboard: [...agents]
+                    .sort((a, b) => Number(b.wisdom_level || 0) - Number(a.wisdom_level || 0))
+                    .map((a, idx) => ({
+                        rank: idx + 1,
+                        name: a.name,
+                        wisdom_level: Number(a.wisdom_level || 1),
+                        sector: a.sector_label || 'Vila Nova Alvorada',
+                        hp: Math.round(Number(a.hp ?? 20)),
+                        color: a.color || '#38bdf8',
+                    })),
             },
             grandmaster_guild_stats: {
                 grandmasters_count: grandmastersCount,
@@ -996,7 +1007,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v52.0',
+        version: 'v53.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',

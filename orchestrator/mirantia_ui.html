@@ -2081,7 +2081,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v52 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v53 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2295,8 +2295,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v52.0 — TECHFERNANDES</strong><br />
-        Observatório multiagente 24/7 com Setor em Tempo Real no Dossiê, Alinhamento de Escadas no Monitor 3D, Links Diretos de Câmera (?cam=...), Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v53.0 — TECHFERNANDES</strong><br />
+        Observatório multiagente 24/7 com Ranking de Sabedoria &amp; Setor Ao Vivo, Taxa de Conclusão do Backlog, Links Diretos de Câmera (?cam=...), Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -3558,12 +3558,25 @@
           ].join('');
 
           const civRec = state.mayor_backlog?.civilization_records || null;
+          const lbList = Array.isArray(civRec?.wisdom_leaderboard) ? civRec.wisdom_leaderboard : [];
+          const lbHtml = lbList.length
+            ? `
+              <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+                ${lbList.map((row) => `
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;padding:3px 6px;border-radius:7px;background:rgba(255,255,255,.04);">
+                    <span><strong style="color:${escapeHtml(row.color)};">#${row.rank} ${escapeHtml(row.name)}</strong> · Nv.${row.wisdom_level} · <span style="color:var(--text-muted)">${escapeHtml(row.sector)}</span></span>
+                    <button type="button" class="mini-btn" data-lb-cam="agent_3p_${escapeHtml(row.name)}">Ver</button>
+                  </div>
+                `).join('')}
+              </div>
+            `
+            : '';
           const recordsHtml = civRec
             ? `
               <div class="fp-card" style="margin-bottom:6px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                   <strong style="font-size:11.5px;color:#c084fc;">Recordes da Civilização Viva</strong>
-                  <span class="fp-pill" style="border-color:rgba(192,132,252,.4);color:#e9d5ff;">Nota ${Number(civRec.city_score || 8.9).toFixed(2)}/10${civRec.server_uptime_hours ? ` · ${civRec.server_uptime_hours}h 24/7` : ''}</span>
+                  <span class="fp-pill" style="border-color:rgba(192,132,252,.4);color:#e9d5ff;">Backlog ${civRec.backlog_completion_pct ?? 50}% · ${Number(civRec.city_score || 8.9).toFixed(2)}/10${civRec.server_uptime_hours ? ` · ${civRec.server_uptime_hours}h` : ''}</span>
                 </div>
                 <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;text-align:center;">
                   <div class="treasury-cell" style="padding:5px 4px;">Noites<strong>${Number(civRec.sleeps_total || 0).toLocaleString('pt-BR')}</strong></div>
@@ -3571,6 +3584,7 @@
                   <div class="treasury-cell" style="padding:5px 4px;">Sonhos<strong>${civRec.dreams_total || 0}</strong></div>
                   <div class="treasury-cell" style="padding:5px 4px;">Sabed.<strong>Nv.${civRec.avg_wisdom || 100}</strong></div>
                 </div>
+                ${lbHtml}
               </div>
             `
             : '';
@@ -3584,6 +3598,9 @@
 
           dreamsContainer.querySelectorAll('[data-dream-dossier]').forEach((btn) => {
             btn.addEventListener('click', () => openCitizenDossier(btn.dataset.dreamDossier));
+          });
+          dreamsContainer.querySelectorAll('[data-lb-cam]').forEach((btn) => {
+            btn.addEventListener('click', () => selectCamera(btn.dataset.lbCam));
           });
         }
 
