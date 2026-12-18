@@ -2094,7 +2094,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v59 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v60 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2111,7 +2111,7 @@
     <div class="hud-corner-radar" id="hudCornerRadar">
       <div class="hud-radar-head">
         <span>RADAR DA CIDADE</span>
-        <span>Clique p/ ir</span>
+        <span id="hudRadarLiveCount">Clique p/ ir</span>
       </div>
       <canvas id="hudMiniRadarCanvas" width="240" height="120"></canvas>
     </div>
@@ -2308,7 +2308,7 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v59.0 — TECHFERNANDES</strong><br />
+        <strong>Mirantia 3D v60.0 — TECHFERNANDES</strong><br />
         Observatório multiagente 24/7 com 30 Rodadas de Animação, Ferramentas Voxel 3D, Armaduras nos Ossos, Partículas 3D, Sombra de Contato, Modo Ultra/Leve (Tecla Q), Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
@@ -2960,10 +2960,19 @@
           }
 
           const [ax, ay] = worldToRadar(ag.pos.x, ag.pos.z, w, h);
+          const mState = String(ag.motion_state || '');
+          const postureColor = mState === 'Em Combate' ? '#f87171' : (mState === 'Trabalhando' ? '#10b981' : (mState === 'Explorando' ? '#38bdf8' : ''));
+          if (postureColor) {
+            ctx.beginPath();
+            ctx.arc(ax, ay, compact ? 6.8 : 8.8, 0, Math.PI * 2);
+            ctx.strokeStyle = postureColor + 'aa';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
           const isFocused = effectiveCam.endsWith(ag.name);
           if (isFocused) {
             ctx.beginPath();
-            ctx.arc(ax, ay, compact ? 8 : 11, 0, Math.PI * 2);
+            ctx.arc(ax, ay, compact ? 8.8 : 11.5, 0, Math.PI * 2);
             ctx.strokeStyle = '#ffffff';
             ctx.lineWidth = 1.8;
             ctx.stroke();
@@ -2986,6 +2995,12 @@
       function drawAllRadars() {
         paintRadarOnCanvas(radarCanvas, false);
         paintRadarOnCanvas(hudMiniRadarCanvas, true);
+        const lbl = document.getElementById('hudRadarLiveCount');
+        if (lbl && latestState?.agents) {
+          const ags = latestState.agents;
+          const working = ags.filter((a) => a.motion_state === 'Trabalhando' || a.motion_state === 'Em Combate').length;
+          lbl.textContent = `${working} ativos · ${ags.filter((a) => a.online).length}/${ags.length}`;
+        }
       }
 
       function bindRadarClick(canvasEl) {

@@ -627,6 +627,22 @@
       torchGlowMesh.visible = false;
       origAdd.call(rigRoot, torchGlowMesh);
 
+      // v60.0: Anel Orbital 3D de Obra Ativa no chão (identifica quem está construindo/minerando na visão aérea!)
+      const workRingGeo = new THREE.RingGeometry(0.54, 0.64, 24);
+      const workRingMat = new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const workRingMesh = new THREE.Mesh(workRingGeo, workRingMat);
+      workRingMesh.userData.isMirantiaAux = true;
+      workRingMesh.rotation.x = -Math.PI / 2;
+      workRingMesh.position.set(0, 0.05, 0);
+      workRingMesh.visible = false;
+      origAdd.call(rigRoot, workRingMesh);
+
       origAdd.call(entityRoot, rigRoot);
 
       const rig = {
@@ -642,6 +658,7 @@
         rightHandMount,
         swingArcMesh,
         torchGlowMesh,
+        workRingMesh,
       };
       entityRoot.userData.nativeRig = rig;
       return rig;
@@ -1302,6 +1319,17 @@
           const flick = 0.94 + Math.sin(now * 0.015 + (root.id || 0)) * 0.08;
           rig.torchGlowMesh.scale.set(flick, flick, 1);
           rig.torchGlowMesh.material.opacity = 0.18 + Math.sin(now * 0.012) * 0.05;
+        }
+      }
+
+      // v60.0: Anel Orbital 3D de Obra Ativa no chão (modo Ultra)
+      if (rig.workRingMesh) {
+        const showWorkRing = qualityMode !== 'balanced' && isActivelyWorking && !isCombatAlert;
+        rig.workRingMesh.visible = showWorkRing;
+        if (showWorkRing) {
+          const wp = 0.96 + Math.sin(now * 0.005 + (root.id || 0)) * 0.08;
+          rig.workRingMesh.scale.set(wp, wp, 1);
+          rig.workRingMesh.rotation.z = now * 0.0014;
         }
       }
 
