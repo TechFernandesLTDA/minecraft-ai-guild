@@ -892,7 +892,7 @@ export const actionsList = [
                 await skills.renovateSitioGrande(agent.bot);
                 agent.mind?.recordMilestone('Renovou todo o Sítio Grande removendo pilares, águas derramadas e lixo do telhado');
                 agent.society?.completeWorkOrder('renovate_sitio');
-            }, false, 14)
+            }, false, 45)
         },
         {
             name: '!buildOrganizedMine',
@@ -964,7 +964,7 @@ export const actionsList = [
                 await skills.tendTreeFarm(agent.bot, side || 'auto');
                 agent.mind?.recordMilestone(`Cuidou do Bosque Sustentável (${side || 'auto'}) — plantio e colheita renovável de madeira`);
                 agent.society?.completeWorkOrder('tend_tree_farm');
-            }, false, 14)
+            }, false, 35)
         },
         {
             name: '!prepareBuildMaterials',
