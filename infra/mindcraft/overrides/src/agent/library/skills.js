@@ -12194,6 +12194,137 @@ export async function healSitioPerimeter(bot) {
 }
 
 export async function cleanRoofAndHoles(bot) {
+    /**
+     * v81.0 — Restaurador Arquitetônico Real das 5 Casas da Vila:
+     *   - Fecha buracos nas paredes perimetrais (y=64..66, preservando a entrada 1x2)
+     *   - Reconstroi os 4 pilares de tora nos cantos (12/12 blocos de *_log) seguindo a arquitetura original!
+     *   - Se todas as 5 casas estiverem íntegras, faz fallback para healTerrainAndCanopies(bot).
+     */
+    const HOUSES_V81 = [
+        { name: 'Casa Antigravity', x1: -44, x2: -38, z1: 224, z2: 230, anchor: [-41, 64, 222] },
+        { name: 'Casa Atlas',       x1: -58, x2: -52, z1: 210, z2: 216, anchor: [-55, 64, 208] },
+        { name: 'Casa Orion',       x1: -58, x2: -52, z1: 234, z2: 240, anchor: [-55, 64, 232] },
+        { name: 'Casa Flora',       x1: 58,  x2: 64,  z1: 210, z2: 216, anchor: [61, 64, 208]  },
+        { name: 'Casa Iris',        x1: 58,  x2: 64,  z1: 228, z2: 234, anchor: [61, 64, 226]  },
+    ];
+    const tStart = Date.now();
+    const timeUp = () => Date.now() - tStart > 36000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
+    const navSafeH = async (tx, ty, tz, rad = 2.5, ms = 7500) => {
+        let to = false;
+        try {
+            await Promise.race([
+                goToPosition(bot, tx, ty, tz, rad),
+                new Promise((r) => setTimeout(() => { to = true; r(); }, ms)),
+            ]);
+        } catch {}
+        if (to) getAdaptiveNav(bot)?.cancelActiveNav(bot);
+    };
+
+    const bp0 = bot.entity?.position;
+    if (!bp0) return await healTerrainAndCanopies(bot);
+
+    // Escolhe a casa mais próxima que ainda tenha buracos de parede ou pilares faltando (prioriza a casa do próprio cidadão ou mais próxima)
+    const ordered = [...HOUSES_V81].sort((a, b) => {
+        const da = Math.hypot((a.x1 + a.x2) / 2 - bp0.x, (a.z1 + a.z2) / 2 - bp0.z);
+        const db = Math.hypot((b.x1 + b.x2) / 2 - bp0.x, (b.z1 + b.z2) / 2 - bp0.z);
+        return da - db;
+    });
+
+    // Garante toras e tábuas na mochila antes de ir às casas
+    const hasLogOrWall = () => {
+        const inv = world.getInventoryCounts(bot);
+        const logs = (inv.oak_log || 0) + (inv.spruce_log || 0) + (inv.birch_log || 0);
+        const walls = (inv.oak_planks || 0) + (inv.spruce_planks || 0) + (inv.birch_planks || 0) + (inv.cobblestone || 0);
+        return { logs, walls };
+    };
+    let mats = hasLogOrWall();
+    if ((mats.logs < 6 || mats.walls < 12) && !timeUp()) {
+        const chests = _findNearbyChests(bot, 22, 4);
+        for (const ch of chests) {
+            if (timeUp()) break;
+            const cont = await openContainerSafe(bot, ch, 2600);
+            if (!cont) continue;
+            try {
+                for (const nm of ['oak_log', 'spruce_log', 'birch_log', 'oak_planks', 'spruce_planks', 'cobblestone']) {
+                    const hit = cont.containerItems().find((it) => it.name === nm && it.count > 0);
+                    if (hit) {
+                        try { await cont.withdraw(hit.type, null, Math.min(24, hit.count)); } catch {}
+                    }
+                }
+            } finally { try { await cont.close(); } catch {} }
+            mats = hasLogOrWall();
+            if (mats.logs >= 6 && mats.walls >= 12) break;
+        }
+        if (mats.walls < 12 && mats.logs >= 10) {
+            try {
+                const invNow = world.getInventoryCounts(bot);
+                if ((invNow.oak_log || 0) >= 8) await craftRecipe(bot, 'oak_planks', 4);
+                else if ((invNow.spruce_log || 0) >= 8) await craftRecipe(bot, 'spruce_planks', 4);
+            } catch {}
+        }
+    }
+
+    let totalFixed = 0;
+    const MAX_FIX = 24;
+    for (const h of ordered) {
+        if (totalFixed >= MAX_FIX || timeUp()) break;
+        await navSafeH(h.anchor[0], h.anchor[1], h.anchor[2], 3, 9500);
+        if (Math.hypot(bot.entity.position.x - h.anchor[0], bot.entity.position.z - h.anchor[2]) > 18) continue;
+
+        const mx = Math.floor((h.x1 + h.x2) / 2);
+        const corners = [
+            [h.x1, h.z1], [h.x2, h.z1], [h.x1, h.z2], [h.x2, h.z2],
+        ];
+        const cornerKey = new Set(corners.map(([cx, cz]) => `${cx},${cz}`));
+
+        // 1. Pilares de tora nos 4 cantos (y=64..66)
+        for (const [cx, cz] of corners) {
+            for (const py of [64, 65, 66]) {
+                if (totalFixed >= MAX_FIX || timeUp()) break;
+                const logMat = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'birch_log']);
+                if (!logMat) break;
+                const blk = bot.blockAt(new Vec3(cx, py, cz));
+                if (!blk || (blk.name !== 'air' && blk.name !== 'cave_air')) continue;
+                if (bot.entity.position.distanceTo(new Vec3(cx + 0.5, py + 0.5, cz + 0.5)) > 4.2) {
+                    await navSafeH(cx, 64, cz, 2.2, 4000);
+                }
+                if (await _safePlaceAt(bot, logMat, cx, py, cz, 64, 'bottom')) {
+                    totalFixed++;
+                    log(bot, `Placed ${logMat} at (${cx}, ${py}, ${cz}) [house_pillar_v81:${h.name}].`);
+                }
+            }
+        }
+
+        // 2. Fechamento de buracos nas paredes perimetrais (y=64..66), preservando a entrada (mx, z1) em y=64..65
+        for (let x = h.x1; x <= h.x2 && totalFixed < MAX_FIX && !timeUp(); x++) {
+            for (let z = h.z1; z <= h.z2 && totalFixed < MAX_FIX && !timeUp(); z++) {
+                const onPerimeter = (x === h.x1 || x === h.x2 || z === h.z1 || z === h.z2);
+                if (!onPerimeter || cornerKey.has(`${x},${z}`)) continue;
+                for (const py of [64, 65, 66]) {
+                    if (totalFixed >= MAX_FIX || timeUp()) break;
+                    // Preserva vão da porta (mx, z1) em y=64..65
+                    if (x === mx && (z === h.z1 || z === h.z2) && (py === 64 || py === 65)) continue;
+                    const blk = bot.blockAt(new Vec3(x, py, z));
+                    if (!blk || (blk.name !== 'air' && blk.name !== 'cave_air')) continue;
+                    const wallMat = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'cobblestone', 'stone_bricks']);
+                    if (!wallMat) break;
+                    if (bot.entity.position.distanceTo(new Vec3(x + 0.5, py + 0.5, z + 0.5)) > 4.2) {
+                        await navSafeH(x, 64, z, 2.2, 3800);
+                    }
+                    if (await _safePlaceAt(bot, wallMat, x, py, z, 64, 'bottom')) {
+                        totalFixed++;
+                        log(bot, `Placed ${wallMat} at (${x}, ${py}, ${z}) [house_wall_v81:${h.name}].`);
+                    }
+                }
+            }
+        }
+        if (totalFixed > 0) break;
+    }
+
+    if (totalFixed > 0) {
+        log(bot, `CleanRoofAndHoles v81.0 COMPLETE (${Math.round((Date.now() - tStart) / 1000)}s): ${totalFixed} pilares de tora e buracos de parede restaurados nas casas da vila!`);
+        return true;
+    }
     return await healTerrainAndCanopies(bot);
 }
 

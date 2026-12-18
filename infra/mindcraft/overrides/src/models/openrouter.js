@@ -82,11 +82,11 @@ function _recordAnthropicSpend(costUsd) {
 }
 
 function _selectAnthropicModel(agentName) {
-    // v80.0: Pacing calibrado p/ 24h dentro de $3.20/dia ($96/mês <= $100/mês) sem bater o teto cedo!
+    // v81.0: Pacing 24h calibrado (Opus 5min / Sonnet 3min) para $3.20/dia durar as 24h inteiras dentro dos $100/mês!
     if (ANTHROPIC_OPUS_AGENTS.has(agentName)) {
-        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 180000 };
+        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 300000 };
     }
-    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 120000 };
+    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 180000 };
 }
 
 function _computeAnthropicCost(tier, usage) {
@@ -865,7 +865,10 @@ export class OpenRouter {
                     }
                 }
             } else if (!withinBudget) {
-                console.log(`[Anthropic BudgetGuard] Teto diário ($${spend.day_usd.toFixed(2)}/$${ANTHROPIC_DAILY_BUDGET_USD.toFixed(2)}) ou mensal atingido — usando Reflex $0.00!`);
+                if (!this._lastBudgetLogMs || (nowMs - this._lastBudgetLogMs) > 300000) {
+                    this._lastBudgetLogMs = nowMs;
+                    console.log(`[Anthropic BudgetGuard] Teto diário ($${spend.day_usd.toFixed(2)}/$${ANTHROPIC_DAILY_BUDGET_USD.toFixed(2)}) ou mensal atingido — usando Reflex $0.00 até 00:00 UTC!`);
+                }
             }
             // Entre chamadas (pacing) ou fora do teto, mantém o agente trabalhando sem pausa via Reflex $0.00!
             const fastReflexAnth = await buildReflexResponse();
