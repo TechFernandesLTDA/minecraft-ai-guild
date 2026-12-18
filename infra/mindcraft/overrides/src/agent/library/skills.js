@@ -4144,7 +4144,18 @@ export async function goToSurface(bot) {
     const nav = getAdaptiveNav(bot);
     if (nav) {
         if (bot._isStaleAction?.()) return false;
-        const ok = await nav.smartGoToSurface(bot);
+        let ok = await nav.smartGoToSurface(bot);
+        if (!ok && bot.entity?.position && bot.entity.position.y < 63) {
+            const startY = Math.floor(bot.entity.position.y);
+            const needY = Math.min(12, Math.max(3, 64 - startY));
+            const climbed = await adaptivePillarUp(bot, needY);
+            const endY = Math.floor(bot.entity.position.y);
+            if (climbed > 0 || endY >= 63) {
+                ok = true;
+                log(bot, `Escaped underground pit via pillarUp (y=${startY} -> y=${endY}).`);
+                return true;
+            }
+        }
         log(bot, ok ? `Reached the surface at y=${Math.floor(bot.entity.position.y)}.` : `Could not reach the surface directly.`);
         return ok;
     }
