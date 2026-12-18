@@ -912,7 +912,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '56.0',
+            version: '57.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -1083,7 +1083,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v56.0',
+        version: 'v57.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -1185,14 +1185,35 @@ function computeCameraPose(bot, camId, nowMs) {
         const name = resolvedId.replace('agent_3p_', '');
         const p = getLiveAgentPositionAndLook(bot, name);
         const t = nowMs / 1000;
-        const angle = p.yaw + Math.sin(t * 0.25) * 0.35;
-        const dist = 5.2;
-        const camPos = new Vec3(
-            p.pos.x + Math.sin(angle) * dist,
-            p.pos.y + 2.8,
-            p.pos.z + Math.cos(angle) * dist
-        );
+        const angle = p.yaw + Math.sin(t * 0.22) * 0.28;
         const target = new Vec3(p.pos.x, p.pos.y + 1.25, p.pos.z);
+        const idealDist = 4.4;
+        const idealHeight = 2.25;
+        let safeFrac = 1.0;
+        if (bot && typeof bot.blockAt === 'function') {
+            // v57.0: Spring-Arm anti-colisão para a câmera 3ª pessoa não ficar presa atrás de tetos/paredes
+            const dx = Math.sin(angle) * idealDist;
+            const dy = idealHeight - 1.25;
+            const dz = Math.cos(angle) * idealDist;
+            for (let step = 2; step <= 8; step++) {
+                const frac = step / 8;
+                const probe = new Vec3(
+                    Math.floor(target.x + dx * frac),
+                    Math.floor(target.y + dy * frac),
+                    Math.floor(target.z + dz * frac)
+                );
+                const blk = bot.blockAt(probe);
+                if (blk && blk.boundingBox === 'block' && !String(blk.name || '').includes('glass') && !String(blk.name || '').includes('leaves')) {
+                    safeFrac = Math.max(0.42, (step - 1) / 8);
+                    break;
+                }
+            }
+        }
+        const camPos = new Vec3(
+            target.x + Math.sin(angle) * idealDist * safeFrac,
+            target.y + (idealHeight - 1.25) * safeFrac,
+            target.z + Math.cos(angle) * idealDist * safeFrac
+        );
         const { yaw, pitch } = lookAtToYawPitch(camPos, target);
         return { pos: camPos, yaw, pitch };
     }
@@ -1264,7 +1285,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=52"></script>
+    <script src="/mirantia-viewer-skin.js?v=53"></script>
     <script src="index.js"></script>
   </body>
 </html>`;
