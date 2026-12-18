@@ -461,38 +461,38 @@ export class OpenRouter {
 
                 const ROLE_ROTATION = {
                     Antigravity: [
+                        { title: 'Selar telhado e restaurar Sítio Grande', cmd: '!renovateSitioGrande()' },
                         { title: 'Colher e plantar no Bosque Sustentável', cmd: '!tendTreeFarm("auto")' },
-                        { title: 'Vistoriar telhados e vãos abertos', cmd: '!cleanRoofAndHoles()' },
-                        { title: 'Preparar materiais de obra comunitária', cmd: '!prepareBuildMaterials("roof")' },
+                        { title: 'Construir Praça Cívica e calçamento', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
                         { title: 'Curar entorno do Sítio Grande', cmd: '!healSitioPerimeter()' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Iris: [
+                        { title: 'Ajudar a selar telhado do Sítio Grande', cmd: '!renovateSitioGrande()' },
                         { title: 'Concluir Grande Biblioteca e telhado', cmd: '!buildGrandLibrary(-6, 64, 240)' },
-                        { title: 'Vistoriar telhados e vãos abertos', cmd: '!cleanRoofAndHoles()' },
+                        { title: 'Consolidar Mercado Leste', cmd: '!buildCivicSpace("market", 42, 64, 236)' },
                         { title: 'Preparar materiais de telhado', cmd: '!prepareBuildMaterials("roof")' },
-                        { title: 'Pavimentar vias e limpar entulho', cmd: '!clearVillageDebris("global_sweep")' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Orion: [
-                        { title: 'Curar terreno e copas flutuantes', cmd: '!healTerrainAndCanopies()' },
                         { title: 'Podar árvores flutuantes e blocos soltos', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 28)' },
                         { title: 'Manter viveiro de árvores da vila', cmd: '!tendTreeFarm("auto")' },
+                        { title: 'Curar terreno e copas flutuantes', cmd: '!healTerrainAndCanopies()' },
                         { title: 'Limpar entulhos da vila', cmd: '!clearVillageDebris("global_sweep")' },
                         { title: 'Patrulhar e iluminar perímetro', cmd: '!patrolAndLightPerimeter()' },
                     ],
                     Flora: [
-                        { title: 'Caçar e assar alimentos durante o dia', cmd: '!huntFoodDaytime(4)' },
+                        { title: 'Colher, plantar e fazer pão na horta comunitária', cmd: '!buildCommunityFarm()' },
+                        { title: 'Caçar e assar alimentos durante o dia', cmd: '!huntFoodDaytime(6)' },
                         { title: 'Assar alimentos e minérios nas fornalhas', cmd: '!smartSmelt()' },
-                        { title: 'Cuidar da horta comunitária', cmd: '!buildCommunityFarm()' },
                         { title: 'Cuidar do rebanho da vila', cmd: '!husbandryAndBreed()' },
                         { title: 'Organizar mantimentos nos baús', cmd: '!organizeAndDeposit()' },
                     ],
                     Atlas: [
-                        { title: 'Consolidar Portal da Mina Organizada Oeste', cmd: '!buildOrganizedMine(-32, 64, 206)' },
-                        { title: 'Expedição de mineração de ferro e carvão', cmd: '!mineResourcesExpedition()' },
+                        { title: 'Expedição de mineração de ferro e carvão', cmd: '!mineResourcesExpedition(12)' },
                         { title: 'Assar minérios nas fornalhas', cmd: '!smartSmelt()' },
                         { title: 'Forjar ferramentas e armaduras da equipe', cmd: '!forgeTeamGear()' },
+                        { title: 'Consolidar Portal da Mina Organizada Oeste', cmd: '!buildOrganizedMine(-32, 64, 206)' },
                         { title: 'Organizar minérios nos baús', cmd: '!organizeAndDeposit()' },
                     ],
                 };
@@ -500,11 +500,13 @@ export class OpenRouter {
                 const lastTurnText = Array.isArray(turns) && turns.length > 0
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
+                const hadConcreteWork = /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText);
-                const isStuckPath = (lastTurnText.match(/Unable to reach/gi) || []).length >= 2 || /Chest busy or unreachable/i.test(lastTurnText);
+                // v66.1: Só aciona escape de rota se NÃO houve progresso concreto E teve 4+ falhas reais de alcance (elimina spam de !moveAway!)
+                const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
-                const wasBlockedOrFailed = /DecisionGuard blocked|failed|requires \d+ args|hallucinated command/i.test(lastTurnText);
+                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|failed|requires \d+ args|hallucinated command/i.test(lastTurnText);
 
                 let cmd = sanitizeReflexCmd(picked?.cmd || '');
                 let title = String(picked?.title || 'obra prioritária').slice(0, 80);
@@ -517,8 +519,8 @@ export class OpenRouter {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
                 } else if (isStuckPath) {
-                    cmd = this._lastReflexCmd === '!moveAway(6)' ? '!goToSurface()' : '!moveAway(6)';
-                    title = 'Saindo de obstáculo/vala no terreno para retomar rota';
+                    cmd = '!goToCoordinates(-4, 64, 212, 3)';
+                    title = 'Retornando ao pátio central do Sítio Grande para retomar obras';
                 } else if (needsPickOrWood) {
                     this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
                     const pickSeq = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];

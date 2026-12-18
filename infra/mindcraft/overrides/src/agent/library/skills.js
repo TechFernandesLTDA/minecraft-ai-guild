@@ -4635,11 +4635,20 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
     }
 
     const patrolWaypoints = [
-        new Vec3(-28, 65, 220),
-        new Vec3(-10, 64, 250),
-        new Vec3(28, 65, 220),
-        new Vec3(-30, 68, 180),
+        new Vec3(24, 64, 218),
+        new Vec3(42, 64, 216),
+        new Vec3(-20, 64, 216),
+        new Vec3(12, 64, 200),
     ];
+
+    // v66.1: Produção concreta imediata de pão (bread) se já houver trigo na mochila!
+    try {
+        const inv0 = world.getInventoryCounts(bot);
+        if ((inv0.wheat || 0) >= 3) {
+            const loaves = Math.min(8, Math.floor(inv0.wheat / 3));
+            await craftRecipe(bot, 'bread', loaves);
+        }
+    } catch {}
     let wpIdx = 0;
     let kills = 0;
     let pairsBred = 0;
@@ -13297,7 +13306,23 @@ export async function renovateSitioGrande(bot) {
                         }
                     } finally { try { await cont.close(); } catch {} }
                 }
-                roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab']);
+                // v66.1: Se ainda faltar material de telhado, auto-crafta oak_planks -> oak_slab / oak_stairs ou cobblestone_slab!
+                if (countRoofMat() < 16 && !timeUp()) {
+                    try {
+                        const invR = world.getInventoryCounts(bot);
+                        if ((invR.oak_log || 0) >= 2) await craftRecipe(bot, 'oak_planks', Math.min(8, invR.oak_log));
+                        if ((invR.spruce_log || 0) >= 2) await craftRecipe(bot, 'spruce_planks', Math.min(8, invR.spruce_log));
+                        const invR2 = world.getInventoryCounts(bot);
+                        if ((invR2.oak_planks || 0) >= 6) {
+                            await craftRecipe(bot, 'oak_slab', Math.min(6, Math.floor(invR2.oak_planks / 3)));
+                        } else if ((invR2.spruce_planks || 0) >= 6) {
+                            await craftRecipe(bot, 'spruce_slab', Math.min(6, Math.floor(invR2.spruce_planks / 3)));
+                        } else if ((invR2.cobblestone || 0) >= 6) {
+                            await craftRecipe(bot, 'cobblestone_slab', Math.min(6, Math.floor(invR2.cobblestone / 3)));
+                        }
+                    } catch {}
+                }
+                roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab', 'oak_planks', 'spruce_planks']);
             }
 
             if (roofMatP0 && !timeUp()) {
@@ -13340,7 +13365,7 @@ export async function renovateSitioGrande(bot) {
                         const standY = Math.floor(bot.entity.position.y);
                         for (const g of localGaps) {
                             if (fixed >= MAX_OPS || timeUp()) break;
-                            roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab']);
+                            roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab', 'oak_planks', 'spruce_planks']);
                             if (!roofMatP0) break;
                             const cur = bot.blockAt(new Vec3(g.x, g.y, g.z));
                             if (!cur || cur.name !== 'air') continue;
