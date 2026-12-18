@@ -516,8 +516,10 @@ export class OpenRouter {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
                 } else if (needsPickOrWood) {
-                    cmd = this._lastReflexCmd === '!equipBestFromGuildChests()' ? '!tendTreeFarm("auto")' : '!equipBestFromGuildChests()';
-                    title = 'Reabastecendo picareta e madeira nos baús/viveiro antes de minerar';
+                    this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
+                    const pickSeq = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];
+                    cmd = pickSeq[(this._equipRetryCount - 1) % pickSeq.length];
+                    title = 'Reabastecendo madeira e picareta nos baús/viveiro antes de minerar';
                 } else if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
                     cmd = '!smartSmelt()';
                     title = 'Noite ativa: assar mantimentos e organizar cozinha em segurança';
