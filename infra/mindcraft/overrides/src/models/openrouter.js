@@ -501,6 +501,7 @@ export class OpenRouter {
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText);
+                const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou/i.test(lastTurnText);
                 const wasBlockedOrFailed = /DecisionGuard blocked|failed|requires \d+ args|hallucinated command/i.test(lastTurnText);
 
@@ -514,6 +515,9 @@ export class OpenRouter {
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                } else if (needsPickOrWood) {
+                    cmd = this._lastReflexCmd === '!equipBestFromGuildChests()' ? '!tendTreeFarm("auto")' : '!equipBestFromGuildChests()';
+                    title = 'Reabastecendo picareta e madeira nos baús/viveiro antes de minerar';
                 } else if (isNightBlocked && cmd.includes('huntFoodDaytime')) {
                     cmd = '!smartSmelt()';
                     title = 'Noite ativa: assar mantimentos e organizar cozinha em segurança';
