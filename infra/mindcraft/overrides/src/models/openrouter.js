@@ -531,8 +531,13 @@ export class OpenRouter {
                     title = 'Noite ativa: assar mantimentos e organizar cozinha em segurança';
                 } else if (!cmd || wasBlockedOrFailed || (cmd === this._lastReflexCmd && this._sameReflexCount >= 1)) {
                     const rot = ROLE_ROTATION[this.agentName] || ROLE_ROTATION.Antigravity;
-                    const chosen = rot[this._reflexIdx % rot.length];
+                    let chosen = rot[this._reflexIdx % rot.length];
                     this._reflexIdx += 1;
+                    // v67.0: Garante que ao rotacionar após bloqueio/ZERO_WORK_DONE nunca escolhe exatamente o mesmo comando bloqueado!
+                    if (chosen.cmd === this._lastReflexCmd && rot.length > 1) {
+                        chosen = rot[this._reflexIdx % rot.length];
+                        this._reflexIdx += 1;
+                    }
                     cmd = chosen.cmd;
                     title = chosen.title;
                 }

@@ -28,6 +28,48 @@ async function _safePlaceOrientedStair(bot, blockName, x, y, z, standY, facing =
         || (await _safePlaceAt(bot, blockName, x, y, z, standY, 'bottom'));
 }
 
+// v67.0: Colocação direta em cima de andaime SEM chamar goToPosition (impede o pathfinder de derrubar o cidadão do andaime!)
+async function _placeFromScaffoldNoMove(bot, blockName, x, y, z, facing = 'south') {
+    if (!blockName || !bot?.entity?.position) return false;
+    const target = new Vec3(x, y, z);
+    const cur = bot.blockAt(target);
+    if (!cur || !['air', 'cave_air', 'void_air'].includes(cur.name)) return false;
+    const eyePos = new Vec3(bot.entity.position.x, bot.entity.position.y + 1.62, bot.entity.position.z);
+    if (eyePos.distanceTo(new Vec3(x + 0.5, y + 0.5, z + 0.5)) > 4.45) return false;
+    const item = bot.inventory.items().find((it) => it && it.name === blockName);
+    if (!item) return false;
+
+    const dirs = [
+        [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0],
+    ];
+    let refBlock = null;
+    let faceVec = null;
+    for (const [dx, dy, dz] of dirs) {
+        const nb = bot.blockAt(new Vec3(x + dx, y + dy, z + dz));
+        if (nb && nb.boundingBox === 'block' && !['air', 'cave_air', 'void_air', 'water', 'lava'].includes(nb.name)) {
+            refBlock = nb;
+            faceVec = new Vec3(-dx, -dy, -dz);
+            break;
+        }
+    }
+    if (!refBlock || !faceVec) return false;
+    try {
+        await bot.equip(item, 'hand');
+        if (String(blockName).endsWith('_stairs') && facing) {
+            await bot.look(getYawForStairFacing(facing), -0.32, true);
+            await new Promise((r) => setTimeout(r, 40));
+        }
+        await Promise.race([
+            bot.placeBlock(refBlock, faceVec),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('place_timeout')), 1400)),
+        ]);
+        const after = bot.blockAt(target);
+        return Boolean(after && after.name !== 'air' && after.name !== 'cave_air');
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
  * e menor necessidade de cruzar portas Indoor <-> Outdoor quando há múltiplas estações na vila!
@@ -13366,6 +13408,7 @@ export async function renovateSitioGrande(bot) {
                             for (let sy = yBefore; sy < yAfter; sy++) scafP0.push(new Vec3(cxS, sy, czS));
                         }
                         const standY = Math.floor(bot.entity.position.y);
+                        // v67.0: Quando em cima do andaime (standY >= 66), coloca diretamente sem chamar goToPosition para nunca cair do andaime!
                         for (const g of localGaps) {
                             if (fixed >= MAX_OPS || timeUp()) break;
                             roofMatP0 = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'oak_stairs', 'spruce_stairs', 'birch_slab', 'cobblestone_slab', 'oak_planks', 'spruce_planks']);
@@ -13373,9 +13416,13 @@ export async function renovateSitioGrande(bot) {
                             const cur = bot.blockAt(new Vec3(g.x, g.y, g.z));
                             if (!cur || cur.name !== 'air') continue;
                             const stairFacing = g.z < 223 ? 'south' : 'north';
-                            if (await _safePlaceOrientedStair(bot, roofMatP0, g.x, g.y, g.z, standY, stairFacing)) {
+                            const placedDirect = standY >= 66
+                                ? await _placeFromScaffoldNoMove(bot, roofMatP0, g.x, g.y, g.z, stairFacing)
+                                : false;
+                            if (placedDirect || (standY < 66 && await _safePlaceOrientedStair(bot, roofMatP0, g.x, g.y, g.z, standY, stairFacing))) {
                                 fixed++;
                                 roofFixed++;
+                                log(bot, `Placed ${roofMatP0} at (${g.x}, ${g.y}, ${g.z}) [sitio_roof_v67].`);
                             }
                         }
                         for (const sp of scafP0.splice(0).reverse()) {
