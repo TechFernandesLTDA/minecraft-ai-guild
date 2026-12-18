@@ -2081,7 +2081,7 @@
         </div>
         <div id="pipFrameMount" style="flex:1;display:flex;"></div>
       </div>
-      <div class="tf-watermark">MIRANTIA 3D v54 · TECHFERNANDES</div>
+      <div class="tf-watermark">MIRANTIA 3D v55 · TECHFERNANDES</div>
       <div class="chyron-bar" id="chyronBar">
         <div class="chyron-left">
           <img class="chyron-avatar" id="chyronAvatar" alt="Retrato do Cidadão em Foco" />
@@ -2295,8 +2295,8 @@
       </div>
 
       <div class="tf-credits-card">
-        <strong>Mirantia 3D v54.0 — TECHFERNANDES</strong><br />
-        Observatório multiagente 24/7 com Coroa Diamante 3D para Lendas Nv. 200+, Ranking de Sabedoria &amp; Setor Ao Vivo, Taxa de Conclusão do Backlog, Links Diretos de Câmera (?cam=...), Tema Claro/Escuro (Tecla E), Uptime 24/7 OCI, Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados, Telhados 3D Pixel-Art, Conselho 5/5, 10 Mandamentos + Fé e Sonhos REM.<br />
+        <strong>Mirantia 3D v55.0 — TECHFERNANDES</strong><br />
+        Observatório multiagente 24/7 com Animação Fluida de Movimentos &amp; Trabalho, Armaduras 3D Completas nos Ossos, Ferramentas Voxel 3D Detalhadas, Coroa Diamante Nv. 200+, Ranking de Sabedoria, Links Diretos (?cam=...), Tema Claro/Escuro (Tecla E), Reflexo Autônomo ($0), Códice das 50 Evidências de Telhados e Telhados 3D Pixel-Art.<br />
         <a href="https://techfernandes.com.br" target="_blank" rel="noopener noreferrer">techfernandes.com.br</a> ·
         <a href="https://github.com/TechFernandesLTDA/minecraft-ai-guild" target="_blank" rel="noopener noreferrer">GitHub Open-Source</a>
       </div>
@@ -2533,6 +2533,7 @@
             heldItem: a.held_item || a.offhand_item || '',
             offhandItem: a.offhand_item || '',
             hasShield: Boolean(a.gear?.has_shield),
+            armor: a.armor || {},
             speech: a.speech_bubble || '',
           };
         }
@@ -3212,6 +3213,7 @@
               <div class="treasury-cell">Picareta<strong>${fmtTool(g.pick)}</strong></div>
               <div class="treasury-cell">Machado / Pá<strong>${fmtTool(g.axe)} / ${fmtTool(g.shovel)}</strong></div>
               <div class="treasury-cell">Escudo<strong>${g.has_shield ? 'Equipado' : '—'}</strong></div>
+              <div class="treasury-cell">Armadura<strong>${[a.armor?.helmet, a.armor?.chestplate, a.armor?.leggings, a.armor?.boots].filter(Boolean).length}/4 peças</strong></div>
               <div class="treasury-cell">Provisões / Carvão<strong>${g.cooked_food ?? 0} / ${g.coal ?? 0}</strong></div>
               <div class="treasury-cell">Blocos Pedra<strong>${g.cobblestone ?? 0}</strong></div>
             </div>

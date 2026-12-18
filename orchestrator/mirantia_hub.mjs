@@ -404,12 +404,19 @@ function getLiveAgentPositionAndLook(bot, agentName) {
             if (e && e.type === 'player' && e.username === agentName && e.position) {
                 const held = e.heldItem?.name || e.equipment?.[0]?.name || '';
                 const offhand = e.equipment?.[1]?.name || '';
+                const armor = {
+                    boots: e.equipment?.[2]?.name || '',
+                    leggings: e.equipment?.[3]?.name || '',
+                    chestplate: e.equipment?.[4]?.name || '',
+                    helmet: e.equipment?.[5]?.name || '',
+                };
                 return {
                     pos: e.position,
                     yaw: typeof e.yaw === 'number' ? e.yaw : 0,
                     pitch: typeof e.pitch === 'number' ? e.pitch : -0.1,
                     heldItem: held,
                     offhandItem: offhand,
+                    armor,
                     liveEntity: true,
                 };
             }
@@ -423,10 +430,19 @@ function getLiveAgentPositionAndLook(bot, agentName) {
             pitch: -0.12,
             heldItem: mem.held_item || '',
             offhandItem: '',
+            armor: { helmet: '', chestplate: '', leggings: '', boots: '' },
             liveEntity: false,
         };
     }
-    return { pos: new Vec3(-4, 64, 215), yaw: 0, pitch: -0.12, heldItem: '', offhandItem: '', liveEntity: false };
+    return {
+        pos: new Vec3(-4, 64, 215),
+        yaw: 0,
+        pitch: -0.12,
+        heldItem: '',
+        offhandItem: '',
+        armor: { helmet: '', chestplate: '', leggings: '', boots: '' },
+        liveEntity: false,
+    };
 }
 
 function buildLiveMirantiaState(bot) {
@@ -512,8 +528,19 @@ function buildLiveMirantiaState(bot) {
             online: (Math.floor(now / 1000) - Number(member.updated_ts || member.ts || 0)) <= 180 || livePose.liveEntity,
             hp: member.hp ?? member.health ?? 20,
             food: member.food ?? 20,
-            held_item: livePose.heldItem || member.held_item || '',
-            offhand_item: livePose.offhandItem || '',
+            held_item: livePose.heldItem || member.held_item || (bag.pick && bag.pick !== 'none' ? bag.pick : (bag.sword && bag.sword !== 'none' ? bag.sword : '')),
+            offhand_item: livePose.offhandItem || (bag.has_shield ? 'shield' : ''),
+            armor: (() => {
+                const a = { ...(livePose.armor || { helmet: '', chestplate: '', leggings: '', boots: '' }) };
+                const cnt = Number(bag.armor_pieces || 0);
+                if (!a.helmet && !a.chestplate && !a.leggings && !a.boots && cnt > 0) {
+                    if (cnt >= 1) a.chestplate = 'iron_chestplate';
+                    if (cnt >= 2) a.helmet = 'iron_helmet';
+                    if (cnt >= 3) a.leggings = 'iron_leggings';
+                    if (cnt >= 4) a.boots = 'iron_boots';
+                }
+                return a;
+            })(),
             claimed_task: cleanTask,
             gear: {
                 pick: bag.pick && bag.pick !== 'none' ? bag.pick : '',
@@ -837,7 +864,7 @@ function buildLiveMirantiaState(bot) {
 
         mayorBacklogPayload = {
             mayor: 'Antigravity',
-            version: '54.0',
+            version: '55.0',
             open_count: freshOpen.length,
             in_progress_count: freshInProgress.length,
             done_count: freshDone.length,
@@ -1007,7 +1034,7 @@ function buildLiveMirantiaState(bot) {
     }
 
     cachedStatePayload = {
-        version: 'v54.0',
+        version: 'v55.0',
         brand: {
             product: 'Mirantia 3D',
             author: 'TECHFERNANDES',
@@ -1188,7 +1215,7 @@ async function startHub() {
     </style>
   </head>
   <body>
-    <script src="/mirantia-viewer-skin.js?v=50"></script>
+    <script src="/mirantia-viewer-skin.js?v=51"></script>
     <script src="index.js"></script>
   </body>
 </html>`;
