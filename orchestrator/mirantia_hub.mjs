@@ -73,6 +73,8 @@ const socketio = require('socket.io');
 const mineflayer = require('mineflayer');
 const { Vec3 } = require('vec3');
 const { WorldView } = require('prismarine-viewer/viewer');
+const { getVersion: getViewerVersion } = require('prismarine-viewer/viewer/lib/version');
+const resolveViewerVersion = (v) => getViewerVersion(v) || '1.21.4';
 
 const PORT = Number(process.env.MIRANTIA_PORT || 8088);
 const VIAPROXY_HOST = process.env.VIAPROXY_HOST || '127.0.0.1';
@@ -1360,7 +1362,7 @@ async function startHub() {
         const attachWorldToSocket = (bot) => {
             if (!bot?.entity || socket._mirantiaWorldAttached) return;
             socket._mirantiaWorldAttached = true;
-            socket.emit('version', bot.version);
+            socket.emit('version', resolveViewerVersion(bot.version));
             const anchorPos = new Vec3(0, 74, 218);
             const worldView = new WorldView(bot.world, 7, anchorPos, socket);
             socket._mirantiaWorldView = worldView;
@@ -1387,7 +1389,7 @@ async function startHub() {
         for (const socket of activeSockets) {
             if (!socket._mirantiaWorldAttached) {
                 socket._mirantiaWorldAttached = true;
-                socket.emit('version', activeBot.version);
+                socket.emit('version', resolveViewerVersion(activeBot.version));
                 const anchorPos = new Vec3(0, 74, 218);
                 const worldView = new WorldView(activeBot.world, 7, anchorPos, socket);
                 socket._mirantiaWorldView = worldView;
