@@ -1,8 +1,168 @@
 import OpenAIApi from 'openai';
-import { appendFileSync } from 'fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import path from 'path';
 import { getKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
 import { sanitizeLocalModelResponse } from './ollama.js';
+
+// ============================================================================
+// V79.0 Anthropic Direct Router — Claude Opus 5.5 (Prefeito/Arquiteta) &
+// Claude Sonnet 5.5 (Zelador/Chef/Minerador) com Prompt Caching + Teto $100/mês
+// ============================================================================
+const ANTHROPIC_OPUS_MODEL = process.env.ANTHROPIC_OPUS_MODEL || 'claude-opus-5-5';
+const ANTHROPIC_SONNET_MODEL = process.env.ANTHROPIC_SONNET_MODEL || 'claude-sonnet-5-5';
+const ANTHROPIC_OPUS_AGENTS = new Set(['Antigravity', 'Iris']);
+const ANTHROPIC_DAILY_BUDGET_USD = Number(process.env.ANTHROPIC_DAILY_BUDGET_USD || 3.20);
+const ANTHROPIC_MONTHLY_BUDGET_USD = Number(process.env.ANTHROPIC_MONTHLY_BUDGET_USD || 96.0);
+const ANTHROPIC_PRICING = {
+    opus:   { in: 15.0 / 1e6, out: 75.0 / 1e6, cache_read: 1.50 / 1e6, cache_write: 18.75 / 1e6 },
+    sonnet: { in: 3.0  / 1e6, out: 15.0 / 1e6, cache_read: 0.30 / 1e6, cache_write: 3.75  / 1e6 },
+};
+
+let _cachedAnthropicKey = null;
+function _resolveAnthropicApiKey() {
+    if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY.trim();
+    if (_cachedAnthropicKey !== null) return _cachedAnthropicKey;
+    const candidates = [
+        path.join(process.env.HOME || '', '.config/minecraft-ai-guild/openrouter.env'),
+        '/home/ubuntu/.config/minecraft-ai-guild/openrouter.env',
+    ];
+    for (const p of candidates) {
+        try {
+            if (p && existsSync(p)) {
+                const line = readFileSync(p, 'utf8').split('\n').find((l) => l.startsWith('ANTHROPIC_API_KEY='));
+                if (line) {
+                    _cachedAnthropicKey = line.slice('ANTHROPIC_API_KEY='.length).trim().replace(/^["']|["']$/g, '');
+                    return _cachedAnthropicKey;
+                }
+            }
+        } catch {}
+    }
+    _cachedAnthropicKey = '';
+    return '';
+}
+
+function _getAnthropicSpendPath() {
+    const usageLog = process.env.USAGE_LOG;
+    if (usageLog) return path.join(path.dirname(usageLog), 'anthropic_spend.json');
+    return path.resolve('./bots/anthropic_spend.json');
+}
+
+function _readAnthropicSpend() {
+    const today = new Date().toISOString().slice(0, 10);
+    const month = today.slice(0, 7);
+    const fallback = { day: today, day_usd: 0, month, month_usd: 0, calls: 0 };
+    try {
+        const p = _getAnthropicSpendPath();
+        if (!existsSync(p)) return fallback;
+        const d = JSON.parse(readFileSync(p, 'utf8'));
+        return {
+            day: today,
+            day_usd: d.day === today ? Number(d.day_usd || 0) : 0,
+            month,
+            month_usd: d.month === month ? Number(d.month_usd || 0) : 0,
+            calls: d.day === today ? Number(d.calls || 0) : 0,
+        };
+    } catch {
+        return fallback;
+    }
+}
+
+function _recordAnthropicSpend(costUsd) {
+    try {
+        const cur = _readAnthropicSpend();
+        cur.day_usd = Number((cur.day_usd + costUsd).toFixed(6));
+        cur.month_usd = Number((cur.month_usd + costUsd).toFixed(6));
+        cur.calls += 1;
+        writeFileSync(_getAnthropicSpendPath(), JSON.stringify(cur, null, 2));
+        return cur;
+    } catch {
+        return null;
+    }
+}
+
+function _selectAnthropicModel(agentName) {
+    if (ANTHROPIC_OPUS_AGENTS.has(agentName)) {
+        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 45000 };
+    }
+    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 28000 };
+}
+
+function _computeAnthropicCost(tier, usage) {
+    const rates = ANTHROPIC_PRICING[tier] || ANTHROPIC_PRICING.sonnet;
+    const inTok = Number(usage?.input_tokens || 0);
+    const outTok = Number(usage?.output_tokens || 0);
+    const cacheRead = Number(usage?.cache_read_input_tokens || 0);
+    const cacheWrite = Number(usage?.cache_creation_input_tokens || 0);
+    return (inTok * rates.in) + (outTok * rates.out) + (cacheRead * rates.cache_read) + (cacheWrite * rates.cache_write);
+}
+
+async function callAnthropicDirect(apiKey, agentName, messages, stopSeq) {
+    const { model, tier } = _selectAnthropicModel(agentName);
+    const sysText = String(messages?.[0]?.role === 'system' ? messages[0].content : '').slice(0, 14000);
+    // Histórico enxuto: apenas os últimos 6 turnos (truncados a 900 chars) para máxima eficiência no orçamento de $100/mês!
+    const rawTurns = (Array.isArray(messages) ? messages.slice(messages[0]?.role === 'system' ? 1 : 0) : []).slice(-6);
+    const anthMessages = [];
+    for (const m of rawTurns) {
+        const role = m?.role === 'assistant' ? 'assistant' : 'user';
+        const txt = String(m?.content || '').slice(0, 900).trim();
+        if (!txt) continue;
+        if (anthMessages.length > 0 && anthMessages[anthMessages.length - 1].role === role) {
+            anthMessages[anthMessages.length - 1].content += '\n' + txt;
+        } else {
+            anthMessages.push({ role, content: txt });
+        }
+    }
+    if (anthMessages.length === 0 || anthMessages[0].role !== 'user') {
+        anthMessages.unshift({ role: 'user', content: 'Analise sua posição, o Decreto P0 do Prefeito e execute a próxima ação concreta com 1 frase curta e 1 comando !acao(...).' });
+    }
+    const payload = {
+        model,
+        max_tokens: 220,
+        temperature: tier === 'opus' ? 0.45 : 0.35,
+        system: [
+            {
+                type: 'text',
+                text: sysText || 'Você é um cidadão autônomo do Minecraft 26.4.1 em Nova Alvorada. Responda com 1 frase curta em pt-BR e 1 comando válido !acao(...).',
+                cache_control: { type: 'ephemeral' },
+            },
+        ],
+        messages: anthMessages,
+    };
+    if (Array.isArray(stopSeq) && stopSeq.length > 0) {
+        payload.stop_sequences = stopSeq.filter((s) => typeof s === 'string' && s.trim().length > 0).slice(0, 4);
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 35000);
+    try {
+        const resp = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+                'x-api-key': apiKey,
+                'anthropic-version': '2023-06-01',
+                'content-type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+            signal: ctrl.signal,
+        });
+        if (!resp.ok) {
+            const errTxt = await resp.text().catch(() => '');
+            const e = new Error(`Anthropic HTTP ${resp.status}: ${errTxt.slice(0, 240)}`);
+            e.status = resp.status;
+            throw e;
+        }
+        const data = await resp.json();
+        const text = (data?.content || [])
+            .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+            .map((b) => b.text)
+            .join('\n')
+            .trim();
+        const costUsd = _computeAnthropicCost(tier, data?.usage || {});
+        return { text, model, tier, usage: data?.usage || {}, costUsd };
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 // Override do harness & Portal Multiplataforma (OpenRouter, Gemini, NVIDIA NIM,
 // DeepSeek, OpenAI e endpoints locais compatíveis como Ollama/LM Studio).
@@ -651,6 +811,57 @@ export class OpenRouter {
                 return null;
             }
         };
+
+        // v79.0: Rota prioritária Anthropic Direta (Opus 5.5 p/ Antigravity & Iris; Sonnet 5.5 p/ Orion, Flora & Atlas)
+        // com Prompt Caching nativo, pacing por agente e teto rígido de $3.20/dia ($96/mês <= $100/mês)!
+        const anthropicKey = _resolveAnthropicApiKey();
+        if (anthropicKey && this.agentName && !isMemoryPrompt) {
+            const spend = _readAnthropicSpend();
+            const { model: anthModel, tier: anthTier, minIntervalMs } = _selectAnthropicModel(this.agentName);
+            const nowMs = Date.now();
+            const withinBudget = spend.day_usd < ANTHROPIC_DAILY_BUDGET_USD && spend.month_usd < ANTHROPIC_MONTHLY_BUDGET_USD;
+            const cooldownOk = !this._anthropicCooldownUntil || nowMs >= this._anthropicCooldownUntil;
+            const pacingOk = !this._lastAnthropicCallMs || (nowMs - this._lastAnthropicCallMs) >= minIntervalMs;
+
+            if (withinBudget && cooldownOk && pacingOk) {
+                try {
+                    const t0Anth = Date.now();
+                    console.log(`Awaiting anthropic api response (${anthModel} [${anthTier}] · day=$${spend.day_usd.toFixed(3)}/$${ANTHROPIC_DAILY_BUDGET_USD.toFixed(2)})...`);
+                    const anthRes = await callAnthropicDirect(anthropicKey, this.agentName, messages, stop_seq);
+                    this._lastAnthropicCallMs = Date.now();
+                    const updatedSpend = _recordAnthropicSpend(anthRes.costUsd);
+                    logUsage({
+                        ts: Date.now(),
+                        agent: this.agentName,
+                        route: `anthropic_${anthTier}_cached`,
+                        model: `anthropic/${anthRes.model}`,
+                        status: 200,
+                        latency_ms: Date.now() - t0Anth,
+                        input_tokens: anthRes.usage?.input_tokens || 0,
+                        cache_read_tokens: anthRes.usage?.cache_read_input_tokens || 0,
+                        cache_write_tokens: anthRes.usage?.cache_creation_input_tokens || 0,
+                        output_tokens: anthRes.usage?.output_tokens || 0,
+                        cost_usd: Number(anthRes.costUsd.toFixed(6)),
+                        day_usd: updatedSpend?.day_usd ?? spend.day_usd,
+                    });
+                    if (anthRes.text) {
+                        const cleanAnth = sanitizeLocalModelResponse(stripReasoningBlocks(anthRes.text), stop_seq);
+                        if (cleanAnth) return cleanAnth;
+                    }
+                } catch (anthErr) {
+                    const st = Number(anthErr?.status || 0);
+                    console.error(`[Anthropic ${anthModel}] error (${st}): ${String(anthErr?.message || anthErr).slice(0, 180)}`);
+                    if (st === 429 || st === 529 || st === 402 || st === 401) {
+                        this._anthropicCooldownUntil = Date.now() + (st === 401 || st === 402 ? 300000 : 60000);
+                    }
+                }
+            } else if (!withinBudget) {
+                console.log(`[Anthropic BudgetGuard] Teto diário ($${spend.day_usd.toFixed(2)}/$${ANTHROPIC_DAILY_BUDGET_USD.toFixed(2)}) ou mensal atingido — usando Reflex $0.00!`);
+            }
+            // Entre chamadas (pacing) ou fora do teto, mantém o agente trabalhando sem pausa via Reflex $0.00!
+            const fastReflexAnth = await buildReflexResponse();
+            if (fastReflexAnth) return fastReflexAnth;
+        }
 
         // v58.1: Circuit-breaker de cota — evita 8s de retries 402/429 em cada turno enquanto OpenRouter está sem saldo/limite diário
         if (this._quotaCooldownUntil && Date.now() < this._quotaCooldownUntil && this.agentName && !isMemoryPrompt) {
