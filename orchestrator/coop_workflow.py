@@ -327,10 +327,10 @@ else:
         encoding="utf-8",
     )
 
-    java25 = find_or_install_java(min_major=required_java_major("26.4"))
-    bundler_cache = root / "infra" / "server" / "bundler_cache_26_4"
+    java25 = find_or_install_java(min_major=required_java_major("26.4.1"))
+    bundler_cache = root / "infra" / "server" / "bundler_cache_26_4_1"
     bundler_cache.mkdir(parents=True, exist_ok=True)
-    srv_jar = ensure_minecraft_server_jar("26.4")
+    srv_jar = ensure_minecraft_server_jar("26.4.1")
 
     srv_log = coop_dir / "console.log"
     if srv_log.exists():
@@ -367,7 +367,7 @@ else:
         str(java_vp), "-Xms256M", "-Xmx1024M", "-jar", str(vp_jar), "cli",
         "--bind-address", f"127.0.0.1:{VIAPROXY_PORT}",
         "--target-address", f"127.0.0.1:{COOP_PORT}",
-        "--target-version", '"26.4"',
+        "--target-version", '"26.4.1"',
         "--proxy-online-mode", "false",
         "--chat-signing", "false",
         cwd=str(coop_dir),

@@ -16,7 +16,7 @@ Comandos disponíveis:
   deploy [--full]        Envia melhorias do GitHub para a OCI com hot-reload zero-downtime (--full reinicia todo o serviço)
   logs [alvo]            Acompanha logs ao vivo na OCI (alvo: mindcraft | mirantia | server | journal; padrão: mindcraft)
   pull-state [--apply]   Faz save-all flush na OCI e baixa backup completo (mundo + cérebros + sonhos) para o Mac
-  play                   Abre túnel SSH seguro (localhost:25555 -> OCI) para entrar no Minecraft 26.4 pelo Mac
+  play                   Abre túnel SSH seguro (localhost:25555 -> OCI) para entrar no Minecraft 26.4.1 pelo Mac
   rcon "<cmd>"           Executa um comando RCON autenticado no servidor Minecraft da OCI
 EOF
 }

@@ -44,7 +44,7 @@ IS_MAC = sys.platform == "darwin"
 MINDCRAFT_REPO = "https://github.com/MindCraft-bots/MindCraft.git"
 MINDCRAFT_SHA = "e1c1fc3"
 MOJANG_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
-VIAPROXY_VERSION = "3.5.0"
+VIAPROXY_VERSION = "3.5.1"
 VIAPROXY_JAR_NAME = f"ViaProxy-{VIAPROXY_VERSION}.jar"
 VIAPROXY_URL = (
     f"https://github.com/ViaVersion/ViaProxy/releases/download/"
