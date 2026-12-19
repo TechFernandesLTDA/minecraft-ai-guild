@@ -818,11 +818,19 @@ export class OpenRouter {
                     if (edibleItem && !consumeBlocked && this._lastReflexCmd !== `!consume("${edibleItem}")`) {
                         cmd = `!consume("${edibleItem}")`;
                         title = `${vitalTag}: consumindo ${edibleItem} do inventário para regenerar imediatamente`;
-                    } else if ((isStuckPath || stuckSameSpot) && !this._recentReflexCmds.slice(-2).includes('!moveAway(10)')) {
-                        // v96.4 / v97.1: Se estiver com HP/Fome críticos E parado/preso no mesmo ponto (>=3 turnos), contorna fisicamente para destravar!
-                        cmd = (this._samePosTurns % 2 === 1) ? '!moveAway(10)' : '!goToCoordinates(48, 64, 216, 4)';
+                    } else if ((isStuckPath || stuckSameSpot) && !this._recentReflexCmds.slice(-1).includes('!moveAway(10)')) {
+                        // v96.4 / v97.2: Escapa em 4 direções (Oeste, Norte, Leste, moveAway) quando preso em bolsão — nunca insiste só para o Sul bloqueado!
+                        this._escapeDirIdx = Number(this._escapeDirIdx || 0) + 1;
+                        const escSeq = [
+                            '!moveAway(10)',
+                            '!goToCoordinates(20, 64, 178, 4)',
+                            '!goToCoordinates(39, 64, 160, 4)',
+                            '!goToCoordinates(60, 64, 180, 4)',
+                            '!goToCoordinates(-4, 64, 212, 4)',
+                        ];
+                        cmd = escSeq[(this._escapeDirIdx - 1) % escSeq.length];
                         this._samePosTurns = Math.min(this._samePosTurns, 1);
-                        title = `${vitalTag}: parado/preso no mesmo ponto — deslocando-se lateralmente para alcançar comida/baús da vila`;
+                        title = `${vitalTag}: parado/preso no mesmo ponto — testando rota lateral alternativa para alcançar comida/vila`;
                     } else if (criticalHp && isNightBlocked && !bedBlockedAsDay && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
                         title = `${vitalTag} à noite: recolher-se na cama para sobreviver e recuperar vida`;
