@@ -1783,6 +1783,10 @@
 
     function runMirantiaFrame(scene, camera) {
       if (!scene) return;
+      if (camera && camera.far && camera.far < 1800) {
+        camera.far = 1800;
+        camera.updateProjectionMatrix();
+      }
       const now = performance.now();
       const dt = Math.min(0.1, Math.max(0.001, (now - lastFrameMs) / 1000));
       lastFrameMs = now;

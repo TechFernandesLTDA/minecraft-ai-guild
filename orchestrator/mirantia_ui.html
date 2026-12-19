@@ -231,7 +231,7 @@
     }
 
     .zen-restore-btn {
-      display: none;
+      display: none !important;
       position: fixed;
       top: 14px;
       right: 14px;
@@ -239,7 +239,24 @@
     }
 
     .app-shell[data-zen="1"] .zen-restore-btn {
-      display: inline-flex;
+      display: inline-flex !important;
+    }
+
+    .vd-select {
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 9px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(15, 23, 42, 0.08);
+      color: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      outline: none;
+    }
+    html[data-theme="dark"] .vd-select {
+      background: rgba(30, 41, 59, 0.85);
+      color: #e2e8f0;
     }
 
     /* =========================================================================
@@ -2064,6 +2081,14 @@
           <span class="hide-short" id="lblQuality3d">Ultra 3D</span>
         </button>
 
+        <select id="viewDistanceSelect" class="vd-select" aria-label="Raio de visão 3D por usuário" title="Raio de terreno carregado SÓ para o seu navegador (salvo automaticamente · até 5× o antigo raio de 7 chunks!)">
+          <option value="7">Raio 1× (7 ch · 112m)</option>
+          <option value="14">Raio 2× (14 ch · 224m)</option>
+          <option value="21">Raio 3× (21 ch · 336m)</option>
+          <option value="28">Raio 4× (28 ch · 448m)</option>
+          <option value="35">Raio 5× (35 ch · 560m)</option>
+        </select>
+
         <button type="button" class="action-btn" id="btnPhotoMode" title="Capturar Foto Postal HD da Câmera 3D Atual (Tecla P)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
           <span class="hide-short">Foto 3D</span>
@@ -2576,9 +2601,33 @@
         };
       }
 
+      const VD_STORAGE_KEY = 'mirantia_view_distance';
+      const clampUserVd = (v) => {
+        const n = Math.round(Number(v));
+        if (!Number.isFinite(n)) return 14;
+        return Math.max(4, Math.min(35, n));
+      };
+      let userViewDistance = clampUserVd(localStorage.getItem(VD_STORAGE_KEY) || 14);
+      const vdSelectEl = document.getElementById('viewDistanceSelect');
+      if (vdSelectEl) {
+        if (![...vdSelectEl.options].some((o) => Number(o.value) === userViewDistance)) {
+          userViewDistance = 14;
+        }
+        vdSelectEl.value = String(userViewDistance);
+        vdSelectEl.addEventListener('change', () => {
+          userViewDistance = clampUserVd(vdSelectEl.value);
+          try { localStorage.setItem(VD_STORAGE_KEY, String(userViewDistance)); } catch {}
+          fetch('/api/mirantia/view_distance', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clientId, viewDistance: userViewDistance }),
+          }).catch(() => {});
+        });
+      }
+
       function buildViewerUrl(slotIdx, camId) {
         const slotKey = `${clientId}:${slotIdx}`;
-        return `/viewer/?slotKey=${encodeURIComponent(slotKey)}&cam=${encodeURIComponent(camId)}`;
+        return `/viewer/?slotKey=${encodeURIComponent(slotKey)}&cam=${encodeURIComponent(camId)}&vd=${encodeURIComponent(String(userViewDistance))}`;
       }
 
       function syncViewportsPostMessage() {
@@ -4531,7 +4580,7 @@
           if (!mount.querySelector('iframe')) {
             const ifr = document.createElement('iframe');
             ifr.title = 'Mirantia PiP 3D Citizen Cam';
-            ifr.src = `/viewer/?slotKey=${encodeURIComponent(clientId + ':pip')}&cam=${encodeURIComponent('agent_3p_' + pipAgent)}`;
+            ifr.src = `/viewer/?slotKey=${encodeURIComponent(clientId + ':pip')}&cam=${encodeURIComponent('agent_3p_' + pipAgent)}&vd=${encodeURIComponent(String(userViewDistance))}`;
             ifr.addEventListener('load', () => syncViewportsPostMessage());
             mount.appendChild(ifr);
           }

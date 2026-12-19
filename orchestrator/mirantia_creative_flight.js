@@ -19,11 +19,11 @@
   const slotKey = params.get('slotKey') || 'default:0';
 
   const WORLD_CENTER = { x: 0, z: 218 };
-  const MAX_RADIUS = 190;        // área que o observador mantém carregada no servidor
+  const MAX_RADIUS = 950;        // 5× o antigo limite (190m -> 950m)
   const MIN_Y = 40;
-  const MAX_Y = 170;
-  const BASE_SPEED = 11;         // blocos/s (voo criativo do Minecraft)
-  const TURBO_SPEED = 26;        // segurando Ctrl
+  const MAX_Y = 200;
+  const BASE_SPEED = 14;         // blocos/s (voo criativo do Minecraft)
+  const TURBO_SPEED = 36;        // segurando Ctrl
   const WHEEL_STEP = 3.2;        // blocos por "clique" da roda
   const LOOK_AHEAD = 1.0;        // alvo da órbita colado à câmera = olhar em primeira pessoa
 
@@ -174,6 +174,10 @@
     const THREE = window.THREE;
     if (!orbit || !orbit.object || !THREE) return;
     const cam = orbit.object;
+    if (cam.far && cam.far < 1800) {
+      cam.far = 1800;
+      cam.updateProjectionMatrix();
+    }
     const moving = keys.size > 0 || pendingWheel !== 0;
     if (!moving) { maybeSendPosition(cam.position); return; }
     if (!lookAheadApplied) applyLookAhead(cam, THREE);

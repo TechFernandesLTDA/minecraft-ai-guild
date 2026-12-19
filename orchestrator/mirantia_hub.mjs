@@ -1220,6 +1220,12 @@ function buildLiveMirantiaState(bot) {
             },
         },
         master_plan_zones: MASTER_PLAN_ZONES,
+        view_distance: {
+            default: 14,
+            min: 4,
+            max: 35,
+            server_loaded: Math.max(12, Math.min(32, Number(process.env.MIRANTIA_SERVER_VIEW_DISTANCE || 24))),
+        },
         frostpunk: frostpunkSnapshot,
         sacred_charter: sacredCharterPayload,
         mayor_backlog: mayorBacklogPayload,
@@ -1419,7 +1425,19 @@ async function startHub() {
 
     let activeBot = null;
     const slotCameraMap = new Map();
+    const slotViewDistanceMap = new Map();
     const activeSockets = new Set();
+    const DEFAULT_VIEW_DISTANCE = 14;
+    const MIN_VIEW_DISTANCE = 4;
+    const MAX_VIEW_DISTANCE = 35; // 5x do antigo raio de 7 chunks (= 560m raio / 1120x1120 blocos)
+    const MAX_FREECAM_RADIUS = 950; // 5x do antigo limite de 190 blocos
+    const SERVER_VIEW_DISTANCE = Math.max(12, Math.min(32, Number(process.env.MIRANTIA_SERVER_VIEW_DISTANCE || 24)));
+    const clampViewDistance = (v) => {
+        const n = Math.round(Number(v));
+        if (!Number.isFinite(n)) return DEFAULT_VIEW_DISTANCE;
+        return Math.max(MIN_VIEW_DISTANCE, Math.min(MAX_VIEW_DISTANCE, n));
+    };
+    const getSlotViewDistance = (slotKey) => slotViewDistanceMap.get(slotKey) ?? DEFAULT_VIEW_DISTANCE;
 
     app.get('/api/mirantia/state', (_req, res) => {
         res.json(buildLiveMirantiaState(activeBot));
@@ -1441,7 +1459,42 @@ async function startHub() {
         res.json({ ok: true, slotKey, camId });
     });
 
-    // v83.0: Voo Livre Criativo — recarrega os chunks ao redor da câmera livre do visitante.
+    // Raio de visão ajustável POR USUÁRIO (4..35 chunks = até 5× o antigo raio de 7 chunks!)
+    app.post('/api/mirantia/view_distance', (req, res) => {
+        const clientId = String(req.body?.clientId || '');
+        const slotKey = String(req.body?.slotKey || '');
+        const vd = clampViewDistance(req.body?.viewDistance);
+        let updated = 0;
+        const targetKeys = new Set();
+        if (slotKey) targetKeys.add(slotKey);
+        if (clientId) {
+            for (const s of activeSockets) {
+                if (s._mirantiaSlotKey && s._mirantiaSlotKey.startsWith(`${clientId}:`)) {
+                    targetKeys.add(s._mirantiaSlotKey);
+                }
+            }
+            for (const k of slotViewDistanceMap.keys()) {
+                if (k.startsWith(`${clientId}:`)) targetKeys.add(k);
+            }
+        }
+        if (targetKeys.size === 0 && !slotKey && !clientId) {
+            res.status(400).json({ ok: false });
+            return;
+        }
+        for (const k of targetKeys) {
+            slotViewDistanceMap.set(k, vd);
+        }
+        for (const s of activeSockets) {
+            if (!targetKeys.has(s._mirantiaSlotKey) || !s._mirantiaWorldView) continue;
+            const wv = s._mirantiaWorldView;
+            wv.viewDistance = vd;
+            wv.updatePosition(wv.lastPos, true).catch(() => {});
+            updated++;
+        }
+        res.json({ ok: true, viewDistance: vd, updated, slots: targetKeys.size });
+    });
+
+    // v83.0 / v96.1: Voo Livre Criativo — recarrega os chunks ao redor da câmera livre do visitante (raio 5× = 950m).
     // Somente leitura (move apenas a "janela" de chunks enviada ao navegador; nada muda no mundo).
     app.post('/api/mirantia/freecam_pos', (req, res) => {
         const slotKey = String(req.body?.slotKey || '');
@@ -1455,7 +1508,7 @@ async function startHub() {
         const cx = 0;
         const cz = 218;
         const dist = Math.hypot(x - cx, z - cz);
-        const k = dist > 190 ? 190 / dist : 1;
+        const k = dist > MAX_FREECAM_RADIUS ? MAX_FREECAM_RADIUS / dist : 1;
         const pos = new Vec3(cx + (x - cx) * k, Math.min(170, Math.max(40, y)), cz + (z - cz) * k);
         const nowMs = Date.now();
         let updated = 0;
@@ -1478,6 +1531,10 @@ async function startHub() {
             slotKey = u.searchParams.get('slotKey') || 'default:0';
             initialCam = u.searchParams.get('cam') || slotCameraMap.get(slotKey) || 'auto_director';
             slotCameraMap.set(slotKey, initialCam);
+            const vdParam = u.searchParams.get('vd');
+            if (vdParam !== null && vdParam !== '') {
+                slotViewDistanceMap.set(slotKey, clampViewDistance(vdParam));
+            }
         } catch {}
 
         socket._mirantiaSlotKey = slotKey;
@@ -1489,7 +1546,7 @@ async function startHub() {
             socket._mirantiaWorldAttached = true;
             socket.emit('version', resolveViewerVersion(bot.version));
             const anchorPos = new Vec3(0, 74, 218);
-            const worldView = new WorldView(bot.world, 7, anchorPos, makeViewerEmitter(socket, bot.version));
+            const worldView = new WorldView(bot.world, getSlotViewDistance(socket._mirantiaSlotKey), anchorPos, makeViewerEmitter(socket, bot.version));
             socket._mirantiaWorldView = worldView;
             worldView.init(anchorPos).catch(() => {});
             worldView.listenToBot(bot);
@@ -1516,7 +1573,7 @@ async function startHub() {
                 socket._mirantiaWorldAttached = true;
                 socket.emit('version', resolveViewerVersion(activeBot.version));
                 const anchorPos = new Vec3(0, 74, 218);
-                const worldView = new WorldView(activeBot.world, 7, anchorPos, makeViewerEmitter(socket, activeBot.version));
+                const worldView = new WorldView(activeBot.world, getSlotViewDistance(socket._mirantiaSlotKey), anchorPos, makeViewerEmitter(socket, activeBot.version));
                 socket._mirantiaWorldView = worldView;
                 worldView.init(anchorPos).catch(() => {});
                 worldView.listenToBot(activeBot);
@@ -1611,7 +1668,7 @@ async function startHub() {
             activeBot = bot;
             await runRconCommand(`gamemode spectator ${SPECTATOR_NAME}`);
             await runRconCommand(`tp ${SPECTATOR_NAME} 0 76 218`);
-            console.log(`[MirantiaHub · TECHFERNANDES] ${SPECTATOR_NAME} estável em /gamemode spectator em (0, 76, 218) (view-distance=12 chunks = 384x384 blocos)!`);
+            console.log(`[MirantiaHub · TECHFERNANDES] ${SPECTATOR_NAME} estável em /gamemode spectator em (0, 76, 218) (view-distance=${SERVER_VIEW_DISTANCE} chunks = ${SERVER_VIEW_DISTANCE * 32}x${SERVER_VIEW_DISTANCE * 32} blocos; por visitante: ${MIN_VIEW_DISTANCE}..${MAX_VIEW_DISTANCE} chunks)!`);
         });
 
         const onEnd = (reason) => {
