@@ -12,6 +12,7 @@
  *
  * 100% Somente-Leitura para visitantes públicos: zero risco de griefing e zero necessidade de GPU na VM OCI.
  */
+import { createViewerStateBridge } from './mirantia_state_bridge.mjs';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -75,6 +76,9 @@ const { Vec3 } = require('vec3');
 const { WorldView } = require('prismarine-viewer/viewer');
 const { getVersion: getViewerVersion } = require('prismarine-viewer/viewer/lib/version');
 const resolveViewerVersion = (v) => getViewerVersion(v) || '1.21.4';
+
+// v82.0 BlockState Bridge 26.x -> 1.21.4 (ver orchestrator/mirantia_state_bridge.mjs)
+const { makeViewerEmitter } = createViewerStateBridge(require, getViewerVersion);
 
 const PORT = Number(process.env.MIRANTIA_PORT || 8088);
 const VIAPROXY_HOST = process.env.VIAPROXY_HOST || '127.0.0.1';
@@ -1364,7 +1368,7 @@ async function startHub() {
             socket._mirantiaWorldAttached = true;
             socket.emit('version', resolveViewerVersion(bot.version));
             const anchorPos = new Vec3(0, 74, 218);
-            const worldView = new WorldView(bot.world, 7, anchorPos, socket);
+            const worldView = new WorldView(bot.world, 7, anchorPos, makeViewerEmitter(socket, bot.version));
             socket._mirantiaWorldView = worldView;
             worldView.init(anchorPos).catch(() => {});
             worldView.listenToBot(bot);
@@ -1391,7 +1395,7 @@ async function startHub() {
                 socket._mirantiaWorldAttached = true;
                 socket.emit('version', resolveViewerVersion(activeBot.version));
                 const anchorPos = new Vec3(0, 74, 218);
-                const worldView = new WorldView(activeBot.world, 7, anchorPos, socket);
+                const worldView = new WorldView(activeBot.world, 7, anchorPos, makeViewerEmitter(socket, activeBot.version));
                 socket._mirantiaWorldView = worldView;
                 worldView.init(anchorPos).catch(() => {});
                 worldView.listenToBot(activeBot);

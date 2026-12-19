@@ -232,42 +232,44 @@ export async function craftRecipe(bot, itemName, num=1) {
     let recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, null); 
     let craftingTable = null;
     const craftingTableRange = 16;
+    // v82.0: Declarada no escopo da função (antes estava dentro do bloco `placeTable:` e o resgate
+    // de bancada inacessível mais abaixo lançava ReferenceError: tryPlacePortableTable is not defined).
+    const tryPlacePortableTable = async () => {
+        if (!(world.getInventoryCounts(bot)['crafting_table'] > 0)) return null;
+        let pos = world.getNearestFreeSpace(bot, 1, 6);
+        if (pos) {
+            await placeBlock(bot, 'crafting_table', pos.x, pos.y, pos.z);
+            const tbl = world.getNearestBlock(bot, 'crafting_table', 6);
+            if (tbl) return tbl;
+        }
+        // V25.3 Fallback em caverna estreita (1x2): procura qualquer célula de ar a <=2m encostada em bloco sólido
+        // (ex.: nicho (-13,37,225) ao lado da cabeça) onde getNearestFreeSpace exige 2 blocos livres e falha!
+        const p0 = bot.entity.position.floored();
+        for (const dy of [0, 1, -1, 2]) {
+            for (let dx = -2; dx <= 2; dx++) {
+                for (let dz = -2; dz <= 2; dz++) {
+                    if (dx === 0 && dz === 0 && (dy === 0 || dy === 1)) continue;
+                    if (Math.hypot(dx, dy, dz) > 2.6) continue;
+                    const cand = p0.offset(dx, dy, dz);
+                    const cb = bot.blockAt(cand);
+                    if (!cb || (cb.name !== 'air' && cb.name !== 'cave_air')) continue;
+                    const hasSolidAdj = [[0,-1,0],[0,1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]].some(([ox,oy,oz]) => {
+                        const nb = bot.blockAt(cand.offset(ox, oy, oz));
+                        return nb && nb.boundingBox === 'block';
+                    });
+                    if (!hasSolidAdj) continue;
+                    const ok = await placeBlock(bot, 'crafting_table', cand.x, cand.y, cand.z);
+                    const tbl = world.getNearestBlock(bot, 'crafting_table', 6);
+                    if (ok && tbl) return tbl;
+                }
+            }
+        }
+        return null;
+    };
     placeTable: if (!recipes || recipes.length === 0) {
         recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
         if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
 
-        const tryPlacePortableTable = async () => {
-            if (!(world.getInventoryCounts(bot)['crafting_table'] > 0)) return null;
-            let pos = world.getNearestFreeSpace(bot, 1, 6);
-            if (pos) {
-                await placeBlock(bot, 'crafting_table', pos.x, pos.y, pos.z);
-                const tbl = world.getNearestBlock(bot, 'crafting_table', 6);
-                if (tbl) return tbl;
-            }
-            // V25.3 Fallback em caverna estreita (1x2): procura qualquer célula de ar a <=2m encostada em bloco sólido
-            // (ex.: nicho (-13,37,225) ao lado da cabeça) onde getNearestFreeSpace exige 2 blocos livres e falha!
-            const p0 = bot.entity.position.floored();
-            for (const dy of [0, 1, -1, 2]) {
-                for (let dx = -2; dx <= 2; dx++) {
-                    for (let dz = -2; dz <= 2; dz++) {
-                        if (dx === 0 && dz === 0 && (dy === 0 || dy === 1)) continue;
-                        if (Math.hypot(dx, dy, dz) > 2.6) continue;
-                        const cand = p0.offset(dx, dy, dz);
-                        const cb = bot.blockAt(cand);
-                        if (!cb || (cb.name !== 'air' && cb.name !== 'cave_air')) continue;
-                        const hasSolidAdj = [[0,-1,0],[0,1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]].some(([ox,oy,oz]) => {
-                            const nb = bot.blockAt(cand.offset(ox, oy, oz));
-                            return nb && nb.boundingBox === 'block';
-                        });
-                        if (!hasSolidAdj) continue;
-                        const ok = await placeBlock(bot, 'crafting_table', cand.x, cand.y, cand.z);
-                        const tbl = world.getNearestBlock(bot, 'crafting_table', 6);
-                        if (ok && tbl) return tbl;
-                    }
-                }
-            }
-            return null;
-        };
 
         // Se o agente está no subsolo (Y<58) E já carrega uma crafting_table portátil na mochila, só reutiliza bancada existente se já estiver a <=4.5m!
         const hasPortableTable = world.getInventoryCounts(bot)['crafting_table'] > 0;
@@ -348,6 +350,11 @@ export async function craftRecipe(bot, itemName, num=1) {
                     }
                 }
                 if (!rescued) {
+                    // v82.0: Não deixa bancada portátil abandonada no terreno quando o resgate não serviu.
+                    if (placedTable) {
+                        try { await collectBlock(bot, 'crafting_table', 1); } catch {}
+                        nav?.removePoi('crafting_table');
+                    }
                     log(bot, `Crafting table at (${craftingTable.position.x},${craftingTable.position.y},${craftingTable.position.z}) unreachable right now — aborting cleanly.`);
                     return false;
                 }
