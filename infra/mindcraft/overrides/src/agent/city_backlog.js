@@ -579,6 +579,11 @@ export class CityBacklogEngine {
                                 it.action_cmd = '!pruneFloatingTreesAndBlocks(-5, 220, 32)';
                                 normalized++;
                             }
+                            if (/^!buildCivicSpace\(\s*"plaza"/i.test(String(it.action_cmd || '')) && !/42\s*,\s*64\s*,\s*216/.test(String(it.action_cmd || ''))) {
+                                it.action_cmd = '!buildCivicSpace("plaza", 42, 64, 216)';
+                                it.x = 42; it.y = 64; it.z = 216;
+                                normalized++;
+                            }
                         }
                         if (normalized > 0) this._save(existing);
                     }

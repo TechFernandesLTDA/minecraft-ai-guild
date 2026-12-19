@@ -631,8 +631,14 @@ export class OpenRouter {
                     }
                     if (/^!executeCivicBacklog\s*\(\s*\)$/i.test(c)) return '!executeCivicBacklog("auto")';
                     if (/^!huntFoodDaytime\s*\(\s*\)$/i.test(c)) return '!huntFoodDaytime(6)';
-                    const pfMatch = c.match(/^!pruneFloatingTreesAndBlocks\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*\)$/i);
-                    if (pfMatch && Number(pfMatch[3]) >= 36) return `!pruneFloatingTreesAndBlocks(${pfMatch[1]}, ${pfMatch[2]}, 32)`;
+                    if (/^!pruneFloatingTreesAndBlocks\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*\)$/i.test(c)) {
+                        const pfMatch = c.match(/^!pruneFloatingTreesAndBlocks\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*\)$/i);
+                        if (pfMatch && Number(pfMatch[3]) >= 36) return `!pruneFloatingTreesAndBlocks(${pfMatch[1]}, ${pfMatch[2]}, 32)`;
+                    }
+                    // v87.0: Corrige coordenadas legadas erradas da Praça Central (ex.: 21,64,217 -> 42,64,216)
+                    if (/^!buildCivicSpace\s*\(\s*["']plaza["']/i.test(c) && !/42\s*,\s*64\s*,\s*216/.test(c)) {
+                        return '!buildCivicSpace("plaza", 42, 64, 216)';
+                    }
                     return c;
                 };
 
@@ -679,7 +685,7 @@ export class OpenRouter {
                 const lastTurnText = Array.isArray(turns) && turns.length > 0
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
-                const isZeroOp = /deposited 0 items|0 blocos|0 operaç(?:ões|oes)|0 elementos decorativos instalados|0 copas\/blocos flutuantes removidos|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
+                const isZeroOp = /deposited 0 items|0 blocos|0 operaç(?:ões|oes)|0 elementos decorativos instalados|0 copas\/blocos flutuantes removidos|colhidas=0 toras,\s*plantadas=0 mudas|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
                 const hadConcreteWork = !isZeroOp && /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
                 const sysPromptText = `${String(messages?.[0]?.content || '')}\n${dynamicTail || ''}`;
                 const posYMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
@@ -705,7 +711,7 @@ export class OpenRouter {
                 const foodMatch = vitalScanText.match(/\b(?:Food|Hunger|Fome)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownFood = foodMatch ? Number(foodMatch[1]) : null;
                 const criticalFood = Number.isFinite(ownFood) && ownFood <= 8;
-                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|0 elementos decorativos instalados|0 blocos\/elementos construídos|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
+                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|0 elementos decorativos instalados|0 blocos\/elementos construídos|colhidas=0 toras,\s*plantadas=0 mudas|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
                 const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
 
                 let cmd = sanitizeReflexCmd(picked?.cmd || '');
@@ -741,21 +747,37 @@ export class OpenRouter {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
                 } else if (criticalHp || criticalFood) {
-                    // v84.0 (EO-04 Protocolo Ético): Preservação da vida em HP crítico OU fome crítica (<=8/20)!
+                    // v87.0 (EO-04 Protocolo Ético): Preservação da vida em HP/Fome críticos (<=8/20) sem deadlock no crepúsculo (t=11500..12542)!
                     const edibleMatch = vitalScanText.match(/\b(cooked_beef|cooked_porkchop|cooked_mutton|cooked_chicken|baked_potato|bread|cooked_salmon|cooked_cod|apple|carrot)\b/i);
                     const vitalTag = criticalHp ? `HP crítico (${ownHp}/20)` : `Fome crítica (${ownFood}/20)`;
+                    const bedBlockedAsDay = /NÃO use !goToBed agora/i.test(lastTurnText);
+                    const chestEmptyOrTimeout = /already carrying best available gear tier|ActionWatchdogTimeout/i.test(lastTurnText);
                     if (edibleMatch && this._lastReflexCmd !== `!consume("${edibleMatch[1]}")`) {
                         cmd = `!consume("${edibleMatch[1]}")`;
                         title = `${vitalTag}: consumindo ${edibleMatch[1]} para regenerar imediatamente`;
-                    } else if (criticalHp && isNightBlocked && this._lastReflexCmd !== '!goToBed()') {
+                    } else if (criticalHp && isNightBlocked && !bedBlockedAsDay && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
                         title = `${vitalTag} à noite: recolher-se na cama para sobreviver e recuperar vida`;
-                    } else if (this._lastReflexCmd !== '!equipBestFromGuildChests()') {
+                    } else if (!chestEmptyOrTimeout && !this._recentReflexCmds.slice(-2).includes('!equipBestFromGuildChests()')) {
                         cmd = '!equipBestFromGuildChests()';
                         title = `${vitalTag}: reabastecer comida, escudo e armadura nos baús do Sítio Grande`;
-                    } else if (!isNightBlocked) {
-                        cmd = '!huntFoodDaytime(6)';
-                        title = `${vitalTag}: buscar comida fresca e fazer pão imediatamente`;
+                    } else {
+                        // Rotação produtiva segura para gerar pão/comida assada mesmo durante o crepúsculo!
+                        this._vitalAltIdx = Number(this._vitalAltIdx || 0) + 1;
+                        const vitalSeq = isNightBlocked
+                            ? [
+                                { cmd: '!buildCommunityFarm()', title: `${vitalTag}: colher trigo e fazer pão na horta próxima` },
+                                { cmd: '!smartSmelt()', title: `${vitalTag}: assar alimentos disponíveis nas fornalhas internas` },
+                                { cmd: '!goToBed()', title: `${vitalTag}: recolher-se na cama para descanso seguro` },
+                            ]
+                            : [
+                                { cmd: '!buildCommunityFarm()', title: `${vitalTag}: colher trigo e fazer pão imediatamente` },
+                                { cmd: '!huntFoodDaytime(6)', title: `${vitalTag}: buscar comida fresca e assar pão/carne` },
+                                { cmd: '!smartSmelt()', title: `${vitalTag}: assar alimentos disponíveis nas fornalhas` },
+                            ];
+                        const vPick = vitalSeq[(this._vitalAltIdx - 1) % vitalSeq.length];
+                        cmd = vPick.cmd;
+                        title = vPick.title;
                     }
                 } else if (needsPickOrWood) {
                     // v73.0: Prioridade sobre dgSuggestMatch para alternar baú -> viveiro -> oak_log sem ficar preso no baú!
