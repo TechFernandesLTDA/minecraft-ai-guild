@@ -679,10 +679,10 @@ export class OpenRouter {
                 const lastTurnText = Array.isArray(turns) && turns.length > 0
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
-                const isZeroOp = /deposited 0 items|0 blocos|0 operações|0 copas\/blocos flutuantes removidos|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
+                const isZeroOp = /deposited 0 items|0 blocos|0 operaç(?:ões|oes)|0 elementos decorativos instalados|0 copas\/blocos flutuantes removidos|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
                 const hadConcreteWork = !isZeroOp && /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
-                const sysPromptText = String(messages?.[0]?.content || '');
-                const posYMatch = sysPromptText.match(/(?:Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
+                const sysPromptText = `${String(messages?.[0]?.content || '')}\n${dynamicTail || ''}`;
+                const posYMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
                 const currentY = posYMatch ? Number(posYMatch[1]) : null;
                 const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora'].includes(this.agentName);
                 const trappedUnderground = isSurfaceCitizen && Number.isFinite(currentY) && currentY <= 61 && /Unable to reach/i.test(lastTurnText);
@@ -705,7 +705,7 @@ export class OpenRouter {
                 const foodMatch = vitalScanText.match(/\b(?:Food|Hunger|Fome)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownFood = foodMatch ? Number(foodMatch[1]) : null;
                 const criticalFood = Number.isFinite(ownFood) && ownFood <= 8;
-                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
+                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|0 elementos decorativos instalados|0 blocos\/elementos construídos|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
                 const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
 
                 let cmd = sanitizeReflexCmd(picked?.cmd || '');
@@ -841,7 +841,7 @@ export class OpenRouter {
         // v80.0: Guarda Vital Instantânea ($0.00) — em HP crítico (<=8/20), age imediatamente via Reflex (comer/cama/baú) sem gastar LLM!
         const anthropicKey = _resolveAnthropicApiKey();
         if (anthropicKey && this.agentName && !isMemoryPrompt) {
-            const sysTxtCheck = String(messages?.[0]?.content || '');
+            const sysTxtCheck = `${String(messages?.[0]?.content || '')}\n${dynamicTail || ''}`;
             const lastTxtCheck = Array.isArray(turns) && turns.length > 0 ? String(turns[turns.length - 1]?.content || '') : '';
             const hpQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
             const hpValQuick = hpQuick ? Number(hpQuick[1]) : null;
