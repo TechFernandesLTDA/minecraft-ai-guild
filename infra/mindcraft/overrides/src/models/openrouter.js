@@ -51,7 +51,7 @@ function _getAnthropicSpendPath() {
 function _readAnthropicSpend() {
     const today = new Date().toISOString().slice(0, 10);
     const month = today.slice(0, 7);
-    const fallback = { day: today, day_usd: 0, month, month_usd: 0, calls: 0 };
+    const fallback = { day: today, day_usd: 0, month, month_usd: 0, calls: 0, last_call_by_agent: {} };
     try {
         const p = _getAnthropicSpendPath();
         if (!existsSync(p)) return fallback;
@@ -62,18 +62,23 @@ function _readAnthropicSpend() {
             month,
             month_usd: d.month === month ? Number(d.month_usd || 0) : 0,
             calls: d.day === today ? Number(d.calls || 0) : 0,
+            last_call_by_agent: (d.last_call_by_agent && typeof d.last_call_by_agent === 'object') ? d.last_call_by_agent : {},
         };
     } catch {
         return fallback;
     }
 }
 
-function _recordAnthropicSpend(costUsd) {
+function _recordAnthropicSpend(costUsd, agentName = null, callTs = null) {
     try {
         const cur = _readAnthropicSpend();
         cur.day_usd = Number((cur.day_usd + costUsd).toFixed(6));
         cur.month_usd = Number((cur.month_usd + costUsd).toFixed(6));
         cur.calls += 1;
+        if (agentName) {
+            cur.last_call_by_agent = cur.last_call_by_agent || {};
+            cur.last_call_by_agent[agentName] = Number(callTs || Date.now());
+        }
         writeFileSync(_getAnthropicSpendPath(), JSON.stringify(cur, null, 2));
         return cur;
     } catch {
@@ -82,11 +87,11 @@ function _recordAnthropicSpend(costUsd) {
 }
 
 function _selectAnthropicModel(agentName) {
-    // v81.0: Pacing 24h calibrado (Opus 5min / Sonnet 3min) para $3.20/dia durar as 24h inteiras dentro dos $100/mês!
+    // v84.0: Pacing 24h real (Opus 25min / Sonnet 20min) + prompts enxutos -> $3.20/dia dura o dia inteiro dentro de $100/mês!
     if (ANTHROPIC_OPUS_AGENTS.has(agentName)) {
-        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 300000 };
+        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 1500000 };
     }
-    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 180000 };
+    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 1200000 };
 }
 
 function _computeAnthropicCost(tier, usage) {
@@ -100,13 +105,13 @@ function _computeAnthropicCost(tier, usage) {
 
 async function callAnthropicDirect(apiKey, agentName, messages, stopSeq) {
     const { model, tier } = _selectAnthropicModel(agentName);
-    const sysText = String(messages?.[0]?.role === 'system' ? messages[0].content : '').slice(0, 8500);
-    // Histórico enxuto: apenas os últimos 4 turnos (truncados a 650 chars) para máxima eficiência no orçamento de $100/mês!
-    const rawTurns = (Array.isArray(messages) ? messages.slice(messages[0]?.role === 'system' ? 1 : 0) : []).slice(-4);
+    const sysText = String(messages?.[0]?.role === 'system' ? messages[0].content : '').slice(0, 4200);
+    // v84.0: Histórico ultra-enxuto (3 turnos × 420 chars + 140 max_tokens) reduzindo ~55% do custo por chamada!
+    const rawTurns = (Array.isArray(messages) ? messages.slice(messages[0]?.role === 'system' ? 1 : 0) : []).slice(-3);
     const anthMessages = [];
     for (const m of rawTurns) {
         const role = m?.role === 'assistant' ? 'assistant' : 'user';
-        const txt = String(m?.content || '').slice(0, 650).trim();
+        const txt = String(m?.content || '').slice(0, 420).trim();
         if (!txt) continue;
         if (anthMessages.length > 0 && anthMessages[anthMessages.length - 1].role === role) {
             anthMessages[anthMessages.length - 1].content += '\n' + txt;
@@ -119,7 +124,7 @@ async function callAnthropicDirect(apiKey, agentName, messages, stopSeq) {
     }
     const payload = {
         model,
-        max_tokens: 180,
+        max_tokens: 140,
         system: [
             {
                 type: 'text',
@@ -630,18 +635,18 @@ export class OpenRouter {
 
                 const ROLE_ROTATION = {
                     Antigravity: [
-                        { title: '[P0] Limpar terra sobre Estrada Oeste e nivelar passagem', cmd: '!buildPavedRoad(-15, 216, -62, 216, 64)' },
-                        { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
-                        { title: '[P0] Fechar buracos nas paredes e pilares das Casas Oeste', cmd: '!cleanRoofAndHoles()' },
-                        { title: '[P0] Purgar tochas extras, mesas e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
                         { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
+                        { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
+                        { title: '[P0] Limpar terra sobre Estrada Oeste e nivelar passagem', cmd: '!buildPavedRoad(-15, 216, -62, 216, 64)' },
+                        { title: '[P0] Fechar buracos nas paredes e pilares das 5 casas', cmd: '!cleanRoofAndHoles()' },
+                        { title: '[P0] Purgar tochas extras, mesas e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Iris: [
+                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
                         { title: '[P0] Limpar terra sobre Estrada Leste e nivelar passagem', cmd: '!buildPavedRoad(12, 216, 56, 216, 64)' },
+                        { title: '[P0] Fechar buracos nas paredes e portas das casas', cmd: '!cleanRoofAndHoles()' },
                         { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
-                        { title: '[P0] Fechar buracos nas paredes e portas das Casas Leste', cmd: '!cleanRoofAndHoles()' },
-                        { title: '[P0] Faxina de buracos na Torre de Vigia, Ravina e Escadaria', cmd: '!clearVillageDebris("watchtower_ravine")' },
                         { title: 'Consolidar Mercado Leste', cmd: '!buildCivicSpace("market", 42, 64, 236)' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
@@ -671,7 +676,7 @@ export class OpenRouter {
                 const lastTurnText = Array.isArray(turns) && turns.length > 0
                     ? String(turns[turns.length - 1]?.content || '')
                     : '';
-                const isZeroOp = /deposited 0 items|0 blocos|0 operações|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
+                const isZeroOp = /deposited 0 items|0 blocos|0 operações|0 copas\/blocos flutuantes removidos|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
                 const hadConcreteWork = !isZeroOp && /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
                 const sysPromptText = String(messages?.[0]?.content || '');
                 const posYMatch = sysPromptText.match(/(?:Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
@@ -692,7 +697,10 @@ export class OpenRouter {
                 const hpMatch = `${sysPromptText}\n${lastTurnText}`.match(/\bHP\s*=\s*(\d+)\s*\/\s*20|\bHealth:\s*(\d+)\s*\/\s*20/i);
                 const ownHp = hpMatch ? Number(hpMatch[1] || hpMatch[2]) : null;
                 const criticalHp = Number.isFinite(ownHp) && ownHp <= 8;
-                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
+                const foodMatch = `${sysPromptText}\n${lastTurnText}`.match(/\bFood\s*=\s*(\d+)\s*\/\s*20|\bHunger:\s*(\d+)\s*\/\s*20/i);
+                const ownFood = foodMatch ? Number(foodMatch[1] || foodMatch[2]) : null;
+                const criticalFood = Number.isFinite(ownFood) && ownFood <= 8;
+                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
                 const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
 
                 let cmd = sanitizeReflexCmd(picked?.cmd || '');
@@ -727,18 +735,22 @@ export class OpenRouter {
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
-                } else if (criticalHp) {
-                    // v77.0 (EO-04 Protocolo Ético): Preservação da vida em HP crítico (<=8/20) — come imediatamente se tiver comida ou recolhe/reabastece!
+                } else if (criticalHp || criticalFood) {
+                    // v84.0 (EO-04 Protocolo Ético): Preservação da vida em HP crítico OU fome crítica (<=8/20)!
                     const edibleMatch = sysPromptText.match(/\b(cooked_beef|cooked_porkchop|cooked_mutton|cooked_chicken|baked_potato|bread|cooked_salmon|cooked_cod|apple|carrot)\b/i);
+                    const vitalTag = criticalHp ? `HP crítico (${ownHp}/20)` : `Fome crítica (${ownFood}/20)`;
                     if (edibleMatch && this._lastReflexCmd !== `!consume("${edibleMatch[1]}")`) {
                         cmd = `!consume("${edibleMatch[1]}")`;
-                        title = `HP crítico (${ownHp}/20): consumindo ${edibleMatch[1]} para regenerar vida imediatamente`;
-                    } else if (isNightBlocked && this._lastReflexCmd !== '!goToBed()') {
+                        title = `${vitalTag}: consumindo ${edibleMatch[1]} para regenerar imediatamente`;
+                    } else if (criticalHp && isNightBlocked && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
-                        title = 'HP crítico à noite: recolher-se na cama para sobreviver e recuperar vida';
-                    } else {
+                        title = `${vitalTag} à noite: recolher-se na cama para sobreviver e recuperar vida`;
+                    } else if (this._lastReflexCmd !== '!equipBestFromGuildChests()') {
                         cmd = '!equipBestFromGuildChests()';
-                        title = 'HP crítico: reabastecer comida, escudo e armadura nos baús do Sítio Grande';
+                        title = `${vitalTag}: reabastecer comida, escudo e armadura nos baús do Sítio Grande`;
+                    } else if (!isNightBlocked) {
+                        cmd = '!huntFoodDaytime(6)';
+                        title = `${vitalTag}: buscar comida fresca e fazer pão imediatamente`;
                     }
                 } else if (needsPickOrWood) {
                     // v73.0: Prioridade sobre dgSuggestMatch para alternar baú -> viveiro -> oak_log sem ficar preso no baú!
@@ -828,7 +840,9 @@ export class OpenRouter {
             const lastTxtCheck = Array.isArray(turns) && turns.length > 0 ? String(turns[turns.length - 1]?.content || '') : '';
             const hpQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\bHP\s*=\s*(\d+)\s*\/\s*20|\bHealth:\s*(\d+)\s*\/\s*20/i);
             const hpValQuick = hpQuick ? Number(hpQuick[1] || hpQuick[2]) : null;
-            if (Number.isFinite(hpValQuick) && hpValQuick <= 8) {
+            const foodQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\bFood\s*=\s*(\d+)\s*\/\s*20|\bHunger:\s*(\d+)\s*\/\s*20/i);
+            const foodValQuick = foodQuick ? Number(foodQuick[1] || foodQuick[2]) : null;
+            if ((Number.isFinite(hpValQuick) && hpValQuick <= 8) || (Number.isFinite(foodValQuick) && foodValQuick <= 8)) {
                 const rescueReflex = await buildReflexResponse();
                 if (rescueReflex) return rescueReflex;
             }
@@ -837,7 +851,9 @@ export class OpenRouter {
             const nowMs = Date.now();
             const withinBudget = spend.day_usd < ANTHROPIC_DAILY_BUDGET_USD && spend.month_usd < ANTHROPIC_MONTHLY_BUDGET_USD;
             const cooldownOk = !this._anthropicCooldownUntil || nowMs >= this._anthropicCooldownUntil;
-            const pacingOk = !this._lastAnthropicCallMs || (nowMs - this._lastAnthropicCallMs) >= minIntervalMs;
+            const persistedLastMs = Number(spend.last_call_by_agent?.[this.agentName] || 0);
+            const effectiveLastMs = Math.max(Number(this._lastAnthropicCallMs || 0), persistedLastMs);
+            const pacingOk = !effectiveLastMs || (nowMs - effectiveLastMs) >= minIntervalMs;
 
             if (withinBudget && cooldownOk && pacingOk) {
                 try {
@@ -845,7 +861,7 @@ export class OpenRouter {
                     console.log(`Awaiting anthropic api response (${anthModel} [${anthTier}] · day=$${spend.day_usd.toFixed(3)}/$${ANTHROPIC_DAILY_BUDGET_USD.toFixed(2)})...`);
                     const anthRes = await callAnthropicDirect(anthropicKey, this.agentName, messages, stop_seq);
                     this._lastAnthropicCallMs = Date.now();
-                    const updatedSpend = _recordAnthropicSpend(anthRes.costUsd);
+                    const updatedSpend = _recordAnthropicSpend(anthRes.costUsd, this.agentName, this._lastAnthropicCallMs);
                     logUsage({
                         ts: Date.now(),
                         agent: this.agentName,

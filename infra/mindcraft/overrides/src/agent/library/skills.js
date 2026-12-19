@@ -15622,6 +15622,12 @@ export async function pruneFloatingTreesAndBlocks(bot, cx = null, cz = null, rad
                 new Promise((r) => setTimeout(r, 12000)),
             ]);
         } catch {}
+        // v84.0: Se não conseguiu se aproximar do setor alvo, encerra sem escanear chunks errados/descarregados!
+        const posAfter = bot.entity?.position;
+        if (posAfter && Math.hypot(posAfter.x - centerX, posAfter.z - centerZ) > rad + 10) {
+            log(bot, `NO_OP_SECTOR_CLEAN: PruneFloatingTreesAndBlocks distante de (${centerX},${centerZ}) — mude para outra tarefa próxima!`);
+            return false;
+        }
     }
 
     const isProtectedBuildingRoof = (x, y, z) => (
