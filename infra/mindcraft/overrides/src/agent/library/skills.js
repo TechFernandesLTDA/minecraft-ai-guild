@@ -12948,7 +12948,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
     if (stillNeedsPergola && !timeUp()) {
         try {
             await Promise.race([
-                goToPosition(bot, -3, 64, 207, 3),
+                goToPosition(bot, -3, 64, 207, 4),
                 new Promise((r) => setTimeout(r, 10000)),
             ]);
         } catch {}
@@ -12956,7 +12956,7 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             try { await moveAway(bot, 5); } catch {}
             try {
                 await Promise.race([
-                    goToPosition(bot, -3, 64, 207, 3),
+                    goToPosition(bot, -3, 64, 207, 4),
                     new Promise((r) => setTimeout(r, 8000)),
                 ]);
             } catch {}
@@ -12971,42 +12971,24 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         ]);
     }
 
-    // 2. Se for `plaza` ou `market` e houver `raw_iron` na mochila, funde até 4 em `iron_ingot` p/ lanternas (100% Survival)!
-    if ((kind === 'plaza' || kind === 'market') && !timeUp() && countMatching((n) => n === 'lantern') < 4) {
-        const rawIronHave = countMatching((n) => n === 'raw_iron');
-        if (rawIronHave > 0 && countMatching((n) => n === 'iron_ingot') < 4) {
-            try {
-                await Promise.race([
-                    smeltItem(bot, 'raw_iron', Math.min(4, rawIronHave)),
-                    new Promise((r) => setTimeout(r, 12000)),
-                ]);
-                if (countMatching((n) => n === 'iron_ingot') > 0) pulled.push('fundiu(iron_ingot)');
-            } catch {}
-        }
-        const ingotNow = countMatching((n) => n === 'iron_ingot');
-        if (ingotNow >= 1 && !timeUp()) {
-            const needLanterns = Math.min(4, ingotNow);
-            try {
-                if (countMatching((n) => n === 'iron_nugget') < needLanterns * 8) {
-                    await craftRecipe(bot, 'iron_nugget', needLanterns);
-                }
-                if (countMatching((n) => n === 'torch') < needLanterns && countMatching((n) => n === 'coal' || n === 'charcoal') >= 1) {
-                    await craftRecipe(bot, 'torch', 1);
-                }
-                if (countMatching((n) => n === 'iron_nugget') >= 8 && countMatching((n) => n === 'torch') >= 1) {
-                    const craftedLanterns = Math.min(needLanterns, Math.floor(countMatching((n) => n === 'iron_nugget') / 8), countMatching((n) => n === 'torch'));
-                    if (craftedLanterns > 0 && await craftRecipe(bot, 'lantern', craftedLanterns)) {
-                        pulled.push(`craft(${craftedLanterns}x lantern)`);
-                    }
-                }
-            } catch {}
-        }
-    }
-
-    // 2b. Se for `plaza` e ainda faltar `water_bucket`, crafta `bucket` (se tiver 3 ferros) e pega água no Rio Sul!
+    // 2. v95.0: Se for `plaza` e faltar `water_bucket`, prioriza CRAFTAR `bucket` (3 iron_ingot) + água do Rio Sul ANTES de queimar ferro em lanternas!
     if (kind === 'plaza' && !timeUp() && countMatching((n) => n === 'water_bucket') < 1) {
+        if (countMatching((n) => n === 'bucket') < 1 && countMatching((n) => n === 'iron_ingot') < 3) {
+            const rawIronHave = countMatching((n) => n === 'raw_iron');
+            if (rawIronHave > 0) {
+                try {
+                    await Promise.race([
+                        smeltItem(bot, 'raw_iron', Math.min(3, rawIronHave)),
+                        new Promise((r) => setTimeout(r, 12000)),
+                    ]);
+                    if (countMatching((n) => n === 'iron_ingot') > 0) pulled.push('fundiu(iron_ingot->bucket)');
+                } catch {}
+            }
+        }
         if (countMatching((n) => n === 'bucket') < 1 && countMatching((n) => n === 'iron_ingot') >= 3) {
-            try { await craftRecipe(bot, 'bucket', 1); } catch {}
+            try {
+                if (await craftRecipe(bot, 'bucket', 1)) pulled.push('craft(1x bucket)');
+            } catch {}
         }
         if (countMatching((n) => n === 'bucket') >= 1 && !timeUp()) {
             let waterNavTo = false;
@@ -13023,6 +13005,40 @@ export async function prepareBuildMaterials(bot, project = 'house') {
                         collectBlock(bot, 'water', 1),
                         new Promise((r) => setTimeout(r, 8000)),
                     ]);
+                    if (countMatching((n) => n === 'water_bucket') > 0) pulled.push('encheu(water_bucket)');
+                }
+            } catch {}
+        }
+    }
+
+    // 2b. Se for `plaza` ou `market` e houver `raw_iron`/`iron_ingot` excedente (preservando 3 ferros se a Praça ainda precisa de balde!), forja lanternas!
+    const reserveForPlazaBucket = kind === 'plaza' && countMatching((n) => n === 'water_bucket') < 1 && countMatching((n) => n === 'bucket') < 1 ? 3 : 0;
+    if ((kind === 'plaza' || kind === 'market') && !timeUp() && countMatching((n) => n === 'lantern') < 4) {
+        const rawIronHave = countMatching((n) => n === 'raw_iron');
+        if (rawIronHave > 0 && countMatching((n) => n === 'iron_ingot') < 4 + reserveForPlazaBucket) {
+            try {
+                await Promise.race([
+                    smeltItem(bot, 'raw_iron', Math.min(4, rawIronHave)),
+                    new Promise((r) => setTimeout(r, 12000)),
+                ]);
+                if (countMatching((n) => n === 'iron_ingot') > 0) pulled.push('fundiu(iron_ingot)');
+            } catch {}
+        }
+        const ingotNow = countMatching((n) => n === 'iron_ingot') - reserveForPlazaBucket;
+        if (ingotNow >= 1 && !timeUp()) {
+            const needLanterns = Math.min(4, ingotNow);
+            try {
+                if (countMatching((n) => n === 'iron_nugget') < needLanterns * 8) {
+                    await craftRecipe(bot, 'iron_nugget', needLanterns);
+                }
+                if (countMatching((n) => n === 'torch') < needLanterns && countMatching((n) => n === 'coal' || n === 'charcoal') >= 1) {
+                    await craftRecipe(bot, 'torch', 1);
+                }
+                if (countMatching((n) => n === 'iron_nugget') >= 8 && countMatching((n) => n === 'torch') >= 1) {
+                    const craftedLanterns = Math.min(needLanterns, Math.floor(countMatching((n) => n === 'iron_nugget') / 8), countMatching((n) => n === 'torch'));
+                    if (craftedLanterns > 0 && await craftRecipe(bot, 'lantern', craftedLanterns)) {
+                        pulled.push(`craft(${craftedLanterns}x lantern)`);
+                    }
                 }
             } catch {}
         }

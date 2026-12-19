@@ -714,7 +714,10 @@ export class OpenRouter {
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const isInventoryFull = /Inventory full,\s*no place to deposit|mochila está CHEIA/i.test(lastTurnText);
                 const needsPickOrWood = !isInventoryFull && /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText) && !/already carrying best available gear tier/i.test(lastTurnText);
-                const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou|recolhimento_e_protecao_noturna|Noite Estrelada|Time:\s*Night/i.test(`${sysPromptText}\n${lastTurnText}`);
+                // v95.0: Não confunde palavras de sonhos/memórias antigas ("Noite Estrelada", "recolhimento_e_protecao_noturna") com noite real de manhã (t=1078)!
+                const bedBlockedAsDayEarly = /NÃO use !goToBed agora/i.test(lastTurnText);
+                const isNightBlocked = !bedBlockedAsDayEarly && /Time:\s*Night|currently nighttime|staying safely indoors|t=(?:1[2-9]\d{3}|2[0-3]\d{3})/i.test(`${sysPromptText}\n${lastTurnText}`);
+                const huntCameUpEmpty = /hunted 0 animal\(s\)/i.test(recentTurnsText);
                 const hpMatch = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHp = hpMatch ? Number(hpMatch[1]) : null;
                 const criticalHp = Number.isFinite(ownHp) && ownHp <= 8;
@@ -797,7 +800,7 @@ export class OpenRouter {
                                 { cmd: '!smartSmelt()', title: `${vitalTag}: assar alimentos disponíveis nas fornalhas` },
                                 { cmd: '!husbandryAndBreed()', title: `${vitalTag}: cuidar do rebanho próximo para gerar alimento sustentável` },
                             ];
-                        const vitalFiltered = vitalPool.filter((v) => !dgBlockedBaseCmds.has(v.cmd.split('(')[0]));
+                        const vitalFiltered = vitalPool.filter((v) => !dgBlockedBaseCmds.has(v.cmd.split('(')[0]) && !(huntCameUpEmpty && v.cmd.startsWith('!huntFoodDaytime')));
                         const vitalSeq = vitalFiltered.length > 0 ? vitalFiltered : vitalPool;
                         const vPick = vitalSeq[(this._vitalAltIdx - 1) % vitalSeq.length];
                         cmd = vPick.cmd;
