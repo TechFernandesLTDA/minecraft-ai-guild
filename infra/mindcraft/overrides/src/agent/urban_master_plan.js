@@ -748,6 +748,8 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
     const master_plan_score = Number(Math.max(0, Math.min(10, baseScore - penalty)).toFixed(2));
 
     const unfinishedRoad = roads.find(r => Number(r.paved_pct || 0) < 95.0);
+    // v97.6: Não despachar Praça Central em loop quando falta ferro (<3) para o balde d'água da fonte.
+    const plazaNeedsIronForFountain = Boolean(plaza && (plaza.water ?? 0) <= 6 && (ledger?.total_iron_ingot || 0) < 3 && Number(plaza.score || 0) < 9.5);
     const dispatches_by_citizen = {
         Antigravity: (plaza && (plaza.water || 0) > 6)
             ? { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Conter vazamento da Praça Central', district: 'distrito_civico_leste' }
@@ -755,7 +757,7 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
                 ? { cmd: '!buildVillageHouse(-44,64,224,"Antigravity")', mission: 'Reparar Chalé do Prefeito', district: 'bairro_residencial_oeste' }
                 : (sitioIssues > 0
                     ? { cmd: '!renovateSitioGrande()', mission: 'Sítio Grande + Alvará Urbano', district: 'residencial_casa' }
-                    : (plaza && Number(plaza.score || 0) < 9.5)
+                    : (plaza && !plazaNeedsIronForFountain && Number(plaza.score || 0) < 9.5)
                         ? { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Praça Central 10/10', district: 'distrito_civico_leste' }
                         : (unfinishedRoad
                             ? { cmd: '!buildPavedRoad(5,216,62,216,64)', mission: 'Eixo Leste-Oeste 5m', district: 'distrito_civico_leste' }
@@ -775,9 +777,11 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
                 ? { cmd: '!huntFoodDaytime()', mission: 'Abastecimento Alimentar de Emergência', district: 'agro_horta' }
                 : (floraHouse && Number(floraHouse.score || 10) < 9.9
                     ? { cmd: '!buildVillageHouse(58,64,210,"Flora")', mission: 'Reconstruir Chalé Jardim sem acácia', district: 'bairro_residencial_leste' }
-                    : (mkt && Number(mkt.score || 10) < 8.5 && (!plaza || Number(plaza.score || 0) >= 9.0)
+                    : (mkt && Number(mkt.score || 10) < 8.5 && (!plaza || Number(plaza.score || 0) >= 9.0 || plazaNeedsIronForFountain)
                         ? { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário, Placa & Lanternas', district: 'distrito_civico_leste' }
-                        : { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Paisagismo e Flores da Praça', district: 'distrito_civico_leste' }))),
+                        : (plazaNeedsIronForFountain
+                            ? { cmd: '!husbandryAndBreed()', mission: 'Pecuária & Nutrição (aguardando ferro p/ fonte da Praça)', district: 'agro_horta' }
+                            : { cmd: '!buildCivicSpace("plaza",42,64,216)', mission: 'Paisagismo e Flores da Praça', district: 'distrito_civico_leste' })))),
         Orion: ruinLeft > 0
             ? { cmd: '!clearVillageDebris("old_library_ruin")', mission: 'Demolição da Ruína Antiga Norte', district: 'distrito_civico_leste' }
             : (craters > 25

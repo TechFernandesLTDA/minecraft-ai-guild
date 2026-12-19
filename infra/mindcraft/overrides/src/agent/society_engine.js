@@ -865,8 +865,13 @@ export class SocietyEngine {
                 lines.push(`APOIO SUBSOLO(${minersUnderground.join(',')}): reabasteça comida/tochas na Pérgola!`);
             }
 
-            const ironWaitingForMine = (led.total_iron_ingot || 0) < 2;
-            const plazaNeedsOnlyIronLanterns = Boolean(plaza && plaza.score >= 9.0 && (plaza.water ?? 0) <= 6 && ironWaitingForMine);
+            const ironWaitingForMine = (led.total_iron_ingot || 0) < 3;
+            const bagHasWaterBucket = (bot?.inventory?.items?.() || []).some(it => String(it?.name || '') === 'water_bucket');
+            const plazaMissingFountain = Array.isArray(plaza?.issues) && plaza.issues.some(i => /fonte|espelho/i.test(String(i)));
+            const plazaNeedsOnlyIronLanterns = Boolean(
+                plaza && (plaza.water ?? 0) <= 6 && !bagHasWaterBucket && ironWaitingForMine &&
+                (plaza.score >= 9.0 || plazaMissingFountain || plaza.score >= 6.8)
+            );
 
             // V21.0 Finish-What-You-Start: se o agente JÁ tem materiais na mochila (>=16 blocos) ou Contrato de Obra Ativo,
             // remove o passo redundante `!prepareBuildMaterials(...) -> ` e obriga a terminar a obra antes de trocar!

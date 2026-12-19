@@ -999,13 +999,13 @@ export class DecisionEngine {
             const roleCandidates = this.agent?.name === 'Orion'
                 ? ['!tendTreeFarm("west")', '!buildPavedRoad(-15,216,-62,216,64)', '!patrolAndLightPerimeter(-32,64,206,18)', '!clearVillageDebris("craters")']
                 : this.agent?.name === 'Iris'
-                    ? ['!tendTreeFarm("east")', '!buildCivicSpace("market",42,64,236)', '!organizeAndDeposit()', '!buildCivicSpace("plaza",42,64,216)']
+                    ? ['!tendTreeFarm("east")', '!buildCivicSpace("market",42,64,236)', '!organizeAndDeposit()', '!clearVillageDebris("ravine_restore")']
                     : this.agent?.name === 'Vega'
                         ? ['!clearVillageDebris("ravine_restore")', '!clearVillageDebris("rat_tunnels")', '!buildVillageHouse(105,64,221,"Vega")', '!tendTreeFarm("east")']
                         : this.agent?.name === 'Atlas'
                             ? [OFFSITE_MINE_GOTO, '!smartSmelt()', '!forgeTeamGear()', '!organizeAndDeposit()']
                             : this.agent?.name === 'Antigravity'
-                                ? ['!buildCivicSpace("plaza",42,64,216)', '!buildCivicSpace("market",42,64,236)', '!tendTreeFarm("auto")', '!buildPavedRoad(5,216,62,216,64)']
+                                ? ['!clearVillageDebris("ravine_restore")', '!buildPavedRoad(5,216,62,216,64)', '!tendTreeFarm("auto")', '!buildCivicSpace("market",42,64,236)']
                                 : ['!tendTreeFarm("auto")', '!husbandryAndBreed()', '!smartSmelt()', '!organizeAndDeposit()'];
             const recentFailedCmdNames = new Set(
                 this._recentWindow
