@@ -644,20 +644,20 @@ export class OpenRouter {
 
                 const ROLE_ROTATION = {
                     Antigravity: [
-                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
+                        { title: '[P0] Fechar buracos nas paredes e pilares das 5 casas', cmd: '!cleanRoofAndHoles()' },
                         { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
                         { title: '[P0] Limpar terra sobre Estrada Oeste e nivelar passagem', cmd: '!buildPavedRoad(-15, 216, -62, 216, 64)' },
-                        { title: '[P0] Fechar buracos nas paredes e pilares das 5 casas', cmd: '!cleanRoofAndHoles()' },
                         { title: '[P0] Purgar tochas extras, mesas e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
+                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Iris: [
-                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
-                        { title: '[P0] Limpar terra sobre Estrada Leste e nivelar passagem', cmd: '!buildPavedRoad(12, 216, 56, 216, 64)' },
                         { title: '[P0] Fechar buracos nas paredes e portas das casas', cmd: '!cleanRoofAndHoles()' },
+                        { title: '[P0] Limpar terra sobre Estrada Leste e nivelar passagem', cmd: '!buildPavedRoad(12, 216, 56, 216, 64)' },
                         { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
+                        { title: 'Preparar materiais e água da fonte da Praça', cmd: '!prepareBuildMaterials("plaza")' },
                         { title: 'Consolidar Mercado Leste', cmd: '!buildCivicSpace("market", 42, 64, 236)' },
-                        { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
+                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
                     ],
                     Orion: [
                         { title: '[P0] Purgar excesso de tochas, crafting tables e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
@@ -691,8 +691,12 @@ export class OpenRouter {
                 const posYMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
                 const currentY = posYMatch ? Number(posYMatch[1]) : null;
                 const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora'].includes(this.agentName);
-                const trappedUnderground = isSurfaceCitizen && Number.isFinite(currentY) && currentY <= 61 && /Unable to reach/i.test(lastTurnText);
+                const hpMatchQuick = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
+                const ownHpEarly = hpMatchQuick ? Number(hpMatchQuick[1]) : null;
+                const trappedDeepInDanger = Number.isFinite(currentY) && currentY <= 52 && Number.isFinite(ownHpEarly) && ownHpEarly <= 8;
+                const trappedUnderground = (isSurfaceCitizen && Number.isFinite(currentY) && currentY <= 61 && /Unable to reach/i.test(lastTurnText)) || trappedDeepInDanger;
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText) || trappedUnderground;
+                const needsPlazaWater = /water_bucket\s*\(fonte d'água/i.test(lastTurnText);
                 // v70.0: Quando o DecisionGuard sugere comandos alternativos explícitos (ex: "Execute !buildCivicSpace(...), ...!"), extrai o 1º comando sugerido!
                 const dgSuggestMatch = /DecisionGuard/i.test(lastTurnText)
                     ? lastTurnText.match(/Execute\s+(![A-Za-z0-9_]+\([^)]*\))/i)
@@ -789,6 +793,10 @@ export class OpenRouter {
                     // v74.0: Autocatalisador de carvão vegetal — converte toras excedentes em charcoal na fornalha de superfície quando falta carvão!
                     cmd = '!smartSmelt()';
                     title = 'Produzindo carvão vegetal (charcoal) a partir de toras na fornalha da superfície';
+                } else if (needsPlazaWater && !this._recentReflexCmds.slice(-2).includes('!prepareBuildMaterials("plaza")')) {
+                    // v88.0: A Praça Central está quase 10/10 — só falta 1 water_bucket para a fonte!
+                    cmd = '!prepareBuildMaterials("plaza")';
+                    title = 'Buscando/enchendo balde de água no Rio Sul para concluir a Fonte da Praça Central';
                 } else if (dgAllowed) {
                     cmd = dgCandidate;
                     title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';
