@@ -11556,6 +11556,10 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         if (!sapling) todo.push('mudas (*_sapling p/ 4 árvores)');
         if (!benchStair) todo.push('*_stairs (bancos)');
         const hint = todo.length > 0 ? ` Próximos itens para praça 10/10: [${todo.join(', ')}].` : '';
+        // v92.0: Libera WorkOrderLock da praça quando não há progresso real (ex.: falta water_bucket) para eliminar ping-pong com !prepareBuildMaterials!
+        if (placed === 0 && bot._activeWorkOrder?.kind === 'plaza') {
+            bot._activeWorkOrder = null;
+        }
         log(bot, `BuildCivicSpace(plaza v3.0) em (${x0},${y0},${z0}): ${placed} elementos decorativos instalados (fonte, bancos, postes, flores, árvores, piso desenhado)!${hint}`);
         return placed > 0;
     } else if (kind === 'market') {

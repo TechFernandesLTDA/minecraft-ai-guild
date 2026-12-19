@@ -1034,12 +1034,14 @@ export class DecisionEngine {
                     const d = Math.hypot(this.bot.entity.position.x - gx, this.bot.entity.position.z - gz);
                     return d <= 16;
                 })();
+                const invFullNow = (this.bot.inventory.emptySlotCount?.() ?? 9) <= 1;
+                const plazaMissingBucket = activeOrder.kind === 'plaza' && !bagNow.water_bucket && !bagNow.bucket;
                 const isDistraction = (
-                    commandName === '!organizeAndDeposit' ||
+                    (!invFullNow && commandName === '!organizeAndDeposit') ||
                     commandName === '!equipBestFromGuildChests' ||
                     sharingBuildMat ||
                     redundantGoto ||
-                    (commandName === '!prepareBuildMaterials' && String(args?.[0] || '') === String(activeOrder.kind))
+                    (!plazaMissingBucket && commandName === '!prepareBuildMaterials' && String(args?.[0] || '') === String(activeOrder.kind))
                 );
                 if (isDistraction && buildBlocks >= 12) {
                     const why = redundantGoto
@@ -1167,9 +1169,12 @@ export class DecisionEngine {
             const haveRank = this._getBestPickaxeRank(bag);
             const woodEquiv = Object.entries(bag).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v * 4 : (k.endsWith('_planks') ? v : 0)), 0);
             if (haveRank === 0 && woodEquiv < 5) {
-                const subHint = curBotY < 56
-                    ? 'Execute !goToSurface() primeiro para subir à superfície e depois !equipBestFromGuildChests() ou !tendTreeFarm("auto")!'
-                    : 'Execute !equipBestFromGuildChests() ou !tendTreeFarm("auto") primeiro!';
+                const bagFull = (this.bot.inventory.emptySlotCount?.() ?? 9) <= 1;
+                const subHint = bagFull
+                    ? 'Sua mochila está CHEIA! Execute !organizeAndDeposit() primeiro para liberar espaço antes de buscar picareta/madeira!'
+                    : (curBotY < 56
+                        ? 'Execute !goToSurface() primeiro para subir à superfície e depois !equipBestFromGuildChests() ou !tendTreeFarm("auto")!'
+                        : 'Execute !equipBestFromGuildChests() ou !tendTreeFarm("auto") primeiro!');
                 return {
                     blocked: true,
                     reason: `[DecisionGuard] Nunca desça à Mina 3x3 sem picareta nem madeira para fabricar uma! ${subHint}`,

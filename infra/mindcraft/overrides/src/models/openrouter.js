@@ -712,7 +712,8 @@ export class OpenRouter {
                 const approachMatch = lastTurnText.match(/aproxime-se[^!]*(!goToCoordinates\([^)]+\))/i);
                 // v66.1: Só aciona escape de rota se NÃO houve progresso concreto E teve 4+ falhas reais de alcance (elimina spam de !moveAway!)
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
-                const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
+                const isInventoryFull = /Inventory full,\s*no place to deposit|mochila está CHEIA/i.test(lastTurnText);
+                const needsPickOrWood = !isInventoryFull && /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText) && !/already carrying best available gear tier/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou|recolhimento_e_protecao_noturna|Noite Estrelada|Time:\s*Night/i.test(`${sysPromptText}\n${lastTurnText}`);
                 const hpMatch = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHp = hpMatch ? Number(hpMatch[1]) : null;
@@ -794,6 +795,10 @@ export class OpenRouter {
                         cmd = vPick.cmd;
                         title = vPick.title;
                     }
+                } else if (isInventoryFull && this._lastReflexCmd !== '!organizeAndDeposit()') {
+                    // v92.0: Quebra o deadlock de mochila cheia + sem picareta/madeira (Atlas 48x DG!) depositando excedentes antes de coletar!
+                    cmd = '!organizeAndDeposit()';
+                    title = 'Mochila cheia: esvaziando excedentes nos baús da guilda antes de coletar madeira/picareta';
                 } else if (needsPickOrWood) {
                     // v73.0: Prioridade sobre dgSuggestMatch para alternar baú -> viveiro -> oak_log sem ficar preso no baú!
                     this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
