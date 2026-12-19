@@ -630,6 +630,7 @@ export class OpenRouter {
                         return `!buildLandmark("${lmKind}", ${lmCoords[lmKind]})`;
                     }
                     if (/^!executeCivicBacklog\s*\(\s*\)$/i.test(c)) return '!executeCivicBacklog("auto")';
+                    if (/^!huntFoodDaytime\s*\(\s*\)$/i.test(c)) return '!huntFoodDaytime(6)';
                     return c;
                 };
 
@@ -694,11 +695,13 @@ export class OpenRouter {
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou|recolhimento_e_protecao_noturna|Noite Estrelada|Time:\s*Night/i.test(`${sysPromptText}\n${lastTurnText}`);
-                const hpMatch = `${sysPromptText}\n${lastTurnText}`.match(/\bHP\s*=\s*(\d+)\s*\/\s*20|\bHealth:\s*(\d+)\s*\/\s*20/i);
-                const ownHp = hpMatch ? Number(hpMatch[1] || hpMatch[2]) : null;
+                const recentTurnsText = Array.isArray(turns) ? turns.slice(-2).map((t) => String(t?.content || '')).join('\n') : '';
+                const vitalScanText = `${sysPromptText}\n${recentTurnsText}`;
+                const hpMatch = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
+                const ownHp = hpMatch ? Number(hpMatch[1]) : null;
                 const criticalHp = Number.isFinite(ownHp) && ownHp <= 8;
-                const foodMatch = `${sysPromptText}\n${lastTurnText}`.match(/\bFood\s*=\s*(\d+)\s*\/\s*20|\bHunger:\s*(\d+)\s*\/\s*20/i);
-                const ownFood = foodMatch ? Number(foodMatch[1] || foodMatch[2]) : null;
+                const foodMatch = vitalScanText.match(/\b(?:Food|Hunger|Fome)\s*[=:]\s*(\d+)\s*\/\s*20/i);
+                const ownFood = foodMatch ? Number(foodMatch[1]) : null;
                 const criticalFood = Number.isFinite(ownFood) && ownFood <= 8;
                 const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
                 const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
@@ -737,7 +740,7 @@ export class OpenRouter {
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
                 } else if (criticalHp || criticalFood) {
                     // v84.0 (EO-04 Protocolo Ético): Preservação da vida em HP crítico OU fome crítica (<=8/20)!
-                    const edibleMatch = sysPromptText.match(/\b(cooked_beef|cooked_porkchop|cooked_mutton|cooked_chicken|baked_potato|bread|cooked_salmon|cooked_cod|apple|carrot)\b/i);
+                    const edibleMatch = vitalScanText.match(/\b(cooked_beef|cooked_porkchop|cooked_mutton|cooked_chicken|baked_potato|bread|cooked_salmon|cooked_cod|apple|carrot)\b/i);
                     const vitalTag = criticalHp ? `HP crítico (${ownHp}/20)` : `Fome crítica (${ownFood}/20)`;
                     if (edibleMatch && this._lastReflexCmd !== `!consume("${edibleMatch[1]}")`) {
                         cmd = `!consume("${edibleMatch[1]}")`;
@@ -838,10 +841,10 @@ export class OpenRouter {
         if (anthropicKey && this.agentName && !isMemoryPrompt) {
             const sysTxtCheck = String(messages?.[0]?.content || '');
             const lastTxtCheck = Array.isArray(turns) && turns.length > 0 ? String(turns[turns.length - 1]?.content || '') : '';
-            const hpQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\bHP\s*=\s*(\d+)\s*\/\s*20|\bHealth:\s*(\d+)\s*\/\s*20/i);
-            const hpValQuick = hpQuick ? Number(hpQuick[1] || hpQuick[2]) : null;
-            const foodQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\bFood\s*=\s*(\d+)\s*\/\s*20|\bHunger:\s*(\d+)\s*\/\s*20/i);
-            const foodValQuick = foodQuick ? Number(foodQuick[1] || foodQuick[2]) : null;
+            const hpQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
+            const hpValQuick = hpQuick ? Number(hpQuick[1]) : null;
+            const foodQuick = `${sysTxtCheck}\n${lastTxtCheck}`.match(/\b(?:Food|Hunger|Fome)\s*[=:]\s*(\d+)\s*\/\s*20/i);
+            const foodValQuick = foodQuick ? Number(foodQuick[1]) : null;
             if ((Number.isFinite(hpValQuick) && hpValQuick <= 8) || (Number.isFinite(foodValQuick) && foodValQuick <= 8)) {
                 const rescueReflex = await buildReflexResponse();
                 if (rescueReflex) return rescueReflex;

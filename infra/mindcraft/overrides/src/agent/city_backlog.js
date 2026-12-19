@@ -339,7 +339,7 @@ export const INITIAL_SPECTATOR_BACKLOG_22 = [
         priority: 1,
         x: 12, y: 64, z: 216, radius: 26,
         evidence_photos: 'photo_099, photo_100, photo_103, photo_105',
-        action_cmd: '!huntFoodDaytime()',
+        action_cmd: '!huntFoodDaytime(6)',
         target_ops: 2,
     },
     {
@@ -888,7 +888,7 @@ export class CityBacklogEngine {
                 priority: 0,
                 x: 10, y: 64, z: 205, radius: 18,
                 evidence_photos: `Estoque atual: ${totalFood} itens`,
-                action_cmd: Number(ledger.total_smeltable_food || 0) >= 4 ? '!smartSmelt()' : '!huntFoodDaytime()',
+                action_cmd: Number(ledger.total_smeltable_food || 0) >= 4 ? '!smartSmelt()' : '!huntFoodDaytime(6)',
             });
 
             upsertVitalCard('SYS-FUEL', totalFuel < 12, totalFuel >= 24, {
@@ -1009,7 +1009,7 @@ export class CityBacklogEngine {
                 mode: 'vital_society_food',
                 id: 'MB-21',
                 title: 'Emergência Alimentar da Sociedade: prover carne assada e pães para os irmãos',
-                cmd: (ledger.total_smeltable_food || 0) >= 4 ? '!smartSmelt()' : '!huntFoodDaytime()',
+                cmd: (ledger.total_smeltable_food || 0) >= 4 ? '!smartSmelt()' : '!huntFoodDaytime(6)',
                 charterRole: charter.social_role,
             };
         }

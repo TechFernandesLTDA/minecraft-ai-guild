@@ -11058,11 +11058,14 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 if (band === 'earth' && (cur.name === 'grass_block' || cur.name === 'dirt') && shovelItem && ((bx + bz) % 2 === 0 || earthRoadPalette.length === 0)) {
                     try {
                         if (bot.entity.position.distanceTo(cur.position) > 4.2) {
-                            await Promise.race([goToPosition(bot, bx, surfY + 1, bz, 2), new Promise((r) => setTimeout(r, 3500))]);
+                            await Promise.race([goToPosition(bot, bx, py, bz, 2.4), new Promise((r) => setTimeout(r, 5500))]);
                         }
                         if (bot.entity.position.distanceTo(cur.position) <= 4.8) {
                             await equip(bot, shovelItem);
                             await bot.activateBlock(cur);
+                        } else {
+                            sliceReachFails++;
+                        }
                             placed++;
                             continue;
                         }
@@ -11216,7 +11219,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
         try {
             await Promise.race([
                 goToPosition(bot, x0, y0, z0 - 4, 3),
-                new Promise((r) => setTimeout(() => { civicNavTimeout = true; r(); }, 12000)),
+                new Promise((r) => setTimeout(() => { civicNavTimeout = true; r(); }, 18000)),
             ]);
         } catch {}
     }
