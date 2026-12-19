@@ -823,10 +823,11 @@ export class OpenRouter {
                         this._escapeDirIdx = Number(this._escapeDirIdx || 0) + 1;
                         const escSeq = [
                             '!moveAway(10)',
+                            '!goToSurface()',
                             '!goToCoordinates(20, 64, 178, 4)',
                             '!goToCoordinates(39, 64, 160, 4)',
                             '!goToCoordinates(60, 64, 180, 4)',
-                            '!goToCoordinates(-4, 64, 212, 4)',
+                            '!clearVillageDebris("craters")',
                         ];
                         cmd = escSeq[(this._escapeDirIdx - 1) % escSeq.length];
                         this._samePosTurns = Math.min(this._samePosTurns, 1);
