@@ -2,7 +2,7 @@
 
 Audita em 1 segundo o ecossistema local completo:
   - Saúde do Ollama MLX (`gemma4:12b`) + velocidade (`eval_tps`, latência média, taxa de comandos válidos);
-  - Estado vivo dos 5 agentes (`guild_member_*.json`, `mind_life_*.json`, `mind_thoughts_*.jsonl`);
+  - Estado vivo dos 6 agentes (`guild_member_*.json`, `mind_life_*.json`, `mind_thoughts_*.jsonl`);
   - Progresso das 5 Eras da Sociedade (`society_state.json`), balança de recursos e gargalos;
   - Detecção de estagnação de movimentação 3D comparando posições entre snapshots consecutivos;
   - Varredura de erros recentes nos logs (`runs/v2_society_live/*.log`) e relatório JSON/Markdown.
@@ -20,7 +20,15 @@ from typing import Any
 
 from .config import ROOT
 
-GUILD_NAMES = ("Antigravity", "Atlas", "Flora", "Orion", "Iris")
+GUILD_NAMES = ("Antigravity", "Atlas", "Flora", "Orion", "Iris", "Vega")
+AGENT_TITLES = {
+    "Antigravity": "Prefeito & Urbanista",
+    "Atlas": "Mestre Minerador & Ferreiro",
+    "Flora": "Chef, Agrônoma & Jardineira",
+    "Orion": "Zelador & Guardião Ambiental",
+    "Iris": "Engenheira-Chefe & Quartermaster",
+    "Vega": "Arquiteta Paisagista & Guardiã da Topografia",
+}
 BOTS_DIR = ROOT / "mindcraft" / "bots"
 LIVE_DIR = ROOT / "runs" / "v2_society_live"
 
@@ -118,6 +126,7 @@ def collect_snapshot(
         cmd_rate = round((valid_cmds / calls) * 100, 1) if calls > 0 else 0.0
 
         agents_report[name] = {
+            "role": AGENT_TITLES.get(name, ""),
             "online": online,
             "snapshot_age_sec": age_sec,
             "health": member.get("hp") if member.get("hp") is not None else member.get("health"),
@@ -170,6 +179,8 @@ def collect_snapshot(
             "civic_indices": society.get("civic_indices") or {},
         },
         "agents": agents_report,
+        "online_count": len(GUILD_NAMES) - len(offline_agents),
+        "total_agents": len(GUILD_NAMES),
         "offline_agents": offline_agents,
         "stalled_agents": stalled_agents,
     }
@@ -178,8 +189,10 @@ def collect_snapshot(
 def format_summary(snap: dict[str, Any]) -> str:
     soc = snap["society"]
     oll = snap["ollama"]
+    online_cnt = snap.get("online_count", len(GUILD_NAMES) - len(snap.get("offline_agents") or []))
+    total_cnt = snap.get("total_agents", len(GUILD_NAMES))
     lines = [
-        f"=== SOCIETY MONITOR v2.0 ({snap['iso_time']}) ===",
+        f"=== SOCIETY MONITOR v2.0 ({snap['iso_time']}) | Cidadãos: {online_cnt}/{total_cnt} ===",
         f"Ollama: {'ONLINE' if oll['online'] else 'OFFLINE'} | Models: {oll.get('loaded_models', [])}",
         f"Sociedade: {soc['era_name']} ({soc['era_progress_pct']}%) | Ordens={soc['completed_orders_count']} | Gargalos={soc['bottlenecks'] or 'nenhum'}",
         f"Ledger: {soc['ledger']}",
@@ -205,10 +218,12 @@ def format_summary(snap: dict[str, Any]) -> str:
         st = "ON" if a["online"] else f"OFF({a['snapshot_age_sec']}s)"
         pos = a["pos"]
         pstr = f"({pos.get('x')},{pos.get('y')},{pos.get('z')})" if pos else "(?)"
+        role_lbl = a.get("role") or AGENT_TITLES.get(name, "")
+        role_tag = f" ({role_lbl})" if role_lbl else ""
         lines.append(
             f"  - {name:11s} [{st:8s}] HP={a['health']} Food={a['food']} Pos={pstr} dMove={a['moved_since_prev']} "
             f"Mood={a['mood']} Desire={a['dominant_desire']} Calls={a['ollama_calls']} Cmd%={a['ollama_cmd_rate_pct']} "
-            f"TPS={a['ollama_last_tps']} Deaths={a['real_deaths']} Sleeps={a['nights_slept']}"
+            f"TPS={a['ollama_last_tps']} Deaths={a['real_deaths']} Sleeps={a['nights_slept']}{role_tag}"
         )
         if a["last_thought"]:
             lines.append(f"      Pensamento: {a['last_thought'][:140]}")

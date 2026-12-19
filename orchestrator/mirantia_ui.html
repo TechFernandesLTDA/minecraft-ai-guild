@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
   <meta name="author" content="TECHFERNANDES (R L Fernandes LTDA)" />
-  <meta name="description" content="Mirantia 3D v46.0 — Observatório Vivo Multi-Câmeras 24/7 100% Minecraft Vanilla Nativo com Telhados 3D Pixel-Art (*_stairs), Quadro Kanban do Prefeito Antigravity, Conselho 5/5, Altar dos 10 Mandamentos + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
+  <meta name="description" content="Mirantia 3D v69.0 — Observatório Vivo Multi-Câmeras 24/7 100% Minecraft Vanilla Nativo com 6 Cidadãos (incl. Vega), Plano Diretor 3×, Subsolo Protegido, Reserva da Ravina Norte, Mina Externa, Telhados 3D Pixel-Art (*_stairs), Conselho 6/6, Altar dos 10 Mandamentos + Fé e Sonhos REM, desenvolvido pela TECHFERNANDES." />
   <title>Mirantia 3D · Observatório Vivo de Sociedade IA — Desenvolvido pela TECHFERNANDES</title>
   <style>
     :root {
@@ -686,12 +686,23 @@
     .hud-scroll-btn.right { right: 0; margin-left: 2px; }
     .hud-scroll-btn.visible { display: inline-flex; }
 
-    @media (max-width: 1520px) {
-      .app-shell[data-layout="hud"] .sim-hud-navbar { gap: 5px; padding: 6px 8px; }
-      .sims-portraits-dock { gap: 4px; }
-      .sim-skewer-btn { padding: 4px 6px 4px 5px; gap: 5px; min-height: 46px; }
+    @media (max-width: 1680px) {
+      .app-shell[data-layout="hud"] .sim-hud-navbar { gap: 6px; padding: 6px 8px; }
+      .sims-portraits-dock { gap: 5px; }
+      .sim-skewer-btn { padding: 4px 6px 4px 5px; gap: 5px; min-height: 48px; }
+      .sim-skewer-meta { min-width: 58px; }
       .skylines-tools-dock { gap: 4px; }
       .sky-tool-btn { min-width: 48px; padding: 5px 6px; font-size: 10px; }
+    }
+
+    @media (max-width: 1460px) {
+      .app-shell[data-layout="hud"] .sim-hud-navbar { gap: 4px; padding: 5px 7px; }
+      .sim-portrait-box, .sim-portrait-box img { width: 32px; height: 32px; }
+      .sim-skewer-btn { padding: 4px 5px 4px 4px; gap: 4px; min-height: 44px; }
+      .sim-skewer-meta { min-width: 50px; }
+      .sim-skewer-name { font-size: 0.69rem; }
+      .sim-skewer-role { font-size: 0.57rem; }
+      .sky-tool-btn { min-width: 42px; padding: 4px 5px; font-size: 9.5px; }
     }
 
     .sims-portraits-dock {
@@ -2132,7 +2143,7 @@
           <span>Diretor</span>
         </button>
 
-        <button type="button" class="sky-tool-btn" id="hudBtnTour" title="Tour Guiado 3D Narrado pelas 10 Obras &amp; Cidadãos (Tecla G)">
+        <button type="button" class="sky-tool-btn" id="hudBtnTour" title="Tour Guiado 3D Narrado pelas 12 Obras &amp; Cidadãos (Tecla G)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3V7Z"/><path d="M9 4v13"/><path d="M15 7v13"/></svg>
           <span id="lblHudTour">Tour 3D</span>
         </button>
@@ -2142,7 +2153,7 @@
           <span>Voo 3D</span>
         </button>
 
-        <button type="button" class="sky-tool-btn" id="hudBtnCameras" title="Paleta com todas as 22 Câmeras, Drones e Mirantes (Tecla C)">
+        <button type="button" class="sky-tool-btn" id="hudBtnCameras" title="Paleta com todas as 26 Câmeras, Drones e Mirantes (Tecla C)">
           <svg class="ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
           <span>Câmeras</span>
         </button>
@@ -2186,12 +2197,12 @@
     <section class="camera-dock" id="cameraDock" aria-label="Central de Câmeras Mirantia">
       <div class="dock-header">
         <div class="dock-tabs" id="dockTabs">
-          <button type="button" class="tab-btn active" data-group="all">Todas (22)</button>
+          <button type="button" class="tab-btn active" data-group="all">Todas (26)</button>
           <button type="button" class="tab-btn" data-group="tv">Diretor &amp; Livre</button>
-          <button type="button" class="tab-btn" data-group="agents_3p">3ª Pessoa (5)</button>
-          <button type="button" class="tab-btn" data-group="agents_1p">POV 1ªP (5)</button>
+          <button type="button" class="tab-btn" data-group="agents_3p">3ª Pessoa (6)</button>
+          <button type="button" class="tab-btn" data-group="agents_1p">POV 1ªP (6)</button>
           <button type="button" class="tab-btn" data-group="moving">Drones (2)</button>
-          <button type="button" class="tab-btn" data-group="static">Mirantes (8)</button>
+          <button type="button" class="tab-btn" data-group="static">Mirantes (10)</button>
         </div>
         <span class="dock-hint" id="activeSlotHint">[Clique 3D no Cidadão] Seguir · [P] Foto HD · [L] Conselho · [S] Sonhos · [O] Cidade · [W] Mapa 3D</span>
       </div>
@@ -2207,7 +2218,7 @@
       <div class="panel-section" data-section-group="council all">
         <h2 class="section-title">
           <span>Lareira Central, Conselho &amp; Fé (v32)</span>
-          <span id="fpCouncilBadge">Consenso 5/5</span>
+          <span id="fpCouncilBadge">Consenso 6/6</span>
         </h2>
         <div id="frostpunkStewardshipContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
@@ -2223,7 +2234,7 @@
       <div class="panel-section" data-section-group="dreams all">
         <h2 class="section-title">
           <span>Mural de Sonhos REM &amp; Laços Fraternos</span>
-          <span id="dreamsCountBadge">5 Cidadãos</span>
+          <span id="dreamsCountBadge">6 Cidadãos</span>
         </h2>
         <div id="dreamsAndBondsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
@@ -2235,17 +2246,22 @@
         </h2>
         <div class="radar-card">
           <canvas class="radar-canvas" id="radarCanvas" width="396" height="168"></canvas>
-          <div class="radar-legend">
-            <span>Trilhas reais dos 5 cidadãos</span>
-            <span>Sítio Grande (-5, 219)</span>
+          <div class="radar-legend" style="flex-wrap:wrap;gap:4px 8px;">
+            <span>Trilhas dos 6 cidadãos · Raio 3× (270 bl.)</span>
+            <span style="display:inline-flex;gap:6px;flex-wrap:wrap;font-size:0.62rem;">
+              <span style="color:#fbbf24">■ No-Dig Sítio/Core</span>
+              <span style="color:#34d399">■ Ravina Norte</span>
+              <span style="color:#a78bfa">■ Mina Ext.</span>
+              <span style="color:#2dd4bf">■ Casa Vega</span>
+            </span>
           </div>
         </div>
       </div>
 
       <div class="panel-section" data-section-group="brains all">
         <h2 class="section-title">
-          <span>5 Cidadãos · Clique no Avatar p/ Ver Skin 3D</span>
-          <span id="onlineCountLabel">0/5 online</span>
+          <span>6 Cidadãos · Clique no Avatar p/ Ver Skin 3D</span>
+          <span id="onlineCountLabel">0/6 online</span>
         </h2>
         <div id="agentsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
@@ -2348,15 +2364,26 @@
       const liveChronicle = [];
 
       const LANDMARKS = [
-        { label: 'Ravina', x: 6, z: 184, cam: 'static_ravina_espiral', color: '#64748b' },
+        { label: 'Mina Ext.', x: -115, z: 165, cam: 'static_mina_externa', color: '#a78bfa' },
+        { label: 'Ravina', x: 6, z: 184, cam: 'static_ravina_espiral', color: '#34d399' },
         { label: 'Sítio', x: -5, z: 219, cam: 'static_sitio_patio', color: '#fbbf24' },
         { label: 'Biblioteca', x: -6, z: 240, cam: 'static_biblioteca', color: '#a855f7' },
         { label: 'Praça', x: 42, z: 216, cam: 'static_praca_mercado', color: '#38bdf8' },
         { label: 'Mercado', x: 42, z: 236, cam: 'static_praca_mercado', color: '#f97316' },
         { label: 'Leste', x: 61, z: 220, cam: 'static_casas_leste', color: '#f472b6' },
-        { label: 'Oeste/Mina', x: -52, z: 222, cam: 'static_casas_oeste', color: '#a78bfa' },
+        { label: 'Oeste', x: -52, z: 222, cam: 'static_casas_oeste', color: '#94a3b8' },
+        { label: 'Casa Vega', x: 108, z: 228, cam: 'static_casa_vega', color: '#2dd4bf' },
         { label: 'Porto', x: 2, z: 256, cam: 'static_portinho_sul', color: '#0ea5e9' },
       ];
+
+      const DEFAULT_MASTER_PLAN_ZONES = {
+        operational_radius_3x: { center: [-5, 64, 218], core_radius: 90, radius: 270, minX: -275, maxX: 265, minZ: -52, maxZ: 488 },
+        sitio_underground_no_dig: { x1: -24, x2: 24, z1: 196, z2: 250, maxY: 63, label: 'NO-DIG SÍTIO' },
+        core_underground_no_dig: { x1: -72, x2: 74, z1: 190, z2: 252, maxY: 63, label: 'CORE NO-DIG' },
+        north_ravine_reserve: { x1: -14, x2: 28, z1: 162, z2: 194, topY: 64, bottomY: 7, rimGuardZ: 192, label: 'RAVINA' },
+        offsite_mining_district: { anchor: [-115, 64, 165], x1: -145, x2: -90, z1: 135, z2: 190, label: 'MINA EXT.' },
+        casa_vega_lot: { anchor: [108, 64, 228], door: [108, 64, 220], x1: 100, x2: 116, z1: 220, z2: 236, label: 'CASA VEGA' },
+      };
 
       const slots = [
         { idx: 0, camId: 'auto_director', isFreecam: false },
@@ -2868,12 +2895,35 @@
         }
       }
 
-      const WORLD_BOUNDS = { xMin: -88, xMax: 88, zMin: 172, zMax: 266 };
+      const WORLD_BOUNDS = { xMin: -158, xMax: 132, zMin: 126, zMax: 270 };
 
       function worldToRadar(x, z, w, h) {
         const px = ((x - WORLD_BOUNDS.xMin) / (WORLD_BOUNDS.xMax - WORLD_BOUNDS.xMin)) * w;
         const py = ((z - WORLD_BOUNDS.zMin) / (WORLD_BOUNDS.zMax - WORLD_BOUNDS.zMin)) * h;
-        return [Math.max(8, Math.min(w - 8, px)), Math.max(8, Math.min(h - 8, py))];
+        return [Math.max(6, Math.min(w - 6, px)), Math.max(6, Math.min(h - 6, py))];
+      }
+
+      function drawZoneBox(ctx, w, h, box, stroke, fill, dash, label, compact) {
+        if (!box) return;
+        const [rx1, ry1] = worldToRadar(box.x1, box.z1, w, h);
+        const [rx2, ry2] = worldToRadar(box.x2, box.z2, w, h);
+        const bw = Math.max(4, rx2 - rx1);
+        const bh = Math.max(4, ry2 - ry1);
+        ctx.save();
+        ctx.fillStyle = fill;
+        ctx.fillRect(rx1, ry1, bw, bh);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = compact ? 1 : 1.4;
+        if (dash) ctx.setLineDash(dash);
+        ctx.strokeRect(rx1, ry1, bw, bh);
+        if (label && !compact) {
+          ctx.setLineDash([]);
+          ctx.font = '700 8px ui-monospace, Menlo, monospace';
+          ctx.fillStyle = stroke;
+          ctx.textAlign = 'left';
+          ctx.fillText(label, rx1 + 3, ry1 + 9);
+        }
+        ctx.restore();
       }
 
       function paintRadarOnCanvas(canvasEl, compact = false) {
@@ -2899,26 +2949,34 @@
         ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
         ctx.fillRect(0, riverY, w, h - riverY);
 
+        // Zonas canônicas do Plano Diretor Expandido 3×
+        const zones = latestState?.master_plan_zones || DEFAULT_MASTER_PLAN_ZONES;
+        drawZoneBox(ctx, w, h, zones.core_underground_no_dig, 'rgba(245, 158, 11, 0.55)', 'rgba(245, 158, 11, 0.06)', [4, 3], 'CORE NO-DIG', compact);
+        drawZoneBox(ctx, w, h, zones.sitio_underground_no_dig, 'rgba(251, 191, 36, 0.85)', 'rgba(251, 191, 36, 0.13)', [3, 2], '', compact);
+        drawZoneBox(ctx, w, h, zones.north_ravine_reserve, 'rgba(52, 211, 153, 0.8)', 'rgba(16, 185, 129, 0.12)', [3, 2], 'RESERVA', compact);
+        drawZoneBox(ctx, w, h, zones.offsite_mining_district, 'rgba(167, 139, 250, 0.85)', 'rgba(167, 139, 250, 0.14)', [4, 2], 'MINA EXT.', compact);
+        drawZoneBox(ctx, w, h, zones.casa_vega_lot, 'rgba(45, 212, 191, 0.92)', 'rgba(45, 212, 191, 0.18)', [3, 2], '', compact);
+
         const [roadX1, roadY] = worldToRadar(-70, 216, w, h);
-        const [roadX2] = worldToRadar(74, 216, w, h);
+        const [roadX2] = worldToRadar(108, 216, w, h);
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-        ctx.lineWidth = compact ? 3 : 5;
+        ctx.lineWidth = compact ? 2.5 : 4;
         ctx.beginPath(); ctx.moveTo(roadX1, roadY); ctx.lineTo(roadX2, roadY); ctx.stroke();
 
-        ctx.font = compact ? '600 8px system-ui, sans-serif' : '600 10px system-ui, sans-serif';
+        ctx.font = compact ? '600 7.5px system-ui, sans-serif' : '600 9.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
         for (const lm of LANDMARKS) {
           const [lx, ly] = worldToRadar(lm.x, lm.z, w, h);
           ctx.fillStyle = lm.color + '33';
-          ctx.strokeStyle = lm.color + '88';
+          ctx.strokeStyle = lm.color + '99';
           ctx.lineWidth = 1;
-          const bw = compact ? 10 : 16;
-          const bh = compact ? 7 : 11;
+          const bw = compact ? 7 : 12;
+          const bh = compact ? 5 : 9;
           ctx.fillRect(lx - bw / 2, ly - bh / 2, bw, bh);
           ctx.strokeRect(lx - bw / 2, ly - bh / 2, bw, bh);
           if (!compact) {
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillText(lm.label, lx, ly - 8);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(lm.label, lx, ly - 7);
           }
         }
 
@@ -3099,7 +3157,7 @@
             pushChronicle('Antigravity', '#10b981', `Promessa Solene Cumprida! Esperança em ${state.frostpunk?.metrics?.hope_pct ?? 90}%`, true);
           } else if (curLaws > prevSocietySnapshot.laws) {
             const latestLaw = state.frostpunk?.last_council_session?.law_title || 'Nova Lei Ética';
-            pushChronicle('Antigravity', '#38bdf8', `Salão do Conselho aprovou (5/5): ${latestLaw}`, true);
+            pushChronicle('Antigravity', '#38bdf8', `Salão do Conselho aprovou (6/6): ${latestLaw}`, true);
           } else if (topChatKey && topChatKey !== prevSocietySnapshot.chatKey) {
             const ch = state.chat_feed[0];
             showChirperToast(ch.speaker, ch.color, `"${ch.text.slice(0, 92)}"`);
@@ -3152,7 +3210,7 @@
                   <span class="backlog-owner">${escapeHtml(c.timeStr)}</span>
                 </div>
               `).join('')
-            : '<div class="backlog-item">Monitorando decisões, aprendizados e sonhos dos 5 agentes ao vivo...</div>';
+            : '<div class="backlog-item">Monitorando decisões, aprendizados e sonhos dos 6 agentes ao vivo...</div>';
         }
       }
 
@@ -3417,7 +3475,8 @@
 
           const councilBadge = document.getElementById('fpCouncilBadge');
           if (councilBadge) {
-            councilBadge.textContent = `${enacted.length}/${fp.total_laws_catalog || 12} Leis · 5/5 Votos`;
+            const totalC = agents.length || 6;
+            councilBadge.textContent = `${enacted.length}/${fp.total_laws_catalog || 12} Leis · ${totalC}/${totalC} Votos`;
           }
 
           const prmMax = Math.max(1, Number(prm?.target || 1));
@@ -3527,7 +3586,7 @@
               <div class="fp-council-box">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                   <strong>Salão do Conselho · ${escapeHtml(sess.law_id)}</strong>
-                  <span class="fp-vote-badge">5/5 APROVADA</span>
+                  <span class="fp-vote-badge">6/6 APROVADA</span>
                 </div>
                 <div style="font-weight:700;color:var(--tf-gold)">${escapeHtml(sess.law_title)}</div>
                 <div style="color:var(--text-secondary);font-size:0.69rem;">${escapeHtml(sess.law_summary)}</div>
@@ -3755,7 +3814,7 @@
                   </div>
                 `;
               }).join('')
-            : '<div class="backlog-item">Escutando conversas e cooperação in-game dos 5 cidadãos...</div>';
+            : '<div class="backlog-item">Escutando conversas e cooperação in-game dos 6 cidadãos...</div>';
         }
 
         const onlineCount = agents.filter((a) => a.online).length;
@@ -3854,7 +3913,7 @@
 
         document.getElementById('citizenTasksBadge').textContent = `+${state.backlog?.citizen_created ?? 0} criadas por eles`;
 
-        // v35.0: Renderiza Raio-X Arquitetônico 3D Real (Edifícios, 5 Casas, GDMC, Ruas & Marcos)
+        // v35.0: Renderiza Raio-X Arquitetônico 3D Real (Edifícios, 6 Casas, GDMC, Ruas & Marcos)
         const arch = state.architecture || null;
         const archContainer = document.getElementById('architectureAuditContainer');
         const archBadge = document.getElementById('archOverallBadge');
@@ -4050,7 +4109,7 @@
                 </button>
               </div>
               <div style="font-size:10px;color:var(--text-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">
-                <span>Grão-Mestres Nv.100+: <strong style="color:#fbbf24;">${gm.grandmasters_count ?? 0}/${gm.total_citizens ?? 5}</strong></span>
+                <span>Grão-Mestres Nv.100+: <strong style="color:#fbbf24;">${gm.grandmasters_count ?? 0}/${gm.total_citizens ?? 6}</strong></span>
                 <span>Pedidos REQ: <strong style="color:#f472b6;">${mb.human_requests_open ?? 0}</strong></span>
                 <span>Rebal.: <strong style="color:#10b981;">${mb.rebalanced_total ?? 0}</strong></span>
               </div>
@@ -4060,7 +4119,7 @@
           const sprintEntries = Object.entries(mb.sprint_by_citizen || {});
           const sprintHtml = sprintEntries.length
             ? `
-              <div style="font-size:10.5px;font-weight:700;color:var(--text-secondary);margin:4px 0 2px;">Sprint Atual dos 5 Cidadãos (Sem Colisão)</div>
+              <div style="font-size:10.5px;font-weight:700;color:var(--text-secondary);margin:4px 0 2px;">Sprint Atual dos 6 Cidadãos (Sem Colisão)</div>
               ${sprintEntries.map(([citizen, task]) => {
                 const load = Number((mb.workload_counts || {})[citizen] || 0);
                 if (!task) {
@@ -4275,16 +4334,18 @@
       });
 
       const GUIDED_TOUR_STOPS = [
-        { cam: 'drone_orbit_center', actor: 'Antigravity', color: '#fbbf24', note: 'Parada 1/10 · Vista Aérea 360° da República Cooperativa da Nova Alvorada' },
-        { cam: 'static_sitio_patio', actor: 'Flora', color: '#f472b6', note: 'Parada 2/10 · Casa Grande, Lareira Central Frostpunk & Pátio dos 12 Baús' },
-        { cam: 'static_biblioteca', actor: 'Iris', color: '#f59e0b', note: 'Parada 3/10 · Grande Biblioteca Sítio (Nota Arquitetônica 10.0/10!)' },
-        { cam: 'static_praca_mercado', actor: 'Flora', color: '#38bdf8', note: 'Parada 4/10 · Praça Cívica & Entreposto Franco do Mercado Leste (+1.280 itens)' },
-        { cam: 'static_ravina_espiral', actor: 'Atlas', color: '#a78bfa', note: 'Parada 5/10 · Escadaria Espiral da Ravina Norte (Engenharia Nv. 9.4/10)' },
-        { cam: 'static_casas_oeste', actor: 'Orion', color: '#10b981', note: 'Parada 6/10 · Bairro Oeste: Chalés 10.0/10 de Atlas & Orion e Portal da Mina 3x3' },
-        { cam: 'static_casas_leste', actor: 'Iris', color: '#f59e0b', note: 'Parada 7/10 · Bairro Leste: Chalés de Flora & Iris e Bosque Sustentável' },
-        { cam: 'static_portinho_sul', actor: 'Antigravity', color: '#0ea5e9', note: 'Parada 8/10 · Portinho Rio Sul (100% Concluído — Escola DaviGamer)' },
-        { cam: 'agent_3p_Antigravity', actor: 'Antigravity', color: '#fbbf24', note: 'Parada 9/10 · Acompanhando o Prefeito Antigravity (Grão-Mestre Sabedoria Nv. 100+)' },
-        { cam: 'static_dormitorio_sonhos', actor: 'Orion', color: '#c084fc', note: 'Parada 10/10 · Dormitório das 6 Camas & Consolidação Noturna de Sonhos REM' },
+        { cam: 'drone_orbit_center', actor: 'Antigravity', color: '#fbbf24', note: 'Parada 1/12 · Vista Aérea 360° da República Cooperativa da Nova Alvorada' },
+        { cam: 'static_sitio_patio', actor: 'Flora', color: '#f472b6', note: 'Parada 2/12 · Casa Grande, Lareira Central & Pátio (Subsolo Protegido No-Dig)' },
+        { cam: 'static_biblioteca', actor: 'Iris', color: '#f59e0b', note: 'Parada 3/12 · Grande Biblioteca Sítio (Nota Arquitetônica 10.0/10!)' },
+        { cam: 'static_praca_mercado', actor: 'Flora', color: '#38bdf8', note: 'Parada 4/12 · Praça Cívica & Entreposto Franco do Mercado Leste' },
+        { cam: 'static_ravina_espiral', actor: 'Vega', color: '#34d399', note: 'Parada 5/12 · Reserva Natural da Ravina Norte & Trilhas de Contorno' },
+        { cam: 'static_casas_oeste', actor: 'Orion', color: '#10b981', note: 'Parada 6/12 · Bairro Oeste: Chalés de Atlas & Orion (Portal Antigo Selado)' },
+        { cam: 'static_mina_externa', actor: 'Atlas', color: '#a78bfa', note: 'Parada 7/12 · Mina Externa Oeste-Noroeste (-115, 165) — Plano Diretor 3×' },
+        { cam: 'static_casas_leste', actor: 'Iris', color: '#f59e0b', note: 'Parada 8/12 · Bairro Leste: Chalés de Flora & Iris e Bosque Sustentável' },
+        { cam: 'static_casa_vega', actor: 'Vega', color: '#2dd4bf', note: 'Parada 9/12 · Casa Vega · Jardim Leste II (108, 228) — Distrito Expandido 3×' },
+        { cam: 'static_portinho_sul', actor: 'Antigravity', color: '#0ea5e9', note: 'Parada 10/12 · Portinho Rio Sul (Escola DaviGamer)' },
+        { cam: 'agent_3p_Antigravity', actor: 'Antigravity', color: '#fbbf24', note: 'Parada 11/12 · Acompanhando o Prefeito Antigravity (Grão-Mestre Sabedoria Nv. 100+)' },
+        { cam: 'static_dormitorio_sonhos', actor: 'Orion', color: '#c084fc', note: 'Parada 12/12 · Dormitório das 6 Camas & Consolidação Noturna de Sonhos REM' },
       ];
 
       function stopGuidedTour() {
@@ -4301,7 +4362,7 @@
       function applyGuidedTourStop() {
         const stop = GUIDED_TOUR_STOPS[guidedTourIdx % GUIDED_TOUR_STOPS.length];
         const lbl = document.getElementById('lblHudTour');
-        if (lbl) lbl.textContent = `Tour ${(guidedTourIdx % GUIDED_TOUR_STOPS.length) + 1}/10`;
+        if (lbl) lbl.textContent = `Tour ${(guidedTourIdx % GUIDED_TOUR_STOPS.length) + 1}/${GUIDED_TOUR_STOPS.length}`;
         selectCamera(stop.cam, selectedSlot, true);
         showChirperToast(stop.actor, stop.color, stop.note);
         const headline = document.getElementById('chyronHeadline');
@@ -4436,7 +4497,7 @@
         const pillsEl = document.getElementById('pipAgentPills');
         const lblEl = document.getElementById('pipTitleLabel');
         if (!pillsEl) return;
-        const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+        const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas', 'Vega'];
         if (lblEl) lblEl.textContent = `PiP · ${pipAgent}`;
         pillsEl.innerHTML = names.map((n) => {
           const shortLbl = n === 'Antigravity' ? 'An' : (n === 'Atlas' ? 'At' : n[0]);
@@ -4546,15 +4607,15 @@
         else if (k === 'd') selectCamera('drone_orbit_center');
         else if (ev.key === 'Tab') {
           ev.preventDefault();
-          const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+          const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas', 'Vega'];
           const curCam = slots[isMosaic ? selectedSlot : 0]?.camId || '';
           const curIdx = names.findIndex((n) => curCam.endsWith(n));
           const delta = ev.shiftKey ? -1 : 1;
           const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + names.length) % names.length;
           selectCamera('agent_3p_' + names[nextIdx]);
         }
-        else if (['1', '2', '3', '4', '5'].includes(k)) {
-          const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+        else if (['1', '2', '3', '4', '5', '6'].includes(k)) {
+          const names = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas', 'Vega'];
           const prefix = ev.shiftKey ? 'agent_1p_' : 'agent_3p_';
           selectCamera(prefix + names[Number(k) - 1]);
         }

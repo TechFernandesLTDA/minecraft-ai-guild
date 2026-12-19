@@ -406,7 +406,7 @@ export const queryList = [
         },
         {
             name: '!consultMasterPlan',
-            description: 'Consult the 300m City Master Plan & Municipal Secretariats (prefeito, distritos, eixos, topografia, codigo_obras, diagnostico, or any district/agent name).',
+            description: 'Consult the 3x Expanded (270m radius, x=-275..265, z=-52..488) City Master Plan & Municipal Secretariats (prefeito, distritos, eixos, topografia, codigo_obras, diagnostico, or any district/6-citizen name incl. Vega).',
             params: {
                 'topic': { type: 'string', description: 'Topic: "diagnostico", "prefeito", "distritos", "eixos", "topografia", "codigo_obras", or a district/citizen name.' }
             },

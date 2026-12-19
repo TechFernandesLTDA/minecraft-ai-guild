@@ -984,6 +984,13 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         bot.collectBlock.movements.exclusionAreasBreak = [(b) => {
             if (!b?.position || !bot.entity?.position) return 0;
             if (nav.isProtectedHomeBlock(b.position)) return 100;
+            if (
+                process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+                !bot._allowDebrisRestore &&
+                world.isProtectedUnderground(b.position.x, b.position.y, b.position.z).protected
+            ) {
+                return 100;
+            }
             const botY = Math.floor(bot.entity.position.y);
             // Proíbe cavar buraco vertical sob os próprios pés durante collectBlock
             if (b.position.y < botY - 1) return 100;
@@ -1014,8 +1021,8 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     const isUrbanSurfaceBlock = (pos) => (
         process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
         pos && pos.y >= 56 &&
-        pos.x >= -74 && pos.x <= 78 && pos.z >= 184 && pos.z <= 248 &&
-        !(pos.x >= -34 && pos.x <= -30 && pos.z >= 190 && pos.z <= 207)
+        pos.x >= -74 && pos.x <= 78 && pos.z >= 184 && pos.z <= 252 &&
+        !world.isInOffsiteMiningDistrict(pos.x, pos.z, pos.y)
     );
     const isBuiltStructureLog = (pos) => {
         if (!pos) return false;
@@ -1077,6 +1084,16 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
                 skippedUrbanTerrain = true;
                 return false;
             }
+            // Subsolo protegido (Sítio Grande + Núcleo da Vila): proibido minerar/cavar abaixo de y=63!
+            if (
+                process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+                !bot._allowDebrisRestore &&
+                block.position &&
+                world.isProtectedUnderground(block.position.x, block.position.y, block.position.z).protected
+            ) {
+                skippedUrbanTerrain = true;
+                return false;
+            }
             // V3.0: PROÍBE derrubar pilares de tora (*_log) que fazem parte de casas ou portais construídos!
             if (isWoodLog && block.position && isBuiltStructureLog(block.position)) {
                 return false;
@@ -1135,9 +1152,9 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         if (blocks.length === 0) {
             if (collected === 0) {
                 if (skippedUrbanTerrain) {
-                    log(bot, `PROTEÇÃO URBANA v3.0: PROIBIDO cavar ${blockType} na superfície da vila (Y>=56, buracos arruínam o gramado)! Pegue nos Baús Duplos (!takeFromChest) ou minere pela Mina Organizada 3x3 Oeste (-32, 64, 206) usando !buildOrganizedMine(-32, 64, 206) / !mineResourcesExpedition(10)!`);
+                    log(bot, `PROTEÇÃO URBANA v3.0: PROIBIDO cavar ${blockType} sob/na vila (Sítio Grande/núcleo protegido)! Pegue nos Baús Duplos (!takeFromChest) ou minere no Distrito Minerador Externo (${world.OFFSITE_MINING_DISTRICT.x}, ${world.OFFSITE_MINING_DISTRICT.y}, ${world.OFFSITE_MINING_DISTRICT.z}) usando !buildOrganizedMine(${world.OFFSITE_MINING_DISTRICT.x}, ${world.OFFSITE_MINING_DISTRICT.y}, ${world.OFFSITE_MINING_DISTRICT.z}) / !mineResourcesExpedition(10)!`);
                 } else if (skippedBuried) {
-                    log(bot, `No exposed ${blockType} nearby without digging straight down. Use !buildOrganizedMine(-32, 64, 206) or !mineResourcesExpedition(10)!`);
+                    log(bot, `No exposed ${blockType} nearby without digging straight down. Use !buildOrganizedMine(${world.OFFSITE_MINING_DISTRICT.x}, ${world.OFFSITE_MINING_DISTRICT.y}, ${world.OFFSITE_MINING_DISTRICT.z}) or !mineResourcesExpedition(10)!`);
                 } else {
                     log(bot, `No ${blockType} nearby to collect.`);
                 }
@@ -1313,6 +1330,13 @@ export async function breakBlockAt(bot, x, y, z) {
      * await skills.breakBlockAt(bot, position.x, position.y - 1, position.x);
      **/
     if (x == null || y == null || z == null) throw new Error('Invalid position to break block at.');
+    if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && !bot._allowDebrisRestore) {
+        const ug = world.isProtectedUnderground(x, y, z);
+        if (ug.protected) {
+            log(bot, ug.reason);
+            return false;
+        }
+    }
     let block = bot.blockAt(Vec3(x, y, z));
     if (block && block.name !== 'air' && block.name !== 'cave_air' && block.name !== 'void_air' && block.name !== 'water' && block.name !== 'lava') {
         if (bot.modes.isOn('cheat')) {
@@ -1394,6 +1418,18 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         const ALLOWED_IN_SITIO = /(?:torch|lantern|_bed|chest|barrel|furnace|crafting_table|_sign|_seeds|carrot|potato|_sapling|dandelion|poppy|flower|sweet_berries|_door|_fence_gate|water_bucket|composter|bookshelf)/i;
         if (!ALLOWED_IN_SITIO.test(String(blockType || ''))) {
             log(bot, `BLOQUEADO (Sítio Grande protegido): proibido empilhar ${blockType} em (${target_dest.x},${target_dest.y},${target_dest.z}) colado na Casa Principal! Construa FORA da cerca (Leste x>=34 ou Oeste x<=-34) usando !buildVillageHouse / !buildPavedRoad / !buildCivicSpace.`);
+            return false;
+        }
+    }
+    // Reserva Natural da Ravina Norte: bloqueia empilhar cobble/terra/paredes/pilares aleatórios dentro da ravina!
+    if (
+        process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+        !bot._allowRavineRestore &&
+        world.isNorthRavineReserve(target_dest.x, target_dest.z)
+    ) {
+        const ALLOWED_IN_RAVINE = /(?:_fence|_stairs|_slab|lantern|torch|_sign|_sapling|dandelion|poppy|flower|sweet_berries|water_bucket)/i;
+        if (!ALLOWED_IN_RAVINE.test(String(blockType || ''))) {
+            log(bot, `BLOQUEADO (Reserva Natural da Ravina Norte): proibido colocar ${blockType} em (${target_dest.x},${target_dest.y},${target_dest.z})! Apenas limpeza, mirantes naturais e guarda-corpo.`);
             return false;
         }
     }
@@ -3609,9 +3645,18 @@ export const GUILD_PERSONAL_BEDS = {
         stand: new Vec3(-5, 64, 226),
         facing: 'south',
     },
+    Vega: {
+        owner: 'Vega',
+        bedItem: 'green_bed',
+        label: 'Cama Esmeralda (-2, 64, 228)',
+        foot: new Vec3(-2, 64, 227),
+        head: new Vec3(-2, 64, 228),
+        stand: new Vec3(-2, 64, 226),
+        facing: 'south',
+    },
 };
 
-const AGENT_BED_SLOT_KEYS = ['Antigravity', 'Atlas', 'Flora', 'Orion', 'Iris'];
+const AGENT_BED_SLOT_KEYS = ['Antigravity', 'Atlas', 'Flora', 'Orion', 'Iris', 'Vega'];
 
 export function getPersonalBedSpec(username) {
     if (!username) return GUILD_PERSONAL_BEDS.Antigravity;
@@ -4207,6 +4252,14 @@ export async function digDown(bot, distance = 10) {
      * @example
      * await skills.digDown(bot, 10);
      **/
+    if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && bot.entity?.position) {
+        const pCur = bot.entity.position.floored();
+        const ug = world.isProtectedUnderground(pCur.x, Math.min(pCur.y - 1, 63), pCur.z);
+        if (ug.protected) {
+            log(bot, ug.reason);
+            return false;
+        }
+    }
     if (isAdaptiveMoveEnabled() && distance >= 2) {
         // Verifica se NÃO estamos em cima de um pilar 1x1 isolado; em terreno normal,
         // cava sempre em escada caminhável (pedido direto do parceiro humano!).
@@ -4344,6 +4397,14 @@ export async function pillarUp(bot, height=3) {
 }
 
 export async function mineStaircase(bot, depth = 6) {
+    if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && bot.entity?.position) {
+        const pCur = bot.entity.position.floored();
+        const ug = world.isProtectedUnderground(pCur.x, Math.min(pCur.y - 1, 63), pCur.z);
+        if (ug.protected) {
+            log(bot, ug.reason);
+            return false;
+        }
+    }
     const startY = Math.floor(bot.entity.position.y);
     bot.modes.pause('unstuck');
     const { descended, reason } = await adaptiveStaircaseDown(bot, depth);
@@ -7118,12 +7179,12 @@ export async function patrolAndLightPerimeter(bot, cx = -2, cy = 64, cz = 216, r
      *   2. Percorre um anel de 8 waypoints externos ao redor da vila (`radius = 16`, fora da cerca);
      *   3. Elimina monstros hostis na rota (mantendo Creepers longe das estruturas!), instala um
      *      Anel Anti-Spawn de 8 tochas perimetrais e mapeia recursos raros (`clay`, `sugar_cane`,
-     *      `sand`, `coal_ore`) nos hotspots AMEP do GuildBoard para todos os 5 agentes!
+     *      `sand`, `coal_ore`) nos hotspots AMEP do GuildBoard para todos os 6 agentes!
      **/
     if (isAdaptiveMoveEnabled()) {
         try { await ensureFullArsenalAndUpgrade(bot); } catch {}
     }
-    const r = Math.max(11, Math.min(28, Math.floor(radius)));
+    const r = Math.max(11, Math.min(84, Math.floor(radius)));
     const dec = getDecisionEngine(bot);
     const nav = getAdaptiveNav(bot);
     const ignoreTop = new Set(['air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass', 'dandelion', 'poppy', 'torch', 'wall_torch']);
@@ -9242,7 +9303,11 @@ export async function mineResourcesExpedition(bot, steps = 10) {
     for (const ore of targetOres) {
         if (bot.interrupt_code) break;
         const found = world.getNearestBlock(bot, ore, 36);
-        if (found?.position && !nav?.isProtectedHomeBlock(found.position)) {
+        if (
+            found?.position &&
+            !nav?.isProtectedHomeBlock(found.position) &&
+            !(process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && world.isProtectedUnderground(found.position.x, found.position.y, found.position.z).protected)
+        ) {
             dec?.noteResourceHotspot(ore, found.position, 1);
             const before = world.getInventoryCounts(bot);
             const ok = await collectBlock(bot, ore, ore.includes('coal') ? 6 : 5);
@@ -9258,14 +9323,20 @@ export async function mineResourcesExpedition(bot, steps = 10) {
 
     if (minedOres.length === 0 && !bot.interrupt_code) {
         const p = bot.entity.position;
-        // V3.0: Na superfície do mundo coop_26_3 (Y >= 56), JAMAIS abre novos túneis de rato 1x2 no gramado!
-        // Direciona 100% da descida mineral para a Mina Organizada 3x3 Oficial em (-32, 64, 206)!
-        if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && p.y >= 56) {
-            const mineOk = await buildOrganizedMine(bot, -32, 64, 206);
+        const minePt = world.OFFSITE_MINING_DISTRICT;
+        const terrainInfo = world.analyzeLocalTerrain(bot, p.x, p.z, 5, p.y);
+        // V3.0 / Plano Diretor 3x: Na superfície ou sobre o subsolo protegido do núcleo/Sítio Grande,
+        // JAMAIS abre túneis sob a vila! Redireciona 100% para o Distrito Minerador Externo (-115, 64, 165)!
+        if (
+            process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' &&
+            (p.y >= 56 || terrainInfo.protectedZone.protected || terrainInfo.inNorthRavine)
+        ) {
+            log(bot, `[TerrainAware] ${terrainInfo.recommendation} -> direcionando mineração ao Distrito Externo (${minePt.x}, ${minePt.y}, ${minePt.z}).`);
+            const mineOk = await buildOrganizedMine(bot, minePt.x, minePt.y, minePt.z);
             for (const ore of targetOres) {
                 if (bot.interrupt_code) break;
                 const found = world.getNearestBlock(bot, ore, 22);
-                if (found?.position && found.position.y < 60) {
+                if (found?.position && found.position.y < 60 && !world.isProtectedUnderground(found.position.x, found.position.y, found.position.z).protected) {
                     dec?.noteResourceHotspot(ore, found.position, 1);
                     if (await collectBlock(bot, ore, 5)) {
                         minedOres.push(ore);
@@ -9274,7 +9345,7 @@ export async function mineResourcesExpedition(bot, steps = 10) {
             }
             log(
                 bot,
-                `Mining Expedition v3.0 via Mina Organizada 3x3 (-32, 64, 206) at Y=${Math.floor(bot.entity.position.y)}: extracted ores=[${minedOres.join(', ') || 'escadaria 3x3 ampliada'}]!`
+                `Mining Expedition via Distrito Minerador Externo (${minePt.x}, ${minePt.y}, ${minePt.z}) at Y=${Math.floor(bot.entity.position.y)}: extracted ores=[${minedOres.join(', ') || 'escadaria 3x3 ampliada'}]!`
             );
             return mineOk || minedOres.length > 0;
         }
@@ -9636,17 +9707,18 @@ function _isMainHouseProtected(x, z) {
 }
 
 function _isOfficialStructureFootprint(x, z) {
-    // V19.0: Protege as 5 Casas, Praça Central, Mercado, Grande Biblioteca e Mina contra demolição por `buildPavedRoad`!
+    // V19.0 / Plano Diretor 3x: Protege as 6 Casas (incl. Casa Vega), Praça Central, Mercado, Grande Biblioteca e Mina Antiga contra demolição por `buildPavedRoad`!
     return (
         (x >= -45 && x <= -37 && z >= 223 && z <= 231) || // Casa Antigravity
         (x >= -59 && x <= -51 && z >= 209 && z <= 217) || // Casa Atlas
         (x >= -59 && x <= -51 && z >= 233 && z <= 241) || // Casa Orion
         (x >= 57 && x <= 65 && z >= 209 && z <= 217) ||   // Casa Flora
         (x >= 57 && x <= 65 && z >= 227 && z <= 235) ||   // Casa Iris
+        (x >= world.CASA_VEGA_LOT.x1 && x <= world.CASA_VEGA_LOT.x2 && z >= world.CASA_VEGA_LOT.z1 && z <= world.CASA_VEGA_LOT.z2) || // Casa Vega
         (x >= 37 && x <= 47 && z >= 211 && z <= 221) ||   // Praça Central (fonte/bancos/árvores)
         (x >= 37 && x <= 47 && z >= 233 && z <= 239) ||   // Mercado Leste
         (x >= -13 && x <= 1 && z >= 235 && z <= 245) ||   // Grande Biblioteca
-        (x >= -36 && x <= -28 && z >= 202 && z <= 210)    // Mina Organizada Oeste
+        (x >= -36 && x <= -28 && z >= 202 && z <= 210)    // Pórtico antigo desativado (selado)
     );
 }
 
@@ -9759,6 +9831,15 @@ const HOUSE_STYLES = {
         planks: ['oak_planks', 'birch_planks'],
         stairs: ['oak_stairs', 'birch_stairs'],
         slabs: ['oak_slab', 'birch_slab'],
+        stone: ['stone_bricks', 'cobblestone'],
+    },
+    vega: {
+        label: 'Chalé Paisagístico da Serra',
+        wood: 'spruce',
+        logs: ['spruce_log', 'oak_log'],
+        planks: ['spruce_planks', 'oak_planks'],
+        stairs: ['spruce_stairs', 'oak_stairs'],
+        slabs: ['spruce_slab', 'oak_slab'],
         stone: ['stone_bricks', 'cobblestone'],
     },
     biblioteca: {
@@ -10109,8 +10190,16 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     // V5.0: Cota travada em `originY` (64 nos planaltos) com nivelamento total do lote!
     const oy = Math.floor(Number(originY)) || 64;
     if (_isMainHouseProtected(ox, oz)) {
-        log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 58,64,210).`);
+        log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) fica em cima da Casa Principal! Escolha um lote plano do Plano Diretor (ex: -44,64,224 ou 105,64,221 para Vega).`);
         return false;
+    }
+    if (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && world.isNorthRavineReserve(ox + 3, oz + 3)) {
+        log(bot, `BuildVillageHouse RECUSADO: (${ox},${oy},${oz}) está dentro da Reserva Natural da Ravina Norte! Preserve a paisagem natural.`);
+        return false;
+    }
+    const houseTerrain = world.analyzeLocalTerrain(bot, ox + 3, oz + 3, 6, oy);
+    if (houseTerrain.samples > 0) {
+        log(bot, `[TerrainAware] Lote (${ox},${oy},${oz}): minY=${houseTerrain.minY} maxY=${houseTerrain.maxY} var=${houseTerrain.variance} slope=${houseTerrain.slopeDir} trees=${houseTerrain.nearbyTrees} | ${houseTerrain.recommendation}`);
     }
 
     // v83.0 (Rodada 3): se a casa já está íntegra (piso, paredes e porta), não refaz a obra inteira toda hora.
@@ -10978,6 +11067,9 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         .filter((nm) => (world.getInventoryCounts(bot)[nm] || 0) > 0);
     const earthRoadPalette = ['coarse_dirt', 'gravel', 'cobblestone', 'andesite', 'dirt', 'oak_planks']
         .filter((nm) => (world.getInventoryCounts(bot)[nm] || 0) > 0);
+    const stairStepItem = _pickInventoryBlock(bot, ['stone_brick_stairs', 'cobblestone_stairs', 'oak_stairs', 'spruce_stairs', 'birch_stairs', '*_stairs']);
+    const slabStepItem = _pickInventoryBlock(bot, ['stone_brick_slab', 'cobblestone_slab', 'oak_slab', 'spruce_slab', 'birch_slab', '*_slab']);
+    const railItem = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'birch_fence', 'cobblestone_wall']);
     const pave = stoneRoadPalette[0] || earthRoadPalette[0] || _pickInventoryBlock(bot, ['*_planks', 'dirt']);
     const curb = _pickInventoryBlock(bot, ['stone_bricks', 'polished_andesite', 'cobblestone', 'andesite', 'stone', 'oak_planks']) || pave;
     const shovelItem = _pickInventoryBlock(bot, ['diamond_shovel', 'iron_shovel', 'stone_shovel', 'wooden_shovel']);
@@ -10986,6 +11078,9 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         log(bot, 'BuildPavedRoad v14.0: sem pedra/cascalho/terra ou pá na mochila — rode !prepareBuildMaterials("road")!');
         return false;
     }
+
+    const startTerrain = world.analyzeLocalTerrain(bot, sx, sz, 5, py);
+    log(bot, `[TerrainAware] Estrada (${sx},${sz})->(${ex},${ez}) refY=${py}: minY=${startTerrain.minY} maxY=${startTerrain.maxY} var=${startTerrain.variance} slope=${startTerrain.slopeDir} trees=${startTerrain.nearbyTrees} | ${startTerrain.recommendation}`);
 
     const pickTexturedRoadMat = (bx, bz, isStoneSpine) => {
         const pool = isStoneSpine
@@ -11001,8 +11096,18 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
     const MAX_PER_TURN = 48;
     const dx = Math.sign(ex - sx);
     const dz = Math.sign(ez - sz);
-    const steps = Math.min(58, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
-    const isAlreadyPavedName = (nm) => Boolean(nm && (nm === 'stone_bricks' || nm === 'cobblestone' || nm === 'andesite' || nm === 'gravel' || nm === 'coarse_dirt' || nm === 'dirt_path' || nm === 'polished_andesite' || nm === 'stone'));
+    const steps = Math.min(174, Math.max(Math.abs(ex - sx), Math.abs(ez - sz)));
+    const isAlreadyPavedName = (nm) => Boolean(nm && (
+        nm === 'stone_bricks' || nm === 'cobblestone' || nm === 'andesite' || nm === 'gravel' ||
+        nm === 'coarse_dirt' || nm === 'dirt_path' || nm === 'polished_andesite' || nm === 'stone' ||
+        nm.endsWith('_stairs') || nm.endsWith('_slab')
+    ));
+    const climbFacing = Math.abs(ex - sx) >= Math.abs(ez - sz)
+        ? (dx >= 0 ? 'east' : 'west')
+        : (dz >= 0 ? 'south' : 'north');
+    const descentFacing = Math.abs(ex - sx) >= Math.abs(ez - sz)
+        ? (dx >= 0 ? 'west' : 'east')
+        : (dz >= 0 ? 'north' : 'south');
 
     const tcRoad = getTeamCoordinator(bot);
     const roadDir = tcRoad ? tcRoad.assignRoadDirection(sx, sz, ex, ez) : { allowed: true, forward: true };
@@ -11010,6 +11115,11 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         log(bot, `[Teamwork] Estrada (${sx},${sz})->(${ex},${ez}) já está sendo pavimentada das duas pontas por ${roadDir.holder} — escolha outra estrada ou obra!`);
         return false;
     }
+
+    let prevColY = startTerrain.samples > 0 ? Math.max(py - 6, Math.min(py + 12, startTerrain.centerY)) : (py - 1);
+    let contourStepsPlaced = 0;
+    let bridgeColsBuilt = 0;
+    let treesPreserved = 0;
 
     bot._inStructuredBuild = (bot._inStructuredBuild || 0) + 1;
     try {
@@ -11021,27 +11131,37 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
         const cx = sx + dx * Math.min(i, Math.abs(ex - sx));
         const cz = sz + dz * Math.min(i, Math.abs(ez - sz));
         const alongX = Math.abs(ex - sx) >= Math.abs(ez - sz);
-        // Estrada Larga de 5 blocos: bordas pedra (-2, +2), leito terra/cascalho/pedra (-1, +1) e espinha de pedra (0)
+        // Estrada Orgânica de 5 blocos: bordas pedra (-2, +2), leito terra/cascalho/pedra (-1, +1) e espinha de pedra (0)
         const offsets = alongX
             ? [[0, -2, 'curb'], [0, -1, 'earth'], [0, 0, 'spine'], [0, 1, 'earth'], [0, 2, 'curb']]
             : [[-2, 0, 'curb'], [-1, 0, 'earth'], [0, 0, 'spine'], [1, 0, 'earth'], [2, 0, 'curb']];
-        const ROAD_CLEAR_MATS = new Set([
-            'grass_block', 'dirt', 'coarse_dirt', 'rooted_dirt', 'podzol',
-            'stone', 'cobblestone', 'andesite', 'diorite', 'granite', 'gravel', 'sand',
-            'acacia_planks', 'crafting_table', 'tall_grass', 'short_grass', 'fern', 'large_fern',
+
+        // Amostra o relevo real da linha central para acompanhar morros/vales sem cortar trincheira reta!
+        const centerSurf = world.getSurfaceElevationAt(bot, cx, cz, prevColY + 1, 14);
+        const rawCenterY = (centerSurf && !centerSurf.isWater && !centerSurf.isAirGap) ? centerSurf.y : prevColY;
+        const clampedCenterY = Math.max(py - 8, Math.min(py + 18, rawCenterY));
+        const stepDelta = Math.max(-1, Math.min(1, clampedCenterY - prevColY));
+        const colY = prevColY + stepDelta; // altura do PISO da estrada neste corte (transição suave ±1)
+        const walkY = colY + 1;
+
+        const BRUSH_CLEAR_MATS = new Set([
+            'tall_grass', 'short_grass', 'fern', 'large_fern', 'dead_bush', 'snow',
             'dandelion', 'poppy', 'cornflower', 'oxeye_daisy', 'azure_bluet',
+            'acacia_planks', 'crafting_table',
         ]);
-        const isRoadObstruction = (ob) => Boolean(ob && (ROAD_CLEAR_MATS.has(ob.name) || ob.name.endsWith('_leaves')));
+        const isBrushObstruction = (ob) => Boolean(ob && (BRUSH_CLEAR_MATS.has(ob.name) || ob.name.endsWith('_leaves')));
+        // NUNCA corta morros inteiros: limpa apenas vegetação/galhos e no máximo 1 bloco solto de terra/pedra sobre o degrau!
+        const isLowStepTrim = (ob, clrY) => Boolean(ob && clrY === walkY && ['grass_block', 'dirt', 'coarse_dirt', 'rooted_dirt', 'podzol', 'sand', 'gravel'].includes(ob.name) && stepDelta < 0);
+
         const sliceAllPaved = offsets.every(([ox, oz]) => {
             const bx = cx + ox;
             const bz = cz + oz;
             if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) return true;
-            const b = bot.blockAt(new Vec3(bx, py - 1, bz));
-            const top0 = bot.blockAt(new Vec3(bx, py, bz));
-            const top1 = bot.blockAt(new Vec3(bx, py + 1, bz));
-            const top2 = bot.blockAt(new Vec3(bx, py + 2, bz));
-            const cleanTop = !isRoadObstruction(top0) && !isRoadObstruction(top1) && !isRoadObstruction(top2);
-            return cleanTop && b && (isAlreadyPavedName(b.name) || b.name === 'water');
+            const b = bot.blockAt(new Vec3(bx, colY, bz));
+            const top0 = bot.blockAt(new Vec3(bx, walkY, bz));
+            const top1 = bot.blockAt(new Vec3(bx, walkY + 1, bz));
+            const cleanTop = !isBrushObstruction(top0) && !isBrushObstruction(top1);
+            return cleanTop && b && (isAlreadyPavedName(b.name) || (b.name && b.name.endsWith('_log')));
         });
         if (!sliceAllPaved) {
             let sliceReachFails = 0;
@@ -11050,15 +11170,24 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 const bx = cx + ox;
                 const bz = cz + oz;
                 if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) continue;
-                // v78.0 / v90.0: Limpa COMPLETAMENTE terra, grama, pedra, folhas e mesas em cima do leito (py+3 -> py) sem travar em colunas inacessíveis!
+                const inRavine = process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && world.isNorthRavineReserve(bx, bz);
+
+                // Preserva troncos de árvores vivas nas margens (-2 / +2) — a estrada contorna a natureza!
+                const trunkCheck = bot.blockAt(new Vec3(bx, walkY, bz));
+                if (band === 'curb' && trunkCheck && String(trunkCheck.name || '').endsWith('_log')) {
+                    treesPreserved++;
+                    continue;
+                }
+
+                // Limpa suavemente apenas arbustos, folhas e eventual degrau de transição (NUNCA cava paredão de montanha!)
                 let colUnreachable = false;
-                for (const clrY of [py + 3, py + 2, py + 1, py]) {
+                for (const clrY of [walkY + 1, walkY]) {
                     if (timeUp() || colUnreachable) break;
                     const ob = bot.blockAt(new Vec3(bx, clrY, bz));
-                    if (isRoadObstruction(ob)) {
+                    if (isBrushObstruction(ob) || isLowStepTrim(ob, clrY)) {
                         try {
                             if (bot.entity.position.distanceTo(ob.position) > 4.2) {
-                                await Promise.race([goToPosition(bot, bx, py, bz, 2.4), new Promise((r) => setTimeout(r, 5500))]);
+                                await Promise.race([goToPosition(bot, bx, walkY, bz, 2.4), new Promise((r) => setTimeout(r, 5500))]);
                             }
                             if (bot.entity.position.distanceTo(ob.position) <= 4.8) {
                                 await bot.tool.equipForBlock(ob);
@@ -11072,21 +11201,63 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                     }
                 }
                 if (colUnreachable) continue;
-                let surfY = py - 1;
-                for (let ty = py; ty >= py - 3; ty--) {
-                    const tb = bot.blockAt(new Vec3(bx, ty, bz));
-                    if (tb && tb.boundingBox === 'block' && !tb.name.includes('leaves')) {
-                        surfY = ty;
-                        break;
+
+                const localSurf = world.getSurfaceElevationAt(bot, bx, bz, colY + 2, 12);
+                const isDipOrWater = !localSurf || localSurf.isWater || localSurf.isAirGap || (localSurf.y < colY - 1);
+
+                // Se há depressão/vale/água ou Reserva da Ravina: constrói passarela/ponte rústica elevada com guarda-corpo (sem cortar barranco!)
+                if (isDipOrWater) {
+                    const deckMat = _pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'birch_planks', 'stone_bricks', 'cobblestone']) || pave;
+                    if (!deckMat) continue;
+                    // Dentro da Reserva da Ravina Norte só coloca deck de madeira/escadas/lajes + cerca de proteção!
+                    const safeDeckMat = (inRavine && !/(planks|stairs|slab)/i.test(deckMat))
+                        ? (_pickInventoryBlock(bot, ['oak_planks', 'spruce_planks', 'oak_slab', 'cobblestone_stairs']) || null)
+                        : deckMat;
+                    if (safeDeckMat) {
+                        const okDeck = await _safePlaceAt(bot, safeDeckMat, bx, colY, bz, walkY, 'side');
+                        if (okDeck) {
+                            placed++;
+                            bridgeColsBuilt++;
+                            sliceReachFails = 0;
+                        } else {
+                            sliceReachFails++;
+                        }
                     }
+                    if (band === 'curb' && railItem && placed < MAX_PER_TURN && !timeUp()) {
+                        if (await _safePlaceAt(bot, railItem, bx, walkY, bz, walkY, 'bottom')) {
+                            placed++;
+                        }
+                    }
+                    continue;
                 }
+
+                // Se a encosta subiu mais de 2 blocos abruptamente além do ±1 suave, NÃO achata a montanha — pula respeitando o relevo!
+                if (localSurf.y > colY + 2) {
+                    continue;
+                }
+
+                const surfY = localSurf.y;
                 const cur = bot.blockAt(new Vec3(bx, surfY, bz));
                 if (!cur || cur.name === 'water') continue;
+
+                // Transição de declive ±1 suave usando escada orientada ou laje!
+                if (stepDelta !== 0 && band !== 'curb' && (stairStepItem || slabStepItem)) {
+                    const placedStep = stairStepItem
+                        ? await _safePlaceOrientedStair(bot, stairStepItem, bx, colY, bz, walkY, stepDelta > 0 ? climbFacing : descentFacing)
+                        : await _safePlaceAt(bot, slabStepItem, bx, colY, bz, walkY, 'bottom');
+                    if (placedStep) {
+                        placed++;
+                        contourStepsPlaced++;
+                        sliceReachFails = 0;
+                        continue;
+                    }
+                }
+
                 // Na faixa terra (-1/+1), se for grass_block/dirt e tiver pá, cria dirt_path autêntico!
                 if (band === 'earth' && (cur.name === 'grass_block' || cur.name === 'dirt') && shovelItem && ((bx + bz) % 2 === 0 || earthRoadPalette.length === 0)) {
                     try {
                         if (bot.entity.position.distanceTo(cur.position) > 4.2) {
-                            await Promise.race([goToPosition(bot, bx, py, bz, 2.4), new Promise((r) => setTimeout(r, 5500))]);
+                            await Promise.race([goToPosition(bot, bx, surfY + 1, bz, 2.4), new Promise((r) => setTimeout(r, 5500))]);
                         }
                         if (bot.entity.position.distanceTo(cur.position) <= 4.8) {
                             await equip(bot, shovelItem);
@@ -11101,6 +11272,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 const isCurb = band === 'curb';
                 const mat = isCurb ? curb : pickTexturedRoadMat(bx, bz, band === 'spine');
                 const alreadyRoad = isAlreadyPavedName(cur.name);
+                if (inRavine && !/(planks|stairs|slab)/i.test(String(mat || ''))) continue;
                 if (mat && cur.name !== mat && (!alreadyRoad || (isCurb && mat === 'stone_bricks' && cur.name !== 'stone_bricks'))) {
                     if (await _replaceGroundAt(bot, mat, bx, surfY, bz, isCurb && mat === 'stone_bricks')) {
                         placed++;
@@ -11111,8 +11283,7 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 }
             }
         }
-        // V25.0 Postes medievais em ZIG-ZAG ALTERNADO a cada 9 blocos (física Manhattan: cobre ambas as margens
-        // da avenida 5m com Block Light >= 4 economizando ~30% de ferro/tochas!) + flores na margem oposta!
+        // V25.0 Postes medievais em ZIG-ZAG ALTERNADO a cada 9 blocos na cota real `walkY` + flores na margem oposta!
         const roadLampStep = 9;
         if (i > 0 && i % roadLampStep === 0 && placed < MAX_PER_TURN && !timeUp()) {
             const post = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'birch_fence', 'cobblestone_wall']);
@@ -11123,12 +11294,14 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
             const lx = cx + (alongX ? 0 : zigSide);
             const lz = cz + (alongX ? zigSide : 0);
             if (!_isMainHouseProtected(lx, lz) && !_isOfficialStructureFootprint(lx, lz)) {
+                const lSurf = world.getSurfaceElevationAt(bot, lx, lz, colY + 2, 8);
+                const lBaseY = (lSurf && !lSurf.isWater && !lSurf.isAirGap) ? (lSurf.y + 1) : walkY;
                 if (post) {
-                    await _safePlaceAt(bot, post, lx, py, lz, py);
-                    await _safePlaceAt(bot, post, lx, py + 1, lz, py);
+                    await _safePlaceAt(bot, post, lx, lBaseY, lz, lBaseY);
+                    await _safePlaceAt(bot, post, lx, lBaseY + 1, lz, lBaseY);
                 }
-                const lightY = post ? py + 2 : py;
-                if (light && await _architectPlaceAt(bot, light, lx, lightY, lz, py, 'bottom', {
+                const lightY = post ? lBaseY + 2 : lBaseY;
+                if (light && await _architectPlaceAt(bot, light, lx, lightY, lz, lBaseY, 'bottom', {
                     acceptPred: (n) => n === 'lantern' || n === 'torch',
                     replacePred: light === 'lantern' ? ((n) => n === 'torch') : null,
                 })) placed++;
@@ -11136,19 +11309,22 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
             const fx = cx + (alongX ? 0 : flowerSide);
             const fz = cz + (alongX ? flowerSide : 0);
             if (flower && !_isMainHouseProtected(fx, fz) && !_isOfficialStructureFootprint(fx, fz) && placed < MAX_PER_TURN && !timeUp()) {
-                const fg = bot.blockAt(new Vec3(fx, py - 1, fz));
-                const ft = bot.blockAt(new Vec3(fx, py, fz));
-                if (fg && (fg.name === 'grass_block' || fg.name === 'dirt') && ft && ft.name === 'air') {
-                    if (await _safePlaceAt(bot, flower, fx, py, fz, py, 'bottom')) placed++;
+                const fSurf = world.getSurfaceElevationAt(bot, fx, fz, colY + 2, 8);
+                if (fSurf && (fSurf.name === 'grass_block' || fSurf.name === 'dirt')) {
+                    const ft = bot.blockAt(new Vec3(fx, fSurf.y + 1, fz));
+                    if (ft && ft.name === 'air') {
+                        if (await _safePlaceAt(bot, flower, fx, fSurf.y + 1, fz, fSurf.y + 1, 'bottom')) placed++;
+                    }
                 }
             }
         }
+        prevColY = colY;
     }
     } finally {
         bot._inStructuredBuild = Math.max(0, (bot._inStructuredBuild || 1) - 1);
         tcRoad?.releaseLease('road:');
     }
-    log(bot, `BuildPavedRoad v11.0 (Caminho Orgânico Texturizado DaviGamer) (${sx},${sz})->(${ex},${ez}) Y=${py}: ${placed} blocos/postes/flores instalados!`);
+    log(bot, `BuildPavedRoad v96 (Estrada Orgânica de Curva de Nível) (${sx},${sz})->(${ex},${ez}) refY=${py}: ${placed} blocos (degraus=${contourStepsPlaced}, pontes=${bridgeColsBuilt}, árvores_preservadas=${treesPreserved})!`);
     return placed > 0;
 }
 
@@ -11966,14 +12142,16 @@ export async function buildFootbridge(bot, x1, z1, x2, z2, y = 64) {
  *   2. Auto-crafta `cobblestone_stairs` e escava uma escadaria larga 3 blocos x 3 de altura descendo
  *      para o Norte (-Z) com degraus de escada de pedra e iluminação a cada 4 degraus — fim dos túneis de rato 1x2!
  */
-export async function buildOrganizedMine(bot, originX = -32, originY = 64, originZ = 206) {
+export async function buildOrganizedMine(bot, originX = -115, originY = 64, originZ = 165) {
     const tStart = Date.now();
     const timeUp = () => Date.now() - tStart > 44000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
     const ox = Math.floor(Number(originX));
     const oy = Math.floor(Number(originY));
     const oz = Math.floor(Number(originZ));
-    if (_isMainHouseProtected(ox, oz)) {
-        log(bot, 'BuildOrganizedMine RECUSADO dentro do Sítio Grande! Use o Pórtico Oficial Oeste (-32, 64, 206).');
+    const offMine = world.OFFSITE_MINING_DISTRICT;
+    const ugMine = world.isProtectedUnderground(ox, Math.min(oy, 63), oz);
+    if (_isMainHouseProtected(ox, oz) || ugMine.protected || (process.env.MINDCRAFT_WORLD_ID === 'coop_26_3' && world.isNorthRavineReserve(ox, oz))) {
+        log(bot, `BuildOrganizedMine RECUSADO em (${ox},${oy},${oz}) — Sítio Grande/núcleo da vila/Ravina Norte são protegidos (portal antigo -32,64,206 desativado)! Use o Distrito Minerador Externo (${offMine.x}, ${offMine.y}, ${offMine.z}).`);
         return false;
     }
 
@@ -12236,10 +12414,14 @@ export async function healTerrainAndCanopies(bot) {
         if (hx >= 10 && hx <= 20 && hz >= 214 && hz <= 224) return true; // Horta irrigada
         if (hx >= 40 && hx <= 44 && hz >= 214 && hz <= 218) return true; // Fonte da Praça Central
         if (hx >= 5 && hx <= 15 && hz >= 247) return true; // Água do Portinho / Rio Sul
-        const lots = [[-44, 224], [-58, 210], [-58, 234], [58, 210], [58, 228], [39, 193]];
+        const lots = [
+            [-44, 224], [-58, 210], [-58, 234], [58, 210], [58, 228], [39, 193],
+            [world.CASA_VEGA_LOT.houseX1, world.CASA_VEGA_LOT.houseZ1],
+        ];
         for (const [lx, lz] of lots) {
             if (hx >= lx && hx <= lx + 6 && hz >= lz && hz <= lz + 6) return true;
         }
+        if (hx >= world.CASA_VEGA_LOT.x1 && hx <= world.CASA_VEGA_LOT.x2 && hz >= world.CASA_VEGA_LOT.z1 && hz <= world.CASA_VEGA_LOT.z2) return true;
         return false;
     };
 
@@ -12358,6 +12540,7 @@ export async function cleanRoofAndHoles(bot) {
         { name: 'Casa Orion',       x1: -58, x2: -52, z1: 234, z2: 240, anchor: [-55, 64, 232] },
         { name: 'Casa Flora',       x1: 58,  x2: 64,  z1: 210, z2: 216, anchor: [61, 64, 208]  },
         { name: 'Casa Iris',        x1: 58,  x2: 64,  z1: 228, z2: 234, anchor: [61, 64, 226]  },
+        { name: 'Casa Vega',        x1: world.CASA_VEGA_LOT.houseX1, x2: world.CASA_VEGA_LOT.houseX2, z1: world.CASA_VEGA_LOT.houseZ1, z2: world.CASA_VEGA_LOT.houseZ2, anchor: world.CASA_VEGA_LOT.door },
     ];
     const tStart = Date.now();
     const timeUp = () => Date.now() - tStart > 36000 || Boolean(bot.interrupt_code) || Boolean(bot._isStaleAction?.());
@@ -13317,12 +13500,14 @@ export async function prepareBuildMaterials(bot, project = 'house') {
         library: '!buildGrandLibrary(-6,64,240)',
         road: botAgentName === 'Orion'
             ? '!buildPavedRoad(-15,216,-62,216,64)'
-            : (botAgentName === 'Flora' ? '!buildPavedRoad(5,216,42,216,64)' : '!buildPavedRoad(5,216,62,216,64)'),
+            : (botAgentName === 'Flora' ? '!buildPavedRoad(5,216,42,216,64)'
+                : (botAgentName === 'Vega' ? '!buildPavedRoad(62,216,108,220,64)' : '!buildPavedRoad(5,216,62,216,64)')),
         house: botAgentName === 'Antigravity' ? '!buildVillageHouse(-44,64,224,"Antigravity")'
             : botAgentName === 'Atlas' ? '!buildVillageHouse(-58,64,210,"Atlas")'
             : botAgentName === 'Orion' ? '!buildVillageHouse(-58,64,234,"Orion")'
             : botAgentName === 'Flora' ? '!buildVillageHouse(58,64,210,"Flora")'
             : botAgentName === 'Iris' ? '!buildVillageHouse(58,64,228,"Iris")'
+            : botAgentName === 'Vega' ? '!buildVillageHouse(105,64,221,"Vega")'
             : '!buildVillageHouse(-44,64,224,"Antigravity")',
         windmill: '!buildLandmark("windmill", 24, 64, 224)',
         watchtower: '!buildLandmark("watchtower", -26, 67, 195)',
@@ -14742,6 +14927,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         { name: 'Casa Orion', x1: -60, x2: -50, z1: 232, z2: 242, maxProtectedY: 75 },
         { name: 'Casa Flora', x1: 56, x2: 66, z1: 208, z2: 218, maxProtectedY: 75 },
         { name: 'Casa Iris', x1: 56, x2: 66, z1: 226, z2: 236, maxProtectedY: 75 },
+        { name: 'Casa Vega', x1: world.CASA_VEGA_LOT.x1, x2: world.CASA_VEGA_LOT.x2, z1: world.CASA_VEGA_LOT.z1, z2: world.CASA_VEGA_LOT.z2, maxProtectedY: 78 },
         { name: 'Grande Biblioteca', x1: -13, x2: 1, z1: 235, z2: 245, maxProtectedY: 75 },
         { name: 'Mercado', x1: 37, x2: 47, z1: 233, z2: 239, maxProtectedY: 75 },
         { name: 'Mina', x1: -36, x2: -28, z1: 200, z2: 212, maxProtectedY: 75 },
@@ -14763,6 +14949,8 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         south_sitio: { label: 'Acácia Abandonada Sul (-14..4, z=237..249)', x1: -14, x2: 4, z1: 237, z2: 249, y1: 64, y2: 71, anchor: [-5, 64, 242], roof: false },
         sitio_roof: { label: 'Lixo no Telhado da Casa Grande (-15..5, z=214..231, y=69..77)', x1: -15, x2: 5, z1: 214, z2: 231, y1: 69, y2: 77, anchor: [-4, 64, 213], roof: true },
         watchtower_ravine: { label: 'Faxina Torre de Vigia, Ravina & Escadaria (-36..18, z=176..206)', x1: -36, x2: 18, z1: 176, z2: 206, y1: 64, y2: 75, anchor: [-20, 64, 196], roof: false },
+        ravine_restore: { label: 'Restauração da Reserva Natural da Ravina Norte (-14..28, z=162..194)', x1: world.NORTH_RAVINE_RESERVE.x1, x2: world.NORTH_RAVINE_RESERVE.x2, z1: world.NORTH_RAVINE_RESERVE.z1, z2: world.NORTH_RAVINE_RESERVE.z2, y1: 10, y2: 75, anchor: [6, 64, 193], roof: false, ravineRestore: true },
+        rat_tunnels: { label: 'Selagem de Túneis de Rato sob o Sítio Grande (-24..24, z=196..250, y<=63)', x1: world.SITIO_GRANDE_UNDERGROUND_NO_DIG.x1, x2: world.SITIO_GRANDE_UNDERGROUND_NO_DIG.x2, z1: world.SITIO_GRANDE_UNDERGROUND_NO_DIG.z1, z2: world.SITIO_GRANDE_UNDERGROUND_NO_DIG.z2, y1: 48, y2: 63, anchor: [-4, 64, 213], roof: false, ratTunnels: true },
         clutter_purge: { label: 'Purga de Tochas Excessivas, Crafting Tables Sobrando, Blocos Flutuantes & Folhas Órfãs (-72..72, z=176..256)', x1: -72, x2: 72, z1: 176, z2: 256, y1: 64, y2: 78, anchor: null, roof: false, clutterPurge: true },
         craters: { label: 'Operação Zero Buracos em Toda a Vila (-68..72, z=178..250)', x1: -68, x2: 72, z1: 178, z2: 250, y1: 63, y2: 64, anchor: null, roof: false, cratersOnly: true },
         global_sweep: { label: 'Varredura Global de Entulhos e Buracos (-70..70, z=178..252)', x1: -70, x2: 70, z1: 178, z2: 252, y1: 64, y2: 76, anchor: null, roof: false },
@@ -14781,18 +14969,26 @@ export async function clearVillageDebris(bot, sector = 'auto') {
 
     const reqKey = reqPre;
     const tcDebris = getTeamCoordinator(bot);
-    const debrisOrder = ['clutter_purge', 'watchtower_ravine', 'old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep'];
+    const debrisOrder = ['ravine_restore', 'rat_tunnels', 'clutter_purge', 'watchtower_ravine', 'old_library_ruin', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'global_sweep'];
     const sectorHasDirty = (k) => {
         const s = SECTORS[k];
         if (!s) return false;
-        const step = k === 'global_sweep' ? 2 : 1;
+        if (s.ratTunnels) return true; // Sempre deixa elegível para inspeção subterrânea cirúrgica
+        const step = (k === 'global_sweep' || s.ravineRestore) ? 2 : 1;
         const matSet = s.demolishAll ? OLD_RUIN_MATS : DEBRIS_MATS;
         for (let x = s.x1; x <= s.x2; x += step) {
             for (let z = s.z1; z <= s.z2; z += step) {
-                for (let y = s.y1; y <= s.y2; y++) {
-                    if (!s.roof && isProtected(x, y, z)) continue;
+                for (let y = s.y1; y <= s.y2; y += (s.ravineRestore ? 2 : 1)) {
+                    if (!s.roof && !s.ravineRestore && isProtected(x, y, z)) continue;
                     const b = bot.blockAt(new Vec3(x, y, z));
                     if (!b) continue;
+                    if (s.ravineRestore) {
+                        if (DEBRIS_MATS.has(b.name) || ['dirt', 'coarse_dirt', 'andesite', 'diorite', 'granite'].includes(b.name)) {
+                            const below = bot.blockAt(new Vec3(x, y - 1, z));
+                            if (!below || below.name === 'air' || below.name === 'cave_air') return true;
+                        }
+                        continue;
+                    }
                     if (s.roof ? ROOF_JUNK_MATS.has(b.name) : matSet.has(b.name)) {
                         return true;
                     }
@@ -14820,6 +15016,10 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     }
 
     const sec = SECTORS[chosenKey];
+    const secTerrain = sec.anchor ? world.analyzeLocalTerrain(bot, sec.anchor[0], sec.anchor[2], 5, 64) : null;
+    if (secTerrain?.samples > 0) {
+        log(bot, `[TerrainAware] ClearVillageDebris(${chosenKey}): minY=${secTerrain.minY} maxY=${secTerrain.maxY} var=${secTerrain.variance} | ${secTerrain.recommendation}`);
+    }
     const navSafe = async (tx, ty, tz, rad = 3, ms = 11000) => {
         let timedOut = false;
         try {
@@ -14849,7 +15049,123 @@ export async function clearVillageDebris(bot, sector = 'auto') {
     const scafBlocks = [];
 
     try {
-        if (sec.roof) {
+        if (sec.ratTunnels) {
+            // Selagem de túneis de rato 1x1 / 1x2 e cavidades sob o Sítio Grande usando blocos naturais combinando com vizinhos!
+            bot._allowDebrisRestore = true;
+            try {
+                const NATURAL_TOP = ['dirt', 'grass_block', 'coarse_dirt', 'cobblestone'];
+                const NATURAL_DEEP = ['stone', 'cobblestone', 'andesite', 'diorite', 'granite', 'dirt'];
+                const pickNeighborMat = (tx, ty, tz) => {
+                    const inv = world.getInventoryCounts(bot);
+                    const pool = ty >= 62 ? NATURAL_TOP : NATURAL_DEEP;
+                    for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,-1,0],[0,1,0]]) {
+                        const nb = bot.blockAt(new Vec3(tx + dx, ty + dy, tz + dz));
+                        if (nb && pool.includes(nb.name) && (inv[nb.name] || 0) > 0) return nb.name;
+                    }
+                    return _pickInventoryBlock(bot, pool);
+                };
+                if (!_pickInventoryBlock(bot, NATURAL_DEEP) && !timeUp()) {
+                    try {
+                        await navSafe(-3, 64, 207, 4, 7500);
+                        await takeFromChest(bot, 'dirt', 48);
+                        await takeFromChest(bot, 'cobblestone', 48);
+                    } catch {}
+                }
+                const tunnelSpots = [];
+                const bp = bot.entity.position;
+                for (let y = sec.y2; y >= sec.y1; y--) {
+                    for (let x = sec.x1; x <= sec.x2; x++) {
+                        for (let z = sec.z1; z <= sec.z2; z++) {
+                            const b = bot.blockAt(new Vec3(x, y, z));
+                            if (!b || (b.name !== 'air' && b.name !== 'cave_air')) continue;
+                            // Ignora água / áreas externas muito abertas — mira túneis estreitos (1x1 ou 1x2)
+                            let hSolid = 0;
+                            let vSolid = 0;
+                            for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                                const nb = bot.blockAt(new Vec3(x + dx, y, z + dz));
+                                if (nb && nb.boundingBox === 'block') hSolid++;
+                            }
+                            const up = bot.blockAt(new Vec3(x, y + 1, z));
+                            const dn = bot.blockAt(new Vec3(x, y - 1, z));
+                            if (up && up.boundingBox === 'block') vSolid++;
+                            if (dn && dn.boundingBox === 'block') vSolid++;
+                            if (hSolid >= 3 || (hSolid >= 2 && vSolid >= 1)) {
+                                tunnelSpots.push({ x, y, z, dist: Math.hypot(x - bp.x, z - bp.z) + Math.abs(y - bp.y) * 1.4 });
+                            }
+                        }
+                    }
+                }
+                tunnelSpots.sort((a, b) => a.dist - b.dist);
+                const SEAL_CAP = 26;
+                for (const ts of tunnelSpots) {
+                    if (holesFilled >= SEAL_CAP || timeUp()) { remainingInSector++; continue; }
+                    const fillMat = pickNeighborMat(ts.x, ts.y, ts.z);
+                    if (!fillMat) { remainingInSector++; break; }
+                    if (bot.entity.position.distanceTo(new Vec3(ts.x, ts.y, ts.z)) > 4.4) {
+                        await navSafe(ts.x, Math.min(64, ts.y + 1), ts.z, 2.5, 4800);
+                    }
+                    if (bot.entity.position.distanceTo(new Vec3(ts.x, ts.y, ts.z)) <= 5.0) {
+                        const ok = await placeBlock(bot, fillMat, ts.x, ts.y, ts.z, 'bottom', true)
+                            || await placeBlock(bot, fillMat, ts.x, ts.y, ts.z, 'side', true);
+                        if (ok) holesFilled++;
+                        else remainingInSector++;
+                    } else {
+                        remainingInSector++;
+                    }
+                }
+            } finally {
+                bot._allowDebrisRestore = false;
+            }
+        } else if (sec.ravineRestore) {
+            // Restauração da Reserva Natural da Ravina Norte: remove blocos artificiais/flutuantes preservando escadas, cercas e lanternas!
+            bot._allowRavineRestore = true;
+            try {
+                const RAVINE_JUNK_MATS = new Set([
+                    'acacia_planks', 'cobblestone', 'cobblestone_wall', 'stone_bricks',
+                    'crafting_table', 'furnace', 'dirt', 'coarse_dirt', 'andesite', 'diorite', 'granite',
+                    'oak_planks', 'birch_planks', 'spruce_planks',
+                ]);
+                const targets = [];
+                for (let y = sec.y2; y >= sec.y1; y--) {
+                    for (let x = sec.x1; x <= sec.x2; x++) {
+                        for (let z = sec.z1; z <= sec.z2; z++) {
+                            const b = bot.blockAt(new Vec3(x, y, z));
+                            if (!b || !RAVINE_JUNK_MATS.has(b.name)) continue;
+                            if (tcDebris?.isBlockUnderLiveAlly(bot, b.position).protected || tcDebris?.isBlockProtectedByAllyScaffold(bot, b.position).protected) continue;
+                            const below = bot.blockAt(new Vec3(x, y - 1, z));
+                            const above = bot.blockAt(new Vec3(x, y + 1, z));
+                            const isFloating = !below || below.name === 'air' || below.name === 'cave_air';
+                            const isArtificialWall = (b.name === 'acacia_planks' || b.name === 'cobblestone_wall' || b.name === 'crafting_table' || b.name === 'furnace');
+                            const isExposedCobblePillar = (b.name === 'cobblestone' && y >= 50 && y <= 75 && (!above || above.name === 'air' || above.name === 'cave_air') && isFloating);
+                            if (isFloating || isArtificialWall || isExposedCobblePillar) {
+                                targets.push({ pos: b.position.clone(), y });
+                            }
+                        }
+                    }
+                }
+                const botP = bot.entity.position;
+                targets.sort((a, b) => a.pos.distanceTo(botP) - b.pos.distanceTo(botP));
+                for (const t of targets) {
+                    if (cleared >= MAX_CLEAR || timeUp()) { remainingInSector++; continue; }
+                    const b = bot.blockAt(t.pos);
+                    if (!b || !RAVINE_JUNK_MATS.has(b.name)) continue;
+                    if (bot.entity.position.distanceTo(t.pos) > 4.4) {
+                        await navSafe(t.pos.x, Math.max(t.pos.y, 64), t.pos.z, 2.5, 5000);
+                    }
+                    if (bot.entity.position.distanceTo(t.pos) <= 5.0) {
+                        try {
+                            await bot.tool.equipForBlock(b);
+                            await bot.dig(b, true);
+                            cleared++;
+                        } catch { remainingInSector++; }
+                    } else {
+                        remainingInSector++;
+                    }
+                }
+            } finally {
+                bot._allowRavineRestore = false;
+            }
+        } else if (sec.roof) {
             // Pré-coleta TODOS os blocos de lixo no telhado para escolher dinamicamente a melhor âncora Norte (Leste-Centro vs Noroeste)!
             const roofTargets = [];
             for (let y = sec.y2; y >= sec.y1; y--) {
@@ -15667,7 +15983,7 @@ export async function pruneFloatingTreesAndBlocks(bot, cx = null, cz = null, rad
     const pos0 = bot.entity.position.floored();
     const centerX = Number.isFinite(Number(cx)) ? Math.round(Number(cx)) : pos0.x;
     const centerZ = Number.isFinite(Number(cz)) ? Math.round(Number(cz)) : pos0.z;
-    const rad = Math.max(8, Math.min(32, Math.round(Number(radius) || 22)));
+    const rad = Math.max(8, Math.min(96, Math.round(Number(radius) || 22)));
 
     if (Math.hypot(pos0.x - centerX, pos0.z - centerZ) > rad + 4) {
         try {
@@ -15692,6 +16008,7 @@ export async function pruneFloatingTreesAndBlocks(bot, cx = null, cz = null, rad
         (x >= -60 && x <= -50 && z >= 232 && z <= 242 && y <= 74) ||
         (x >= 56 && x <= 66 && z >= 208 && z <= 218 && y <= 74) ||
         (x >= 56 && x <= 66 && z >= 226 && z <= 236 && y <= 74) ||
+        (x >= world.CASA_VEGA_LOT.x1 && x <= world.CASA_VEGA_LOT.x2 && z >= world.CASA_VEGA_LOT.z1 && z <= world.CASA_VEGA_LOT.z2 && y <= 78) ||
         (x >= 37 && x <= 47 && z >= 233 && z <= 239 && y <= 73) ||
         (x >= -30 && x <= -22 && z >= 191 && z <= 199 && y <= 82) ||
         (x >= 20 && x <= 28 && z >= 220 && z <= 228 && y <= 80)
@@ -15864,7 +16181,7 @@ export async function healLawnAndTorchClutter(bot, cx = null, cz = null, radius 
     const pos0 = bot.entity.position.floored();
     const centerX = Number.isFinite(Number(cx)) ? Math.round(Number(cx)) : pos0.x;
     const centerZ = Number.isFinite(Number(cz)) ? Math.round(Number(cz)) : pos0.z;
-    const rad = Math.max(8, Math.min(32, Math.round(Number(radius) || 24)));
+    const rad = Math.max(8, Math.min(96, Math.round(Number(radius) || 24)));
 
     if (Math.hypot(pos0.x - centerX, pos0.z - centerZ) > rad + 4) {
         try {
@@ -15901,7 +16218,8 @@ export async function healLawnAndTorchClutter(bot, cx = null, cz = null, radius 
         (x >= -61 && x <= -49 && z >= 231 && z <= 243) ||
         (x >= 55 && x <= 67 && z >= 207 && z <= 219) ||
         (x >= 55 && x <= 67 && z >= 225 && z <= 237) ||
-        (x >= -36 && x <= -28 && z >= 195 && z <= 211) || // Mina Oeste
+        (x >= world.CASA_VEGA_LOT.x1 && x <= world.CASA_VEGA_LOT.x2 && z >= world.CASA_VEGA_LOT.z1 && z <= world.CASA_VEGA_LOT.z2) || // Casa Vega
+        (x >= -36 && x <= -28 && z >= 195 && z <= 211) || // Mina antiga (selada)
         (x >= -64 && x <= 64 && z >= 214 && z <= 218) ||  // Estrada Leste-Oeste
         (x >= 40 && x <= 44 && z >= 210 && z <= 238) ||   // Alameda Leste
         (x >= -58 && x <= -54 && z >= 206 && z <= 240) || // Alameda Oeste
@@ -16080,7 +16398,9 @@ export async function executeCivicBacklog(bot, taskId = 'auto') {
     } else if (cmdStr.startsWith('!buildRavineSpiralStaircase')) {
         ok = await buildRavineSpiralStaircase(bot, 6, 64, 185, 8);
     } else if (cmdStr.startsWith('!buildOrganizedMine')) {
-        ok = await buildOrganizedMine(bot, -32, 64, 206, 12);
+        const m = cmdStr.match(/\((-?\d+),\s*(-?\d+),\s*(-?\d+)/);
+        const off = world.OFFSITE_MINING_DISTRICT;
+        ok = m ? await buildOrganizedMine(bot, Number(m[1]), Number(m[2]), Number(m[3])) : await buildOrganizedMine(bot, off.x, off.y, off.z);
     } else if (cmdStr.startsWith('!buildVillageHouse')) {
         const m = cmdStr.match(/\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*"([^"]+)"\)/);
         ok = m ? await buildVillageHouse(bot, Number(m[1]), Number(m[2]), Number(m[3]), m[4]) : await buildVillageHouse(bot, -44, 64, 224, 'Antigravity');

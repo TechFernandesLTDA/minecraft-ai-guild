@@ -14,7 +14,7 @@ class AgentHygieneTests(unittest.TestCase):
         bench_files = sorted(p.name for p in (ROOT / "profiles").glob("*.json"))
         self.assertEqual(
             guild_files,
-            ["antigravity.json", "atlas.json", "flora.json", "iris.json", "orion.json"],
+            ["antigravity.json", "atlas.json", "flora.json", "iris.json", "orion.json", "vega.json"],
         )
         self.assertEqual(
             bench_files,

@@ -1,4 +1,5 @@
 import pf from 'mineflayer-pathfinder';
+import Vec3 from 'vec3';
 import * as mc from '../../utils/mcdata.js';
 import { isAdaptiveMoveEnabled } from '../adaptive_nav.js';
 import { computeOptimalLightSpacing, hasNearbyLightSourceManhattan } from '../civilization_architecture_v25.js';
@@ -521,4 +522,283 @@ export function getBiomeName(bot) {
      **/
     const biomeId = bot.world.getBiome(bot.entity.position);
     return mc.getAllBiomes()[biomeId].name;
+}
+
+// =============================================================================
+// CONTRATO ESPACIAL CANÔNICO (Plano Diretor 3x — sincronizado com urban_master_plan.js)
+// =============================================================================
+export const OPERATIONAL_RADIUS_3X = {
+    center: { x: -5, y: 64, z: 218 },
+    coreRadius: 90,
+    radius: 270,
+    minX: -275,
+    maxX: 265,
+    minZ: -52,
+    maxZ: 488,
+    minY: -60,
+    maxY: 160,
+};
+
+export const SITIO_GRANDE_UNDERGROUND_NO_DIG = {
+    x1: -24,
+    x2: 24,
+    z1: 196,
+    z2: 250,
+    maxY: 63,
+};
+
+export const CORE_VILLAGE_UNDERGROUND_NO_DIG = {
+    x1: -72,
+    x2: 74,
+    z1: 190,
+    z2: 252,
+    maxY: 63,
+};
+
+export const NORTH_RAVINE_RESERVE = {
+    x1: -14,
+    x2: 28,
+    z1: 162,
+    z2: 194,
+    topY: 64,
+    bottomY: 7,
+    rimGuardZ: 192,
+};
+
+export const OFFSITE_MINING_DISTRICT = {
+    x: -115,
+    y: 64,
+    z: 165,
+    x1: -145,
+    x2: -90,
+    z1: 135,
+    z2: 190,
+    minY: -54,
+    maxY: 85,
+    steward: 'Atlas',
+};
+
+export const CASA_VEGA_LOT = {
+    name: 'Casa Vega',
+    x1: 100,
+    x2: 116,
+    z1: 220,
+    z2: 236,
+    houseX1: 105,
+    houseX2: 111,
+    houseZ1: 221,
+    houseZ2: 227,
+    anchor: [108, 64, 228],
+    door: [108, 64, 220],
+    y: 64,
+    owner: 'Vega',
+};
+
+export function isProtectedUnderground(x, y, z) {
+    const bx = Math.floor(Number(x));
+    const by = Math.floor(Number(y));
+    const bz = Math.floor(Number(z));
+    if (!Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bz)) {
+        return { protected: false, zone: null, reason: '' };
+    }
+    if (by > CORE_VILLAGE_UNDERGROUND_NO_DIG.maxY) {
+        return { protected: false, zone: null, reason: '' };
+    }
+    if (
+        bx >= SITIO_GRANDE_UNDERGROUND_NO_DIG.x1 && bx <= SITIO_GRANDE_UNDERGROUND_NO_DIG.x2 &&
+        bz >= SITIO_GRANDE_UNDERGROUND_NO_DIG.z1 && bz <= SITIO_GRANDE_UNDERGROUND_NO_DIG.z2
+    ) {
+        return {
+            protected: true,
+            zone: 'sitio_grande_underground_no_dig',
+            reason: `PROIBIDO cavar sob o Sítio Grande/Biblioteca (${bx},${by},${bz})! Use o Distrito Minerador Externo (${OFFSITE_MINING_DISTRICT.x}, ${OFFSITE_MINING_DISTRICT.y}, ${OFFSITE_MINING_DISTRICT.z}).`,
+        };
+    }
+    if (
+        bx >= CORE_VILLAGE_UNDERGROUND_NO_DIG.x1 && bx <= CORE_VILLAGE_UNDERGROUND_NO_DIG.x2 &&
+        bz >= CORE_VILLAGE_UNDERGROUND_NO_DIG.z1 && bz <= CORE_VILLAGE_UNDERGROUND_NO_DIG.z2
+    ) {
+        return {
+            protected: true,
+            zone: 'core_village_underground_no_dig',
+            reason: `PROIBIDO cavar sob o núcleo da vila (${bx},${by},${bz})! Portal antigo (-32,64,206) está desativado — minere em (${OFFSITE_MINING_DISTRICT.x}, ${OFFSITE_MINING_DISTRICT.y}, ${OFFSITE_MINING_DISTRICT.z}).`,
+        };
+    }
+    return { protected: false, zone: null, reason: '' };
+}
+
+export function isNorthRavineReserve(x, z) {
+    const bx = Math.floor(Number(x));
+    const bz = Math.floor(Number(z));
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) return false;
+    return (
+        bx >= NORTH_RAVINE_RESERVE.x1 && bx <= NORTH_RAVINE_RESERVE.x2 &&
+        bz >= NORTH_RAVINE_RESERVE.z1 && bz <= NORTH_RAVINE_RESERVE.z2
+    );
+}
+
+export function isInOffsiteMiningDistrict(x, z, y = null) {
+    const bx = Math.floor(Number(x));
+    const bz = Math.floor(Number(z));
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) return false;
+    const inXZ = (
+        bx >= OFFSITE_MINING_DISTRICT.x1 && bx <= OFFSITE_MINING_DISTRICT.x2 &&
+        bz >= OFFSITE_MINING_DISTRICT.z1 && bz <= OFFSITE_MINING_DISTRICT.z2
+    );
+    if (!inXZ) return false;
+    if (y === null || y === undefined) return true;
+    const by = Math.floor(Number(y));
+    return by >= OFFSITE_MINING_DISTRICT.minY && by <= OFFSITE_MINING_DISTRICT.maxY;
+}
+
+export function isInsideOperationalRadius(x, z, y = null) {
+    const bx = Math.floor(Number(x));
+    const bz = Math.floor(Number(z));
+    if (!Number.isFinite(bx) || !Number.isFinite(bz)) return false;
+    const inXZ = (
+        bx >= OPERATIONAL_RADIUS_3X.minX && bx <= OPERATIONAL_RADIUS_3X.maxX &&
+        bz >= OPERATIONAL_RADIUS_3X.minZ && bz <= OPERATIONAL_RADIUS_3X.maxZ
+    );
+    if (!inXZ) return false;
+    if (y === null || y === undefined) return true;
+    const by = Math.floor(Number(y));
+    return by >= OPERATIONAL_RADIUS_3X.minY && by <= OPERATIONAL_RADIUS_3X.maxY;
+}
+
+const TERRAIN_SKIP_NAMES = new Set([
+    'air', 'cave_air', 'void_air', 'short_grass', 'tall_grass', 'grass',
+    'fern', 'large_fern', 'dead_bush', 'snow', 'dandelion', 'poppy',
+    'cornflower', 'oxeye_daisy', 'azure_bluet', 'torch', 'wall_torch', 'lantern',
+    'oak_sapling', 'spruce_sapling', 'birch_sapling', 'acacia_sapling', 'cherry_sapling',
+    'vine', 'sweet_berry_bush',
+]);
+
+/**
+ * Descobre a elevação natural real (topo sólido não-folhagem) de uma coluna (x, z).
+ * Evita achatar colinas ou cavar trincheiras ao ignorar o relevo real.
+ */
+export function getSurfaceElevationAt(bot, x, z, refY = 64, maxDelta = 18) {
+    if (!bot?.blockAt) return null;
+    const bx = Math.floor(Number(x));
+    const bz = Math.floor(Number(z));
+    const ry = Math.floor(Number(refY) || 64);
+    const hi = Math.min(160, ry + Math.max(4, maxDelta));
+    const lo = Math.max(-60, ry - Math.max(4, maxDelta));
+    let sawAnyLoaded = false;
+    for (let ty = hi; ty >= lo; ty--) {
+        const b = bot.blockAt(new Vec3(bx, ty, bz));
+        if (!b) continue;
+        sawAnyLoaded = true;
+        const nm = String(b.name || '');
+        if (TERRAIN_SKIP_NAMES.has(nm) || nm.endsWith('_leaves')) continue;
+        if (nm === 'water' || nm === 'lava') {
+            return { y: ty, block: b, name: nm, isWater: nm === 'water', isLava: nm === 'lava', isAirGap: false };
+        }
+        if (b.boundingBox === 'block' || nm === 'dirt_path' || nm.endsWith('_slab') || nm.endsWith('_stairs')) {
+            return { y: ty, block: b, name: nm, isWater: false, isLava: false, isAirGap: false };
+        }
+    }
+    if (!sawAnyLoaded) return null;
+    return { y: lo, block: null, name: 'air', isWater: false, isLava: false, isAirGap: true };
+}
+
+/**
+ * Analisador compacto de terreno e objetos locais para decisões humanas de engenharia e paisagismo.
+ * Mede variância de relevo, direção da encosta, árvores, água, área protegida e ravina antes de cavar/construir.
+ */
+export function analyzeLocalTerrain(bot, cx, cz, radius = 4, refY = 64) {
+    const bx = Math.floor(Number(cx));
+    const bz = Math.floor(Number(cz));
+    const r = Math.max(2, Math.min(10, Math.floor(Number(radius) || 4)));
+    const ry = Math.floor(Number(refY) || 64);
+
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let samples = 0;
+    let sumWest = 0, cntWest = 0;
+    let sumEast = 0, cntEast = 0;
+    let sumNorth = 0, cntNorth = 0;
+    let sumSouth = 0, cntSouth = 0;
+    let nearbyWater = 0;
+    let nearbyTrees = 0;
+    let airGaps = 0;
+    const centerInfo = getSurfaceElevationAt(bot, bx, bz, ry, 18);
+    const centerY = centerInfo?.y ?? ry;
+
+    for (let dx = -r; dx <= r; dx += (r > 5 ? 2 : 1)) {
+        for (let dz = -r; dz <= r; dz += (r > 5 ? 2 : 1)) {
+            const info = getSurfaceElevationAt(bot, bx + dx, bz + dz, ry, 18);
+            if (!info) continue;
+            samples++;
+            if (info.isWater) nearbyWater++;
+            if (info.isAirGap) {
+                airGaps++;
+                continue;
+            }
+            if (info.y < minY) minY = info.y;
+            if (info.y > maxY) maxY = info.y;
+            if (dx < 0) { sumWest += info.y; cntWest++; }
+            if (dx > 0) { sumEast += info.y; cntEast++; }
+            if (dz < 0) { sumNorth += info.y; cntNorth++; }
+            if (dz > 0) { sumSouth += info.y; cntSouth++; }
+
+            if (bot?.blockAt) {
+                for (let ty = info.y; ty <= Math.min(info.y + 3, 140); ty++) {
+                    const tb = bot.blockAt(new Vec3(bx + dx, ty, bz + dz));
+                    if (tb && String(tb.name || '').endsWith('_log')) {
+                        nearbyTrees++;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (minY === Infinity) { minY = centerY; maxY = centerY; }
+    const variance = Math.max(0, maxY - minY);
+    const slopeX = (cntEast && cntWest) ? Number(((sumEast / cntEast) - (sumWest / cntWest)).toFixed(2)) : 0;
+    const slopeZ = (cntSouth && cntNorth) ? Number(((sumSouth / cntSouth) - (sumNorth / cntNorth)).toFixed(2)) : 0;
+    let slopeDir = 'flat';
+    if (Math.abs(slopeX) >= 0.75 && Math.abs(slopeZ) >= 0.75) slopeDir = 'mixed';
+    else if (slopeX >= 0.75) slopeDir = 'east';
+    else if (slopeX <= -0.75) slopeDir = 'west';
+    else if (slopeZ >= 0.75) slopeDir = 'south';
+    else if (slopeZ <= -0.75) slopeDir = 'north';
+
+    const protectedZone = isProtectedUnderground(bx, Math.min(ry, 63), bz);
+    const inNorthRavine = isNorthRavineReserve(bx, bz);
+    const inOffsiteMine = isInOffsiteMiningDistrict(bx, bz, ry);
+    const inOperationalRadius = isInsideOperationalRadius(bx, bz, ry);
+
+    const hints = [];
+    if (protectedZone.protected) hints.push('PROIBIDO cavar subsolo (Sítio Grande/Vila)');
+    if (inNorthRavine) hints.push('Reserva da Ravina Norte (apenas limpeza/mirante/guarda-corpo)');
+    if (!inOperationalRadius) hints.push('Fora do raio operacional 3x');
+    if (variance >= 6 || airGaps >= 3) hints.push('terreno íngreme/vale: usar ponte rústica com guarda-corpo ou curva de nível');
+    else if (variance >= 3) hints.push('encosta suave: seguir relevo com escadas/lajes ±1 sem cortar morro');
+    if (nearbyTrees > 0) hints.push(`preservar ${nearbyTrees} árvore(s) próxima(s)`);
+    if (nearbyWater > 0) hints.push('água próxima: construir passarela/ponte respeitando a margem');
+
+    return {
+        centerX: bx,
+        centerZ: bz,
+        centerY,
+        minY,
+        maxY,
+        variance,
+        samples,
+        slopeX,
+        slopeZ,
+        slopeDir,
+        isHilly: variance >= 3,
+        isSteep: variance >= 6 || airGaps >= 3,
+        nearbyTrees,
+        nearbyWater,
+        airGaps,
+        protectedZone,
+        inNorthRavine,
+        inOffsiteMine,
+        inOperationalRadius,
+        recommendation: hints.length > 0 ? hints.join('; ') : 'terreno estável: construção harmônica liberada',
+    };
 }

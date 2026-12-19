@@ -14,7 +14,19 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
-import { MAYOR_AGENT_NAME, MAYOR_TITLE, MUNICIPAL_SECRETARIATS, isMayor, computeMasterPlanReport } from './urban_master_plan.js';
+import {
+    MAYOR_AGENT_NAME,
+    MAYOR_TITLE,
+    MUNICIPAL_SECRETARIATS,
+    isMayor,
+    computeMasterPlanReport,
+    OPERATIONAL_RADIUS_3X,
+    CORE_VILLAGE_UNDERGROUND_NO_DIG,
+    NORTH_RAVINE_RESERVE,
+    OFFSITE_MINING_DISTRICT,
+    CASA_VEGA_LOT,
+    isProtectedUnderground,
+} from './urban_master_plan.js';
 import { computeCivicIndices, evaluateCitizenHonors, formatMayorProclamation } from './civic_faith_creativity.js';
 import { evaluateGrandCivilizationGoals, SOCIETY_ROUNDS_V25 } from './civilization_architecture_v25.js';
 import { getSharedCityBacklog } from './city_backlog.js';
@@ -82,13 +94,14 @@ export const SOCIETY_NAME = 'República Cooperativa da Nova Alvorada';
  */
 export const SOCIETY_HIERARCHY = {
     freedom_clause: 'Liberdade ética: cada cidadão decide como executar seu ofício e sempre pode priorizar os 10 Mandamentos, salvar um irmão em risco ou dormir à noite.',
-    chain_of_respect: ['Humano (N0)', 'Prefeito Antigravity (N1)', 'Engenheira-Chefe Iris (N2)', 'Chefes de Depto Orion/Atlas/Flora (N3)'],
+    chain_of_respect: ['Humano (N0)', 'Prefeito Antigravity (N1)', 'Engenheira-Chefe Iris (N2)', 'Chefes de Depto Orion/Atlas/Flora/Vega (N3)'],
     roles: {
-        Antigravity: { rank: 1, title: 'N1 · Prefeito Metropolitano 5x', reportsTo: 'Usuário Humano', domain: 'Plano Diretor 700m, zoneamento e coordenação geral', hudLine: 'N1 Prefeito: lidera Plano Diretor 5x (abaixo do Humano e dos 10 Mandamentos; respeita autonomia técnica dos chefes).' },
-        Iris: { rank: 2, title: 'N2 · Engenheira-Chefe & Vice-Prefeita', reportsTo: 'Humano > Prefeito Antigravity', domain: 'Engenharia estrutural, Ravina, Biblioteca, Mercado e logística', hudLine: 'N2 Engenheira-Chefe: respeita Humano > Prefeito Antigravity; lidera engenharia técnica com liberdade sob os 10 Mandamentos.' },
-        Orion: { rank: 3, title: 'N3 · Zelador-Chefe & Infraestrutura', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: '5 casas 10/10, estradas/calçadas, limpeza e segurança', hudLine: 'N3 Zelador-Chefe: respeita Humano > Prefeito > Engenheira em obras; autonomia total em casas/vias/limpeza seguindo os 10 Mandamentos.' },
-        Atlas: { rank: 3, title: 'N3 · Mestre Minerador & Metalurgia', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: 'Mina 3x3, extração mineral e forja de ferro/diamante', hudLine: 'N3 Mestre Minerador: respeita Humano > Prefeito > Engenheira em obras; autonomia total na Mina 3x3 e forja seguindo os 10 Mandamentos.' },
-        Flora: { rank: 3, title: 'N3 · Agrônoma-Chefe & Abastecimento', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: 'Horta, comida assada/pão, pecuária, bosques e flores', hudLine: 'N3 Agrônoma-Chefe: respeita Humano > Prefeito > Engenheira em obras; autonomia total em comida/horta/bosques seguindo os 10 Mandamentos.' },
+        Antigravity: { rank: 1, title: 'N1 · Prefeito Metropolitano 3x/5x', reportsTo: 'Usuário Humano', domain: 'Plano Diretor 270m/700m, ordens por função, veto a escavações destrutivas e coordenação dos 6 cidadãos', hudLine: 'N1 Prefeito: emite ordens concretas aos 5 secretários (Iris/Orion/Atlas/Flora/Vega) e veta escavações sob o núcleo ou cortes retos em montanhas.' },
+        Iris: { rank: 2, title: 'N2 · Engenheira-Chefe & Vice-Prefeita', reportsTo: 'Humano > Prefeito Antigravity', domain: 'Engenharia estrutural, revisão técnica de obras, Biblioteca, Mercado, logística e veto a erros destrutivos', hudLine: 'N2 Engenheira-Chefe: coordena técnica de obras com o Prefeito Antigravity; revisa e interrompe ações destrutivas na Ravina/subsolo.' },
+        Orion: { rank: 3, title: 'N3 · Zelador-Chefe & Infraestrutura', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: '6 casas 10/10, vias orgânicas, limpeza e segurança', hudLine: 'N3 Zelador-Chefe: respeita Humano > Prefeito > Engenheira em obras; cuida das 6 casas, vias, bosques e zero crateras sob os 10 Mandamentos.' },
+        Atlas: { rank: 3, title: 'N3 · Mestre Minerador & Metalurgia', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: 'Distrito de Mineração Externo (-115,64,165) e forja (PROIBIDO escavar sob o núcleo!)', hudLine: 'N3 Mestre Minerador: minera EXCLUSIVAMENTE no Distrito Externo (-115,64,165); PROIBIDO cavar sob Sítio Grande ou vila central.' },
+        Flora: { rank: 3, title: 'N3 · Agrônoma-Chefe & Abastecimento', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: 'Horta, comida assada/pão, pecuária, Mercado e flores', hudLine: 'N3 Agrônoma-Chefe: respeita Humano > Prefeito > Engenheira em obras; autonomia total em comida/horta/jardins seguindo os 10 Mandamentos.' },
+        Vega: { rank: 3, title: 'N3 · Arquiteta Paisagista & Guardiã da Topografia', reportsTo: 'Humano > Prefeito Antigravity > Engenheira Iris (em obras)', domain: 'Estradas em curvas de nível, cura da Ravina Norte, vedação de túneis de rato, expansão 3x e Casa Vega (108,64,228)', hudLine: 'N3 Paisagista & Topografia: protege a Ravina Norte, veda túneis sob o Sítio Grande, traça trilhas orgânicas e ergue Casa Vega (108,64,228).' },
     },
 };
 
@@ -105,11 +118,12 @@ export const SOCIETY_EFFICIENCY_CHARTER = [
     'E-01 (Regra da Ferramenta à Frente): SEMPRE observar o bloco/alvo à frente e equipar picareta (pedra/minérios), machado (madeira), pá (terra/areia/cascalho), foice/enxada (folhas/feno/lavoura) ou espada (hostis).',
     'E-02 (Zero Ociosidade): nenhum cidadão repete tarefa concluída (10/10); concluiu um lote, avança imediatamente para o próximo gargalo do Plano Diretor.',
     'E-03 (Cadeia de Suprimentos Ativa): quem precisa de material solicita via rádio/baú e a Engenheira/Quartermaster abastece antes de travar a obra.',
-    'E-04 (Dever do Minerador — Atlas): manter estoque contínuo de ferro, cobre, carvão, redstone, ouro e diamante; fundir em lotes e priorizar lanternas e ferramentas de ferro/diamante.',
-    'E-05 (Dever do Zelador — Orion): vistoriar TODAS as 5 casas mantendo coerência de madeira nobre, zero furos em paredes/tetos/pisos, asfalto 100% nas 5 vias, calçadas limpas e zero crateras.',
-    'E-06 (Dever da Engenheira — Iris): liderar obras de engenharia complexa (Escadaria Ravina, Moinho, Torre de Vigia, Pontes, Mercado, Biblioteca e hidráulica) com máxima precisão estrutural.',
-    'E-07 (Dever do Prefeito — Antigravity): auditar o Plano Diretor 300m, emitir despachos de gargalo real e equilibrar as frentes de trabalho sem sobreposição.',
+    'E-04 (Dever do Minerador — Atlas): minerar EXCLUSIVAMENTE no Distrito Externo (-115,64,165) mantendo estoque contínuo de ferro, cobre, carvão, redstone, ouro e diamante; ZERO escavação sob o Sítio Grande ou vila central.',
+    'E-05 (Dever do Zelador — Orion): vistoriar TODAS as 6 casas mantendo coerência de madeira nobre, zero furos em paredes/tetos/pisos, vias em contorno natural, calçadas limpas e zero crateras.',
+    'E-06 (Dever da Engenheira — Iris): liderar obras de engenharia complexa (Pontes, Moinho, Torre, Mercado, Biblioteca e hidráulica) e interromper/revisar ações destrutivas na Ravina ou subsolo.',
+    'E-07 (Dever do Prefeito — Antigravity): auditar o Plano Diretor 3x (270m), emitir ordens concretas por função aos 5 secretários (Iris, Orion, Atlas, Flora e Vega) e impedir escavações proibidas.',
     'E-08 (Dever da Agrônoma — Flora): manter comida assada >= 24 em estoque, horta 24/24 com foice/enxada, pecuária ativa e canteiros floridos.',
+    'E-13 (Dever da Paisagista — Vega): preservar a Reserva Natural da Ravina Norte, vedar túneis de rato sob o Sítio Grande, traçar estradas orgânicas em curvas de nível e erguer Casa Vega (108,64,228).',
     'E-09 (Evolução Contínua de Arsenal): assim que houver ferro ou diamante disponível, evoluir imediatamente picareta, machado, pá, foice e espada e descartar tiers inferiores.',
     'E-10 (Escala & Padronização): estradas largas de 5 blocos com meio-fio de pedra, postes com lanternas espaçados e sinalização legível em cada marco.',
     'E-11 (Ciclo Fechado de Madeira): jamais derrubar árvore sem replantar mudas no Bosque Sustentável e limpar copas flutuantes.',
@@ -169,12 +183,14 @@ export const ZONING_MAP = {
     industrial_baus: { minX: -12, maxX: 4, minZ: 204, maxZ: 214, label: 'Zona Industrial (Pérgola, Oficinas & 5 Baús Duplos)', protected: true },
     agricola_horta: { minX: 6, maxX: 22, minZ: 210, maxZ: 226, label: 'Zona Agrícola (Horta Cercada & Pomar)', protected: true },
     paisagismo_colina: { minX: -22, maxX: -8, minZ: 192, maxZ: 208, label: 'Zona Panorâmica (Colina Norte & Canteiros)', protected: true },
-    mirante_ravina_norte: { minX: -6, maxX: 18, minZ: 176, maxZ: 192, label: 'Eixo Norte (Ravina, Escadaria Circular & Mirante)', protected: false },
+    mirante_ravina_norte: { minX: -14, maxX: 28, minZ: 162, maxZ: 194, label: 'Reserva Natural da Grande Ravina Norte (Mirantes & Restauração)', protected: true },
     grande_biblioteca_sitio: { minX: -13, maxX: 1, minZ: 235, maxZ: 245, label: 'Grande Biblioteca do Sítio Grande (-6,64,240)', protected: false },
     distrito_civico_leste: { minX: 34, maxX: 50, minZ: 190, maxZ: 244, label: 'Distrito Cívico Leste (Praça, Mercado & Jardim)', protected: false },
     bairro_residencial_leste: { minX: 53, maxX: 70, minZ: 204, maxZ: 240, label: 'Bairro Residencial Leste (Chalés Flora & Iris)', protected: false },
     bairro_residencial_oeste: { minX: -66, maxX: -36, minZ: 204, maxZ: 244, label: 'Bairro Residencial Oeste (Chalés Antigravity, Atlas & Orion)', protected: false },
-    distrito_mineiro_oeste: { minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Distrito Mineiro Oeste (Mina 3x3 Oficial)', protected: false },
+    distrito_mineiro_oeste: { minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Antigo Portal Mineiro Oeste (-32,64,206) [SELADO/NO-DIG]', protected: true },
+    distrito_mineracao_externo: { minX: -145, maxX: -90, minZ: 135, maxZ: 190, label: 'Distrito de Mineração Externo Oficial (-115,64,165)', protected: false },
+    casa_vega_lote: { minX: 100, maxX: 116, minZ: 220, maxZ: 236, label: 'Casa Vega — Mirante Paisagístico Leste (108,64,228)', protected: false },
     bosque_leste: { minX: 72, maxX: 90, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Leste (Viveiro de Carvalho & Bétula)', protected: false },
     bosque_oeste: { minX: -90, maxX: -72, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Oeste (Viveiro de Carvalho & Bétula)', protected: false },
     moinho_agricola: { minX: 21, maxX: 27, minZ: 221, maxZ: 227, label: 'Marco Craft Games: Moinho Agrícola & Celeiro (24,64,224)', protected: false },
@@ -270,7 +286,7 @@ export function computeEntropyOriginState({ ledger = {}, bottlenecks = [], emerg
         state_label: stateLabel,
         energy_focus: energyFocus,
         philosophy_quote: quote,
-        symbiotic_chain: 'Madeira (Orion/Antigravity) → Telhados (Iris/Antigravity) · Trigo/Carne (Flora) → Energia Vital · Ferro/Carvão (Atlas) → Forja',
+        symbiotic_chain: 'Madeira (Orion/Antigravity) → Telhados (Iris/Antigravity) · Trigo/Carne (Flora) → Energia Vital · Ferro/Carvão (Atlas @ -115,64,165) → Forja · Topografia/Ravina/Trilhas (Vega) → Harmonia',
         pillars: ENTROPY_ORIGIN_5_PILLARS_V69,
     };
 }
@@ -323,6 +339,12 @@ const ROLE_WORK_ORDERS = {
         { id: 'organize_quartermaster', eraMin: 1, title: 'Auditar e organizar os 5 Baús Duplos de 54 slots', cmd: '!organizeAndDeposit()' },
         { id: 'smelt_glass_stone', eraMin: 2, title: 'Fundir areia em vidro e pedra lisa para urbanismo', cmd: '!smartSmelt()' },
         { id: 'clean_interior', eraMin: 2, title: 'Manter a Casa Grande e Pérgola livres de blocos soltos', cmd: '!cleanFloatingCanopiesAndTerrain(32)' },
+    ],
+    Vega: [
+        { id: 'restore_ravine', eraMin: 1, title: 'Restaurar Reserva Natural da Ravina Norte (sem blocos flutuantes/cobble)', cmd: '!clearVillageDebris("ravine_restore")' },
+        { id: 'seal_rat_tunnels', eraMin: 1, title: 'Selar túneis de rato e cavidades sob o Sítio Grande (NO-DIG)', cmd: '!clearVillageDebris("rat_tunnels")' },
+        { id: 'build_casa_vega', eraMin: 2, title: 'Construir Casa Vega no Mirante Paisagístico Leste (105..111, z=221..227)', cmd: '!buildVillageHouse(105, 64, 221, "Vega")' },
+        { id: 'contour_road_vega', eraMin: 2, title: 'Traçar trilha orgânica em curvas de nível até Casa Vega', cmd: '!buildPavedRoad(62, 216, 108, 220, 64)' },
     ],
 };
 
@@ -564,6 +586,7 @@ export class SocietyEngine {
         const activeLeases = {};
         const openReqs = [];
         const undergroundMiners = [];
+        const illegalUndergroundMiners = [];
         let activeScaffoldsCount = 0;
         let totalPillarSaves = 0;
         let totalCoopSlices = 0;
@@ -582,6 +605,9 @@ export class SocietyEngine {
                 }
             }
             if (m.pos && Number(m.pos.y) < 58) undergroundMiners.push(m.name);
+            if (m.pos && Number(m.pos.y) <= 60 && isProtectedUnderground(m.pos.x, m.pos.y, m.pos.z).protected) {
+                illegalUndergroundMiners.push(m.name);
+            }
             const tw = m.teamwork_stats || {};
             totalPillarSaves += Number(tw.pillar_saves || 0);
             totalCoopSlices += Number(tw.coop_slices || 0);
@@ -593,6 +619,7 @@ export class SocietyEngine {
             active_leases: activeLeases,
             open_supply_requests: openReqs.slice(0, 6),
             underground_miners: undergroundMiners,
+            illegal_underground_miners: illegalUndergroundMiners,
             total_pillar_saves: totalPillarSaves,
             total_coop_slices: totalCoopSlices,
             total_supply_fulfilled: totalSupplyFulfilled,
@@ -830,6 +857,10 @@ export class SocietyEngine {
                 lines.push(`PEDIDOS EQUIPE: ${openSupplyReqs.join(', ')}`);
             }
             const minersUnderground = this.state?.teamwork?.underground_miners || [];
+            const illegalMiners = this.state?.teamwork?.illegal_underground_miners || [];
+            if (illegalMiners.length > 0 && (isMayor(this.name) || this.name === 'Iris')) {
+                lines.push(`ALERTA NO-DIG(${illegalMiners.join(',')}): dentro do subsolo proibido do núcleo! Ordene via !teamChat retorno à superfície e redirecione para Mina Externa (-115,64,165)!`);
+            }
             if (this.name === 'Iris' && minersUnderground.length > 0 && (led.total_cooked_food || 0) < 16) {
                 lines.push(`APOIO SUBSOLO(${minersUnderground.join(',')}): reabasteça comida/tochas na Pérgola!`);
             }
@@ -943,16 +974,14 @@ export class SocietyEngine {
                 }
                 lines.push(`• FOCO AGORA: ${directBuild(agFocus)}`);
             } else if (this.name === 'Atlas' && ravine) {
-                lines.push(`[MINERADOR] FERRO=${(led.total_iron_ingot || 0) + (led.total_raw_iron || 0)} CARV=${led.total_coal || 0} | RAVINA(${ravine.score}/10)`);
+                lines.push(`[MINERADOR @ Mina Externa -115,64,165] FERRO=${(led.total_iron_ingot || 0) + (led.total_raw_iron || 0)} CARV=${led.total_coal || 0} | ZERO ESCAVAÇÃO NO NÚCLEO!`);
                 const atFocus = ((led.total_raw_iron || 0) > 0 && (led.total_iron_ingot || 0) < 10)
                     ? `!smartSmelt() -> !forgeTeamGear()`
                     : ((myHouse?.score ?? 10) < 8.5
                         ? `!prepareBuildMaterials("house") -> !buildVillageHouse(-58,64,210,"Atlas")`
                         : ((led.total_iron_ingot || 0) < 12
                             ? `!mineResourcesExpedition(12) -> !smartSmelt()`
-                            : (ravine.score < 9.0
-                                ? `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`
-                                : `!mineResourcesExpedition(12) -> !forgeTeamGear()`)));
+                            : `!buildOrganizedMine(-115,64,165) -> !forgeTeamGear()`));
                 lines.push(`• FOCO AGORA: ${directBuild(atFocus)}`);
             } else if (this.name === 'Flora' && plaza) {
                 lines.push(`PRAÇA(${plaza.score}/10 Água=${plaza.water ?? 0}) | MERC(${mkt?.score ?? '?'}/10 Estoque=${led.total_market_stock || 0})`);
@@ -972,13 +1001,14 @@ export class SocietyEngine {
                                         : (unfinishedRoad ? `!prepareBuildMaterials("road") -> !buildPavedRoad(5,216,42,216,64)` : `!husbandryAndBreed() -> !buildCivicSpace("market",42,64,236)`))))));
                 lines.push(`• FOCO AGORA: ${directBuild(flFocus)}`);
             } else if (this.name === 'Orion') {
-                // V20.0 Zelador-Chefe: vistoria TODAS as 5 casas (furos/tetos/coerência), asfalto/calçadas das 5 vias e limpeza!
+                // V20.0 Zelador-Chefe: vistoria TODAS as 6 casas (furos/tetos/coerência), vias orgânicas e limpeza!
                 const HOUSE_TARGETS = [
                     { key: 'antigravity', cmd: '!buildVillageHouse(-44,64,224,"Antigravity")' },
                     { key: 'atlas', cmd: '!buildVillageHouse(-58,64,210,"Atlas")' },
                     { key: 'orion', cmd: '!buildVillageHouse(-58,64,234,"Orion")' },
                     { key: 'flora', cmd: '!buildVillageHouse(58,64,210,"Flora")' },
                     { key: 'iris', cmd: '!buildVillageHouse(58,64,228,"Iris")' },
+                    { key: 'vega', cmd: '!buildVillageHouse(105,64,221,"Vega")' },
                 ];
                 const damagedHouse = (raw.buildings || [])
                     .filter((b) => String(b.name || '').startsWith('Casa ') && Number(b.score || 10) < 9.8)
@@ -1014,6 +1044,20 @@ export class SocietyEngine {
                                     ? `!prepareBuildMaterials("road") -> !buildPavedRoad(42,210,42,238,64)`
                                     : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill", 24, 64, 224)`))));
                 lines.push(`• FOCO AGORA: ${directBuild(irFocus)}`);
+            } else if (this.name === 'Vega') {
+                const ravineArtificial = Number(d.ravine_artificial_blocks || d.ravine_floating_blocks || 0);
+                const sitioUgCavities = Number(d.sitio_underground_cavities || d.rat_tunnels_under_sitio || 0);
+                lines.push(`[PAISAGISTA] RavinaArtif=${ravineArtificial} | TúneisSítio=${sitioUgCavities} | CasaVega=${myHouse ? `${myHouse.score}/10` : 'construir(108,64,228)'}`);
+                const vgFocus = ravineArtificial > 0
+                    ? `!clearVillageDebris("ravine_restore")`
+                    : (sitioUgCavities > 0
+                        ? `!clearVillageDebris("rat_tunnels")`
+                        : (!myHouse || Number(myHouse.score || 0) < 9.5
+                            ? `!prepareBuildMaterials("house") -> !buildVillageHouse(105,64,221,"Vega")`
+                            : (unfinishedRoad
+                                ? `!prepareBuildMaterials("road") -> !buildPavedRoad(62,216,108,220,64)`
+                                : `!tendTreeFarm("east")`)));
+                lines.push(`• FOCO AGORA: ${directBuild(vgFocus)}`);
             }
             this._archCache = lines;
             return lines;
@@ -1032,7 +1076,8 @@ export class SocietyEngine {
         const myHierarchy = SOCIETY_HIERARCHY.roles[this.name] || { rank: 3, hudLine: 'N3 Cidadão: respeita Humano > Prefeito Antigravity > Engenheira Iris; livre sob os 10 Mandamentos.' };
         const bpRule = String(ENGINEERING_BEST_PRACTICES[daySeed % ENGINEERING_BEST_PRACTICES.length] || '').slice(0, 100);
         const lines = [
-            `\n[SOCIEDADE AUTÔNOMA · ${SOCIETY_NAME} v24.0] ${s.era_name}(${s.era_progress_pct}%) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
+            `\n[SOCIEDADE AUTÔNOMA · ${SOCIETY_NAME} v96.0] ${s.era_name}(${s.era_progress_pct}%) Raio=3x(${OPERATIONAL_RADIUS_3X.radius}m) Zona=${zone.label} Comida=${l.total_cooked_food || 0}(+${l.total_raw_edible || 0}crua) Ferro=${(l.total_iron_ingot || 0) + (l.total_raw_iron || 0)} Carv=${l.total_coal || 0} Toras=${l.total_logs || 0} MercLeste=${l.total_market_stock || 0}`,
+            `• Regras de Ouro Espaciais: Subsolo Núcleo NO-DIG (x=${CORE_VILLAGE_UNDERGROUND_NO_DIG.minX}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxX},z=${CORE_VILLAGE_UNDERGROUND_NO_DIG.minZ}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxZ},y<=63) · Ravina Norte RESERVA NATURAL (x=${NORTH_RAVINE_RESERVE.minX}..${NORTH_RAVINE_RESERVE.maxX},z=${NORTH_RAVINE_RESERVE.minZ}..${NORTH_RAVINE_RESERVE.maxZ}) · Mina Oficial=(-115,64,165) · Casa Vega=(${CASA_VEGA_LOT.anchor.x},${CASA_VEGA_LOT.anchor.y},${CASA_VEGA_LOT.anchor.z})`,
             `• Hierarquia & Liberdade: ${myHierarchy.hudLine}`,
             `• Voz (livre-arbítrio): ${cmdt}`,
             `• Carta & Boas Práticas: ${effRule} | ${bpRule}`,

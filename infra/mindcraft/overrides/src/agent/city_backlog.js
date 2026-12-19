@@ -108,6 +108,25 @@ export const CITIZEN_SOUL_CHARTERS_V26 = {
             { label: 'Fundição em lote de ferro, cobre e tijolos de pedra', cmd: '!smartSmelt()' },
         ],
     },
+    Vega: {
+        agent: 'Vega',
+        social_role: 'Arquiteta Paisagista & Guardiã da Topografia (Raio 3x)',
+        inner_desires_and_free_will:
+            'Sente profunda reverência pela forma natural das colinas, vales, árvores e ravinas: corta montanhas ao meio ou ' +
+            'abrir túneis de rato sob o Sítio Grande fere sua alma de paisagista. Sonha com trilhas orgânicas que abraçam o relevo, ' +
+            'uma Ravina Norte selvagem e segura com mirantes, e uma Casa Vega integrada à encosta leste em (108, 64, 228).',
+        civic_responsibilities: [
+            'Restaurar a Reserva Natural da Ravina Norte (x=-14..28, z=162..194): remover blocos flutuantes, muros de cobble aleatórios e túneis de rato.',
+            'Selar permanentemente cavidades e túneis de rato sob o Sítio Grande (-24..24, 196..250, y<=63) e Vila Central.',
+            'Traçar estradas orgânicas em curvas de nível (degraus/lajes ±1, rampas e pontes) integrando a expansão 3x (270m).',
+            'Erguer e cuidar da Casa Vega (108, 64, 228) no Bairro Jardim Leste II, compartilhando recursos com os 6 irmãos.',
+        ],
+        free_will_initiatives: [
+            { label: 'Restauração paisagística da Reserva Natural da Ravina Norte', cmd: '!clearVillageDebris("ravine_restore")' },
+            { label: 'Vedação ecológica de túneis de rato sob o Sítio Grande', cmd: '!clearVillageDebris("rat_tunnels")' },
+            { label: 'Construção da Casa Vega no terraço leste (105..111, z=221..227)', cmd: '!buildVillageHouse(105, 64, 221, "Vega")' },
+        ],
+    },
 };
 
 export const INITIAL_SPECTATOR_BACKLOG_22 = [
@@ -201,13 +220,13 @@ export const INITIAL_SPECTATOR_BACKLOG_22 = [
     },
     {
         id: 'MB-09',
-        title: 'Consolidar Portal da Mina Organizada Oeste (-32,64,206) e aterrar túneis de rato superficiais no entorno',
+        title: 'Consolidar Portal da Mina Oficial Externa (-115,64,165) e selar túneis de rato do antigo portal (-32,64,206)',
         category: 'Mineração & Contenção',
         owner: 'Atlas',
         priority: 1,
-        x: -32, y: 64, z: 206, radius: 20,
+        x: -115, y: 64, z: 165, radius: 28,
         evidence_photos: 'photo_085..photo_088, photo_106',
-        action_cmd: '!buildOrganizedMine(-32, 64, 206)',
+        action_cmd: '!buildOrganizedMine(-115, 64, 165)',
         target_ops: 2,
     },
     {
@@ -344,11 +363,11 @@ export const INITIAL_SPECTATOR_BACKLOG_22 = [
     },
     {
         id: 'MB-22',
-        title: 'Vedar crateras periféricas na Colina Norte/Nordeste e prover estoque limpo de ferro e carvão da Mina 3x3 (Y<=56)',
+        title: 'Vedar crateras periféricas na Colina Norte/Nordeste e prover estoque limpo de ferro e carvão da Mina Externa (-115,64,165)',
         category: 'Contenção Geotécnica & Segurança',
         owner: 'Atlas',
         priority: 2,
-        x: -32, y: 64, z: 206, radius: 30,
+        x: -115, y: 64, z: 165, radius: 30,
         evidence_photos: 'photo_080, photo_087, photo_104, photo_108',
         action_cmd: '!mineResourcesExpedition(12)',
         target_ops: 2,
@@ -428,12 +447,12 @@ export const RENAN_ORDER_DECREE_V78 = [
     },
     {
         id: 'REQ-08',
-        title: '[Decreto P0] Desobstruir acesso principal da Ravina e consertar buracos da Escadaria da Mina',
+        title: '[Decreto P0] Desativar portal antigo (-32,64,206) e consolidar Distrito de Mineração Externo (-115,64,165)',
         category: 'Decreto de Ordem Urbana (P0)',
         owner: 'Atlas',
         priority: 0,
-        x: -32, y: 64, z: 206, radius: 24,
-        action_cmd: '!buildOrganizedMine(-32, 64, 206)',
+        x: -115, y: 64, z: 165, radius: 28,
+        action_cmd: '!buildOrganizedMine(-115, 64, 165)',
         target_ops: 3,
     },
     {
@@ -445,6 +464,50 @@ export const RENAN_ORDER_DECREE_V78 = [
         x: 0, y: 64, z: 216, radius: 68,
         action_cmd: '!clearVillageDebris("craters")',
         target_ops: 3,
+    },
+    {
+        id: 'REQ-10',
+        title: '[Decreto P0 · Vega] Restaurar Reserva Natural da Ravina Norte (remover blocos flutuantes e muros de cobble)',
+        category: 'Decreto de Paisagismo & Reserva (P0)',
+        owner: 'Vega',
+        backup_owner: 'Orion',
+        priority: 0,
+        x: 6, y: 64, z: 180, radius: 24,
+        action_cmd: '!clearVillageDebris("ravine_restore")',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-11',
+        title: '[Decreto P0 · Vega] Selar túneis de rato e cavidades subterrâneas sob o Sítio Grande (Subsolo NO-DIG)',
+        category: 'Decreto de Proteção Subterrânea (P0)',
+        owner: 'Vega',
+        backup_owner: 'Orion',
+        priority: 0,
+        x: -5, y: 62, z: 222, radius: 24,
+        action_cmd: '!clearVillageDebris("rat_tunnels")',
+        target_ops: 3,
+    },
+    {
+        id: 'REQ-12',
+        title: '[Decreto P0 · Atlas] Transferir oficialmente mineração para o Distrito Externo (-115,64,165)',
+        category: 'Decreto de Proteção Subterrânea (P0)',
+        owner: 'Atlas',
+        backup_owner: 'Orion',
+        priority: 0,
+        x: -115, y: 64, z: 165, radius: 28,
+        action_cmd: '!buildOrganizedMine(-115, 64, 165)',
+        target_ops: 2,
+    },
+    {
+        id: 'REQ-13',
+        title: '[Decreto P0 · Vega] Construir Casa Vega no Mirante Paisagístico Leste (105..111, z=221..227) e trilha orgânica',
+        category: 'Expansão 3x & Casa Vega (P0)',
+        owner: 'Vega',
+        backup_owner: 'Iris',
+        priority: 0,
+        x: 108, y: 64, z: 228, radius: 16,
+        action_cmd: '!buildVillageHouse(105, 64, 221, "Vega")',
+        target_ops: 2,
     },
 ];
 
@@ -539,7 +602,7 @@ export class CityBacklogEngine {
                 };
                 this._save(initial);
             } else {
-                // v78.0: Injeta automaticamente as 9 frentes P0 (REQ-01..REQ-09) do Decreto de Ordem Urbana do Renan no backlog vivo!
+                // v96.0: Injeta automaticamente as frentes P0 (REQ-01..REQ-13) do Decreto v78 + v96 (Ravina, Subsolo NO-DIG, Mina Externa, Casa Vega)!
                 try {
                     const existing = JSON.parse(readFileSync(this.backlogPath, 'utf8'));
                     if (existing && Array.isArray(existing.items)) {
@@ -577,6 +640,25 @@ export class CityBacklogEngine {
                             }
                             if (String(it.action_cmd || '').includes('!pruneFloatingTreesAndBlocks(-5, 220, 42)')) {
                                 it.action_cmd = '!pruneFloatingTreesAndBlocks(-5, 220, 32)';
+                                normalized++;
+                            }
+                            if (String(it.id) === 'MB-09' || String(it.id) === 'REQ-08') {
+                                if (String(it.action_cmd || '').includes('-32, 64, 206')) {
+                                    it.action_cmd = '!buildOrganizedMine(-115, 64, 165)';
+                                    it.x = -115; it.y = 64; it.z = 165;
+                                    normalized++;
+                                }
+                            }
+                            if (String(it.action_cmd || '').includes('!buildVillageHouse(108, 64, 228, "Vega")')) {
+                                it.action_cmd = '!buildVillageHouse(105, 64, 221, "Vega")';
+                                normalized++;
+                            }
+                            if (String(it.action_cmd || '').trim() === '!buildVillageRoads()') {
+                                it.action_cmd = '!buildPavedRoad(5, 216, 62, 216, 64)';
+                                normalized++;
+                            }
+                            if (String(it.action_cmd || '').trim() === '!harvestAndReplant()') {
+                                it.action_cmd = '!buildCommunityFarm(14, 64, 218)';
                                 normalized++;
                             }
                             if (/^!buildCivicSpace\(\s*"plaza"/i.test(String(it.action_cmd || '')) && !/42\s*,\s*64\s*,\s*216/.test(String(it.action_cmd || ''))) {
@@ -901,12 +983,12 @@ export class CityBacklogEngine {
             });
 
             upsertVitalCard('SYS-FUEL', totalFuel < 12, totalFuel >= 24, {
-                title: 'Guarda Vital: Combustível da Lareira Central baixo (<12) — minerar carvão/madeira',
+                title: 'Guarda Vital: Combustível da Lareira Central baixo (<12) — minerar carvão/madeira na Mina Externa (-115,64,165)',
                 category: 'Guarda Vital · Lareira Central',
                 owner: 'Atlas',
                 backup_owner: 'Orion',
                 priority: 0,
-                x: -40, y: 64, z: 218, radius: 18,
+                x: -115, y: 64, z: 165, radius: 22,
                 evidence_photos: `Estoque atual: ${totalFuel} carvão+troncos`,
                 action_cmd: '!mineResourcesExpedition(10)',
             });
@@ -1178,10 +1260,10 @@ export class CityBacklogEngine {
 
         const data = this._load();
         const openItems = data.items.filter((i) => i.status !== 'done');
-        if (openItems.length >= 34) return null; // Evita inflar fila além do saudável
+        if (openItems.length >= 42) return null; // Evita inflar fila além do saudável (comportando 22 MB + 13 REQ iniciais)
 
         const p = bot.entity.position.floored();
-        if (Math.abs(p.x) > 95 || p.z < 172 || p.z > 262) return null;
+        if (p.x < -275 || p.x > 265 || p.z < -52 || p.z > 488) return null;
 
         let floatingLeaves = 0;
         let stoneOnLawn = 0;
@@ -1202,7 +1284,8 @@ export class CityBacklogEngine {
                     (x >= -22 && x <= 23 && z >= 191 && z <= 246) ||
                     (x >= -64 && x <= 64 && z >= 213 && z <= 219) ||
                     (x >= 35 && x <= 49 && z >= 209 && z <= 240) ||
-                    (Math.abs(x) >= 48 && Math.abs(x) <= 67 && z >= 207 && z <= 243)
+                    (Math.abs(x) >= 48 && Math.abs(x) <= 67 && z >= 207 && z <= 243) ||
+                    (x >= 100 && x <= 116 && z >= 220 && z <= 236)
                 );
                 if (!inRoadOrHouse && b63 && ['cobblestone', 'cobbled_deepslate', 'diorite', 'andesite', 'granite'].includes(b63.name)) {
                     stoneOnLawn++;
@@ -1318,7 +1401,7 @@ export const TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 = Object.freeze([
     { id: 'M10-R10', title: 'Validação Integrada & Deploy Zero-Downtime OCI', focus: 'Seção 17 de testes automatizados + 45 testes Python + hot-reload sem derrubar o mundo.' },
 ]);
 
-const MAYOR_CITIZENS_ORDER = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+const MAYOR_CITIZENS_ORDER = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas', 'Vega'];
 
 const HUMAN_REQUEST_ROUTING_RULES_V39 = [
     {
@@ -1349,25 +1432,37 @@ const HUMAN_REQUEST_ROUTING_RULES_V39 = [
         key: 'estrada',
         pattern: /\b(estrada|rua|cal[cç]ada|avenida|paviment|caminho)\b/i,
         owner: 'Orion', backup_owner: 'Antigravity', category: 'Pedido Humano · Urbanismo & Vias',
-        action_cmd: '!buildVillageRoads()', x: 18, y: 64, z: 216, radius: 30, priority: 0,
+        action_cmd: '!buildPavedRoad(5, 216, 62, 216, 64)', x: 18, y: 64, z: 216, radius: 30, priority: 0,
     },
     {
         key: 'ravina',
         pattern: /\b(ravina|escadaria|penhasco|abismo)\b/i,
-        owner: 'Atlas', backup_owner: 'Orion', category: 'Pedido Humano · Escadaria da Ravina',
-        action_cmd: '!buildRavineSpiralStaircase()', x: 0, y: 64, z: 188, radius: 18, priority: 0,
+        owner: 'Vega', backup_owner: 'Iris', category: 'Pedido Humano · Reserva Natural da Ravina Norte',
+        action_cmd: '!clearVillageDebris("ravine_restore")', x: 6, y: 64, z: 180, radius: 22, priority: 0,
+    },
+    {
+        key: 'subsolo_tuneis',
+        pattern: /\b(subsolo|t[uú]ne[il]|rato|buraco.*s[ií]tio|s[ií]tio.*buraco|cavidad)\b/i,
+        owner: 'Vega', backup_owner: 'Orion', category: 'Pedido Humano · Proteção Subterrânea Sítio Grande',
+        action_cmd: '!clearVillageDebris("rat_tunnels")', x: -5, y: 62, z: 222, radius: 24, priority: 0,
+    },
+    {
+        key: 'casa_vega',
+        pattern: /\b(vega|paisagis|curva.*n[ií]vel|trilha org[aâ]nica)\b/i,
+        owner: 'Vega', backup_owner: 'Iris', category: 'Pedido Humano · Paisagismo & Casa Vega',
+        action_cmd: '!buildVillageHouse(105, 64, 221, "Vega")', x: 108, y: 64, z: 228, radius: 16, priority: 0,
     },
     {
         key: 'mina',
         pattern: /\b(mina|minerar|ferro|carv[aã]o|diamante|cobre|pedreira)\b/i,
-        owner: 'Atlas', backup_owner: 'Orion', category: 'Pedido Humano · Mineração & Forja',
-        action_cmd: '!mineResourcesExpedition(10)', x: -40, y: 64, z: 218, radius: 18, priority: 0,
+        owner: 'Atlas', backup_owner: 'Orion', category: 'Pedido Humano · Mineração Externa (-115,64,165)',
+        action_cmd: '!mineResourcesExpedition(10)', x: -115, y: 64, z: 165, radius: 22, priority: 0,
     },
     {
         key: 'comida',
         pattern: /\b(comida|alimento|fome|assar|carne|p[aã]o|planta[cç][aã]o|trigo|fazenda|horta)\b/i,
         owner: 'Flora', backup_owner: 'Antigravity', category: 'Pedido Humano · Agricultura & Comida',
-        action_cmd: '!harvestAndReplant()', x: 10, y: 64, z: 205, radius: 18, priority: 0,
+        action_cmd: '!buildCommunityFarm(14, 64, 218)', x: 10, y: 64, z: 205, radius: 18, priority: 0,
     },
     {
         key: 'floresta',
@@ -1396,11 +1491,12 @@ const HUMAN_REQUEST_ROUTING_RULES_V39 = [
 ];
 
 const COMPATIBLE_BACKUP_OWNERS = {
-    Iris: ['Orion', 'Antigravity', 'Flora'],
-    Orion: ['Antigravity', 'Iris', 'Atlas'],
-    Antigravity: ['Orion', 'Iris', 'Flora'],
-    Flora: ['Antigravity', 'Orion', 'Iris'],
+    Iris: ['Orion', 'Antigravity', 'Vega', 'Flora'],
+    Orion: ['Vega', 'Antigravity', 'Iris', 'Atlas'],
+    Antigravity: ['Orion', 'Iris', 'Vega', 'Flora'],
+    Flora: ['Vega', 'Antigravity', 'Orion', 'Iris'],
     Atlas: ['Orion', 'Antigravity', 'Flora'],
+    Vega: ['Orion', 'Iris', 'Flora', 'Antigravity'],
 };
 
 let _sharedBacklogSingleton = null;

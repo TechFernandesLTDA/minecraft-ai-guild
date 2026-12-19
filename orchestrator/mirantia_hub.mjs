@@ -4,11 +4,11 @@
  *
  * Conecta 1 único agente espectador invisível (`Observador_AGY` em `/gamemode spectator`)
  * no centro da cidade e serve:
- *   - `/`              -> Mirantia 3D · TECHFERNANDES (22 câmeras ao vivo, Mosaico 2x2,
- *                         Diretor Autônomo 24h, POV 1ª/3ª pessoa dos 5 cidadãos, Drones aéreos,
+ *   - `/`              -> Mirantia 3D · TECHFERNANDES (26 câmeras ao vivo, Mosaico 2x2,
+ *                         Diretor Autônomo 24h, POV 1ª/3ª pessoa dos 6 cidadãos, Drones aéreos,
  *                         Câmeras Fixas da Cidade, Voo Livre 3D no browser e Raio-X de Cérebros/Sonhos);
  *   - `/viewer/`       -> Cliente WebGL Three.js (`prismarine-viewer`) controlado em tempo real por slot;
- *   - `/api/mirantia/*`-> Telemetria ao vivo dos 5 cérebros bicamerais, sonhos REM, sabedoria coletiva e câmeras.
+ *   - `/api/mirantia/*`-> Telemetria ao vivo dos 6 cérebros bicamerais, sonhos REM, sabedoria coletiva e câmeras.
  *
  * 100% Somente-Leitura para visitantes públicos: zero risco de griefing e zero necessidade de GPU na VM OCI.
  */
@@ -84,7 +84,69 @@ const PORT = Number(process.env.MIRANTIA_PORT || 8088);
 const VIAPROXY_HOST = process.env.VIAPROXY_HOST || '127.0.0.1';
 const VIAPROXY_PORT = Number(process.env.VIAPROXY_PORT || 25554);
 const SPECTATOR_NAME = 'Observador_AGY';
-const GUILD_NAMES = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas'];
+const GUILD_NAMES = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Atlas', 'Vega'];
+
+export const MASTER_PLAN_ZONES = {
+    operational_radius_3x: {
+        center: [-5, 64, 218],
+        core_radius: 90,
+        radius: 270,
+        minX: -275,
+        maxX: 265,
+        minZ: -52,
+        maxZ: 488,
+        minY: -60,
+        maxY: 160,
+    },
+    sitio_underground_no_dig: {
+        x1: -24,
+        x2: 24,
+        z1: 196,
+        z2: 250,
+        maxY: 63,
+        label: 'Subsolo Protegido · Sítio Grande & Biblioteca',
+    },
+    core_underground_no_dig: {
+        x1: -72,
+        x2: 74,
+        z1: 190,
+        z2: 252,
+        maxY: 63,
+        label: 'Núcleo Urbano Protegido (No-Dig)',
+    },
+    north_ravine_reserve: {
+        x1: -14,
+        x2: 28,
+        z1: 162,
+        z2: 194,
+        topY: 64,
+        bottomY: 7,
+        rimGuardZ: 192,
+        label: 'Reserva Natural da Ravina Norte',
+    },
+    offsite_mining_district: {
+        anchor: [-115, 64, 165],
+        x1: -145,
+        x2: -90,
+        z1: 135,
+        z2: 190,
+        minY: -54,
+        maxY: 85,
+        steward: 'Atlas',
+        retired_portal: [-32, 64, 206],
+        label: 'Mina Externa (Oeste-Noroeste)',
+    },
+    casa_vega_lot: {
+        anchor: [108, 64, 228],
+        door: [108, 64, 220],
+        x1: 100,
+        x2: 116,
+        z1: 220,
+        z2: 236,
+        owner: 'Vega',
+        label: 'Casa Vega · Jardim Leste II',
+    },
+};
 
 export const CAMERA_CATALOG = [
     { id: 'auto_director', group: 'tv', badge: 'DIRETOR IA', label: 'Diretor Autônomo 24h (Corte Inteligente)', desc: 'Alterna automaticamente entre obras ativas, alertas de sobrevivência, drones e sonhos REM noturnos' },
@@ -92,12 +154,14 @@ export const CAMERA_CATALOG = [
     { id: 'agent_3p_Iris', group: 'agents_3p', agent: 'Iris', badge: 'AGENTE 02', label: 'Iris · 3ª Pessoa (Engenheira)', desc: 'Acompanha a Engenheira-Chefe nos telhados, Biblioteca e Mercado' },
     { id: 'agent_3p_Orion', group: 'agents_3p', agent: 'Orion', badge: 'AGENTE 03', label: 'Orion · 3ª Pessoa (Zelador)', desc: 'Acompanha o Zelador limpando copas flutuantes, gramados e luzes' },
     { id: 'agent_3p_Flora', group: 'agents_3p', agent: 'Flora', badge: 'AGENTE 04', label: 'Flora · 3ª Pessoa (Chef & Horta)', desc: 'Acompanha a Agrônoma na horta, fornos, rebanho e jardins' },
-    { id: 'agent_3p_Atlas', group: 'agents_3p', agent: 'Atlas', badge: 'AGENTE 05', label: 'Atlas · 3ª Pessoa (Minerador)', desc: 'Acompanha o Mestre Minerador na Mina 3x3, forja e Ravina' },
+    { id: 'agent_3p_Atlas', group: 'agents_3p', agent: 'Atlas', badge: 'AGENTE 05', label: 'Atlas · 3ª Pessoa (Minerador)', desc: 'Acompanha o Mestre Minerador na Mina Externa (-115, 165) e forja' },
+    { id: 'agent_3p_Vega', group: 'agents_3p', agent: 'Vega', badge: 'AGENTE 06', label: 'Vega · 3ª Pessoa (Paisagista)', desc: 'Acompanha a Arquiteta Paisagista nas trilhas orgânicas, Ravina Norte e Casa Vega' },
     { id: 'agent_1p_Antigravity', group: 'agents_1p', agent: 'Antigravity', badge: 'POV 01', label: 'Visão de Antigravity (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa do Prefeito' },
     { id: 'agent_1p_Iris', group: 'agents_1p', agent: 'Iris', badge: 'POV 02', label: 'Visão de Iris (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa da Engenheira-Chefe' },
     { id: 'agent_1p_Orion', group: 'agents_1p', agent: 'Orion', badge: 'POV 03', label: 'Visão de Orion (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa do Zelador' },
     { id: 'agent_1p_Flora', group: 'agents_1p', agent: 'Flora', badge: 'POV 04', label: 'Visão de Flora (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa da Agrônoma' },
     { id: 'agent_1p_Atlas', group: 'agents_1p', agent: 'Atlas', badge: 'POV 05', label: 'Visão de Atlas (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa do Minerador' },
+    { id: 'agent_1p_Vega', group: 'agents_1p', agent: 'Vega', badge: 'POV 06', label: 'Visão de Vega (1ª Pessoa)', desc: 'Perspectiva exata em 1ª pessoa da Arquiteta Paisagista' },
     { id: 'drone_orbit_center', group: 'moving', badge: 'DRONE 01', label: 'Drone Orbital 360° (Centro Cívico)', desc: 'Voo circular contínuo sobre o Sítio Grande, Biblioteca e Praça' },
     { id: 'drone_avenue_sweep', group: 'moving', badge: 'DRONE 02', label: 'Drone Travessia Leste-Oeste', desc: 'Voo panorâmico contínuo pelos bairros Oeste, Centro e Leste' },
     { id: 'static_sitio_patio', group: 'static', badge: 'MIRANTE 01', label: 'Casa Grande & Pátio de Fornalhas', cam: [-4, 71, 201], target: [-5, 65, 219] },
@@ -105,9 +169,11 @@ export const CAMERA_CATALOG = [
     { id: 'static_biblioteca', group: 'static', badge: 'MIRANTE 03', label: 'Grande Biblioteca Traseira', cam: [-16, 72, 249], target: [-6, 66, 240] },
     { id: 'static_praca_mercado', group: 'static', badge: 'MIRANTE 04', label: 'Praça Cívica & Mercado Leste', cam: [30, 76, 206], target: [43, 65, 225] },
     { id: 'static_casas_leste', group: 'static', badge: 'MIRANTE 05', label: 'Bairro Leste (Casas Flora & Iris)', cam: [48, 74, 220], target: [61, 66, 220] },
-    { id: 'static_casas_oeste', group: 'static', badge: 'MIRANTE 06', label: 'Bairro Oeste & Portal da Mina', cam: [-30, 76, 214], target: [-52, 65, 222] },
-    { id: 'static_ravina_espiral', group: 'static', badge: 'MIRANTE 07', label: 'Escadaria Espiral da Ravina Norte', cam: [1, 72, 193], target: [6, 48, 184] },
+    { id: 'static_casas_oeste', group: 'static', badge: 'MIRANTE 06', label: 'Bairro Oeste (Portal Antigo Selado)', cam: [-30, 76, 214], target: [-52, 65, 222] },
+    { id: 'static_ravina_espiral', group: 'static', badge: 'MIRANTE 07', label: 'Reserva Natural da Ravina Norte', cam: [1, 72, 193], target: [6, 48, 184] },
     { id: 'static_portinho_sul', group: 'static', badge: 'MIRANTE 08', label: 'Portinho Rio Sul & Panorâmica', cam: [10, 72, 262], target: [2, 65, 238] },
+    { id: 'static_casa_vega', group: 'static', badge: 'MIRANTE 09', label: 'Casa Vega · Jardim Leste II', cam: [94, 76, 212], target: [108, 66, 228] },
+    { id: 'static_mina_externa', group: 'static', badge: 'MIRANTE 10', label: 'Mina Externa (Oeste-Noroeste)', cam: [-94, 78, 182], target: [-115, 64, 165] },
     { id: 'freecam', group: 'interactive', badge: 'VOO CRIATIVO', label: 'Voo Livre Criativo (WASD / Setas / Mouse)', desc: 'Voe como no modo criativo: WASD ou setas movem, Espaço/E sobe, Shift/Q desce, Ctrl acelera, arrastar olha em volta e o mapa carrega conforme você voa' },
 ];
 
@@ -212,6 +278,8 @@ async function triggerArchitectAuditAsync() {
 
 function resolveBuildingCamera(name = '') {
     const n = String(name || '').toLowerCase();
+    if (n.includes('vega') || n.includes('jardim leste')) return 'static_casa_vega';
+    if (n.includes('mina externa') || n.includes('offsite') || n.includes('off-site')) return 'static_mina_externa';
     if (n.includes('biblioteca')) return 'static_biblioteca';
     if (n.includes('praça') || n.includes('mercado') || n.includes('moinho')) return 'static_praca_mercado';
     if (n.includes('ravina')) return 'static_ravina_espiral';
@@ -380,14 +448,14 @@ const HUMAN_ACTION_LABELS = {
     buildVillageHouse: 'Construindo & vedando chalé residencial',
     buildGrandLibrary: 'Erguendo a Grande Biblioteca Traseira',
     buildCivicSpace: 'Construindo espaço cívico comunitário',
-    buildPavedRoad: 'Pavimentando avenida & calçadas',
+    buildPavedRoad: 'Traçando via orgânica em curvas de nível',
     buildRavineSpiralStaircase: 'Esculpindo Escadaria Espiral da Ravina',
     renovateSitioGrande: 'Restaurando a Casa Grande & Lareira',
-    clearVillageDebris: 'Limpando terreno & curando crateras',
+    clearVillageDebris: 'Restaurando Ravina & selando túneis de rato',
     pruneFloatingTreesAndBlocks: 'Podando copas & blocos flutuantes',
     huntFoodDaytime: 'Coletando provisões alimentares no campo',
     smartSmelt: 'Operando fornalhas & Lareira Central',
-    forgeTeamGear: 'Forjando ferramentas & escudos para os 5',
+    forgeTeamGear: 'Forjando ferramentas & escudos para os 6',
     equipBestFromGuildChests: 'Conferindo arsenal nos Baús Comunitários',
     organizeAndDeposit: 'Organizando suprimentos nos Baús',
     prepareBuildMaterials: 'Separando materiais de obra no armazém',
@@ -553,10 +621,10 @@ function buildLiveMirantiaState(bot) {
             .slice(0, 5);
         return {
             name,
-            role: vis.role || 'Cidadão',
-            full_title: vis.fullTitle || 'Cidadão da Nova Alvorada',
-            hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || 'Cidadão',
-            color: vis.color || '#38bdf8',
+            role: vis.role || (name === 'Vega' ? 'Paisagista' : 'Cidadão'),
+            full_title: vis.fullTitle || (name === 'Vega' ? 'Arquiteta Paisagista & Guardiã da Topografia' : 'Cidadão da Nova Alvorada'),
+            hierarchy_title: member.hierarchy_title || fac.seatTitle || vis.role || (name === 'Vega' ? 'Paisagista' : 'Cidadão'),
+            color: vis.color || (name === 'Vega' ? '#2dd4bf' : '#38bdf8'),
             skin_url: `/skins/${name}.png?v=38`,
             avatar_url: `/skins/${name}_avatar.png?v=38`,
             archetype: brain.archetype || '',
@@ -618,12 +686,18 @@ function buildLiveMirantiaState(bot) {
             },
             sector_label: (() => {
                 const px = livePose.pos.x, py = livePose.pos.y, pz = livePose.pos.z;
+                if (px >= -145 && px <= -90 && pz >= 135 && pz <= 190) return 'Mina Externa (Atlas)';
+                if (px >= 100 && px <= 116 && pz >= 220 && pz <= 236) return 'Casa Vega (Jardim Leste II)';
+                if (px >= -14 && px <= 28 && pz >= 162 && pz <= 194) return 'Reserva da Ravina Norte';
+                if (py <= 63 && px >= -24 && px <= 24 && pz >= 196 && pz <= 250) return 'Subsolo Protegido (Sítio)';
+                if (py <= 63 && px >= -72 && px <= 74 && pz >= 190 && pz <= 252) return 'Subsolo Protegido (Vila)';
                 if (py < 56) return 'Subsolo / Mina';
                 if (px >= -15 && px <= 5 && pz >= 214 && pz <= 231) return 'Sítio Grande';
                 if (px >= -14 && px <= 2 && pz >= 234 && pz <= 246) return 'Grande Biblioteca';
                 if (px >= 34 && px <= 50 && pz >= 208 && pz <= 225) return 'Praça Central';
                 if (px >= 35 && px <= 49 && pz >= 231 && pz <= 241) return 'Mercado da Vila';
-                if (px >= -38 && px <= -26 && pz >= 198 && pz <= 214) return 'Entrada da Mina';
+                if (px >= -38 && px <= -26 && pz >= 198 && pz <= 214) return 'Portal Antigo (Selado)';
+                if (px >= 75) return 'Jardim Leste II (3×)';
                 if (px <= -65) return 'Bosque Oeste';
                 if (px >= 50) return 'Bairro Leste';
                 if (px <= -35) return 'Bairro Oeste';
@@ -664,7 +738,7 @@ function buildLiveMirantiaState(bot) {
     // Corte automático do Diretor Autônomo 24h a cada 16s
     if (now - directorState.lastSwitchMs > 16000) {
         directorState.lastSwitchMs = now;
-        directorState.cycleIdx = (directorState.cycleIdx + 1) % 8;
+        directorState.cycleIdx = (directorState.cycleIdx + 1) % 11;
         if (isNight && directorState.cycleIdx % 2 === 0) {
             directorState.currentCamId = 'static_dormitorio_sonhos';
             directorState.headline = `Noite do Dia ${mcDay} · Cidadãos recolhidos nas camas individuais (Consolidação de Sonhos REM)`;
@@ -675,14 +749,17 @@ function buildLiveMirantiaState(bot) {
                 directorState.headline = `ALERTA DE SOBREVIVÊNCIA · ${injured.name} com HP ${injured.hp}/20 (${injured.brain_mode})`;
             } else {
                 const sequence = [
-                    ['agent_3p_Antigravity', 'Prefeito Antigravity coordenando o Plano Diretor da Nova Alvorada'],
+                    ['agent_3p_Antigravity', 'Prefeito Antigravity coordenando o Plano Diretor 3× da Nova Alvorada'],
                     ['drone_orbit_center', 'Drone Orbital 360° sobre o Sítio Grande, Praça Cívica e Grande Biblioteca'],
                     ['agent_3p_Iris', 'Engenheira-Chefe Iris executando obras estruturais e telhados'],
                     ['static_praca_mercado', 'Movimento ao vivo na Praça Cívica e Mercado Leste'],
                     ['agent_3p_Orion', 'Zelador Orion cuidando da paisagem, gramados e iluminação pública'],
+                    ['agent_3p_Vega', 'Paisagista Vega modelando trilhas orgânicas, Ravina Norte e Casa Vega'],
                     ['drone_avenue_sweep', 'Travessia Aérea pelo Eixo Leste-Oeste da cidade'],
                     ['agent_3p_Flora', 'Chef & Agrônoma Flora mantendo o suprimento alimentar da comunidade'],
-                    ['agent_3p_Atlas', 'Mestre Minerador Atlas operando entre a forja, Mina 3x3 e Ravina'],
+                    ['static_casa_vega', 'Casa Vega · Jardim Leste II no Distrito Expandido 3×'],
+                    ['agent_3p_Atlas', 'Mestre Minerador Atlas operando na Mina Externa (-115, 165)'],
+                    ['static_mina_externa', 'Mina Externa Oeste-Noroeste protegendo o subsolo do Sítio Grande'],
                 ];
                 const pick = sequence[directorState.cycleIdx % sequence.length];
                 directorState.currentCamId = pick[0];
@@ -725,10 +802,12 @@ function buildLiveMirantiaState(bot) {
         const DISTRICT_SPATIAL_MAP = {
             dist_hearth_housing:  { cam_id: 'static_sitio_patio', coords: [-4, 76, 214], color: '#fbbf24' },
             dist_food_horta:      { cam_id: 'static_casas_leste', coords: [56, 75, 214], color: '#f472b6' },
-            dist_deep_extraction: { cam_id: 'static_ravina_espiral', coords: [6, 76, 185], color: '#a78bfa' },
+            dist_deep_extraction: { cam_id: 'static_mina_externa', coords: [-115, 76, 165], color: '#a78bfa' },
             dist_industrial_forge:{ cam_id: 'static_casas_oeste', coords: [-46, 75, 218], color: '#f97316' },
             dist_forestry:        { cam_id: 'static_casas_oeste', coords: [-58, 75, 234], color: '#10b981' },
             dist_civic_library:   { cam_id: 'static_biblioteca', coords: [-6, 77, 240], color: '#38bdf8' },
+            dist_landscape_vega:  { cam_id: 'static_casa_vega', coords: [108, 75, 228], color: '#2dd4bf' },
+            dist_ravine_reserve:  { cam_id: 'static_ravina_espiral', coords: [6, 76, 185], color: '#34d399' },
         };
         if (frostpunkSnapshot && Array.isArray(frostpunkSnapshot.districts)) {
             frostpunkSnapshot.districts = frostpunkSnapshot.districts.map((d) => ({
@@ -779,6 +858,7 @@ function buildLiveMirantiaState(bot) {
         Orion:       [-58, 70.6, 234],
         Flora:       [58, 70.6, 210],
         Atlas:       [-58, 70.6, 210],
+        Vega:        [108, 70.6, 228],
     };
     const personalHouses = GUILD_NAMES.map((owner) => {
         const bHit = (architecturePayload.buildings || []).find((b) =>
@@ -786,10 +866,12 @@ function buildLiveMirantiaState(bot) {
         );
         return {
             owner,
-            color: AGENT_VISUAL_PROFILES[owner]?.color || '#38bdf8',
+            color: AGENT_VISUAL_PROFILES[owner]?.color || (owner === 'Vega' ? '#2dd4bf' : '#38bdf8'),
             coords: HOUSE_COORDS_BY_OWNER[owner],
             score: Number(bHit?.score ?? 9.5),
-            cam_id: owner === 'Flora' || owner === 'Iris' ? 'static_casas_leste' : 'static_casas_oeste',
+            cam_id: owner === 'Vega'
+                ? 'static_casa_vega'
+                : (owner === 'Flora' || owner === 'Iris' ? 'static_casas_leste' : 'static_casas_oeste'),
         };
     });
     const sacredCharterPayload = {
@@ -940,7 +1022,7 @@ function buildLiveMirantiaState(bot) {
             city_milestones: {
                 library_sealed: libHolesLive === 0,
                 sitio_sealed: sitioHolesLive === 0,
-                all_grandmasters: grandmastersCount >= 5,
+                all_grandmasters: grandmastersCount >= agents.length,
                 weather_storm_alert: Boolean(bot?.thunderState > 0),
                 weather_label: frostpunkSnapshot?.weather?.label || 'Dia Claro',
                 weather_temp_c: Number(frostpunkSnapshot?.weather?.temp_c ?? 22),
@@ -1018,6 +1100,7 @@ function buildLiveMirantiaState(bot) {
             [-61, -49, 231, 243, 66, 72], // Casa Orion
             [55, 67, 207, 219, 66, 72],   // Casa Flora
             [55, 67, 225, 237, 66, 72],   // Casa Iris
+            [100, 116, 220, 236, 66, 72], // Casa Vega (Jardim Leste II)
         ];
         const foundStairs = [];
         try {
@@ -1133,9 +1216,10 @@ function buildLiveMirantiaState(bot) {
                 commandments_count: 10,
                 good_practices_count: 30,
                 virtues_count: 12,
-                assemblies: 'Assembleia da Alvorada + Salão do Conselho (5/5)',
+                assemblies: 'Assembleia da Alvorada + Salão do Conselho (6/6)',
             },
         },
+        master_plan_zones: MASTER_PLAN_ZONES,
         frostpunk: frostpunkSnapshot,
         sacred_charter: sacredCharterPayload,
         mayor_backlog: mayorBacklogPayload,
@@ -1270,7 +1354,7 @@ function computeCameraPose(bot, camId, nowMs) {
 
 async function startHub() {
     const generatedSkins = ensureAllAgentSkins(SKINS_DIR);
-    console.log(`[MirantiaHub · TECHFERNANDES] 5 skins 64x64 dual-layer exclusivas geradas:`, Object.keys(generatedSkins).join(', '));
+    console.log(`[MirantiaHub · TECHFERNANDES] ${Object.keys(generatedSkins).length} skins 64x64 dual-layer exclusivas geradas:`, Object.keys(generatedSkins).join(', '));
 
     const app = express();
     app.use(compression());

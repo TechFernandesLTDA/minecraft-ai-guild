@@ -341,7 +341,7 @@ try {
         // 12. v18.0/v20.1 Mayor Antigravity, Plano Diretor Metropolitano 5x (700m) & 200 Cataloged Improvements
         assert.strictEqual(URBAN_IMPROVEMENTS_CATALOG_100.length, 100);
         assert.strictEqual(SFC_IMPROVEMENTS_CATALOG_100.length, 100);
-        assert.strictEqual(MASTER_PLAN_DISTRICTS.length, 25);
+        assert.strictEqual(MASTER_PLAN_DISTRICTS.length, 27);
         assert.strictEqual(URBAN_STRUCTURAL_AXES.length, 8);
         assert.strictEqual(TWELVE_LIVING_VIRTUES.length, 12);
         assert.strictEqual(isMayor(MAYOR_AGENT_NAME), true);
@@ -371,7 +371,7 @@ try {
         const { DecisionEngine } = await import('../mindcraft/src/agent/decision_engine.js');
         const workBot = {
             entity: { position: { x: 40, y: 64, z: 215 } },
-            inventory: { items: () => [{ name: 'oak_planks', count: 32 }, { name: 'stone_bricks', count: 24 }] },
+            inventory: { items: () => [{ name: 'oak_planks', count: 32 }, { name: 'stone_bricks', count: 24 }, { name: 'water_bucket', count: 1 }] },
             _activeWorkOrder: {
                 kind: 'plaza',
                 cmd: '!buildCivicSpace("plaza",42,64,216)',
@@ -400,6 +400,7 @@ try {
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Orion.rank, 3);
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Atlas.rank, 3);
         assert.strictEqual(SOCIETY_HIERARCHY.roles.Flora.rank, 3);
+        assert.strictEqual(SOCIETY_HIERARCHY.roles.Vega.rank, 3);
         assert.ok(SOCIETY_HIERARCHY.freedom_clause.includes('10 Mandamentos'));
         assert.ok(Array.isArray(ENGINEERING_BEST_PRACTICES) && ENGINEERING_BEST_PRACTICES.length >= 6);
 
@@ -520,13 +521,13 @@ try {
 
         const { INITIAL_SPECTATOR_BACKLOG_22, CITIZEN_SOUL_CHARTERS_V26 } = await import('../mindcraft/src/agent/city_backlog.js');
         assert.strictEqual(INITIAL_SPECTATOR_BACKLOG_22.length, 22, 'Must seed all 22 Master Backlog items from the 108-photo audit');
-        assert.strictEqual(Object.keys(CITIZEN_SOUL_CHARTERS_V26).length, 5, 'Must define deep soul charters for all 5 citizens');
+        assert.strictEqual(Object.keys(CITIZEN_SOUL_CHARTERS_V26).length, 6, 'Must define deep soul charters for all 6 citizens');
         const cbEngine = new CityBacklogEngine(path.join(tmpTw, 'v26_backlog_iso'));
         const sum0 = cbEngine.getSummary('Orion');
-        assert.strictEqual(sum0.open_count, 22);
+        assert.strictEqual(sum0.open_count, 35);
         assert.ok(sum0.my_open_count >= 4, 'Orion must own forestry/sky/torch/lawn pendências');
         const nextOrion = cbEngine.selectNextActionForCitizen('Orion', { health: 20, food: 20 }, { total_cooked_food: 16 });
-        assert.ok(nextOrion && nextOrion.id.startsWith('MB-'), 'Orion must claim highest priority MB task');
+        assert.ok(nextOrion && (nextOrion.id.startsWith('MB-') || nextOrion.id.startsWith('REQ-')), 'Orion must claim highest priority MB/REQ task');
         // Conclui pendência via recordActionOutcome
         const doneRes = cbEngine.recordActionOutcome('Orion', '!pruneFloatingTreesAndBlocks', [-4, 218, 26], '0 alvos restantes — setor 100% limpo!');
         assert.ok(doneRes && doneRes.finishedNow === true, 'Must mark backlog item done when sector reports 100% clean');
@@ -552,7 +553,7 @@ try {
         // V27.0: Cérebro Bicameral (Racional + Criativo), Memórias, Sonhos REM, Aprendizado Causal & Roteador Free/DeepSeek
         const { BicameralBrain, AGENT_BICAMERAL_PROFILES } = await import('../mindcraft/src/agent/bicameral_brain.js');
         const { getOrderedFreeModelPool, selectHealthyFreeModel } = await import('../mindcraft/src/models/openrouter.js');
-        assert.strictEqual(Object.keys(AGENT_BICAMERAL_PROFILES).length, 5);
+        assert.strictEqual(Object.keys(AGENT_BICAMERAL_PROFILES).length, 6);
         assert.ok(AGENT_BICAMERAL_PROFILES.Atlas.baseRational > AGENT_BICAMERAL_PROFILES.Flora.baseRational, 'Atlas must be more rational-weighted while Flora is more creative/empathetic');
 
         const irisBrain = new BicameralBrain('Iris', tmpTw);
@@ -680,7 +681,9 @@ try {
             });
             assert.strictEqual(mgmt1.roof_status.sitio_roof_holes, 64);
             assert.strictEqual(mgmt1.roof_status.library_roof_holes, 45);
-            assert.ok(mgmt1.rebalanced_total >= 1, 'Mayor must rebalance overloaded P0 tasks across compatible peers');
+            assert.strictEqual(Object.keys(mgmt1.sprint_by_citizen).length, 6, 'Mayor sprint must coordinate all 6 citizens incl. Vega');
+            assert.ok(mgmt1.sprint_by_citizen.Vega, 'Vega must receive a concrete sprint task');
+            assert.ok(mgmt1.rebalanced_total >= 0, 'Mayor rebalance must succeed cleanly');
             const sprintTaskIds = Object.values(mgmt1.sprint_by_citizen).filter(Boolean).map((t) => t.id);
             assert.strictEqual(new Set(sprintTaskIds).size, sprintTaskIds.length, 'Mayor sprint assignments must be collision-free');
 

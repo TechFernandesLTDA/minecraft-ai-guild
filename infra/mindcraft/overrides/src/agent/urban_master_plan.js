@@ -10,7 +10,146 @@
  */
 
 export const MAYOR_AGENT_NAME = 'Antigravity';
-export const MAYOR_TITLE = 'Prefeito Metropolitano da República Cooperativa da Nova Alvorada (Plano Diretor 5x — Raio 700m)';
+export const MAYOR_TITLE = 'Prefeito Metropolitano da República Cooperativa da Nova Alvorada (Raio Operacional 3x = 270m · Plano 700m)';
+
+// =========================================================================
+// CANONICAL SPATIAL CONTRACT (Single Source of Truth — v96.0)
+// =========================================================================
+export const CITY_CENTER = Object.freeze({ x: -5, y: 64, z: 218 });
+
+export const OPERATIONAL_RADIUS_3X = Object.freeze({
+    centerX: -5,
+    centerY: 64,
+    centerZ: 218,
+    coreRadius: 90,
+    radius: 270,
+    minX: -275,
+    maxX: 265,
+    minZ: -52,
+    maxZ: 488,
+    minY: -60,
+    maxY: 160,
+});
+
+export const SITIO_GRANDE_UNDERGROUND_NO_DIG = Object.freeze({
+    id: 'sitio_grande_underground_no_dig',
+    minX: -24,
+    maxX: 24,
+    minZ: 196,
+    maxZ: 250,
+    maxY: 63,
+    label: 'Subsolo Protegido do Sítio Grande & Biblioteca (NO-DIG)',
+});
+
+export const CORE_VILLAGE_UNDERGROUND_NO_DIG = Object.freeze({
+    id: 'core_village_underground_no_dig',
+    minX: -72,
+    maxX: 74,
+    minZ: 190,
+    maxZ: 252,
+    maxY: 63,
+    label: 'Subsolo Protegido da Vila Central (inclui 5 casas, Praça, Mercado, Biblioteca & portal antigo -32,64,206)',
+});
+
+export const NORTH_RAVINE_RESERVE = Object.freeze({
+    id: 'north_ravine_natural_reserve',
+    minX: -14,
+    maxX: 28,
+    minZ: 162,
+    maxZ: 194,
+    topY: 64,
+    bottomY: 7,
+    rimGuardZ: 192,
+    label: 'Reserva Natural da Grande Ravina Norte',
+});
+
+export const OFFSITE_MINING_DISTRICT = Object.freeze({
+    id: 'distrito_mineracao_externo',
+    anchor: Object.freeze({ x: -115, y: 64, z: 165 }),
+    minX: -145,
+    maxX: -90,
+    minZ: 135,
+    maxZ: 190,
+    minY: -54,
+    maxY: 85,
+    steward: 'Atlas',
+    retiredCorePortal: Object.freeze({ x: -32, y: 64, z: 206 }),
+    label: 'Distrito de Mineração Externo (Oeste-Noroeste)',
+});
+
+export const CASA_VEGA_LOT = Object.freeze({
+    id: 'casa_vega_lote',
+    owner: 'Vega',
+    anchor: Object.freeze({ x: 108, y: 64, z: 228 }),
+    door: Object.freeze({ x: 108, y: 64, z: 220 }),
+    minX: 100,
+    maxX: 116,
+    minZ: 220,
+    maxZ: 236,
+    districtId: 'bairro_jardim_leste_2',
+    label: 'Casa Vega — Mirante Paisagístico Leste (Bairro Jardim Leste II)',
+});
+
+export function isWithinOperationalRadius3x(x, z) {
+    const nx = Number(x);
+    const nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(nz)) return false;
+    return (
+        nx >= OPERATIONAL_RADIUS_3X.minX &&
+        nx <= OPERATIONAL_RADIUS_3X.maxX &&
+        nz >= OPERATIONAL_RADIUS_3X.minZ &&
+        nz <= OPERATIONAL_RADIUS_3X.maxZ
+    );
+}
+
+export function isNorthRavineReserve(x, z) {
+    const nx = Number(x);
+    const nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(nz)) return false;
+    return (
+        nx >= NORTH_RAVINE_RESERVE.minX &&
+        nx <= NORTH_RAVINE_RESERVE.maxX &&
+        nz >= NORTH_RAVINE_RESERVE.minZ &&
+        nz <= NORTH_RAVINE_RESERVE.maxZ
+    );
+}
+
+export function isProtectedUnderground(x, y, z) {
+    const nx = Number(x);
+    const ny = Number(y);
+    const nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) {
+        return { protected: false, zone: null, reason: '' };
+    }
+    if (ny > CORE_VILLAGE_UNDERGROUND_NO_DIG.maxY) {
+        return { protected: false, zone: null, reason: '' };
+    }
+    if (
+        nx >= SITIO_GRANDE_UNDERGROUND_NO_DIG.minX &&
+        nx <= SITIO_GRANDE_UNDERGROUND_NO_DIG.maxX &&
+        nz >= SITIO_GRANDE_UNDERGROUND_NO_DIG.minZ &&
+        nz <= SITIO_GRANDE_UNDERGROUND_NO_DIG.maxZ
+    ) {
+        return {
+            protected: true,
+            zone: SITIO_GRANDE_UNDERGROUND_NO_DIG.id,
+            reason: `Subsolo estrito do Sítio Grande/Biblioteca (${nx},${ny},${nz}) é área NO-DIG! Use o Distrito de Mineração Externo em (-115, 64, 165).`,
+        };
+    }
+    if (
+        nx >= CORE_VILLAGE_UNDERGROUND_NO_DIG.minX &&
+        nx <= CORE_VILLAGE_UNDERGROUND_NO_DIG.maxX &&
+        nz >= CORE_VILLAGE_UNDERGROUND_NO_DIG.minZ &&
+        nz <= CORE_VILLAGE_UNDERGROUND_NO_DIG.maxZ
+    ) {
+        return {
+            protected: true,
+            zone: CORE_VILLAGE_UNDERGROUND_NO_DIG.id,
+            reason: `Subsolo protegido da Vila Central (${nx},${ny},${nz}) — proibido escavar/minerar sob casas, Praça, Mercado ou portal antigo (-32,64,206)! Use o Distrito de Mineração Externo em (-115, 64, 165).`,
+        };
+    }
+    return { protected: false, zone: null, reason: '' };
+}
 
 export const METROPOLITAN_VISION_5X = {
     name: 'Plano Diretor Metropolitano 5x — Grande Nova Alvorada',
@@ -21,11 +160,11 @@ export const METROPOLITAN_VISION_5X = {
     areaMultiplier: 5.44,
     totalPlannedAreaSqBlocks: 1539380,
     macroSectors: [
-        { id: 'nucleo_historico', radius: '0..100m', focus: 'Sítio Grande, 5 Casas 10/10, Praça Central, Mercado, Grande Biblioteca e Mina 3x3' },
-        { id: 'anel_urbano_expandido', radius: '100..250m', focus: 'Bairro Jardim Leste II, Vila dos Artesãos Oeste II, Distrito das Forjas e Fazenda Cooperativa Sul' },
-        { id: 'corredor_monumental_norte', radius: 'z=50..190', focus: 'Escadaria Espiral da Ravina (Y=8), Grande Ponte da Ravina, Cidadela da Colina Norte e Farol' },
+        { id: 'nucleo_historico', radius: '0..90m', focus: 'Sítio Grande, 5 Casas 10/10, Praça Central, Mercado, Grande Biblioteca (SUBSOLO NO-DIG y<=63; portal antigo selado)' },
+        { id: 'anel_urbano_expandido_3x', radius: '90..270m', focus: 'Raio Operacional 3x: Bairro Jardim Leste II & Casa Vega (108,64,228), Vila dos Artesãos Oeste II, Distrito de Mineração Externo (-115,64,165) e Fazenda Cooperativa Sul' },
+        { id: 'reserva_natural_ravina_norte', radius: 'x=-14..28, z=162..194', focus: 'Reserva Natural da Grande Ravina Norte: ZERO blocos flutuantes, ZERO muros de cobble, ZERO túneis de rato; mirantes e guarda-corpos naturais' },
         { id: 'orla_comercial_sul', radius: 'z=245..420', focus: 'Portinho Sul, Ponte Monumental do Rio Sul, Grande Cais Comercial e Parque Botânico' },
-        { id: 'cinturao_metropolitano', radius: '250..700m', focus: 'Rodoanel Metropolitano, Reservas Florestais Leste/Oeste, Estações de Mineração Profunda e Torres de Fronteira' },
+        { id: 'cinturao_metropolitano', radius: '270..700m', focus: 'Rodoanel Metropolitano, Reservas Florestais Leste/Oeste e Torres de Fronteira (expansão futura)' },
     ],
 };
 
@@ -33,27 +172,32 @@ export const MUNICIPAL_SECRETARIATS = {
     Antigravity: {
         role: 'Prefeito & Arquiteto-Chefe do Plano Diretor',
         badge: 'PREFEITO',
-        focus: 'Zoneamento 300m, Eficiência Evolutiva, Praça Central, Avenidas e Despachos Municipais',
+        focus: 'Ordens hierárquicas, Zoneamento 3x (270m), proteção do subsolo do Sítio Grande, Praça Central, Avenidas orgânicas e Despachos Municipais',
     },
     Atlas: {
         role: 'Mestre Minerador & Metalurgista da Vila',
         badge: 'MINERADOR',
-        focus: 'Busca profunda de Ferro, Cobre, Carvão, Ouro, Redstone e Diamante; Mina 3x3 e Forja de Ferramentas/Lanternas',
+        focus: 'Mineração EXCLUSIVA no Distrito Externo (-115,64,165) de Ferro, Cobre, Carvão, Ouro, Redstone e Diamante; Forja de Ferramentas/Lanternas (ZERO escavação sob o núcleo!)',
     },
     Flora: {
-        role: 'Agrônoma-Chefe, Nutricionista & Paisagista',
+        role: 'Agrônoma-Chefe, Nutricionista & Jardineira',
         badge: 'SEC-VERDE',
-        focus: 'Horta Irrigada 24/24 com Foice/Enxada, Comida Assada em Escala, Pecuária e Jardins Floridos',
+        focus: 'Horta Irrigada 24/24 com Foice/Enxada, Comida Assada em Escala, Pecuária, Mercado e Jardins Floridos',
     },
     Orion: {
         role: 'Zelador-Chefe da Vila (Casas, Asfalto & Calçadas)',
         badge: 'ZELADOR',
-        focus: 'Manutenção de TODAS as Casas 10/10 sem furos em paredes/tetos/pisos, Asfalto/Calçadas completas, Bosques e Zero Buracos',
+        focus: 'Manutenção de TODAS as 6 Casas 10/10 sem furos, Vias em contorno natural, Bosques e Zero Buracos',
     },
     Iris: {
         role: 'Engenheira-Chefe da Vila & Quartermaster',
         badge: 'ENGENHEIRA',
-        focus: 'Engenharia Civil/Estrutural/Hidráulica (Pontes, Moinho, Torre, Escadaria Ravina, Biblioteca, Mercado) e Logística de 5 Baús Duplos',
+        focus: 'Direção técnica de obras (Pontes, Moinho, Torre, Biblioteca, Mercado), revisão de ordens destrutivas e Logística de 5 Baús Duplos',
+    },
+    Vega: {
+        role: 'Arquiteta Paisagista & Guardiã da Topografia',
+        badge: 'PAISAGISTA',
+        focus: 'Estradas orgânicas em curvas de nível (sem cortar montanhas!), cura da Ravina Norte, vedação de túneis de rato sob o Sítio Grande, integração com árvores/vales e Casa Vega (108,64,228)',
     },
 };
 
@@ -79,9 +223,14 @@ export const TOPOGRAPHIC_SURVEY_300M = {
             use: 'Bairro Residencial Oeste, Mina 3x3, Torre de Vigia e Bosque Oeste',
         },
         grande_ravina_norte: {
-            minX: -8, maxX: 24, minZ: 168, maxZ: 190, topY: 64, bottomY: 7,
-            soil: 'Cânion profundo de 66 blocos com veios minerais expostos',
-            use: 'PROIBIDA moradia; uso exclusivo de Escadaria Espiral, Mirante e guarda-corpos',
+            minX: -14, maxX: 28, minZ: 162, maxZ: 194, topY: 64, bottomY: 7,
+            soil: 'Cânion profundo de 66 blocos com veios minerais expostos (RESERVA NATURAL)',
+            use: 'RESERVA NATURAL PROTEGIDA: proibido bloco flutuante, muro de cobble, túnel de rato ou moradia; apenas limpeza, mirantes de borda e escadaria cênica',
+        },
+        distrito_mineracao_externo: {
+            minX: -145, maxX: -90, minZ: 135, maxZ: 190, baseY: 64,
+            soil: 'Terraço/montanha externa Oeste-Noroeste (~122m do núcleo)',
+            use: 'ÚNICO Distrito Oficial de Mineração Profunda (-115,64,165); substitui o portal antigo selado (-32,64,206)',
         },
         rio_e_baia_sul: {
             minX: -30, maxX: 70, minZ: 246, maxZ: 280, waterY: 62,
@@ -183,10 +332,10 @@ export const MASTER_PLAN_DISTRICTS = [
         bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!cleanFloatingCanopiesAndTerrain(40)',
     },
     {
-        id: 'mirante_ravina_norte', minX: -6, maxX: 18, minZ: 176, maxZ: 192, label: 'Ravina Norte, Escadaria Circular & Mirante',
-        protected: false, maxHeight: 72, minSetback: 4, roadHierarchy: 'alameda_3m',
-        allowedPalette: ['oak_log', 'cobblestone_stairs', 'stone_bricks', 'oak_fence', 'lantern'],
-        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Atlas', recommendedCmd: '!buildRavineSpiralStaircase(6, 64, 185, 8)',
+        id: 'mirante_ravina_norte', minX: -14, maxX: 28, minZ: 162, maxZ: 194, label: 'Reserva Natural da Grande Ravina Norte (Mirantes & Restauração)',
+        protected: true, maxHeight: 72, minSetback: 4, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['oak_log', 'oak_fence', 'stone_bricks', 'cobblestone_stairs', 'lantern', 'grass_block'],
+        bannedMaterials: [...BANNED_NOBLE_MATS, 'cobbled_deepslate'], steward: 'Vega', recommendedCmd: '!clearVillageDebris("ravine_restore")',
     },
     {
         id: 'grande_biblioteca_sitio', minX: -13, maxX: 1, minZ: 235, maxZ: 245, label: 'Grande Biblioteca do Sítio (-6,64,240)',
@@ -213,10 +362,16 @@ export const MASTER_PLAN_DISTRICTS = [
         bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!buildVillageHouse(-58, 64, 210, "Atlas")',
     },
     {
-        id: 'distrito_mineiro_oeste', minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Distrito Mineiro Oeste (Mina 3x3)',
-        protected: false, maxHeight: 72, minSetback: 3, roadHierarchy: 'alameda_3m',
+        id: 'distrito_mineiro_oeste', minX: -36, maxX: -26, minZ: 198, maxZ: 214, label: 'Antigo Portal Mineiro Oeste (-32,64,206) [DESATIVADO/SELADO — Use -115,64,165]',
+        protected: true, maxHeight: 72, minSetback: 3, roadHierarchy: 'alameda_3m',
+        allowedPalette: ['grass_block', 'dirt', 'stone', 'stone_bricks', 'oak_fence', 'lantern'],
+        bannedMaterials: ['acacia_planks', 'acacia_door'], steward: 'Vega', recommendedCmd: '!clearVillageDebris("rat_tunnels")',
+    },
+    {
+        id: 'distrito_mineracao_externo', minX: -145, maxX: -90, minZ: 135, maxZ: 190, label: 'Distrito de Mineração Externo Oficial (-115,64,165)',
+        protected: false, maxHeight: 85, minSetback: 5, roadHierarchy: 'alameda_3m',
         allowedPalette: ['oak_log', 'stone_bricks', 'cobblestone', 'cobblestone_stairs', 'lantern'],
-        bannedMaterials: ['acacia_planks', 'acacia_door'], steward: 'Atlas', recommendedCmd: '!buildOrganizedMine(-32, 64, 206)',
+        bannedMaterials: ['acacia_planks', 'acacia_door'], steward: 'Atlas', recommendedCmd: '!buildOrganizedMine(-115, 64, 165)',
     },
     {
         id: 'bosque_leste', minX: 72, maxX: 90, minZ: 204, maxZ: 226, label: 'Bosque Sustentável Leste',
@@ -250,10 +405,16 @@ export const MASTER_PLAN_DISTRICTS = [
     },
     // --- EXPANSÃO METROPOLITANA 5X (10 NOVOS DISTRITOS — RAIO 700m) ---
     {
-        id: 'bairro_jardim_leste_2', minX: 95, maxX: 170, minZ: 195, maxZ: 245, label: 'Expansão 5x: Bairro Jardim Leste II',
+        id: 'bairro_jardim_leste_2', minX: 95, maxX: 170, minZ: 195, maxZ: 245, label: 'Expansão 3x: Bairro Jardim Leste II (Terraço Paisagístico & Casa Vega)',
         protected: false, maxHeight: 76, minSetback: 6, roadHierarchy: 'avenida_5m',
         allowedPalette: ['oak_log', 'birch_log', 'oak_planks', 'stone_bricks', 'lantern'],
-        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Antigravity', recommendedCmd: '!buildPavedRoad(62, 216, 130, 216, 64)',
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Vega', recommendedCmd: '!buildPavedRoad(62, 216, 130, 216, 64)',
+    },
+    {
+        id: 'casa_vega_lote', minX: 100, maxX: 116, minZ: 220, maxZ: 236, label: 'Casa Vega — Mirante Paisagístico Leste (108,64,228)',
+        protected: false, maxHeight: 76, minSetback: 4, roadHierarchy: 'trilha_parque',
+        allowedPalette: ['oak_log', 'birch_log', 'spruce_planks', 'stone_bricks', 'glass_pane', 'oak_fence', 'lantern'],
+        bannedMaterials: BANNED_NOBLE_MATS, steward: 'Vega', recommendedCmd: '!buildVillageHouse(105, 64, 221, "Vega")',
     },
     {
         id: 'vila_artesaos_oeste_2', minX: -170, maxX: -95, minZ: 195, maxZ: 250, label: 'Expansão 5x: Vila dos Artesãos Oeste II',
@@ -262,7 +423,7 @@ export const MASTER_PLAN_DISTRICTS = [
         bannedMaterials: BANNED_NOBLE_MATS, steward: 'Orion', recommendedCmd: '!buildPavedRoad(-62, 216, -130, 216, 64)',
     },
     {
-        id: 'distrito_forjas_siderurgia', minX: -150, maxX: -90, minZ: 140, maxZ: 192, label: 'Expansão 5x: Distrito das Forjas & Siderurgia (Ferro/Cobre)',
+        id: 'distrito_forjas_siderurgia', minX: -150, maxX: -90, minZ: 140, maxZ: 192, label: 'Expansão 3x: Distrito das Forjas & Siderurgia (adjacente à Mina Externa -115,64,165)',
         protected: false, maxHeight: 78, minSetback: 5, roadHierarchy: 'avenida_5m',
         allowedPalette: ['stone_bricks', 'deepslate_bricks', 'blast_furnace', 'copper_block', 'lantern'],
         bannedMaterials: BANNED_NOBLE_MATS, steward: 'Atlas', recommendedCmd: '!mineResourcesExpedition(12)',
@@ -316,10 +477,13 @@ export const ARCHITECTURAL_CODE_V18 = {
     cornerColumns: 'Pilares estruturais de tora nobre (*_log) salientes nos 4 cantos, nunca misturando acácia.',
     recessedFacade: 'Paredes enxaimel recuadas em tábuas uniformes com janelas envidraçadas (glass_pane) e venezianas (*_trapdoor).',
     pitchedRoof: 'Telhado A-frame em duas águas com escadas (*_stairs), cumeeira em lajes (*_slab) e beiral +1.',
-    roadHierarchy: 'Avenidas principais de 5 blocos (bordas stone_bricks, faixas dirt_path/gravel) e alamedas cívicas de 3 blocos.',
-    lanternSpacing: 'Postes medievais (2 cercas + lanterna no topo) a cada 7 blocos; zero spam aleatório de tochas no gramado.',
+    roadHierarchy: 'Avenidas principais de 5 blocos e alamedas de 3 blocos seguindo curvas de nível naturais (sem cortes retos em montanhas!).',
+    contourRoads: 'Estradas acompanham a elevação natural (surfY) com degraus/lajes ±1, rampas suaves em vales e pontes sobre ravinas/rios.',
+    lanternSpacing: 'Postes medievais (2 cercas + lanterna no topo) a cada 7-9 blocos; zero spam aleatório de tochas no gramado.',
     hydraulicSealing: 'Fontes e espelhos d\'água só podem ser preenchidos após vedação 100% da bacia (bordas + sub-base y-1).',
-    cliffSetback: 'Qualquer obra próxima à Grande Ravina Norte (z<=192) exige guarda-corpo contínuo e recuo mínimo de 3 blocos.',
+    cliffSetback: 'Qualquer obra próxima à Reserva Natural da Grande Ravina Norte (x=-14..28, z=162..194) exige guarda-corpo natural e zero blocos flutuantes.',
+    undergroundProtection: 'Subsolo sob o Sítio Grande (-24..24, 196..250, y<=63) e Vila Central (-72..74, 190..252, y<=63) é NO-DIG absoluto.',
+    offsiteMining: 'Toda mineração oficial ocorre exclusivamente no Distrito de Mineração Externo (-115, 64, 165; x=-145..-90, z=135..190).',
 };
 
 // 100 Melhorias Concretas de Arquitetura & Urbanismo (AU-001..AU-100, 25 por categoria)
@@ -474,13 +638,30 @@ export function validateUrbanPermit(x, y, z, blockName, actorName = '') {
         }
     }
 
-    // Proíbe moradias/tábuas na calha da Ravina Norte
-    if (bx >= -8 && bx <= 22 && bz >= 168 && bz <= 187 && /(?:_bed|_door|bookshelf|acacia_planks)/i.test(blk)) {
-        return {
-            permitted: false,
-            districtId: 'mirante_ravina_norte',
-            reason: `Alvará negado: Faixa da Grande Ravina Norte (${bx},${by},${bz}) reservada apenas para escadaria espiral e guarda-corpos!`,
-        };
+    // Protege subsolo do Sítio Grande & Vila Central (NO-DIG y<=63; permite apenas cura/vedação natural)
+    const ugProt = isProtectedUnderground(bx, by, bz);
+    if (ugProt.protected) {
+        const healOk = /^(?:grass_block|dirt|coarse_dirt|stone|cobblestone|stone_bricks|oak_planks|farmland|water|torch|lantern)$/i.test(blk);
+        if (!healOk) {
+            return {
+                permitted: false,
+                districtId: ugProt.zone,
+                reason: `Alvará negado: ${ugProt.reason} Apenas vedação/cura natural é permitida aqui.`,
+            };
+        }
+    }
+
+    // Protege a Reserva Natural da Grande Ravina Norte contra moradias, muros de cobble aleatórios e pilares
+    if (isNorthRavineReserve(bx, bz)) {
+        const naturalOrRimOk = /(?:grass_block|dirt|coarse_dirt|stone|stone_bricks|oak_fence|oak_log|cobblestone_stairs|oak_stairs|lantern|poppy|dandelion|cornflower|oxeye_daisy|air)/i.test(blk);
+        const bannedInRavine = /(?:_bed|_door|bookshelf|acacia_planks|dirt_pillar|cobbled_deepslate|cobblestone_wall)/i.test(blk);
+        if (bannedInRavine || !naturalOrRimOk) {
+            return {
+                permitted: false,
+                districtId: NORTH_RAVINE_RESERVE.id,
+                reason: `Alvará negado: Reserva Natural da Grande Ravina Norte (${bx},${by},${bz}) proíbe "${blk}"! Permitidos apenas limpeza, restauração natural, mirantes e guarda-corpos de madeira/stone_bricks.`,
+            };
+        }
     }
 
     const district = getDistrictMasterPlanAt(bx, bz);
@@ -512,8 +693,11 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
     const irisHouse = findB('Casa Iris');
     const antHouse = findB('Casa Antigravity');
     const orionHouse = findB('Casa Orion');
+    const vegaHouse = findB('Casa Vega');
 
     const sitioIssues = Number(d.sitio_pillars_and_spills || 0) + Number(d.sitio_roof_debris || 0);
+    const sitioUgCavities = Number(d.sitio_underground_cavities || d.rat_tunnels_under_sitio || 0);
+    const ravineArtificial = Number(d.ravine_artificial_blocks || d.ravine_floating_blocks || 0);
     const ruinLeft = Number(d.old_library_ruin_blocks || 0);
     const craters = Number(d.surface_craters || 0);
     const roadAvg = roads.length > 0
@@ -535,8 +719,17 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
     if (mkt && Number(mkt.score || 0) < 9.0) {
         priority_deficits.push(`Mercado (${mkt.score}/10: lanternas/placa)`);
     }
+    if (sitioUgCavities > 0) {
+        priority_deficits.push(`Selar ${sitioUgCavities} cavidades/túneis sob o Sítio Grande (NO-DIG)`);
+    }
+    if (ravineArtificial > 0) {
+        priority_deficits.push(`Restaurar Reserva da Ravina Norte (${ravineArtificial} blocos artificiais/flutuantes)`);
+    }
     if (sitioIssues > 0) {
         priority_deficits.push(`Sítio Grande (${sitioIssues} pilares/águas/telhado)`);
+    }
+    if (vegaHouse && Number(vegaHouse.score || 0) < 9.5) {
+        priority_deficits.push(`Casa Vega (${vegaHouse.score}/10 em 108,64,228)`);
     }
     if (ravine && Number(ravine.score || 0) < 8.5) {
         priority_deficits.push(`Escadaria Ravina (${ravine.score}/10, prof=${ravine.depth_pct || 0}%)`);
@@ -570,12 +763,12 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
         Atlas: (atlasHouse && Number(atlasHouse.score || 10) < 8.2)
             ? { cmd: '!buildVillageHouse(-58,64,210,"Atlas")', mission: 'Concluir Casa-Oficina Atlas', district: 'bairro_residencial_oeste' }
             : (((ledger?.total_iron_ingot || 0) < 6 || (ledger?.total_coal || 0) < 10 || (ledger?.total_cobblestone || 0) < 32)
-                ? { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração 3x3 de Ferro/Carvão/Pedra', district: 'distrito_mineiro_oeste' }
+                ? { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração no Distrito Externo (-115,64,165) — Ferro/Carvão/Pedra', district: 'distrito_mineracao_externo' }
                 : (ravine && Number(ravine.score || 0) < 8.5
-                    ? { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Escadaria Espiral Ravina Norte', district: 'mirante_ravina_norte' }
+                    ? { cmd: '!buildOrganizedMine(-115,64,165)', mission: 'Consolidar Portal Oficial da Mina Externa (-115,64,165)', district: 'distrito_mineracao_externo' }
                     : ((atlasHouse && Number(atlasHouse.score || 10) < 9.9)
                         ? { cmd: '!buildVillageHouse(-58,64,210,"Atlas")', mission: 'Concluir Casa-Oficina Atlas', district: 'bairro_residencial_oeste' }
-                        : { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração 3x3 de Ferro/Carvão/Pedra', district: 'distrito_mineiro_oeste' }))),
+                        : { cmd: '!mineResourcesExpedition(10)', mission: 'Mineração Externa (-115,64,165) — ZERO escavação no núcleo!', district: 'distrito_mineracao_externo' }))),
         Flora: ((ledger?.total_cooked_food || 0) < 8 && (ledger?.total_smeltable_food || 0) >= 8)
             ? { cmd: '!smartSmelt()', mission: 'Assar estoque alimentar da Guilda', district: 'industrial_baus' }
             : ((ledger?.total_cooked_food || 0) < 6
@@ -599,8 +792,15 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
                 : ((mkt && Number(mkt.score || 10) < 9.0 && (ledger?.total_iron_ingot || 0) >= 1)
                     ? { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário & Lanternas', district: 'distrito_civico_leste' }
                     : ((ravine && Number(ravine.score || 0) < 9.5)
-                        ? { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Concluir Escadaria Ravina Y=8', district: 'mirante_ravina_norte' }
+                        ? { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Escadaria Cênica Ravina (sem blocos feios)', district: 'mirante_ravina_norte' }
                         : { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário & Lanternas', district: 'distrito_civico_leste' }))),
+        Vega: (ravineArtificial > 0)
+            ? { cmd: '!clearVillageDebris("ravine_restore")', mission: 'Restaurar Reserva Natural da Ravina Norte', district: 'mirante_ravina_norte' }
+            : (sitioUgCavities > 0
+                ? { cmd: '!clearVillageDebris("rat_tunnels")', mission: 'Selar túneis de rato sob o Sítio Grande', district: 'residencial_casa' }
+                : (!vegaHouse || Number(vegaHouse.score || 0) < 9.5
+                    ? { cmd: '!buildVillageHouse(105,64,221,"Vega")', mission: 'Erguer Casa Vega no Mirante Leste (105..111, z=221..227)', district: 'casa_vega_lote' }
+                    : { cmd: '!buildPavedRoad(62,216,108,220,64)', mission: 'Trilha orgânica em curvas de nível até Casa Vega', district: 'bairro_jardim_leste_2' })),
     };
 
     const district_status = {
@@ -609,10 +809,13 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
         casa_flora: floraHouse?.score ?? null,
         casa_orion: orionHouse?.score ?? null,
         casa_iris: irisHouse?.score ?? null,
+        casa_vega: vegaHouse?.score ?? null,
         plaza: plaza?.score ?? null,
         library: lib?.score ?? null,
         market: mkt?.score ?? null,
         ravine: ravine?.score ?? null,
+        sitio_underground_cavities: sitioUgCavities,
+        ravine_artificial_blocks: ravineArtificial,
         road_avg_pct: Number(roadAvg.toFixed(1)),
     };
 
@@ -647,6 +850,11 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
         dispatches_by_citizen,
         active_citizens: activeMembers.length,
         metropolitan_vision,
+        operational_radius_3x: OPERATIONAL_RADIUS_3X,
+        protected_underground: { sitio: SITIO_GRANDE_UNDERGROUND_NO_DIG, core: CORE_VILLAGE_UNDERGROUND_NO_DIG },
+        ravine_reserve: NORTH_RAVINE_RESERVE,
+        offsite_mining_district: OFFSITE_MINING_DISTRICT,
+        casa_vega_lot: CASA_VEGA_LOT,
     };
 }
 
@@ -722,10 +930,21 @@ export function queryMasterPlan(topic = 'geral', requesterName = 'Antigravity', 
         ].join('\n');
     }
 
+    if (/(?:subsolo|no-dig|mina|minera|vega|raio|3x|270)/i.test(q)) {
+        lines.push('[CONTRATO ESPACIAL v96.0 — RAIO 3x, PROTEÇÃO SUBTERRÂNEA, MINA EXTERNA & CASA VEGA]:');
+        lines.push(`• Raio Operacional 3x: centro (-5,64,218) | r=${OPERATIONAL_RADIUS_3X.radius}m | x=${OPERATIONAL_RADIUS_3X.minX}..${OPERATIONAL_RADIUS_3X.maxX}, z=${OPERATIONAL_RADIUS_3X.minZ}..${OPERATIONAL_RADIUS_3X.maxZ}`);
+        lines.push(`• Subsolo NO-DIG (Sítio): x=${SITIO_GRANDE_UNDERGROUND_NO_DIG.minX}..${SITIO_GRANDE_UNDERGROUND_NO_DIG.maxX}, z=${SITIO_GRANDE_UNDERGROUND_NO_DIG.minZ}..${SITIO_GRANDE_UNDERGROUND_NO_DIG.maxZ}, y<=${SITIO_GRANDE_UNDERGROUND_NO_DIG.maxY}`);
+        lines.push(`• Subsolo NO-DIG (Vila Central): x=${CORE_VILLAGE_UNDERGROUND_NO_DIG.minX}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxX}, z=${CORE_VILLAGE_UNDERGROUND_NO_DIG.minZ}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxZ}, y<=${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxY}`);
+        lines.push(`• Reserva Natural Ravina Norte: x=${NORTH_RAVINE_RESERVE.minX}..${NORTH_RAVINE_RESERVE.maxX}, z=${NORTH_RAVINE_RESERVE.minZ}..${NORTH_RAVINE_RESERVE.maxZ}`);
+        lines.push(`• Mina Oficial Externa: (${OFFSITE_MINING_DISTRICT.anchor.x},${OFFSITE_MINING_DISTRICT.anchor.y},${OFFSITE_MINING_DISTRICT.anchor.z}) | x=${OFFSITE_MINING_DISTRICT.minX}..${OFFSITE_MINING_DISTRICT.maxX}, z=${OFFSITE_MINING_DISTRICT.minZ}..${OFFSITE_MINING_DISTRICT.maxZ} (portal -32,64,206 SELADO)`);
+        lines.push(`• Casa Vega: (${CASA_VEGA_LOT.anchor.x},${CASA_VEGA_LOT.anchor.y},${CASA_VEGA_LOT.anchor.z}) | x=${CASA_VEGA_LOT.minX}..${CASA_VEGA_LOT.maxX}, z=${CASA_VEGA_LOT.minZ}..${CASA_VEGA_LOT.maxZ}`);
+        return lines.join('\n');
+    }
+
     const myDispatch = report.dispatches_by_citizen[requesterName] || report.dispatches_by_citizen.Antigravity;
-    lines.push(`[PLANO DIRETOR METROPOLITANO 5X (Raio 700m) — Prefeito ${MAYOR_AGENT_NAME}] Conformidade=${report.master_plan_score}/10 | ${report.metropolitan_vision.expansion_phase}`);
-    lines.push(`• Déficits prioritários: ${report.priority_deficits.slice(0, 4).join(' | ') || 'Todos os distritos em conformidade — avançar Expansão 5x!'}`);
+    lines.push(`[PLANO DIRETOR 3x (Raio 270m) / VISÃO 700m — Prefeito ${MAYOR_AGENT_NAME}] Conformidade=${report.master_plan_score}/10 | ${report.metropolitan_vision.expansion_phase}`);
+    lines.push(`• Déficits prioritários: ${report.priority_deficits.slice(0, 4).join(' | ') || 'Todos os distritos em conformidade — avançar Expansão 3x!'}`);
     lines.push(`• Ordem para ${requesterName}: ${myDispatch.mission} -> ${myDispatch.cmd}`);
-    lines.push('• Tópicos disponíveis: metropole | prefeito | topografia | eixos | distritos | codigo_obras | <distrito/nome>');
+    lines.push('• Tópicos disponíveis: raio | subsolo | mina | vega | metropole | prefeito | topografia | eixos | distritos | codigo_obras | <distrito/nome>');
     return lines.join('\n');
 }

@@ -36,6 +36,47 @@ import {
 } from './crafting_encyclopedia.js';
 import { getSharedKnowledgeLedger } from './ecology_codex.js';
 import * as world from './library/world.js';
+import {
+    OPERATIONAL_RADIUS_3X,
+    SITIO_GRANDE_UNDERGROUND_NO_DIG,
+    CORE_VILLAGE_UNDERGROUND_NO_DIG,
+    NORTH_RAVINE_RESERVE,
+    OFFSITE_MINING_DISTRICT,
+    CASA_VEGA_LOT,
+    isProtectedUnderground,
+    isNorthRavineReserve,
+    isMayor,
+} from './urban_master_plan.js';
+
+const OFFSITE_MINE_ANCHOR = OFFSITE_MINING_DISTRICT.anchor;
+const OFFSITE_MINE_GOTO = `!goToCoordinates(${OFFSITE_MINE_ANCHOR.x}, ${OFFSITE_MINE_ANCHOR.y}, ${OFFSITE_MINE_ANCHOR.z}, 4)`;
+const OFFSITE_MINE_PORTAL = `!buildOrganizedMine(${OFFSITE_MINE_ANCHOR.x}, ${OFFSITE_MINE_ANCHOR.y}, ${OFFSITE_MINE_ANCHOR.z})`;
+
+const UNDERGROUND_DIG_BLOCKS = new Set([
+    'stone', 'deepslate', 'cobblestone', 'cobbled_deepslate', 'dirt', 'coarse_dirt',
+    'grass_block', 'gravel', 'andesite', 'diorite', 'granite', 'tuff', 'sand', 'sandstone',
+    'red_sand', 'mud', 'clay',
+]);
+
+const UGLY_RAVINE_BLOCKS = new Set([
+    'cobblestone', 'cobbled_deepslate', 'dirt', 'coarse_dirt', 'netherrack', 'gravel',
+    'sand', 'sandstone', 'andesite', 'granite', 'diorite', 'mud', 'tuff', 'deepslate',
+]);
+
+const RAVINE_ALLOWED_NATURAL_RE = /(?:_fence|_wall|_stairs|_slab|_gate|_log|_planks|_leaves|_sapling|^lantern$|^torch$|^soul_lantern$|^glass_pane$|^ladder$|^grass_block$|^moss_|^poppy$|^dandelion$|^cornflower$|^oxeye_daisy$|^azure_bluet$|^allium$|^tulip)/i;
+
+const RESTORATION_EXEMPT_CMDS = new Set([
+    '!goToSurface', '!goToBed', '!clearVillageDebris', '!healTerrainAndCanopies',
+    '!cleanRoofAndHoles', '!pruneFloatingTreesAndBlocks', '!buildRavineSpiralStaircase',
+    '!buildFootbridge',
+]);
+
+function isInsideBoxXZ(x, z, box) {
+    const nx = Number(x);
+    const nz = Number(z);
+    if (!Number.isFinite(nx) || !Number.isFinite(nz) || !box) return false;
+    return nx >= box.minX && nx <= box.maxX && nz >= box.minZ && nz <= box.maxZ;
+}
 
 const botToDecision = new WeakMap();
 
@@ -432,8 +473,11 @@ export class DecisionEngine {
                     parsed.resource_hotspots = parsed.resource_hotspots || {};
                     parsed.episodic_pool = parsed.episodic_pool || [];
                     parsed.partner_constraints = parsed.partner_constraints || [
-                        'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
+                        'Never dig straight down; always use !mineStaircase outside the protected core village.',
                         'Never dig or break blocks of the house floor or walls.',
+                        `NEVER dig, mine, or quarry below Y=${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxY} inside Sítio Grande or the core village (${CORE_VILLAGE_UNDERGROUND_NO_DIG.minX}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxX}, z=${CORE_VILLAGE_UNDERGROUND_NO_DIG.minZ}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxZ}). Use Off-Site Mining District at (${OFFSITE_MINE_ANCHOR.x}, ${OFFSITE_MINE_ANCHOR.y}, ${OFFSITE_MINE_ANCHOR.z}).`,
+                        `Protect North Ravine Natural Reserve (${NORTH_RAVINE_RESERVE.minX}..${NORTH_RAVINE_RESERVE.maxX}, z=${NORTH_RAVINE_RESERVE.minZ}..${NORTH_RAVINE_RESERVE.maxZ}): no ugly cobble/dirt/pillars; only restoration & natural rim railings/bridges.`,
+                        'Build contour roads following terrain elevation (±1 stairs/slabs); NEVER cut straight flat trenches through mountains or hills.',
                     ];
                     return parsed;
                 }
@@ -450,8 +494,11 @@ export class DecisionEngine {
             resource_hotspots: {},
             episodic_pool: [],
             partner_constraints: [
-                'Never dig straight down; always use !mineStaircase to dig a walkable staircase.',
+                'Never dig straight down; always use !mineStaircase outside the protected core village.',
                 'Never dig or break blocks of the house floor or walls.',
+                `NEVER dig, mine, or quarry below Y=${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxY} inside Sítio Grande or the core village (${CORE_VILLAGE_UNDERGROUND_NO_DIG.minX}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxX}, z=${CORE_VILLAGE_UNDERGROUND_NO_DIG.minZ}..${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxZ}). Use Off-Site Mining District at (${OFFSITE_MINE_ANCHOR.x}, ${OFFSITE_MINE_ANCHOR.y}, ${OFFSITE_MINE_ANCHOR.z}).`,
+                `Protect North Ravine Natural Reserve (${NORTH_RAVINE_RESERVE.minX}..${NORTH_RAVINE_RESERVE.maxX}, z=${NORTH_RAVINE_RESERVE.minZ}..${NORTH_RAVINE_RESERVE.maxZ}): no ugly cobble/dirt/pillars; only restoration & natural rim railings/bridges.`,
+                'Build contour roads following terrain elevation (±1 stairs/slabs); NEVER cut straight flat trenches through mountains or hills.',
             ],
             jev_metrics: null,
             last_death: null,
@@ -884,7 +931,11 @@ export class DecisionEngine {
                 }
             }
             if (target.includes('ore') || target === 'stone' || target === 'cobblestone') {
-                return `[DEPS Diagnosis: SPATIAL_DEPLETION] Surface lacks exposed ${target}. Descend safely with !mineStaircase(6) to expose underground veins.`;
+                const bp = this.bot?.entity?.position;
+                if (bp && isInsideBoxXZ(bp.x, bp.z, CORE_VILLAGE_UNDERGROUND_NO_DIG)) {
+                    return `[DEPS Diagnosis: PROTECTED_CORE_NO_DIG] Surface lacks exposed ${target}, and digging under Sítio Grande/core village is FORBIDDEN. Head to the Off-Site Mining District via ${OFFSITE_MINE_GOTO}!`;
+                }
+                return `[DEPS Diagnosis: SPATIAL_DEPLETION] Surface lacks exposed ${target}. Descend safely at the Off-Site Mining District (${OFFSITE_MINE_ANCHOR.x}, ${OFFSITE_MINE_ANCHOR.y}, ${OFFSITE_MINE_ANCHOR.z}) with !mineStaircase(6) to expose underground veins.`;
             }
             return `[DEPS Diagnosis: SPATIAL_DEPLETION] Local area depleted of ${target}. Explore an unvisited sector via !moveAway(22).`;
         }
@@ -949,9 +1000,13 @@ export class DecisionEngine {
                 ? ['!tendTreeFarm("west")', '!buildPavedRoad(-15,216,-62,216,64)', '!patrolAndLightPerimeter(-32,64,206,18)', '!clearVillageDebris("craters")']
                 : this.agent?.name === 'Iris'
                     ? ['!tendTreeFarm("east")', '!buildCivicSpace("market",42,64,236)', '!organizeAndDeposit()', '!buildCivicSpace("plaza",42,64,216)']
-                    : this.agent?.name === 'Antigravity'
-                        ? ['!buildCivicSpace("plaza",42,64,216)', '!buildCivicSpace("market",42,64,236)', '!tendTreeFarm("auto")', '!buildPavedRoad(5,216,62,216,64)']
-                        : ['!tendTreeFarm("auto")', '!mineResourcesExpedition(8)', '!husbandryAndBreed()', '!organizeAndDeposit()'];
+                    : this.agent?.name === 'Vega'
+                        ? ['!clearVillageDebris("ravine_restore")', '!clearVillageDebris("rat_tunnels")', '!buildVillageHouse(105,64,221,"Vega")', '!tendTreeFarm("east")']
+                        : this.agent?.name === 'Atlas'
+                            ? [OFFSITE_MINE_GOTO, '!smartSmelt()', '!forgeTeamGear()', '!organizeAndDeposit()']
+                            : this.agent?.name === 'Antigravity'
+                                ? ['!buildCivicSpace("plaza",42,64,216)', '!buildCivicSpace("market",42,64,236)', '!tendTreeFarm("auto")', '!buildPavedRoad(5,216,62,216,64)']
+                                : ['!tendTreeFarm("auto")', '!husbandryAndBreed()', '!smartSmelt()', '!organizeAndDeposit()'];
             const recentFailedCmdNames = new Set(
                 this._recentWindow
                     .filter(w => w.failed && nowPre - w.ts < 180000)
@@ -996,15 +1051,29 @@ export class DecisionEngine {
         const hasHumanDirective = Boolean(this.bot?._humanDirective && Number(this.bot._humanDirective.expiresAt || 0) > nowPre);
         if (commandName === '!teamChat' && isAdaptiveMoveEnabled()) {
             const lastChat = Number(this._lastTeamChatTs || 0);
-            if (nowPre - lastChat < 90000) {
+            const teamMsg = String(args?.[0] || '').trim();
+            const normMsg = teamMsg.toLowerCase().replace(/\s+/g, ' ').slice(0, 120);
+            const isLeader = isMayor(this.agent?.name) || this.agent?.name === 'Iris';
+            const isUrgentOrder = /(buraco|t[uú]nel|cav|mina|s[ií]tio|ravina|pare|redirecion|supriment|material|alerta|cuidado|-115|165|\bP0\b)/i.test(teamMsg);
+            if (normMsg && this._lastTeamChatText === normMsg && (nowPre - lastChat) < 180000) {
                 return {
                     blocked: true,
-                    reason: '[DecisionGuard] Menos conversa, mais foco! Você já usou !teamChat há menos de 90s. Execute uma ação física produtiva agora!',
+                    reason: '[DecisionGuard] Mensagem !teamChat duplicada em <180s. Execute uma ação física ou envie uma orientação nova específica!',
+                    args,
+                    notes,
+                };
+            }
+            const minGapMs = isLeader ? (isUrgentOrder ? 20000 : 45000) : (isUrgentOrder ? 45000 : 90000);
+            if (nowPre - lastChat < minGapMs) {
+                return {
+                    blocked: true,
+                    reason: `[DecisionGuard] Menos conversa, mais foco! Você já usou !teamChat há menos de ${Math.round(minGapMs / 1000)}s. Execute uma ação física produtiva agora!`,
                     args,
                     notes,
                 };
             }
             this._lastTeamChatTs = nowPre;
+            this._lastTeamChatText = normMsg;
         }
         const activeOrder = !hasHumanDirective && this.bot?._activeWorkOrder && Number(this.bot._activeWorkOrder.expiresAt || 0) > nowPre
             ? this.bot._activeWorkOrder
@@ -1105,10 +1174,15 @@ export class DecisionEngine {
             }
         }
 
-        // 1b5. V22.8 / V25.1 Guarda Subterrânea: se um agente está preso abaixo de Y=54 em caverna
-        // (não-minerador de dia, OU qualquer agente à noite / com HP<=6 / fome<=6) e tenta comando de superfície,
+        // 1b5. V22.8 / V25.1 / V96.0 Guarda Subterrânea: se um agente está preso abaixo de Y=54 em caverna
+        // (não-minerador de dia, OU dentro da zona protegida sob o Sítio Grande/núcleo, OU qualquer agente à noite / HP<=6 / fome<=6)
         // redireciona limpo para !goToSurface() (que jamais é bloqueado pelo LoopBreaker!).
+        const curBotPos = this.bot?.entity?.position || null;
+        const inProtectedUndergroundNow = curBotPos
+            ? isProtectedUnderground(curBotPos.x, curBotPos.y, curBotPos.z).protected
+            : false;
         const isMinerDayShift = (this.agent?.name === 'Atlas' || this.agent?.name === 'Iris') &&
+            !inProtectedUndergroundNow &&
             !isNightNow && (this.bot?.health ?? 20) > 6 && (this.bot?.food ?? 20) > 6 &&
             this._getBestPickaxeRank(this._getBagCounts()) > 0;
         const SURFACE_ONLY_CMDS = [
@@ -1130,6 +1204,123 @@ export class DecisionEngine {
                 args,
                 notes,
             };
+        }
+
+        // 1b6. V96.0 HARD ANTI-DESTRUCTION GUARDS:
+        //   (a) PROIBIDO cavar/minerar/abrir pedreira sob o Sítio Grande ou a Vila Central (redireciona p/ Mina Off-Site -115,64,165);
+        //   (b) PROIBIDO colocar cobble/terra/pilares feios ou construir moradias na Reserva Natural da Ravina Norte!
+        if (!RESTORATION_EXEMPT_CMDS.has(commandName)) {
+            const bp = this.bot?.entity?.position || null;
+            const bx = bp ? Math.floor(bp.x) : null;
+            const by = bp ? Math.floor(bp.y) : null;
+            const bz = bp ? Math.floor(bp.z) : null;
+
+            if (commandName === '!buildOrganizedMine') {
+                const tx = Number(args?.[0] ?? bx);
+                const tz = Number(args?.[2] ?? bz);
+                const inCoreMine = isInsideBoxXZ(tx, tz, CORE_VILLAGE_UNDERGROUND_NO_DIG);
+                const inRavineMine = isNorthRavineReserve(tx, tz);
+                if (inCoreMine || inRavineMine) {
+                    return {
+                        blocked: true,
+                        reason: `[AntiDestructionGuard] BLOQUEADO ${sig}! Portal/mina dentro do núcleo protegido (Sítio Grande/Vila Central) ou Reserva da Ravina Norte é PROIBIDO. O portal antigo (-32,64,206) está aposentado! Redirecione para o Distrito Minerador Off-Site: ${OFFSITE_MINE_GOTO} ou ${OFFSITE_MINE_PORTAL}!`,
+                        args,
+                        notes,
+                    };
+                }
+            }
+
+            if (commandName === '!mineResourcesExpedition' && bx !== null && bz !== null) {
+                if (isInsideBoxXZ(bx, bz, CORE_VILLAGE_UNDERGROUND_NO_DIG) || isNorthRavineReserve(bx, bz)) {
+                    return {
+                        blocked: true,
+                        reason: `[AntiDestructionGuard] BLOQUEADO !mineResourcesExpedition em (${bx},${by},${bz})! PROIBIDO minerar sob o Sítio Grande, Vila Central ou Ravina Norte. Vá ao Distrito Minerador Off-Site: ${OFFSITE_MINE_GOTO}!`,
+                        args,
+                        notes,
+                    };
+                }
+            }
+
+            if ((commandName === '!digDown' || commandName === '!mineStaircase') && bx !== null && bz !== null) {
+                if (isInsideBoxXZ(bx, bz, CORE_VILLAGE_UNDERGROUND_NO_DIG) || isNorthRavineReserve(bx, bz)) {
+                    return {
+                        blocked: true,
+                        reason: `[AntiDestructionGuard] BLOQUEADO ${commandName} em (${bx},${by},${bz})! PROIBIDO cavar túneis sob o Sítio Grande, Vila Central ou Ravina Norte. Redirecione para o Distrito Minerador Off-Site: ${OFFSITE_MINE_GOTO}!`,
+                        args,
+                        notes,
+                    };
+                }
+            }
+
+            if (commandName === '!collectBlocks' && typeof args?.[0] === 'string' && bx !== null && by !== null && bz !== null) {
+                const targetBlk = String(args[0]).toLowerCase();
+                const isSubsurfaceTarget = UNDERGROUND_DIG_BLOCKS.has(targetBlk) || targetBlk.endsWith('_ore');
+                const isHardRockOrOre = targetBlk === 'stone' || targetBlk === 'deepslate' || targetBlk === 'cobblestone' || targetBlk.endsWith('_ore');
+                if (isSubsurfaceTarget) {
+                    const ugCheck = isProtectedUnderground(bx, by, bz);
+                    const inSitioXZ = isInsideBoxXZ(bx, bz, SITIO_GRANDE_UNDERGROUND_NO_DIG);
+                    if (ugCheck.protected || (inSitioXZ && isHardRockOrOre) || (isNorthRavineReserve(bx, bz) && by <= NORTH_RAVINE_RESERVE.topY)) {
+                        return {
+                            blocked: true,
+                            reason: `[AntiDestructionGuard] BLOQUEADO !collectBlocks("${targetBlk}") em (${bx},${by},${bz}) (${ugCheck.zone || 'zona_protegida'})! PROIBIDO minerar pedra/terra/minério sob o Sítio Grande, Vila Central ou Ravina Norte. Vá ao Distrito Minerador Off-Site: ${OFFSITE_MINE_GOTO}!`,
+                            args,
+                            notes,
+                        };
+                    }
+                }
+            }
+
+            if (commandName === '!breakBlockAt' && Array.isArray(args)) {
+                const offset = typeof args[0] === 'string' ? 1 : 0;
+                const tx = Number(args[offset]);
+                const ty = Number(args[offset + 1]);
+                const tz = Number(args[offset + 2]);
+                if (Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz)) {
+                    const ugBreak = isProtectedUnderground(tx, ty, tz);
+                    if (ugBreak.protected && ty <= 62) {
+                        return {
+                            blocked: true,
+                            reason: `[AntiDestructionGuard] BLOQUEADO !breakBlockAt(${tx},${ty},${tz}): subsolo protegido (${ugBreak.zone})! Use !clearVillageDebris("craters") ou !cleanRoofAndHoles() para restauração, ou minere em ${OFFSITE_MINE_GOTO}!`,
+                            args,
+                            notes,
+                        };
+                    }
+                }
+            }
+
+            if (commandName === '!placeBlockAt' && typeof args?.[0] === 'string') {
+                const blk = String(args[0]).toLowerCase();
+                const tx = Number(args[1]);
+                const ty = Number(args[2]);
+                const tz = Number(args[3]);
+                if (
+                    Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz) &&
+                    isNorthRavineReserve(tx, tz) &&
+                    ty <= NORTH_RAVINE_RESERVE.topY + 2 &&
+                    UGLY_RAVINE_BLOCKS.has(blk) &&
+                    !RAVINE_ALLOWED_NATURAL_RE.test(blk)
+                ) {
+                    return {
+                        blocked: true,
+                        reason: `[AntiDestructionGuard] BLOQUEADO !placeBlockAt("${blk}", ${tx}, ${ty}, ${tz}): PROIBIDO colocar ${blk}/pilares soltos na Reserva Natural da Ravina Norte! Permitido apenas limpeza/restauro (!clearVillageDebris, !healTerrainAndCanopies), pontes, guarda-corpos naturais (fence/stairs/slab/lantern/wood)!`,
+                        args,
+                        notes,
+                    };
+                }
+            }
+
+            if (commandName === '!buildVillageHouse' || commandName === '!buildSimpleHouse' || commandName === '!buildCivicSpace') {
+                const tx = Number(commandName === '!buildVillageHouse' ? args?.[0] : args?.[1]);
+                const tz = Number(commandName === '!buildVillageHouse' ? args?.[2] : args?.[3]);
+                if (Number.isFinite(tx) && Number.isFinite(tz) && isNorthRavineReserve(tx, tz)) {
+                    return {
+                        blocked: true,
+                        reason: `[AntiDestructionGuard] BLOQUEADO ${commandName} dentro da Reserva Natural da Ravina Norte (${tx},${tz})! Escolha um lote fora da Ravina (ex.: Casa Vega canto NW 105,64,221 no lote ${CASA_VEGA_LOT.minX}..${CASA_VEGA_LOT.maxX}, z=${CASA_VEGA_LOT.minZ}..${CASA_VEGA_LOT.maxZ}, ou anel 3x).`,
+                        args,
+                        notes,
+                    };
+                }
+            }
         }
 
         // 1c. Melhoria #3 (GOAP Harvest Tier Precondition Gate antes de perder o minério!)
@@ -1282,7 +1473,7 @@ export class DecisionEngine {
         if (tcPre && commandName === '!clearVillageDebris' && typeof newArgs[0] === 'string') {
             const pick = tcPre.pickUnclaimedDebrisSector(
                 newArgs[0],
-                ['plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'craters', 'global_sweep', 'old_library_ruin']
+                ['ravine_restore', 'rat_tunnels', 'plaza_south', 'plaza_north', 'east_houses', 'west_alley', 'craters', 'global_sweep', 'old_library_ruin']
             );
             if (pick.redirected && pick.sector !== newArgs[0]) {
                 notes.push(`[TeamworkRedirect: setor ${newArgs[0]} ocupado por ${pick.blockedBy} -> ${pick.sector}]`);
@@ -1762,6 +1953,68 @@ export class DecisionEngine {
         return verdict;
     }
 
+    // --------------------------------------------------- Spatial & Zone Awareness
+    describeSpatialZone(pos = null) {
+        const p = pos || this.bot?.entity?.position;
+        if (!p || !Number.isFinite(Number(p.x)) || !Number.isFinite(Number(p.z))) return '';
+        const x = Math.round(Number(p.x));
+        const y = Math.round(Number(p.y ?? 64));
+        const z = Math.round(Number(p.z));
+
+        let zone = 'ANEL_3X_EXPANSAO';
+        let rule = `Expansão 3x (${OPERATIONAL_RADIUS_3X.radius}m): respeite relevo e árvores.`;
+        if (isNorthRavineReserve(x, z)) {
+            zone = 'RESERVA_RAVINA_NORTE';
+            rule = 'PROIBIDO cobble/terra/pilares ou casas; só restauro, guarda-corpos e pontes!';
+        } else if (isInsideBoxXZ(x, z, SITIO_GRANDE_UNDERGROUND_NO_DIG)) {
+            zone = y <= SITIO_GRANDE_UNDERGROUND_NO_DIG.maxY ? 'SITIO_GRANDE_SUBSOLO_NO_DIG' : 'SITIO_GRANDE_PROTEGIDO';
+            rule = `PROIBIDO cavar abaixo Y=${SITIO_GRANDE_UNDERGROUND_NO_DIG.maxY}! Mina em (${OFFSITE_MINE_ANCHOR.x},${OFFSITE_MINE_ANCHOR.y},${OFFSITE_MINE_ANCHOR.z}).`;
+        } else if (isInsideBoxXZ(x, z, CORE_VILLAGE_UNDERGROUND_NO_DIG)) {
+            zone = y <= CORE_VILLAGE_UNDERGROUND_NO_DIG.maxY ? 'CORE_SUBSOLO_NO_DIG' : 'CORE_PROTEGIDO';
+            rule = `PROIBIDO minerar sob núcleo (Y<=${CORE_VILLAGE_UNDERGROUND_NO_DIG.maxY})! Mina em (${OFFSITE_MINE_ANCHOR.x},${OFFSITE_MINE_ANCHOR.y},${OFFSITE_MINE_ANCHOR.z}).`;
+        } else if (isInsideBoxXZ(x, z, OFFSITE_MINING_DISTRICT)) {
+            zone = 'MINA_OFFSITE';
+            rule = 'Distrito Minerador autorizado (Mina 3x3 & galerias profundas).';
+        } else if (isInsideBoxXZ(x, z, CASA_VEGA_LOT)) {
+            zone = 'LOTE_CASA_VEGA';
+            rule = 'Terraço cênico Casa Vega (Bairro Jardim Leste II).';
+        } else if (Math.hypot(x - OPERATIONAL_RADIUS_3X.centerX, z - OPERATIONAL_RADIUS_3X.centerZ) > OPERATIONAL_RADIUS_3X.radius) {
+            zone = 'FORA_RAIO_3X';
+            rule = `Fora do raio 3x (${OPERATIONAL_RADIUS_3X.radius}m) — retorne ao redor de (${OPERATIONAL_RADIUS_3X.centerX},${OPERATIONAL_RADIUS_3X.centerZ}).`;
+        }
+
+        // Leitura leve de desnível local (±3m nas 4 direções cardeais)
+        let slopeNote = `Y=${y}`;
+        const bot = this.bot;
+        if (bot?.blockAt) {
+            const ys = [];
+            for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
+                let sy = null;
+                for (let ty = y + 3; ty >= y - 4; ty--) {
+                    try {
+                        const b = bot.blockAt({
+                            x: x + dx, y: ty, z: z + dz,
+                            floored() { return this; },
+                            offset(ox, oy, oz) { return { x: x + dx + ox, y: ty + oy, z: z + dz + oz }; },
+                        });
+                        if (b && b.boundingBox === 'block' && !String(b.name || '').endsWith('_leaves')) {
+                            sy = ty + 1;
+                            break;
+                        }
+                    } catch {
+                        break;
+                    }
+                }
+                if (sy !== null) ys.push(sy);
+            }
+            if (ys.length >= 2) {
+                const span = Math.max(...ys) - Math.min(...ys);
+                slopeNote = `Y=${y} Δ=${span}${span >= 2 ? '(encosta:±1)' : '(plano)'}`;
+            }
+        }
+        return `ZONA=${zone} | ${slopeNote} | ${rule} Sem cortes retos em morros!`;
+    }
+
     // ---------------------------------------------------------- Tactical HUD
     formatTacticalHUD() {
         const bot = this.bot;
@@ -1938,6 +2191,9 @@ export class DecisionEngine {
         } catch {}
         if (recommendations.length > 0) {
             lines.push(`- Tips: ${recommendations.slice(0, 2).join(' ; ')}`);
+        }
+        if (isMayor(this.agent?.name) || this.agent?.name === 'Iris') {
+            lines.push(`- Coord(${this.agent.name}): revise obras/buracos/suprimentos de Orion, Flora, Atlas e Vega via !teamChat (sem cavar Sítio Grande; mina (${OFFSITE_MINE_ANCHOR.x},${OFFSITE_MINE_ANCHOR.y},${OFFSITE_MINE_ANCHOR.z}); Ravina protegida).`);
         }
         const guildHud = this.agent?.guild_board?.formatGuildHUD(bot.entity.position) || '';
         if (guildHud) {

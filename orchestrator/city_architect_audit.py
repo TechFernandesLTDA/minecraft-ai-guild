@@ -44,6 +44,59 @@ FLOWER_BLOCKS = {
 AIR_LIKE = {"air", "cave_air", "void_air"}
 PASSABLE_PLANT = {"short_grass", "tall_grass", "fern", "large_fern", "dead_bush"}
 
+# Canonical contract constants (synced with urban_master_plan.js)
+OPERATIONAL_RADIUS_3X = {
+    "center": (-5, 64, 218),
+    "core_radius": 90,
+    "radius": 270,
+    "min_x": -275,
+    "max_x": 265,
+    "min_z": -52,
+    "max_z": 488,
+    "min_y": -60,
+    "max_y": 160,
+}
+SITIO_GRANDE_UNDERGROUND_NO_DIG = {
+    "x1": -24,
+    "x2": 24,
+    "z1": 196,
+    "z2": 250,
+    "max_y": 63,
+}
+CORE_VILLAGE_UNDERGROUND_NO_DIG = {
+    "x1": -72,
+    "x2": 74,
+    "z1": 190,
+    "z2": 252,
+    "max_y": 63,
+}
+NORTH_RAVINE_RESERVE = {
+    "x1": -14,
+    "x2": 28,
+    "z1": 162,
+    "z2": 194,
+    "top_y": 64,
+    "bottom_y": 7,
+    "rim_guard_z": 192,
+}
+OFFSITE_MINING_DISTRICT = {
+    "x1": -145,
+    "x2": -90,
+    "z1": 135,
+    "z2": 190,
+    "min_y": -54,
+    "max_y": 85,
+    "anchor": (-115, 64, 165),
+}
+CASA_VEGA_LOT = {
+    "x1": 100,
+    "x2": 116,
+    "z1": 220,
+    "z2": 236,
+    "anchor": (108, 64, 228),
+    "door": (108, 64, 220),
+}
+
 
 def _extract_block_name(entry: Any) -> str:
     if isinstance(entry, str):
@@ -249,11 +302,12 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
         (56, 66, 226, 236),   # Casa Iris
         (-13, 1, 235, 245),   # Grande Biblioteca do Sítio Grande
         (37, 47, 233, 239),   # Mercado
-        (-36, -28, 200, 212), # Mina
-        (1, 14, 179, 193),    # Ravina Norte
+        (-36, -28, 200, 212), # Mina antiga (aposentada/selada)
+        (1, 14, 179, 193),    # Ravina Norte (espiral cênica)
         (20, 28, 220, 228),   # Moinho Craft Games
         (-30, -22, 191, 199), # Torre Vigia Craft Games
         (5, 15, 242, 255),    # Portinho Rio Sul Craft Games
+        (CASA_VEGA_LOT["x1"], CASA_VEGA_LOT["x2"], CASA_VEGA_LOT["z1"], CASA_VEGA_LOT["z2"]), # Casa Vega (3x Bairro Jardim Leste II)
     )
     debris_mats = {"acacia_planks", "cobblestone", "oak_planks", "birch_planks", "spruce_planks", "stone_bricks"}
     unauthorized_debris = 0
@@ -307,6 +361,77 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
             if not any(reader.get_block(lx, ly, lz) not in AIR_LIKE for ly in range(67, 72)):
                 library_roof_holes += 1
 
+    # 5. Cavidades subterrâneas & túneis de rato DIRETAMENTE SOB O SÍTIO GRANDE (-24..24, z=196..250, y<=63)
+    sitio_underground_cavities = 0
+    sitio_underground_rat_tunnels = 0
+    sitio_ug_sample: list[tuple[int, int, int]] = []
+    sg = SITIO_GRANDE_UNDERGROUND_NO_DIG
+    for x in range(sg["x1"], sg["x2"] + 1):
+        for z in range(sg["z1"], sg["z2"] + 1):
+            for y in range(44, sg["max_y"] + 1):
+                if reader.get_block(x, y, z) not in AIR_LIKE:
+                    continue
+                # Exige teto sólido em algum ponto acima (cavidade subterrânea real, não o ar da superfície)
+                has_ceiling = any(
+                    reader.get_block(x, cy, z) not in AIR_LIKE
+                    for cy in range(y + 1, min(68, y + 6))
+                )
+                if not has_ceiling:
+                    continue
+                sitio_underground_cavities += 1
+                # Verifica túnel estreito artificial 1x1 ou 1x2 (cercado por >=3 paredes sólidas horizontais)
+                solid_h = sum(
+                    1
+                    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    if reader.get_block(x + dx, y, z + dz) not in AIR_LIKE
+                )
+                if solid_h >= 2 and reader.get_block(x, y + 1, z) not in AIR_LIKE:
+                    sitio_underground_rat_tunnels += 1
+                    if len(sitio_ug_sample) < 6:
+                        sitio_ug_sample.append((x, y, z))
+                elif solid_h >= 3 and len(sitio_ug_sample) < 6:
+                    sitio_ug_sample.append((x, y, z))
+
+    # 6. Blocos artificiais / feios / flutuantes dentro da Reserva Natural da Ravina Norte (-14..28, z=162..194)
+    ravine_artificial_blocks = 0
+    ravine_floating_blocks = 0
+    ravine_sample: list[tuple[int, int, int, str]] = []
+    rav = NORTH_RAVINE_RESERVE
+    rav_junk_mats = {
+        "cobblestone", "acacia_planks", "oak_planks", "birch_planks", "spruce_planks",
+        "dark_oak_planks", "stone_bricks", "andesite", "diorite", "granite",
+        "bricks", "dirt", "coarse_dirt", "crafting_table", "furnace",
+    }
+    for x in range(rav["x1"], rav["x2"] + 1):
+        for z in range(rav["z1"], rav["z2"] + 1):
+            # Preserva a área da escadaria circular cênica (6, 185) r<=4 e guarda-corpo natural da borda (z>=rim_guard_z)
+            in_spiral = (x - 6) ** 2 + (z - 185) ** 2 <= 16
+            on_rim_guard = z >= rav["rim_guard_z"]
+            for y in range(max(40, rav["bottom_y"]), rav["top_y"] + 14):
+                b = reader.get_block(x, y, z)
+                if b in AIR_LIKE or b in PASSABLE_PLANT or b == "water" or b.endswith("_leaves"):
+                    continue
+                is_floating = (
+                    y >= 42
+                    and reader.get_block(x, y - 1, z) in AIR_LIKE
+                    and reader.get_block(x + 1, y, z) in AIR_LIKE
+                    and reader.get_block(x - 1, y, z) in AIR_LIKE
+                    and reader.get_block(x, y, z + 1) in AIR_LIKE
+                    and reader.get_block(x, y, z - 1) in AIR_LIKE
+                )
+                if not in_spiral and is_floating and b in rav_junk_mats:
+                    ravine_floating_blocks += 1
+                    ravine_artificial_blocks += 1
+                    if len(ravine_sample) < 6:
+                        ravine_sample.append((x, y, z, b))
+                elif not in_spiral and not on_rim_guard and y >= 60 and b in {
+                    "cobblestone", "acacia_planks", "oak_planks", "birch_planks",
+                    "spruce_planks", "stone_bricks", "bricks", "crafting_table", "furnace",
+                }:
+                    ravine_artificial_blocks += 1
+                    if len(ravine_sample) < 6:
+                        ravine_sample.append((x, y, z, b))
+
     return {
         "acacia_box_in_sitio": acacia_in_sitio,
         "acacia_sample": acacia_coords,
@@ -322,6 +447,12 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
         "surface_craters": surface_craters,
         "sitio_perimeter_holes": sitio_perimeter_holes,
         "rat_tunnels": rat_tunnels,
+        "sitio_underground_cavities": sitio_underground_cavities,
+        "sitio_underground_rat_tunnels": sitio_underground_rat_tunnels,
+        "sitio_underground_sample": sitio_ug_sample,
+        "ravine_reserve_artificial_blocks": ravine_artificial_blocks,
+        "ravine_reserve_floating_blocks": ravine_floating_blocks,
+        "ravine_reserve_sample": ravine_sample,
     }
 
 
@@ -717,30 +848,59 @@ def audit_road(reader: WorldBlockReader, name: str, x1: int, z1: int, x2: int, z
     total = 0
     lights = 0
     holes = 0
-    PAVE_SET = {"cobblestone", "stone_bricks", "andesite", "diorite", "granite", "gravel", "oak_planks", "spruce_planks", "acacia_planks", "dirt_path", "coarse_dirt", "stone", "polished_andesite"}
+    surf_ys: list[int] = []
+    steep_steps = 0
+    max_delta_y = 0
+    prev_y: int | None = None
+    PAVE_SET = {"cobblestone", "stone_bricks", "andesite", "diorite", "granite", "gravel", "oak_planks", "spruce_planks", "acacia_planks", "dirt_path", "coarse_dirt", "stone", "polished_andesite", "oak_slab", "spruce_slab", "stone_brick_slab", "cobblestone_slab"}
+    is_x_major = abs(x2 - x1) >= abs(z2 - z1)
+    cx_mid = (min(x1, x2) + max(x1, x2)) // 2
+    cz_mid = (min(z1, z2) + max(z1, z2)) // 2
     for x in range(min(x1, x2), max(x1, x2) + 1):
         for z in range(min(z1, z2), max(z1, z2) + 1):
             total += 1
             hit_pave = False
             hit_ground = False
-            for ty in (y, y - 1, y - 2):
+            found_y: int | None = None
+            for ty in (y + 2, y + 1, y, y - 1, y - 2, y - 3):
                 b = reader.get_block(x, ty, z)
-                if b in PAVE_SET:
+                if b in PAVE_SET or b.endswith("_stairs"):
                     hit_pave = True
                     hit_ground = True
+                    found_y = ty
                     break
                 if b not in AIR_LIKE and b not in PASSABLE_PLANT:
                     hit_ground = True
+                    found_y = ty
                     break
             if hit_pave:
                 paved += 1
             elif not hit_ground:
                 holes += 1
+            if (is_x_major and z == cz_mid) or (not is_x_major and x == cx_mid):
+                if found_y is not None:
+                    surf_ys.append(found_y)
+                    if prev_y is not None:
+                        dy = abs(found_y - prev_y)
+                        if dy > max_delta_y:
+                            max_delta_y = dy
+                        if dy >= 2:
+                            steep_steps += 1
+                    prev_y = found_y
             for ly in (y, y + 1, y + 2):
                 bl = reader.get_block(x, ly, z)
                 if "torch" in bl or "lantern" in bl:
                     lights += 1
     pct = round((paved / max(1, total)) * 100, 1)
+    y_span = (max(surf_ys) - min(surf_ys)) if surf_ys else 0
+    if holes > 0:
+        continuity_note = f"{holes} vãos abertos"
+    elif steep_steps > 0:
+        continuity_note = f"degrau brusco (max Δy={max_delta_y}, {steep_steps} trechos >=2m)"
+    elif y_span >= 1:
+        continuity_note = f"curva de nível suave (variação {y_span}m, max Δy={max_delta_y})"
+    else:
+        continuity_note = "contínua e nivelada"
     return {
         "name": name,
         "paved_pct": pct,
@@ -748,6 +908,54 @@ def audit_road(reader: WorldBlockReader, name: str, x1: int, z1: int, x2: int, z
         "total_blocks": total,
         "lights": lights,
         "holes": holes,
+        "max_delta_y": max_delta_y,
+        "steep_steps": steep_steps,
+        "y_span": y_span,
+        "continuity_note": continuity_note,
+    }
+
+
+def audit_offsite_mining_district(reader: WorldBlockReader) -> dict[str, Any]:
+    """Audita o Distrito de Mineração Externo canônico (-115,64,165; -145..-90, z=135..190) e o selamento do portal antigo (-32,64,206)."""
+    md = OFFSITE_MINING_DISTRICT
+    ax, ay, az = md["anchor"]
+    structure_blocks = 0
+    stairs = 0
+    lights = 0
+    signs = 0
+    for x in range(ax - 8, ax + 9):
+        for z in range(az - 8, az + 9):
+            for y in range(max(md["min_y"], ay - 12), min(md["max_y"], ay + 8)):
+                b = reader.get_block(x, y, z)
+                if b in ("cobblestone", "stone_bricks", "polished_andesite") or b.endswith("_log") or b.endswith("_planks") or b.endswith("_fence"):
+                    structure_blocks += 1
+                if b.endswith("_stairs") or b.endswith("_slab"):
+                    stairs += 1
+                if "lantern" in b or "torch" in b:
+                    lights += 1
+                if "sign" in b:
+                    signs += 1
+
+    # Verifica se o portal antigo no núcleo (-32, 64, 206) foi aposentado/selado
+    old_portal_open_air = 0
+    for x in range(-34, -29):
+        for z in range(204, 209):
+            for y in range(56, 64):
+                if reader.get_block(x, y, z) in AIR_LIKE:
+                    old_portal_open_air += 1
+
+    ready = structure_blocks >= 10 and stairs >= 4 and lights >= 2
+    status = "operacional" if ready else ("em_implantacao" if structure_blocks > 0 else "pendente_construcao")
+    return {
+        "anchor": [ax, ay, az],
+        "bounds": {"x1": md["x1"], "x2": md["x2"], "z1": md["z1"], "z2": md["z2"]},
+        "status": status,
+        "structure_blocks": structure_blocks,
+        "stairs": stairs,
+        "lights": lights,
+        "signs": signs,
+        "old_core_portal_sealed": old_portal_open_air <= 4,
+        "old_core_portal_open_air": old_portal_open_air,
     }
 
 
@@ -947,9 +1155,10 @@ def run_full_audit() -> dict[str, Any]:
         audit_structure(r, "Casa Orion (-58,64,234)", -60, -50, 232, 242, 64, 72, "house"),
         audit_structure(r, "Casa Flora (58,64,210)", 56, 66, 208, 218, 64, 72, "house"),
         audit_structure(r, "Casa Iris (58,64,228)", 56, 66, 226, 236, 64, 72, "house"),
+        audit_structure(r, "Casa Vega (108,64,228)", CASA_VEGA_LOT["x1"], CASA_VEGA_LOT["x2"], CASA_VEGA_LOT["z1"], CASA_VEGA_LOT["z2"], 64, 72, "house"),
         audit_structure(r, "Grande Biblioteca Sítio (-6,64,240)", -13, 1, 235, 245, 64, 72, "grand_library"),
         audit_structure(r, "Mercado (42,64,236)", 37, 47, 233, 239, 64, 71, "market"),
-        audit_structure(r, "Mina Organizada Oeste (-32,64,206)", -35, -29, 202, 210, 60, 69, "mine"),
+        audit_structure(r, "Mina Externa Oeste-NO (-115,64,165)", -121, -109, 159, 171, 56, 70, "mine"),
         audit_ravine_spiral_staircase(r, "Escadaria Ravina Norte (6,64->8,185)", 6, 185, 64, 8),
     ]
 
@@ -964,19 +1173,25 @@ def run_full_audit() -> dict[str, Any]:
     avg_score = round(sum(b["score"] for b in buildings) / max(1, len(buildings)), 2)
     tree_farms = audit_tree_farms(r)
     landmarks = audit_landmarks(r)
+    offsite_mine = audit_offsite_mining_district(r)
     chronicle_exists = (ROOT / "mindcraft" / "bots" / "city_chronicle.md").exists()
     gdmc_scores = compute_gdmc_scores(defects, buildings, roads, chronicle_exists=chronicle_exists)
     road_avg = round(sum(float(rd.get("paved_pct", 0)) for rd in roads) / max(1, len(roads)), 1)
-    sitio_iss = int(defects.get("sitio_pillars_and_spills", 0) or 0) + int(defects.get("sitio_roof_debris", 0) or 0)
+    sitio_iss = (
+        int(defects.get("sitio_pillars_and_spills", 0) or 0)
+        + int(defects.get("sitio_roof_debris", 0) or 0)
+        + int(defects.get("sitio_underground_rat_tunnels", 0) or 0)
+    )
     mp_score = round(max(0.0, min(10.0, avg_score * 0.45 + float(gdmc_scores.get("overall", 0)) * 0.35 + min(10.0, road_avg / 10.0) * 0.20 - min(2.0, sitio_iss * 0.015))), 2)
     priority_districts = [b["name"] for b in buildings if float(b.get("score", 10)) < 8.0][:4]
     master_plan = {
         "mayor": "Antigravity",
+        "citizens": 6,
         "score": mp_score,
         "axes": 8,
         "districts": 25,
-        "radius_blocks": 700,
-        "metropolitan_scale": "5x",
+        "radius_blocks": OPERATIONAL_RADIUS_3X["radius"],
+        "metropolitan_scale": "3x",
         "road_avg_pct": road_avg,
         "priority_districts": priority_districts,
     }
@@ -986,6 +1201,8 @@ def run_full_audit() -> dict[str, Any]:
         "avg_city_score": avg_score,
         "gdmc_scores": gdmc_scores,
         "master_plan": master_plan,
+        "offsite_mining_district": offsite_mine,
+        "casa_vega_lot": CASA_VEGA_LOT,
         "tree_farms": tree_farms,
         "landmarks": landmarks,
         "buildings": buildings,
@@ -1010,24 +1227,34 @@ def main() -> int:
     mp = rep.get("master_plan", {})
     if mp:
         print(
-            f"PLANO DIRETOR METROPOLITANO {mp.get('metropolitan_scale', '5x')} (Prefeito {mp.get('mayor', 'Antigravity')}): "
-            f"Nota={mp.get('score', 0)}/10 | Raio={mp.get('radius_blocks', 700)}m | Distritos={mp.get('districts', 25)} | "
+            f"PLANO DIRETOR {mp.get('metropolitan_scale', '3x')} (Prefeito {mp.get('mayor', 'Antigravity')} | {mp.get('citizens', 6)} cidadãos): "
+            f"Nota={mp.get('score', 0)}/10 | Raio={mp.get('radius_blocks', 270)}m | Distritos={mp.get('districts', 25)} | "
             f"Eixos={mp.get('axes', 8)} (Vias={mp.get('road_avg_pct', 0)}%) | "
             f"Prioridades={mp.get('priority_districts', [])}"
         )
     print(
         f"DEFEITOS NA PAISAGEM: sitio_pilares_aguas={d.get('sitio_pillars_and_spills', 0)} | "
+        f"sitio_subsolo_cavidades={d.get('sitio_underground_cavities', 0)} (tuneis_rato_sob_sitio={d.get('sitio_underground_rat_tunnels', 0)}) | "
+        f"ravina_reserva_artificiais={d.get('ravine_reserve_artificial_blocks', 0)} ({d.get('ravine_reserve_floating_blocks', 0)} flutuando!) | "
         f"ruina_antiga={d.get('old_library_ruin_blocks', 0)} | entulho_fora_lotes={d.get('unauthorized_debris', 0)} blocos ({d.get('floating_debris', 0)} flutuando!) | "
         f"lixo_telhado_sitio={d.get('sitio_roof_debris', d['roof_junk'])} | buracos_entorno_sitio={d.get('sitio_perimeter_holes', 0)} | "
         f"folhas_flutuantes={d['floating_leaves_samples']} | crateras_vila={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']}"
     )
+    om = rep.get("offsite_mining_district") or {}
+    if om:
+        print(
+            f"MINA EXTERNA {tuple(om.get('anchor', (-115, 64, 165)))}: status={om.get('status')} | "
+            f"blocos={om.get('structure_blocks', 0)} degraus={om.get('stairs', 0)} luzes={om.get('lights', 0)} | "
+            f"portal_antigo_selado={om.get('old_core_portal_sealed', False)} (ar={om.get('old_core_portal_open_air', 0)})"
+        )
     print("\n--- EDIFÍCIOS, PRAÇA, MINA & ESCADARIA DA RAVINA (RIGOR REAL 0–10) ---")
     for b in rep["buildings"]:
         iss = ", ".join(b["issues"]) if b["issues"] else "excelente!"
         print(f"  {b['name']:38s} | Nota={b['score']:4.1f}/10 | {iss}")
     print("\n--- RUAS & CALÇADAS ---")
     for rd in rep["roads"]:
-        print(f"  {rd['name']:40s} | Pavimentado={rd['paved_pct']:5.1f}% ({rd['paved_blocks']}/{rd['total_blocks']}) | Luzes={rd['lights']} | Buracos={rd['holes']}")
+        cont = f" | Relevo={rd['continuity_note']}" if rd.get("continuity_note") else ""
+        print(f"  {rd['name']:40s} | Pavimentado={rd['paved_pct']:5.1f}% ({rd['paved_blocks']}/{rd['total_blocks']}) | Luzes={rd['lights']} | Buracos={rd['holes']}{cont}")
     tf = rep.get("tree_farms", {})
     if tf:
         print("\n--- BOSQUES SUSTENTÁVEIS (SILVICULTURA DA VILA) ---")

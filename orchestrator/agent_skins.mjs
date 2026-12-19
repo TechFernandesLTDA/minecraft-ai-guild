@@ -9,6 +9,7 @@
  *   3. Orion       — Zelador & Guardião Ambiental (Capuz florestal 3D, túnica musgo, suspensórios e luvas de couro)
  *   4. Flora       — Chef & Agrônoma (Guirlanda floral de cerejeira 3D, cabelos loiros, avental terracota/trigo)
  *   5. Atlas       — Mestre Minerador & Ferreiro (Elmo de aço com lanterna de diamante 3D, barba, peitoral de forja)
+ *   6. Vega        — Arquiteta Paisagista & Guardiã da Topografia (Túnica esmeralda/sálvia, lenço terracota, bússola/folha, cabelo castanho quente)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -92,6 +93,20 @@ export const AGENT_VISUAL_PROFILES = {
         shirtLight: '#4b5563',
         pants: '#1f2937',
         boots: '#111827',
+    },
+    Vega: {
+        role: 'Paisagista',
+        fullTitle: 'Arquiteta Paisagista & Guardiã da Topografia',
+        color: '#34d399',
+        accent: '#c26d4a',
+        skinTone: '#ecbd99',
+        skinShadow: '#d3a07b',
+        hair: '#6b4226',
+        eyes: '#059669',
+        shirt: '#2f6f5e',
+        shirtLight: '#3f8772',
+        pants: '#444b43',
+        boots: '#5a3822',
     },
 };
 
@@ -342,6 +357,56 @@ function decorateAtlas(ctx) {
     fillRectTextured(ctx, 48, 58, 16, 3, '#64748b', 8);
 }
 
+function decorateVega(ctx) {
+    // Cabelo castanho quente nos ombros e costas
+    fillRectTextured(ctx, 20, 20, 2, 5, '#6b4226', 8);
+    fillRectTextured(ctx, 26, 20, 2, 5, '#6b4226', 8);
+    fillRectTextured(ctx, 33, 20, 6, 7, '#6b4226', 10);
+    // Bochechas sutis
+    setPx(ctx, 9, 13, '#e8a590');
+    setPx(ctx, 14, 13, '#e8a590');
+
+    // Camada 3D HAT (uv 32,0): Faixa de arquiteta paisagista sálvia/esmeralda com detalhe terracota + broche de folha/bússola
+    fillRectTextured(ctx, 32, 9, 32, 2, '#2f6f5e', 8);
+    fillRectTextured(ctx, 32, 10, 32, 1, '#c26d4a', 6);
+    // Aba leve lateral + broche folha/bússola dourada na testa
+    setPx(ctx, 40, 8, '#6ee7b7');
+    setPx(ctx, 41, 8, '#34d399');
+    setPx(ctx, 41, 9, '#10b981');
+    setPx(ctx, 43, 9, '#fbbf24');
+    setPx(ctx, 44, 9, '#fde68a');
+
+    // Camada 3D JACKET (uv 16,32): Lenço terracota no pescoço + cinto de campo + emblema bússola/folha na túnica
+    fillRectTextured(ctx, 16, 36, 24, 2, '#c26d4a', 8); // gola do lenço terracota
+    fillRectTextured(ctx, 20, 38, 2, 5, '#b45a3a', 6);  // ponta frontal do lenço caindo à esquerda
+    setPx(ctx, 20, 43, '#d97757');
+    // Túnica sálvia-esmeralda em camadas + alça transversal de bolsa topográfica
+    fillRectTextured(ctx, 22, 38, 6, 6, '#347a66', 8);
+    fillRectTextured(ctx, 32, 38, 8, 6, '#286051', 8);
+    for (let i = 0; i < 6; i++) {
+        setPx(ctx, 27 - i, 38 + i, '#784421');
+        setPx(ctx, 32 + i, 38 + i, '#784421');
+    }
+    // Motivo bússola/folha dourada + esmeralda no peito
+    setPx(ctx, 24, 40, '#fde047');
+    setPx(ctx, 23, 41, '#6ee7b7');
+    setPx(ctx, 24, 41, '#f59e0b');
+    setPx(ctx, 25, 41, '#6ee7b7');
+    setPx(ctx, 24, 42, '#fde047');
+    // Cinto de couro com fivela de latão
+    fillRectTextured(ctx, 16, 44, 24, 1, '#5a3822', 6);
+    setPx(ctx, 23, 44, '#fbbf24');
+    setPx(ctx, 24, 44, '#fbbf24');
+    // Barra esmeralda clara na túnica
+    fillRectTextured(ctx, 16, 45, 24, 2, '#2f6f5e', 6);
+    // Punhos terracota nas mangas 3D
+    fillRectTextured(ctx, 40, 44, 16, 1, '#c26d4a', 4);
+    fillRectTextured(ctx, 48, 60, 16, 1, '#c26d4a', 4);
+    // Detalhe sálvia nas botas (pants layer)
+    fillRectTextured(ctx, 0, 44, 16, 1, '#6ee7b7', 4);
+    fillRectTextured(ctx, 16, 60, 16, 1, '#6ee7b7', 4);
+}
+
 function renderAvatarPortrait(skinCanvas, profile) {
     // Cria um retrato 128x128 nítido (cabeça + camada 3D hat + ombros/peito + moldura sutil)
     const out = createCanvas(128, 128);
@@ -377,6 +442,7 @@ export function ensureAllAgentSkins(outputDir) {
         Orion: decorateOrion,
         Flora: decorateFlora,
         Atlas: decorateAtlas,
+        Vega: decorateVega,
     };
 
     const generated = {};

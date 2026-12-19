@@ -484,7 +484,7 @@ export function queryReferenceCatalog(topic = '', limit = 6) {
 // ---------------------------------------------------------------------------
 
 export const SOCIETY_ROUNDS_V25 = Object.freeze([
-    { id: 'S01', title: 'Grandes Objetivos Civilizatórios Mensuráveis', focus: '10 megaprojetos coletivos com progresso 0-100% guiando todos os 5 cidadãos.' },
+    { id: 'S01', title: 'Grandes Objetivos Civilizatórios Mensuráveis', focus: '10 megaprojetos coletivos com progresso 0-100% guiando todos os 6 cidadãos.' },
     { id: 'S02', title: 'Pacto Solar Alvorada-Crepúsculo', focus: 'Alinhamento matinal de meta comum e retorno sincronizado para dormir nas camas individuais.' },
     { id: 'S03', title: 'Cadeia Produtiva Complementar (PIANO/Sid)', focus: 'A entrega de um especialista destrava imediatamente o insumo do próximo (ferro -> lanternas -> obras 10/10).' },
     { id: 'S04', title: 'Mérito & Contribuição Cívica', focus: 'Reconhecimento contínuo de entregas reais fortalecendo moral, coesão e propósito.' },
@@ -508,12 +508,13 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Iris: '!smartSmelt()',
             Orion: '!tendTreeFarm("west")',
             Atlas: '!mineResourcesExpedition(10)',
+            Vega: '!clearVillageDebris("ravine_restore")',
         },
     },
     {
         id: 'G02_HOUSING_PERFECTION',
-        name: 'Bairros Residenciais 10/10',
-        targetDesc: 'Todas as 5 casas A-frame 2 cômodos em nota >= 9.8/10',
+        name: 'Bairros Residenciais 10/10 (6 Casas)',
+        targetDesc: 'Todas as 6 casas A-frame 2 cômodos (incl. Casa Vega em 108,64,228) em nota >= 9.8/10',
         computePct: (audit) => {
             const houses = (audit?.buildings || []).filter((b) => String(b?.name || '').startsWith('Casa '));
             if (houses.length === 0) return 100;
@@ -526,6 +527,7 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Orion: '!buildVillageHouse(-58,64,234,"Orion")',
             Flora: '!buildVillageHouse(58,64,210,"Flora")',
             Iris: '!buildVillageHouse(58,64,228,"Iris")',
+            Vega: '!buildVillageHouse(105,64,221,"Vega")',
         },
     },
     {
@@ -543,6 +545,7 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Antigravity: '!buildCivicSpace("plaza",42,64,216)',
             Orion: '!tendTreeFarm("west")',
             Flora: '!tendTreeFarm("east")',
+            Vega: '!clearVillageDebris("rat_tunnels")',
         },
     },
     {
@@ -563,22 +566,24 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Flora: '!buildCivicSpace("plaza",42,64,216)',
             Orion: '!clearVillageDebris("craters")',
             Atlas: '!mineResourcesExpedition(10)',
+            Vega: '!clearVillageDebris("rat_tunnels")',
         },
     },
     {
         id: 'G05_RAVINE_ENGINEERING',
-        name: 'Conquista da Ravina Norte (Escadaria Espiral Y=8)',
-        targetDesc: 'Escadaria Espiral segura e iluminada da borda Y=64 até o fundo Y=8 (>= 9.5/10)',
+        name: 'Reserva Natural da Ravina Norte (Limpeza & Mirantes)',
+        targetDesc: 'Ravina Norte (x=-14..28, z=162..194) livre de blocos flutuantes/cobble, com mirantes naturais e escadaria segura (>= 9.5/10)',
         computePct: (audit) => {
             const rav = (audit?.buildings || []).find((b) => String(b?.name || '').includes('Ravina'));
             return rav ? Math.min(100, Math.round((Number(rav.score || 0) / 9.5) * 100)) : 60;
         },
         roleActions: {
             Iris: '!buildRavineSpiralStaircase(6,64,185,8)',
-            Atlas: '!mineResourcesExpedition(10)',
+            Atlas: '!buildOrganizedMine(-115,64,165)',
             Antigravity: '!buildPavedRoad(5,216,62,216,64)',
-            Orion: '!buildPavedRoad(-15,216,-62,216,64)',
+            Orion: '!clearVillageDebris("ravine_restore")',
             Flora: '!tendTreeFarm("east")',
+            Vega: '!clearVillageDebris("ravine_restore")',
         },
     },
     {
@@ -597,6 +602,7 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Flora: '!buildPavedRoad(5,216,42,216,64)',
             Iris: '!buildPavedRoad(42,210,42,238,64)',
             Atlas: '!mineResourcesExpedition(10)',
+            Vega: '!buildPavedRoad(62,216,108,220,64)',
         },
     },
     {
@@ -615,6 +621,7 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Antigravity: '!tendTreeFarm("auto")',
             Iris: '!tendTreeFarm("east")',
             Atlas: '!mineResourcesExpedition(10)',
+            Vega: '!tendTreeFarm("east")',
         },
     },
     {
@@ -634,6 +641,7 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Flora: '!tendTreeFarm("east")',
             Iris: '!buildLandmark("windmill")',
             Atlas: '!mineResourcesExpedition(10)',
+            Vega: '!clearVillageDebris("rat_tunnels")',
         },
     },
     {
@@ -652,12 +660,13 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Orion: '!buildLandmark("watchtower")',
             Flora: '!buildLandmark("windmill")',
             Atlas: '!forgeTeamGear()',
+            Vega: '!buildVillageHouse(105,64,221,"Vega")',
         },
     },
     {
         id: 'G10_METROPOLIS_5X_EXPANSION',
-        name: 'Metrópole Nova Alvorada 5x (Raio 700m)',
-        targetDesc: 'Núcleo >= 9.0/10 + expansão das Rodovias Imperiais e Bairros Satélites até 700m',
+        name: 'Expansão 3x (270m) & Metrópole Nova Alvorada (700m)',
+        targetDesc: 'Núcleo >= 9.0/10 + raio operacional 3x (270m) com Casa Vega (108,64,228), Mina Externa (-115,64,165) e estradas orgânicas',
         computePct: (audit) => {
             const avg = Number(audit?.avg_city_score || 8.0);
             const gdmc = Number(audit?.gdmc_scores?.overall || 8.0);
@@ -668,7 +677,8 @@ export const GRAND_CIVILIZATION_GOALS = Object.freeze([
             Orion: '!buildPavedRoad(-62,216,-130,216,64)',
             Iris: '!buildLandmark("windmill")',
             Flora: '!husbandryAndBreed()',
-            Atlas: '!forgeTeamGear()',
+            Atlas: '!buildOrganizedMine(-115,64,165)',
+            Vega: '!buildVillageHouse(105,64,221,"Vega")',
         },
     },
 ]);

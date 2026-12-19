@@ -6,12 +6,13 @@ import { strictFormat } from '../utils/text.js';
 import { sanitizeLocalModelResponse } from './ollama.js';
 
 // ============================================================================
-// V79.0 Anthropic Direct Router — Claude Opus 5.5 (Prefeito/Arquiteta) &
-// Claude Sonnet 5.5 (Zelador/Chef/Minerador) com Prompt Caching + Teto $100/mês
+// V79.0 Anthropic Direct Router — Claude Opus 5.5 (Prefeito/Engenheira) &
+// Claude Sonnet 5.5 (Zelador/Chef/Minerador/Paisagista) com Prompt Caching + Teto $96/mês
 // ============================================================================
 const ANTHROPIC_OPUS_MODEL = process.env.ANTHROPIC_OPUS_MODEL || 'claude-opus-5-5';
 const ANTHROPIC_SONNET_MODEL = process.env.ANTHROPIC_SONNET_MODEL || 'claude-sonnet-5-5';
 const ANTHROPIC_OPUS_AGENTS = new Set(['Antigravity', 'Iris']);
+const ANTHROPIC_SONNET_AGENTS = new Set(['Orion', 'Flora', 'Atlas', 'Vega']);
 const ANTHROPIC_DAILY_BUDGET_USD = Number(process.env.ANTHROPIC_DAILY_BUDGET_USD || 3.20);
 const ANTHROPIC_MONTHLY_BUDGET_USD = Number(process.env.ANTHROPIC_MONTHLY_BUDGET_USD || 96.0);
 const ANTHROPIC_PRICING = {
@@ -87,11 +88,17 @@ function _recordAnthropicSpend(costUsd, agentName = null, callTs = null) {
 }
 
 function _selectAnthropicModel(agentName) {
-    // v84.0: Pacing 24h real (Opus 25min / Sonnet 20min) + prompts enxutos -> $3.20/dia dura o dia inteiro dentro de $100/mês!
+    // v96.0: Pacing 24h recalibrado p/ 6 cidadãos (2 Opus + 4 Sonnet, incluindo Vega):
+    // - Opus (Antigravity, Iris): 60 min (3600000ms) -> 24 calls/dia cada = 48 calls/dia (~$1.44 typical, ~$1.87 worst-case zero-cache)
+    // - Sonnet (Orion, Flora, Atlas, Vega): 40 min (2400000ms) -> 36 calls/dia cada = 144 calls/dia (~$0.89 typical, ~$1.12 worst-case zero-cache)
+    // Total projetado: ~$2.33/dia típico, ~$2.995/dia pior caso ($89.86/mês) — seguramente abaixo de $3.20/dia ($96/mês)!
     if (ANTHROPIC_OPUS_AGENTS.has(agentName)) {
-        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 1500000 };
+        return { model: ANTHROPIC_OPUS_MODEL, tier: 'opus', minIntervalMs: 3600000 };
     }
-    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 1200000 };
+    if (ANTHROPIC_SONNET_AGENTS.has(agentName)) {
+        return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 2400000 };
+    }
+    return { model: ANTHROPIC_SONNET_MODEL, tier: 'sonnet', minIntervalMs: 2400000 };
 }
 
 function _computeAnthropicCost(tier, usage) {
@@ -275,7 +282,7 @@ export function selectHealthyFreeModel({ preferUltraCreative = false, maxRpm = 9
     const now = Date.now();
     _freeRouterState.freeReqTimestamps = _freeRouterState.freeReqTimestamps.filter((ts) => now - ts < 60000);
     if (_freeRouterState.freeReqTimestamps.length >= maxRpm) {
-        return null; // Protege os 5 agentes contra rate-limit 429 global da camada :free
+        return null; // Protege os 6 agentes contra rate-limit 429 global da camada :free
     }
     let pool = getOrderedFreeModelPool().filter((m) => (_freeRouterState.quarantineUntilByModel.get(m) || 0) <= now);
     if (pool.length === 0) return null;
@@ -619,7 +626,14 @@ export class OpenRouter {
                 const sanitizeReflexCmd = (raw) => {
                     let c = String(raw || '').trim();
                     if (c === '!buildGrandLibrary()') c = '!buildGrandLibrary(-6, 64, 240)';
-                    if (c === '!buildOrganizedMine(-32, 64, 206, 12)') c = '!buildOrganizedMine(-32, 64, 206)';
+                    // v96.0: Redireciona portal legado da mina no núcleo (-32,64,206) p/ Distrito Minerador Off-Site (-115,64,165)
+                    if (/^!buildOrganizedMine\s*\(\s*-32\s*,\s*64\s*,\s*206(?:\s*,\s*\d+)?\s*\)$/i.test(c)) {
+                        c = '!buildOrganizedMine(-115, 64, 165)';
+                    }
+                    // v96.0: Corrige centro -> canto NW da Casa Vega (105,64,221 em HOUSES_V81 105..111, z=221..227)
+                    if (/^!buildVillageHouse\s*\(\s*108\s*,\s*64\s*,\s*228\s*,\s*["']?Vega["']?\s*\)$/i.test(c)) {
+                        c = '!buildVillageHouse(105, 64, 221, "Vega")';
+                    }
                     if (c === '!inspectAndRepairHouses()') c = '!cleanRoofAndHoles()';
                     if (/^!beautifyHouse\s*\(\s*\)$/i.test(c)) return '!beautifyHouse("oak_planks", -48, 64, 220, 8, 8)';
                     // v83.0 (Rodada 4): !buildLandmark exige 4 argumentos (tipo, x, y, z)
@@ -674,11 +688,22 @@ export class OpenRouter {
                         { title: 'Organizar mantimentos nos baús', cmd: '!organizeAndDeposit()' },
                     ],
                     Atlas: [
-                        { title: 'Expedição de mineração de ferro e carvão', cmd: '!mineResourcesExpedition(12)' },
+                        { title: 'Ir ao Distrito Minerador Off-Site (-115, 64, 165) fora do núcleo protegido', cmd: '!goToCoordinates(-115, 64, 165, 4)' },
+                        { title: 'Consolidar Portal da Mina Off-Site (-115, 64, 165)', cmd: '!buildOrganizedMine(-115, 64, 165)' },
+                        { title: 'Expedição de mineração de ferro e carvão (Mina Off-Site)', cmd: '!mineResourcesExpedition(12)' },
                         { title: 'Assar minérios nas fornalhas', cmd: '!smartSmelt()' },
                         { title: 'Forjar ferramentas e armaduras da equipe', cmd: '!forgeTeamGear()' },
-                        { title: 'Consolidar Portal da Mina Organizada Oeste', cmd: '!buildOrganizedMine(-32, 64, 206)' },
                         { title: 'Organizar minérios nos baús', cmd: '!organizeAndDeposit()' },
+                    ],
+                    Vega: [
+                        { title: '[P0] Restaurar Reserva Natural da Ravina Norte (blocos feios e flutuantes)', cmd: '!clearVillageDebris("ravine_restore")' },
+                        { title: '[P0] Selar túneis de rato e cavidades sob o Sítio Grande', cmd: '!clearVillageDebris("rat_tunnels")' },
+                        { title: '[P0] Curar terreno, copas flutuantes e cicatrizes de encostas', cmd: '!healTerrainAndCanopies()' },
+                        { title: '[P0] Tapar buracos e crateras no perímetro do Sítio Grande', cmd: '!clearVillageDebris("craters")' },
+                        { title: 'Construir Casa Vega no terraço cênico Leste II (anel 3x)', cmd: '!buildVillageHouse(105, 64, 221, "Vega")' },
+                        { title: 'Traçar trilha em curva de nível até o Bairro Jardim Leste II', cmd: '!buildPavedRoad(62, 216, 108, 224, 64)' },
+                        { title: 'Preparar materiais e compartilhar excedentes com a equipe', cmd: '!prepareBuildMaterials("house")' },
+                        { title: 'Organizar depósitos e ferramentas nos baús da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                 };
 
@@ -692,7 +717,7 @@ export class OpenRouter {
                 const vitalScanText = `${sysPromptText}\n${recentTurnsText}`;
                 const posYMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
                 const currentY = posYMatch ? Number(posYMatch[1]) : null;
-                const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora'].includes(this.agentName);
+                const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Vega'].includes(this.agentName);
                 const hpMatchQuick = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHpEarly = hpMatchQuick ? Number(hpMatchQuick[1]) : null;
                 const trappedDeepInDanger = Number.isFinite(currentY) && (
@@ -864,8 +889,8 @@ export class OpenRouter {
                     this._pendingBuildAfterApproach = null;
                     cmd = '!goToCoordinates(-4, 64, 212, 3)';
                     title = 'Retornando ao pátio central do Sítio Grande para retomar obras';
-                } else if (isNightBlocked && /(huntFoodDaytime|healTerrainAndCanopies|pruneFloatingTreesAndBlocks|buildCivicSpace|buildGrandLibrary|clearVillageDebris|mineResourcesExpedition)/i.test(cmd)) {
-                    // v76.0: Proteção noturna universal — todos os 5 cidadãos priorizam cama (Sonho REM e pular a noite) e tarefas internas seguras!
+                } else if (isNightBlocked && /(huntFoodDaytime|healTerrainAndCanopies|pruneFloatingTreesAndBlocks|buildCivicSpace|buildGrandLibrary|buildVillageHouse|clearVillageDebris|mineResourcesExpedition)/i.test(cmd)) {
+                    // v76.0: Proteção noturna universal — todos os 6 cidadãos priorizam cama (Sonho REM e pular a noite) e tarefas internas seguras!
                     this._nightAltIdx = Number(this._nightAltIdx || 0) + 1;
                     const nightSeq = this.agentName === 'Flora'
                         ? [
@@ -918,8 +943,8 @@ export class OpenRouter {
             }
         };
 
-        // v79.0: Rota prioritária Anthropic Direta (Opus 5.5 p/ Antigravity & Iris; Sonnet 5.5 p/ Orion, Flora & Atlas)
-        // com Prompt Caching nativo, pacing por agente e teto rígido de $3.20/dia ($96/mês <= $100/mês)!
+        // v79.0 / v96.0: Rota prioritária Anthropic Direta (Opus 5.5 p/ Antigravity & Iris; Sonnet 5.5 p/ Orion, Flora, Atlas & Vega)
+        // com Prompt Caching nativo, pacing recalibrado p/ 6 agentes e teto rígido de $3.20/dia ($96/mês <= $100/mês)!
         // v80.0: Guarda Vital Instantânea ($0.00) — em HP crítico (<=8/20), age imediatamente via Reflex (comer/cama/baú) sem gastar LLM!
         const anthropicKey = _resolveAnthropicApiKey();
         if (anthropicKey && this.agentName && !isMemoryPrompt) {

@@ -3,9 +3,9 @@
  *
  * Executa dentro de cada viewport `/viewer/` antes do bundle `index.js` do prismarine-viewer:
  *   1. Aplica a skin 3D 64x64 exclusiva (`/skins/<Agente>.png`, NearestFilter, dual-layer 3D)
- *      individualmente em Antigravity, Iris, Orion, Flora e Atlas;
+ *      individualmente em Antigravity, Iris, Orion, Flora, Atlas e Vega;
  *   2. Renderiza Nuvens 3D de Pensamento Interno no cidadão em foco e Balões 3D de Fala ao conversar;
- *   3. Renderiza Brasões 3D de Propriedade acima das 5 Casas Individuais com a nota arquitetônica real;
+ *   3. Renderiza Brasões 3D de Propriedade acima das 6 Casas Individuais com a nota arquitetônica real;
  *   4. Renderiza Sol/Lua/Estrelas 3D, Coroa Orbital Nv.100+, Equipamentos 3D nas mãos, Raycaster The Sims e Foto HD.
  */
 (() => {
@@ -15,6 +15,7 @@
     Orion:       { role: 'ZELADOR', color: '#10b981', accent: '#a3e635' },
     Flora:       { role: 'CHEF & HORTA', color: '#f472b6', accent: '#fbbf24' },
     Atlas:       { role: 'MINERADOR', color: '#a78bfa', accent: '#38bdf8' },
+    Vega:        { role: 'PAISAGISTA', color: '#2dd4bf', accent: '#ea580c' },
   };
 
   const urlParams = new URLSearchParams(window.location.search);
@@ -828,7 +829,7 @@
       snowPoints.visible = false;
       origAdd.call(group, snowPoints);
 
-      // 3. Hologramas 3D dos 6 Distritos Operacionais + Trilhas 3D dos 5 Cidadãos
+      // 3. Hologramas 3D dos Distritos Operacionais + Trilhas 3D dos 6 Cidadãos
       const districtsGroup = new THREE.Group();
       origAdd.call(group, districtsGroup);
 
@@ -888,6 +889,8 @@
         [42, 64.12, 236, 6.5],
         [58, 64.12, 219, 6.5],
         [-54, 64.12, 222, 6.5],
+        [108, 64.12, 228, 6.5],
+        [-115, 64.12, 165, 7.0],
       ];
       for (const [lx, ly, lz, lrad] of LANTERN_SPOTS) {
         const disc = new THREE.Mesh(
@@ -1506,7 +1509,7 @@
         }
       }
 
-      // Brasões 3D de Propriedade das 5 Casas Individuais
+      // Brasões 3D de Propriedade das 6 Casas Individuais
       if (Array.isArray(personalHousesData)) {
         for (const h of personalHousesData) {
           if (!h || !h.owner || !Array.isArray(h.coords)) continue;

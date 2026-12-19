@@ -1,8 +1,8 @@
 """Runner Local da Sociedade Autônoma v2.0 (Apple Silicon Ollama MLX — gemma4:12b).
 
 Sobe o servidor Minecraft 26.4.1 (mundo persistente Sítio Grande em `runs/coop_26_3/server`),
-ViaProxy 3.5.1 e os 5 agentes persistentes da Guilda (`Antigravity`, `Atlas`, `Flora`, `Orion`,
-`Iris`) apontando 100% para o modelo local `ollama/gemma4:12b` em `127.0.0.1:11434`.
+ViaProxy 3.5.1 e os 6 agentes persistentes da Guilda (`Antigravity`, `Atlas`, `Flora`, `Orion`,
+`Iris`, `Vega`) apontando 100% para o modelo local `ollama/gemma4:12b` em `127.0.0.1:11434`.
 
 Suporta hot-reload dos agentes JS sem derrubar o servidor Minecraft:
   `touch runs/v2_society_live/reload.trigger`
@@ -41,7 +41,7 @@ VIAPROXY_PORT = 25554
 RCON_PORT = 25556
 MINDSERVER_PORT = 8055
 MIRANTIA_PORT = int(os.environ.get("MIRANTIA_PORT", "8088"))
-GUILD_ORDER = ("Antigravity", "Atlas", "Flora", "Orion", "Iris")
+GUILD_ORDER = ("Antigravity", "Atlas", "Flora", "Orion", "Iris", "Vega")
 
 COOP_DIR = ROOT / "runs" / "coop_26_3" / "server"
 LIVE_DIR = ROOT / "runs" / "v2_society_live"
@@ -259,7 +259,7 @@ def _spawn_mindcraft() -> subprocess.Popen:
         stderr=subprocess.STDOUT,
         **popen_session_kwargs(),
     )
-    _log(f"MindCraft iniciado (PID={proc.pid}) com 5 agentes da Guilda -> OpenRouter SmartFree + DeepSeek V4.1 Flash 1214")
+    _log(f"MindCraft iniciado (PID={proc.pid}) com {len(GUILD_ORDER)} agentes da Guilda -> OpenRouter SmartFree + DeepSeek V4.1 Flash 1214")
     return proc
 
 
@@ -370,7 +370,7 @@ def main() -> int:
                     except Exception:
                         stale.append(f"{bname}(missing)")
                 if stale:
-                    _log(f"Auto-healer detectou agentes offline {stale} — reiniciando MindCraft para reconectar 5/5...")
+                    _log(f"Auto-healer detectou agentes offline {stale} — reiniciando MindCraft para reconectar {len(GUILD_ORDER)}/{len(GUILD_ORDER)}...")
                     terminate_process_tree(mc_proc)
                     time.sleep(2.5)
                     mc_proc = _spawn_mindcraft()

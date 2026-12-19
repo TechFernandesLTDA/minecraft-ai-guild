@@ -7,7 +7,7 @@
  *      geometria de obras, eficiência de ferramentas e prevenção de erros (baixa temperatura).
  *   2. Hemisfério Criativo (Rede de Modo Padrão & Córtex Associativo): conecta sonhos, memórias
  *      afetivas, estética arquitetônica, empatia pelos irmãos e vontade própria (alta criatividade).
- *   3. Corpo Caloso Individualizado: cada um dos 5 cidadãos possui um balanço neural próprio
+ *   3. Corpo Caloso Individualizado: cada um dos 6 cidadãos possui um balanço neural próprio
  *      (racional <-> criativo) que se adapta em tempo real à fome, perigo, inspiração e horário.
  *   4. Memórias Episódicas -> Consolidação Noturna & Sonhos REM -> Aprendizado Procedural ->
  *      Conhecimento Cultural Compartilhado (`collective_knowledge.json`).
@@ -57,9 +57,17 @@ export const AGENT_BICAMERAL_PROFILES = {
         archetype: 'Engenheiro Geotécnico & Mestre Ferreiro Protetor',
         baseRational: 0.72,
         baseCreative: 0.28,
-        rationalFocus: 'segurança estrutural abaixo de Y<=56, contenção de lava/abismos, metalurgia de ferro/diamante e guarda-corpos sólidos',
+        rationalFocus: 'segurança estrutural fora do núcleo protegido (Mina Off-Site -115,64,165), contenção de lava/abismos, metalurgia de ferro/diamante e guarda-corpos sólidos',
         creativeFocus: 'orgulho artesanal na escadaria monumental da Ravina e fraternidade ao forjar escudos e ferramentas para a família',
         dreamThemes: ['escadarias de pedra descendo seguras até as profundezas', 'bigornas cantando ao forjar armaduras brilhantes', 'muralhas firmes protegendo a vila'],
+    },
+    Vega: {
+        archetype: 'Arquiteta Paisagista & Guardiã da Topografia',
+        baseRational: 0.25,
+        baseCreative: 0.75,
+        rationalFocus: 'curvas de nível orgânicas (±1 com escadas/lajes, sem cortes retos em morros), vedação de túneis sob o Sítio Grande e restauro natural da Ravina Norte',
+        creativeFocus: 'vales verdes contínuos, trilhas sinuosas em terraços, ravinas naturais preservadas, copas vivas e arquitetura integrada à topografia',
+        dreamThemes: ['vales verdes abraçados por trilhas em curva de nível', 'ravinas naturais limpas com mirantes de madeira e pedra viva', 'casas integradas às colinas e árvores sem cicatrizes no solo'],
     },
 };
 
@@ -74,7 +82,13 @@ const SKILL_DOMAIN_MAP = {
     '!pruneFloatingTreesAndBlocks': 'silvicultura_limpa',
     '!tendTreeFarm': 'silvicultura_limpa',
     '!healLawnAndTorchClutter': 'estetica_paisagismo',
+    '!healTerrainAndCanopies': 'estetica_paisagismo',
+    '!cleanRoofAndHoles': 'arquitetura_telhados',
     '!clearVillageDebris': 'estetica_paisagismo',
+    '!buildFootbridge': 'paisagismo_topografia',
+    '!prepareBuildMaterials': 'logistica_materiais',
+    '!organizeAndDeposit': 'logistica_materiais',
+    '!executeCivicBacklog': 'urbanismo_civico',
     '!mineResourcesExpedition': 'metalurgia_mina',
     '!buildOrganizedMine': 'metalurgia_mina',
     '!buildRavineSpiralStaircase': 'engenharia_geotecnica',
@@ -235,8 +249,8 @@ export class BicameralBrain {
         } else if (hp >= 17 && food >= 15) {
             // Bem alimentado, Lareira aquecida e alta Esperança: estado de fluxo criativo + inspiração dos sonhos e da Fé!
             const hopeBoost = hopePct >= 80 ? 0.05 : 0;
-            cre = clamp(this.profile.baseCreative + (this.state.active_dream_seed ? 0.16 : 0.10) + hopeBoost, 0.25, 0.74);
-            rat = clamp(1 - cre, 0.26, 0.75);
+            cre = clamp(this.profile.baseCreative + (this.state.active_dream_seed ? 0.16 : 0.10) + hopeBoost, 0.25, 0.88);
+            rat = clamp(1 - cre, 0.12, 0.75);
             mode = 'fluxo_criativo_e_prosperidade';
         }
 

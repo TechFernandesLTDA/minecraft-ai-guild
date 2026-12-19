@@ -475,9 +475,9 @@ export class TeamCoordinator {
         for (const ally of this._readAllies()) {
             const leases = ally.work_leases || {};
             if (leases['treefarm:east'] && nowSec <= (leases['treefarm:east'].expires_ts || 0)) inEast.push(ally.name);
-            else if (ally.pos && ally.pos.x >= 70 && ally.pos.z >= 202 && ally.pos.z <= 228) inEast.push(ally.name);
+            else if (ally.pos && ally.pos.x >= 70 && ally.pos.x <= 92 && ally.pos.z >= 202 && ally.pos.z <= 228) inEast.push(ally.name);
             if (leases['treefarm:west'] && nowSec <= (leases['treefarm:west'].expires_ts || 0)) inWest.push(ally.name);
-            else if (ally.pos && ally.pos.x <= -70 && ally.pos.z >= 202 && ally.pos.z <= 228) inWest.push(ally.name);
+            else if (ally.pos && ally.pos.x <= -70 && ally.pos.x >= -92 && ally.pos.z >= 202 && ally.pos.z <= 228) inWest.push(ally.name);
         }
         let side = req === 'east' || req === 'west' ? req : (inEast.length <= inWest.length ? 'east' : 'west');
         let redirected = false;
@@ -875,6 +875,8 @@ export class TeamCoordinator {
             this.releaseLease('build:');
         } else if (commandName === '!buildVillageHouse') {
             this.releaseLease('house:');
+        } else if (commandName === '!buildOrganizedMine') {
+            this.releaseLease('mine:');
         }
         if (!failed && (commandName === '!shareWithAlly' || commandName === '!forgeTeamGear')) {
             this.recordTeamworkEvent('supply_fulfilled', typeof args?.[0] === 'string' ? args[0] : null);

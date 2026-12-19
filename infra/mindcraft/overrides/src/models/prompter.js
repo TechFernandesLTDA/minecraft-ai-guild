@@ -10,6 +10,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
 import { isAdaptiveMoveEnabled } from '../agent/adaptive_nav.js';
+import {
+    OFFSITE_MINING_DISTRICT,
+    isProtectedUnderground,
+    isNorthRavineReserve,
+} from '../agent/urban_master_plan.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -159,6 +164,22 @@ export class Prompter {
                         .filter(l => l && !l.startsWith('NEARBY') && !l.startsWith('Block ') && !l.startsWith('First Solid') && !['grass_block', 'dirt', 'stone', 'air', 'short_grass', 'tall_grass', 'bedrock'].includes(l))
                         .slice(0, 12);
                     if (bNames.length > 0) stats += `\nNEAR: ${bNames.join(', ')}`;
+                } catch {}
+                // v96.0: Consciência espacial/topográfica concisa (zona protegida vs Ravina vs expansão 3x vs Mina Off-Site + desnível local)
+                try {
+                    let zoneLine = this.agent.decision_engine?.describeSpatialZone?.(p) || '';
+                    if (!zoneLine) {
+                        const px = Math.round(p.x), py = Math.round(p.y), pz = Math.round(p.z);
+                        const ug = isProtectedUnderground(px, py, pz);
+                        if (isNorthRavineReserve(px, pz)) {
+                            zoneLine = `ZONA=RESERVA_RAVINA_NORTE | Y=${py} | PROIBIDO cobble/terra/pilares; só restauro & guarda-corpos!`;
+                        } else if (ug.protected) {
+                            zoneLine = `ZONA=${ug.zone} | Y=${py} | PROIBIDO cavar! Mina em (${OFFSITE_MINING_DISTRICT.anchor.x},${OFFSITE_MINING_DISTRICT.anchor.y},${OFFSITE_MINING_DISTRICT.anchor.z}).`;
+                        } else {
+                            zoneLine = `ZONA=EXPANSAO_3X | Y=${py} | Sem cortes retos em morros (curvas ±1).`;
+                        }
+                    }
+                    if (zoneLine) stats += `\n${zoneLine}`;
                 } catch {}
             } else {
                 stats = await getCommand('!stats').perform(this.agent) + '\n';

@@ -505,7 +505,7 @@ export const actionsList = [
         },
         {
             name: '!mineStaircase',
-            description: 'Dig a clean walkable 1x3 staircase downward instead of digging straight down, so you and your partner can walk down and back up without pillaring or leaving vertical holes.',
+            description: 'Dig a clean walkable 1x3 staircase downward ONLY in the Off-Site Mining District (-145..-90, z=135..190, anchor -115,64,165) — NEVER dig under Sítio Grande (-24..24, z=196..250, y<=63), Core Village (-72..74, z=190..252, y<=63), or the North Ravine Natural Reserve (-14..28, z=162..194).',
             params: { 'depth': { type: 'int', description: 'Number of steps to descend (2 to 20).', domain: [1, 24] } },
             perform: runAsAction(async (agent, depth) => {
                 await skills.mineStaircase(agent.bot, depth);
@@ -726,9 +726,9 @@ export const actionsList = [
         },
         {
             name: '!craftGuildComfortAndBeds',
-            description: 'Quartermaster & Artisan pass: ensure the spacious Casa Grande has all 6 personal beds installed (1 for Renan_kakinho + 1 for each of the 5 Guild agents; target_beds: 6), gathering wool/wood if needed, and refine idle raw materials (bone -> bone_meal, sand -> glass, sugar_cane -> paper) into community chests!',
+            description: 'Quartermaster & Artisan pass: ensure the spacious Casa Grande has all 7 personal beds installed (1 for Renan_kakinho + 1 for each of the 6 Guild citizens incl. Vega; target_beds: 7), gathering wool/wood if needed, and refine idle raw materials (bone -> bone_meal, sand -> glass, sugar_cane -> paper) into community chests!',
             params: {
-                'target_beds': { type: 'int', description: 'Total installed personal beds desired in the Casa Grande (recommended: 6).', domain: [3, 9] },
+                'target_beds': { type: 'int', description: 'Total installed personal beds desired in the Casa Grande (recommended: 7).', domain: [3, 9] },
             },
             perform: runAsAction(async (agent, target_beds) => {
                 await skills.craftGuildComfortAndBeds(agent.bot, target_beds);
@@ -774,7 +774,7 @@ export const actionsList = [
         },
         {
             name: '!mineResourcesExpedition',
-            description: 'Resource Mining Expedition skill: equip best pickaxe/shield/torches, mine exposed diamond_ore, iron_ore, and coal_ore veins (mapping hotspots for the Guild), or descend safely in a lit staircase gallery outside village walls to discover new iron and diamond veins for continuous armor/weapon/pickaxe upgrades!',
+            description: 'Resource Mining Expedition skill: equip best pickaxe/shield/torches and mine ONLY in the canonical Off-Site Mining District (-115, 64, 165; bounds x=-145..-90, z=135..190). Old core portal (-32, 64, 206) is RETIRED/SEALED. NEVER dig under Sítio Grande (-24..24, z=196..250, y<=63) or Core Village (-72..74, z=190..252, y<=63)!',
             params: {
                 'steps': { type: 'int', description: 'Staircase descent steps when opening a new gallery (recommended: 10).', domain: [2, 25] },
             },
@@ -826,12 +826,12 @@ export const actionsList = [
         },
         {
             name: '!buildVillageHouse',
-            description: 'Survival Architectural Builder v3.0: build/upgrade a real Minecraft-village house (7x7 stone foundation, corner *_log pillars, warm *_planks walls — NEVER cobblestone prisons! — glass_pane windows, pitched gable roof with *_stairs + *_slab ridge, door, bed, chest, crafting_table, furnace, lantern, sign, and front flowers) OUTSIDE the Main House using real inventory blocks.',
+            description: 'Survival Architectural Builder v3.0: build/upgrade a real Minecraft-village house (7x7 stone foundation from NW corner x,y,z to x+6,z+6; corner *_log pillars, warm *_planks walls — NEVER cobblestone prisons! — glass_pane windows, pitched gable roof with *_stairs + *_slab ridge, door, bed, chest, crafting_table, furnace, lantern, sign, and front flowers) within the 3x operational radius (270m, x=-275..265, z=-52..488; incl. Casa Vega NW corner 105,64,221 -> 7x7 105..111,z=221..227, door 108,64,220, in lot 100..116,z=220..236), respecting terrain & avoiding the North Ravine Natural Reserve (-14..28, z=162..194).',
             params: {
-                'x': { type: 'int', description: 'Plot corner X coordinate (e.g. -44, -58, 58).' },
+                'x': { type: 'int', description: 'Plot NW corner X coordinate (e.g. -44, -58, 58, or 105 for Vega).' },
                 'y': { type: 'int', description: 'Ground level Y (64 on East/West plateaus).' },
-                'z': { type: 'int', description: 'Plot corner Z coordinate (e.g. 210, 224, 228, 234).' },
-                'owner_name': { type: 'string', description: 'Owner name for the house.' },
+                'z': { type: 'int', description: 'Plot NW corner Z coordinate (e.g. 210, 221 for Vega, 224, 228, 234).' },
+                'owner_name': { type: 'string', description: 'Owner name for the house (incl. Vega).' },
             },
             perform: runAsAction(async (agent, x, y, z, owner_name) => {
                 await skills.buildVillageHouse(agent.bot, x, y, z, owner_name);
@@ -841,7 +841,7 @@ export const actionsList = [
         },
         {
             name: '!buildPavedRoad',
-            description: 'Survival Urban Road Builder: pave a clean 3-block-wide street with sidewalks and lights every 8 blocks between (x1,z1) and (x2,z2) at height y.',
+            description: 'Organic Contour-Aware Road Builder (3x radius 270m, x=-275..265, z=-52..488): pave a 3-block-wide trail with sidewalks and lights following natural local terrain elevation (surfY) with stairs/slabs/gentle ramps — STOP cutting straight flat trenches through hills/mountains! Respect trees, biomes, and the North Ravine Natural Reserve (-14..28, z=162..194).',
             params: {
                 'x1': { type: 'int', description: 'Start X.' },
                 'z1': { type: 'int', description: 'Start Z.' },
@@ -896,11 +896,11 @@ export const actionsList = [
         },
         {
             name: '!buildOrganizedMine',
-            description: 'Survival Organized Mine Builder v3.0: build a grand stone/log mine portal archway with lanterns & sign at (-32, 64, 206) and carve a clean 3x3 wide descending staircase with cobblestone_stairs treads and spaced lights — ending narrow 1x2 rat tunnels forever!',
+            description: 'Survival Organized Mine Builder v3.0: build a grand stone/log mine portal archway with lanterns & sign in the canonical Off-Site Mining District at (-115, 64, 165; bounds x=-145..-90, z=135..190) — old portal (-32, 64, 206) is RETIRED/SEALED! NEVER dig beneath Sítio Grande or Core Village (y<=63).',
             params: {
-                'x': { type: 'int', description: 'Mine portal X (recommended: -32).' },
+                'x': { type: 'int', description: 'Mine portal X (recommended: -115).' },
                 'y': { type: 'int', description: 'Surface Y (64).' },
-                'z': { type: 'int', description: 'Mine portal Z (recommended: 206).' },
+                'z': { type: 'int', description: 'Mine portal Z (recommended: 165).' },
             },
             perform: runAsAction(async (agent, x, y, z) => {
                 await skills.buildOrganizedMine(agent.bot, x, y, z);
@@ -910,7 +910,7 @@ export const actionsList = [
         },
         {
             name: '!buildRavineSpiralStaircase',
-            description: 'Monumental Survival Ravine Spiral Staircase v4.0: build a paved stone walkway + entry arch with lanterns & sign from the Sítio Grande North lawn and descend a wide circular 16-point spiral staircase with central column, oriented stairs, outer safety railings and lights all the way down the North Ravine from Y=64 to Y=8!',
+            description: 'Monumental Survival Ravine Spiral Staircase v4.0 (inside North Ravine Natural Reserve -14..28, z=162..194): preserve natural rock walls and build ONLY a scenic walkway, rim guardrail/viewpoint and wide circular 16-point spiral staircase with central column, oriented stairs, safety railings and lights down from Y=64 to Y=8 — NO floating junk or random cobble walls!',
             params: {
                 'x': { type: 'int', description: 'Spiral center X (recommended: 6).' },
                 'top_y': { type: 'int', description: 'Rim Y level (recommended: 64).' },
@@ -989,9 +989,9 @@ export const actionsList = [
         },
         {
             name: '!clearVillageDebris',
-            description: 'Village Total Cleanup v14.0 (100% Survival): demolish unauthorized ruins, loose stones, stray towers & old ruined library ("old_library_ruin"|"plaza_north"|"plaza_south"|"east_houses"|"west_alley"|"south_sitio"|"sitio_roof"|"craters"|"auto"), recycling all blocks and sealing holes underneath!',
+            description: 'Village & Natural Reserve Total Cleanup v14.0 (100% Survival): demolish unauthorized ruins, loose stones, stray towers & old ruined library ("old_library_ruin"|"plaza_north"|"plaza_south"|"east_houses"|"west_alley"|"south_sitio"|"sitio_roof"|"craters"|"ravine_restore"|"rat_tunnels"|"watchtower_ravine"|"clutter_purge"|"auto"), plus floating blocks in the North Ravine Natural Reserve (-14..28, z=162..194) and rat tunnels beneath Sítio Grande (-24..24, z=196..250, y<=63), recycling blocks and sealing holes underneath!',
             params: {
-                'sector': { type: 'string', description: 'One of: old_library_ruin, plaza_north, plaza_south, east_houses, west_alley, south_sitio, sitio_roof, craters, auto.' },
+                'sector': { type: 'string', description: 'One of: old_library_ruin, plaza_north, plaza_south, east_houses, west_alley, south_sitio, sitio_roof, craters, ravine_restore, rat_tunnels, watchtower_ravine, clutter_purge, auto.' },
             },
             perform: runAsAction(async (agent, sector) => {
                 await skills.clearVillageDebris(agent.bot, sector || 'auto');
@@ -1073,7 +1073,7 @@ export const actionsList = [
         },
         {
             name: '!mayorDispatch',
-            description: 'Mayor executive Master Plan dispatch v18.0 (100% Survival): broadcast consolidated 300m Master Plan compliance score, top priorities, and place civic signs if nearby.',
+            description: 'Mayor executive Master Plan dispatch v18.0 (100% Survival): broadcast consolidated 3x Expanded (270m radius) Master Plan compliance score, top priorities across all 6 citizens (incl. Vega), protection rules (no digging under Sítio Grande, North Ravine reserve, Off-Site Mine -115,64,165), and place civic signs if nearby.',
             params: {},
             perform: runAsAction(async (agent) => {
                 await skills.mayorDispatch(agent);

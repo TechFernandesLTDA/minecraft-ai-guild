@@ -10,7 +10,7 @@
  *             `organizar_e_limpar`, `evoluir_craft`, `cooperar`, `estetica_e_conforto`).
  *   - V2-#10 (EpisodicMemory): biografia persistente (`./bots/mind_life_<Name>.json`) com conquistas
  *             reais e lições aprendidas.
- *   - V2-#11 (SocialGraph): mapa de afinidade e ajuda mútua entre os 5 agentes + jogador humano.
+ *   - V2-#11 (SocialGraph): mapa de afinidade e ajuda mútua entre os 6 agentes + jogador humano.
  *   - V2-#12 (VoiceModulator): deduplicação de chat (janela 90s) e modulação de tom pelo humor/vontade.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
@@ -66,6 +66,11 @@ const ROLE_DAILY_AGENDAS = {
         midday: 'Construir Biblioteca A-frame (42,64,196) e Ateliê (58,64,228)',
         afternoon: 'Iluminar Mercado (42,64,236) e descansar na Cama Magenta',
     },
+    Vega: {
+        morning: 'Restaurar Ravina Norte, selar túneis sob Sítio Grande e curar copas',
+        midday: 'Traçar estradas em curva de nível e erguer Casa Vega (105,64,221)',
+        afternoon: 'Cuidar dos terraços do anel 3x, preparar materiais e partilhar com a equipe',
+    },
 };
 
 function tokenizePt(text) {
@@ -83,8 +88,8 @@ export function classifyThought(text) {
     if (/morr|fome|vida|hp|creeper|zumbi|esqueleto|phantom|noite|cama|dormir|perigo|lava|afog/.test(s)) return 'sobrevivencia';
     if (/limp|organ|ba[uú]|pilar|folha|entulho|lixo|depos/.test(s)) return 'organizacao';
     if (/craft|forj|ferro|picareta|espada|armadura|escudo|fornalha|alto-forno|encant|diamante|vidro|tijolo/.test(s)) return 'craft';
-    if (/horta|trigo|p[aã]o|comida|plant|semente|jardim|flor|beleza|casa|est[eé]tica|caminho|tocha|telhado|varanda|enxaimel|plano diretor|prefeito|urban/.test(s)) return 'estetica';
-    if (/aliado|atlas|flora|orion|iris|antigravity|renan|ajuda|compartilh|doar|equipe|prefeitura/.test(s)) return 'social';
+    if (/horta|trigo|p[aã]o|comida|plant|semente|jardim|flor|beleza|casa|est[eé]tica|caminho|tocha|telhado|varanda|enxaimel|plano diretor|prefeito|urban|paisag|ravina|topograf|curva de n[ií]vel|trilha|terra[cç]o|vale/.test(s)) return 'estetica';
+    if (/aliado|atlas|flora|orion|iris|vega|antigravity|renan|ajuda|compartilh|doar|equipe|prefeitura/.test(s)) return 'social';
     return 'sociedade';
 }
 
@@ -174,6 +179,7 @@ export class AgentMind {
                 Flora: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
                 Orion: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
                 Iris: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
+                Vega: { affinity: 70, trust: 72, favors_given: 0, favors_received: 0, interactions: 0 },
                 Renan_kakinho: { affinity: 85, trust: 92, favors_given: 0, favors_received: 0, interactions: 0 },
             },
             updated_at: Math.floor(Date.now() / 1000),
