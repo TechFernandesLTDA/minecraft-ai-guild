@@ -11063,11 +11063,10 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                         if (bot.entity.position.distanceTo(cur.position) <= 4.8) {
                             await equip(bot, shovelItem);
                             await bot.activateBlock(cur);
-                        } else {
-                            sliceReachFails++;
-                        }
                             placed++;
                             continue;
+                        } else {
+                            sliceReachFails++;
                         }
                     } catch {}
                 }
