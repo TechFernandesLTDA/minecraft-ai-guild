@@ -4368,7 +4368,28 @@ export async function goToSurface(bot) {
                 return ok;
             }
         }
-        log(bot, ok ? `Reached the surface at y=${Math.floor(bot.entity.position.y)}.` : `Could not reach the surface directly.`);
+        const curPos = bot.entity?.position;
+        const curYEnd = Math.floor(curPos?.y ?? 0);
+        // v97.4: Fundo da Ravina Norte a céu aberto (y=9) NÃO é a superfície da vila (y>=61)!
+        if (curYEnd < 61) {
+            const inRav = curPos && world.isNorthRavineReserve(Math.floor(curPos.x), Math.floor(curPos.z));
+            if (inRav) {
+                try {
+                    await Promise.race([
+                        goToPosition(bot, 6, 64, 191, 3),
+                        new Promise((r) => setTimeout(r, 9000)),
+                    ]);
+                } catch {}
+            }
+            const afterY = Math.floor(bot.entity?.position?.y ?? curYEnd);
+            if (afterY < 61) {
+                log(bot, `Still inside ravine/pit at y=${afterY} — route toward Escadaria Ravina Norte (6, 64, 191) or nearby exit instead of stopping at y=${afterY}.`);
+                return false;
+            }
+            log(bot, `Reached the surface at y=${afterY}.`);
+            return true;
+        }
+        log(bot, ok ? `Reached the surface at y=${curYEnd}.` : `Could not reach the surface directly.`);
         return ok;
     }
     const pos = bot.entity.position;
