@@ -809,6 +809,10 @@ export class OpenRouter {
                     if (edibleItem && !consumeBlocked && this._lastReflexCmd !== `!consume("${edibleItem}")`) {
                         cmd = `!consume("${edibleItem}")`;
                         title = `${vitalTag}: consumindo ${edibleItem} do inventário para regenerar imediatamente`;
+                    } else if (isStuckPath && !this._recentReflexCmds.slice(-2).includes('!moveAway(8)')) {
+                        // v96.4: Se estiver com HP/Fome críticos E fisicamente preso (ex.: Vega em 39,64,178 bloqueada em 39,64,204), contorna o obstáculo antes de tentar baú/horta!
+                        cmd = '!moveAway(8)';
+                        title = `${vitalTag}: preso em obstáculo — contornando terreno para alcançar comida/baús da vila`;
                     } else if (criticalHp && isNightBlocked && !bedBlockedAsDay && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
                         title = `${vitalTag} à noite: recolher-se na cama para sobreviver e recuperar vida`;
@@ -832,10 +836,15 @@ export class OpenRouter {
                                 { cmd: '!husbandryAndBreed()', title: `${vitalTag}: cuidar do rebanho próximo para gerar alimento sustentável` },
                             ];
                         const vitalFiltered = vitalPool.filter((v) => !dgBlockedBaseCmds.has(v.cmd.split('(')[0]) && !(huntCameUpEmpty && v.cmd.startsWith('!huntFoodDaytime')));
-                        const vitalSeq = vitalFiltered.length > 0 ? vitalFiltered : vitalPool;
-                        const vPick = vitalSeq[(this._vitalAltIdx - 1) % vitalSeq.length];
-                        cmd = vPick.cmd;
-                        title = vPick.title;
+                        if (vitalFiltered.length > 0) {
+                            const vPick = vitalFiltered[(this._vitalAltIdx - 1) % vitalFiltered.length];
+                            cmd = vPick.cmd;
+                            title = vPick.title;
+                        } else {
+                            // v96.4: Quando toda a lista vital está bloqueada pelo DG, recua fisicamente em vez de repetir bloqueios!
+                            cmd = '!moveAway(8)';
+                            title = `${vitalTag}: todas as rotas vitais bloqueadas — deslocando-se para destravar caminho`;
+                        }
                     }
                 } else if (isInventoryFull) {
                     // v92.0 / v94.0: Se !organizeAndDeposit já tentou e depositou 0 itens, GASTA blocos tapando buracos/pavimentando em vez de loopar com mineração!
@@ -851,8 +860,10 @@ export class OpenRouter {
                 } else if (needsPickOrWood) {
                     // v73.0: Prioridade sobre dgSuggestMatch para alternar baú -> viveiro -> oak_log sem ficar preso no baú!
                     this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
-                    const pickSeq = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];
-                    cmd = pickSeq[(this._equipRetryCount - 1) % pickSeq.length];
+                    const pickSeqAll = ['!equipBestFromGuildChests()', '!tendTreeFarm("auto")', '!collectBlocks("oak_log", 6)'];
+                    const pickSeq = pickSeqAll.filter((c) => !dgBlockedBaseCmds.has(c.split('(')[0]));
+                    const pickPool = pickSeq.length > 0 ? pickSeq : pickSeqAll;
+                    cmd = pickPool[(this._equipRetryCount - 1) % pickPool.length];
                     title = 'Reabastecendo madeira e picareta nos baús/viveiro antes de minerar';
                 } else if (coalCrisisActive && wasBlockedOrFailed && !this._recentReflexCmds.slice(-2).includes('!smartSmelt()') && Number(this._cmdYield['!smartSmelt()'] || 0) > -2) {
                     // v74.0: Autocatalisador de carvão vegetal — converte toras excedentes em charcoal na fornalha de superfície quando falta carvão!
