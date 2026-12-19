@@ -743,6 +743,15 @@ export class OpenRouter {
                 const approachMatch = lastTurnText.match(/aproxime-se[^!]*(!goToCoordinates\([^)]+\))/i);
                 // v66.1: Só aciona escape de rota se NÃO houve progresso concreto E teve 4+ falhas reais de alcance (elimina spam de !moveAway!)
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
+                // v97.1: Detecta cidadão preso na MESMA coordenada (ex.: Vega em 39,64,178) por >=3 turnos seguidos — mesmo sob DG ou HP crítico!
+                const posKeyNow = (Number.isFinite(currentX) && Number.isFinite(currentZ)) ? `${Math.round(currentX / 2)},${Math.round(currentZ / 2)}` : '';
+                if (posKeyNow && posKeyNow === this._lastPosBucket) {
+                    this._samePosTurns = Number(this._samePosTurns || 0) + 1;
+                } else {
+                    this._lastPosBucket = posKeyNow;
+                    this._samePosTurns = 0;
+                }
+                const stuckSameSpot = this._samePosTurns >= 3 && !hadConcreteWork;
                 const isInventoryFull = /Inventory full,\s*no place to deposit|mochila está CHEIA/i.test(lastTurnText);
                 const needsPickOrWood = !isInventoryFull && /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText) && !/already carrying best available gear tier/i.test(lastTurnText);
                 // v95.0 / v96.2: Não confunde sonhos antigos nem crepúsculo (t=12000..12541) com noite real (>=12550)!
@@ -809,10 +818,11 @@ export class OpenRouter {
                     if (edibleItem && !consumeBlocked && this._lastReflexCmd !== `!consume("${edibleItem}")`) {
                         cmd = `!consume("${edibleItem}")`;
                         title = `${vitalTag}: consumindo ${edibleItem} do inventário para regenerar imediatamente`;
-                    } else if (isStuckPath && !this._recentReflexCmds.slice(-2).includes('!moveAway(8)')) {
-                        // v96.4: Se estiver com HP/Fome críticos E fisicamente preso (ex.: Vega em 39,64,178 bloqueada em 39,64,204), contorna o obstáculo antes de tentar baú/horta!
-                        cmd = '!moveAway(8)';
-                        title = `${vitalTag}: preso em obstáculo — contornando terreno para alcançar comida/baús da vila`;
+                    } else if ((isStuckPath || stuckSameSpot) && !this._recentReflexCmds.slice(-2).includes('!moveAway(10)')) {
+                        // v96.4 / v97.1: Se estiver com HP/Fome críticos E parado/preso no mesmo ponto (>=3 turnos), contorna fisicamente para destravar!
+                        cmd = (this._samePosTurns % 2 === 1) ? '!moveAway(10)' : '!goToCoordinates(48, 64, 216, 4)';
+                        this._samePosTurns = Math.min(this._samePosTurns, 1);
+                        title = `${vitalTag}: parado/preso no mesmo ponto — deslocando-se lateralmente para alcançar comida/baús da vila`;
                     } else if (criticalHp && isNightBlocked && !bedBlockedAsDay && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
                         title = `${vitalTag} à noite: recolher-se na cama para sobreviver e recuperar vida`;
