@@ -688,6 +688,8 @@ export class OpenRouter {
                 const isZeroOp = /deposited 0 items|0 blocos|0 operaç(?:ões|oes)|0 elementos decorativos instalados|0 copas\/blocos flutuantes removidos|colhidas=0 toras,\s*plantadas=0 mudas|sheared=0 sheep[^!]*bred=0|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN/i.test(lastTurnText);
                 const hadConcreteWork = !isZeroOp && /Placed |COMPLETE|Crafted |Successfully crafted|smelted|deposited [1-9]|Collected [1-9]|Pillared/i.test(lastTurnText);
                 const sysPromptText = `${String(messages?.[0]?.content || '')}\n${dynamicTail || ''}`;
+                const recentTurnsText = Array.isArray(turns) ? turns.slice(-2).map((t) => String(t?.content || '')).join('\n') : '';
+                const vitalScanText = `${sysPromptText}\n${recentTurnsText}`;
                 const posYMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
                 const currentY = posYMatch ? Number(posYMatch[1]) : null;
                 const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora'].includes(this.agentName);
@@ -707,8 +709,6 @@ export class OpenRouter {
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const needsPickOrWood = /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText);
                 const isNightBlocked = /currently nighttime|staying safely indoors|noite chegou|recolhimento_e_protecao_noturna|Noite Estrelada|Time:\s*Night/i.test(`${sysPromptText}\n${lastTurnText}`);
-                const recentTurnsText = Array.isArray(turns) ? turns.slice(-2).map((t) => String(t?.content || '')).join('\n') : '';
-                const vitalScanText = `${sysPromptText}\n${recentTurnsText}`;
                 const hpMatch = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHp = hpMatch ? Number(hpMatch[1]) : null;
                 const criticalHp = Number.isFinite(ownHp) && ownHp <= 8;
