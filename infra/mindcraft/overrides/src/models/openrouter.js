@@ -778,9 +778,9 @@ export class OpenRouter {
                     }
                 }
 
-                // v74.0: Evita ping-pong com DecisionGuard quando a alternativa sugerida também está com rendimento negativo ou repetida nos últimos 2 turnos!
+                // v74.0 / v96.5: Captura TANTO bloqueios oscilatórios quanto bloqueios por repetição exata (ex.: Vega em !equipBestFromGuildChests)!
                 const dgBlockedBaseCmds = new Set(
-                    [...vitalScanText.matchAll(/DecisionGuard blocked oscillatory loop on (![A-Za-z0-9_]+)/gi)].map((m) => m[1])
+                    [...vitalScanText.matchAll(/DecisionGuard blocked (?:oscillatory loop on )?(![A-Za-z0-9_]+)/gi)].map((m) => m[1])
                 );
                 const dgCandidate = dgSuggestMatch && dgSuggestMatch[1] ? sanitizeReflexCmd(dgSuggestMatch[1]) : '';
                 const dgAllowed = Boolean(

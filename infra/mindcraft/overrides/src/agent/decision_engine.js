@@ -1375,7 +1375,9 @@ export class DecisionEngine {
                 );
                 const subHint = bagFull
                     ? (depositFailedRecently
-                        ? 'Mochila cheia e baús cheios! Execute !goToSurface() (se estiver abaixo de Y=62) ou !clearVillageDebris("craters") para gastar blocos e liberar espaço!'
+                        ? (curBotY < 62
+                            ? 'Mochila cheia e baús cheios! Execute !goToSurface() para subir à superfície e depois !clearVillageDebris("craters") para liberar espaço!'
+                            : 'Mochila cheia e baús cheios! Execute !clearVillageDebris("craters") ou !buildPavedRoad(12,216,56,216,64) para gastar blocos e liberar espaço!')
                         : 'Sua mochila está CHEIA! Execute !organizeAndDeposit() primeiro para liberar espaço antes de buscar picareta/madeira!')
                     : (curBotY < 56
                         ? 'Execute !goToSurface() primeiro para subir à superfície e depois !equipBestFromGuildChests() ou !tendTreeFarm("auto")!'
