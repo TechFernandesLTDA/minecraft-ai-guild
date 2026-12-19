@@ -695,7 +695,10 @@ export class OpenRouter {
                 const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora'].includes(this.agentName);
                 const hpMatchQuick = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHpEarly = hpMatchQuick ? Number(hpMatchQuick[1]) : null;
-                const trappedDeepInDanger = Number.isFinite(currentY) && currentY <= 52 && Number.isFinite(ownHpEarly) && ownHpEarly <= 8;
+                const trappedDeepInDanger = Number.isFinite(currentY) && (
+                    (isSurfaceCitizen && currentY <= 55)
+                    || (currentY <= 52 && Number.isFinite(ownHpEarly) && ownHpEarly <= 8)
+                );
                 const trappedUnderground = (isSurfaceCitizen && Number.isFinite(currentY) && currentY <= 61 && /Unable to reach/i.test(lastTurnText)) || trappedDeepInDanger;
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText) || trappedUnderground;
                 const needsPlazaWater = /water_bucket\s*\(fonte d'água/i.test(lastTurnText);
@@ -715,7 +718,7 @@ export class OpenRouter {
                 const foodMatch = vitalScanText.match(/\b(?:Food|Hunger|Fome)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownFood = foodMatch ? Number(foodMatch[1]) : null;
                 const criticalFood = Number.isFinite(ownFood) && ownFood <= 8;
-                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|0 elementos decorativos instalados|0 blocos\/elementos construídos|colhidas=0 toras,\s*plantadas=0 mudas|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
+                const wasBlockedOrFailed = /DecisionGuard blocked|ZERO_WORK_DONE|NO_OP_SECTOR_CLEAN|0 copas\/blocos flutuantes removidos|0 elementos decorativos instalados|0 blocos\/elementos construídos|colhidas=0 toras,\s*plantadas=0 mudas|You do not have any|failed|requires \d+ args|hallucinated command|got:\s*undefined|tempo limite/i.test(lastTurnText);
                 const coalCrisisActive = /carvao_combustivel_baixo|carvão=0|coal=0/i.test(sysPromptText) && this.agentName === 'Atlas';
 
                 let cmd = sanitizeReflexCmd(picked?.cmd || '');
@@ -752,13 +755,20 @@ export class OpenRouter {
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
                 } else if (criticalHp || criticalFood) {
                     // v87.0 (EO-04 Protocolo Ético): Preservação da vida em HP/Fome críticos (<=8/20) sem deadlock no crepúsculo (t=11500..12542)!
-                    const edibleMatch = vitalScanText.match(/\b(cooked_beef|cooked_porkchop|cooked_mutton|cooked_chicken|baked_potato|bread|cooked_salmon|cooked_cod|apple|carrot)\b/i);
+                    // v89.0: Só tenta !consume se o item REALMENTE constar com quantidade >= 1 na linha de inventário (elimina 213 loops de "You do not have any bread"!).
+                    const invLineMatch = sysPromptText.match(/(?:INV|Inventory|Inventário)[^\n]*/i);
+                    const invText = invLineMatch ? invLineMatch[0] : '';
+                    const consumeBlocked = /You do not have any|DecisionGuard blocked[^!]*!consume/i.test(lastTurnText);
+                    const foodNames = 'cooked_beef|cooked_porkchop|cooked_mutton|cooked_chicken|baked_potato|bread|cooked_salmon|cooked_cod|apple|carrot';
+                    const edibleQtyAfter = invText.match(new RegExp(`\\b(${foodNames})\\s*[:=x(]\\s*([1-9]\\d*)`, 'i'));
+                    const edibleQtyBefore = !edibleQtyAfter ? invText.match(new RegExp(`([1-9]\\d*)\\s*x?\\s+(${foodNames})\\b`, 'i')) : null;
+                    const edibleItem = edibleQtyAfter ? edibleQtyAfter[1] : (edibleQtyBefore ? edibleQtyBefore[2] : '');
                     const vitalTag = criticalHp ? `HP crítico (${ownHp}/20)` : `Fome crítica (${ownFood}/20)`;
                     const bedBlockedAsDay = /NÃO use !goToBed agora/i.test(lastTurnText);
                     const chestEmptyOrTimeout = /already carrying best available gear tier|ActionWatchdogTimeout/i.test(lastTurnText);
-                    if (edibleMatch && this._lastReflexCmd !== `!consume("${edibleMatch[1]}")`) {
-                        cmd = `!consume("${edibleMatch[1]}")`;
-                        title = `${vitalTag}: consumindo ${edibleMatch[1]} para regenerar imediatamente`;
+                    if (edibleItem && !consumeBlocked && this._lastReflexCmd !== `!consume("${edibleItem}")`) {
+                        cmd = `!consume("${edibleItem}")`;
+                        title = `${vitalTag}: consumindo ${edibleItem} do inventário para regenerar imediatamente`;
                     } else if (criticalHp && isNightBlocked && !bedBlockedAsDay && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
                         title = `${vitalTag} à noite: recolher-se na cama para sobreviver e recuperar vida`;
