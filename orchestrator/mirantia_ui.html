@@ -2137,7 +2137,7 @@
           <span id="lblHudTour">Tour 3D</span>
         </button>
 
-        <button type="button" class="sky-tool-btn" id="hudBtnFreecam" title="Voo Livre 3D Interativo no Mapa (Tecla F)">
+        <button type="button" class="sky-tool-btn" id="hudBtnFreecam" title="Voo Livre Criativo: WASD ou setas, Espaço sobe, Shift desce, Ctrl turbo (Tecla F)">
           <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
           <span>Voo 3D</span>
         </button>
@@ -4493,8 +4493,30 @@
         renderCameraButtons();
       });
 
+      // v83.0: Voo Livre Criativo — no modo freecam, WASD/setas/Espaço/Shift/Ctrl/E/Q vão para a câmera 3D
+      const FLY_KEY_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'Space', 'ShiftLeft', 'ShiftRight',
+        'ControlLeft', 'ControlRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+      const isFlyCamActive = () => (slots[isMosaic ? selectedSlot : 0]?.camId === 'freecam');
+      const postFlyKey = (code, down) => {
+        const idx = isMosaic ? selectedSlot : 0;
+        const iframe = viewportGrid.children[idx]?.querySelector('iframe');
+        try { iframe?.contentWindow?.postMessage({ type: 'mirantia_fly_key', code, down }, '*'); } catch {}
+      };
+      window.addEventListener('keyup', (ev) => {
+        if (FLY_KEY_CODES.has(ev.code) && isFlyCamActive()) postFlyKey(ev.code, false);
+      });
+      window.addEventListener('blur', () => {
+        const iframe = viewportGrid.children[isMosaic ? selectedSlot : 0]?.querySelector('iframe');
+        try { iframe?.contentWindow?.postMessage({ type: 'mirantia_fly_reset' }, '*'); } catch {}
+      });
+
       window.addEventListener('keydown', (ev) => {
         if (ev.target && ['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) return;
+        if (FLY_KEY_CODES.has(ev.code) && isFlyCamActive() && !ev.metaKey && !ev.altKey) {
+          ev.preventDefault();
+          postFlyKey(ev.code, true);
+          return;
+        }
         const k = ev.key.toLowerCase();
         if (k === 'escape') {
           if (zenMode) toggleZenMode();

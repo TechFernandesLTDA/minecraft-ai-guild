@@ -2733,6 +2733,37 @@ function startDoorInterval(bot) {
     return doorCheckInterval;
 }
 
+/**
+ * v83.0: Procura a célula livre mais próxima de (x, y, z) onde um jogador consegue ficar em pé:
+ * pés e cabeça em bloco passável e chão sólido logo abaixo (sem água/lava). Retorna null se não houver.
+ */
+function _nearestStandableCell(bot, x, y, z, radius = 4) {
+    const tx = Math.floor(Number(x));
+    const ty = Math.floor(Number(y));
+    const tz = Math.floor(Number(z));
+    if (![tx, ty, tz].every(Number.isFinite)) return null;
+    const passable = (b) => !b || b.boundingBox === 'empty' && b.name !== 'water' && b.name !== 'lava';
+    const solidFloor = (b) => Boolean(b && b.boundingBox === 'block' && b.name !== 'water' && b.name !== 'lava'
+        && !b.name.endsWith('_fence') && !b.name.endsWith('_wall') && b.name !== 'cactus' && b.name !== 'magma_block');
+    let best = null;
+    for (let dx = -radius; dx <= radius; dx++) {
+        for (let dz = -radius; dz <= radius; dz++) {
+            for (let dy = -2; dy <= 2; dy++) {
+                const cx = tx + dx;
+                const cy = ty + dy;
+                const cz = tz + dz;
+                const feet = bot.blockAt(new Vec3(cx, cy, cz));
+                if (!feet) continue;
+                if (!passable(feet) || !passable(bot.blockAt(new Vec3(cx, cy + 1, cz)))) continue;
+                if (!solidFloor(bot.blockAt(new Vec3(cx, cy - 1, cz)))) continue;
+                const d = Math.hypot(dx, dy * 1.5, dz);
+                if (!best || d < best.d) best = { x: cx, y: cy, z: cz, d };
+            }
+        }
+    }
+    return best;
+}
+
 export async function goToPosition(bot, x, y, z, min_distance=2) {
     /**
      * Navigate to the given position.
@@ -3126,7 +3157,30 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
             log(bot, `You have reached at ${x}, ${y}, ${z}.`);
             return true;
         }
-        log(bot, `Unable to reach ${x}, ${y}, ${z}, you are ${Math.round(distance)} blocks away.`);
+        // v83.0 (Rodada 1): o alvo costuma estar DENTRO de um bloco (fonte, poste, parede, cerca) e por isso
+        // fica inalcançável para sempre. Antes de desistir, tenta 1x a célula livre mais próxima do alvo.
+        if (distance <= 48 && !bot.interrupt_code && !bot._isStaleAction?.()) {
+            const alt = _nearestStandableCell(bot, x, y, z, 4);
+            if (alt) {
+                let altTimeout = false;
+                try {
+                    await Promise.race([
+                        nav.navigateWaypoints(bot, alt.x, alt.y, alt.z, 1.4),
+                        new Promise((r) => setTimeout(() => { altTimeout = true; r(); }, 12000)),
+                    ]);
+                } catch {}
+                if (altTimeout) {
+                    try { bot.pathfinder?.setGoal?.(null); bot.clearControlStates?.(); } catch {}
+                }
+                const distAfter = bot.entity.position.distanceTo(new Vec3(x, y, z));
+                if (distAfter <= Math.max(min_distance + 1.5, alt.d + 2.2)) {
+                    log(bot, `You have reached at ${x}, ${y}, ${z} (ponto livre mais próximo ${alt.x}, ${alt.y}, ${alt.z}).`);
+                    return true;
+                }
+            }
+        }
+        const distanceFinal = bot.entity.position.distanceTo(new Vec3(x, y, z));
+        log(bot, `Unable to reach ${x}, ${y}, ${z}, you are ${Math.round(distanceFinal)} blocks away.`);
         return false;
     }
     
@@ -4739,12 +4793,20 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
         await navSafeHunt(homeX + 1, homeY, homeZ - 5, 2, 7000);
     }
 
-    const patrolWaypoints = [
-        new Vec3(24, 64, 218),
-        new Vec3(42, 64, 216),
-        new Vec3(-20, 64, 216),
+    // v83.0 (Rodada 2): pontos de patrulha em campo aberto (fora da praça, moinho e estradas onde não há animais),
+    // rotacionados a cada chamada e com quarentena de 20 min para o ponto que falhar.
+    bot._huntBadWp = bot._huntBadWp || new Map();
+    const nowHunt = Date.now();
+    const basePatrol = [
+        new Vec3(30, 64, 196),
+        new Vec3(-24, 64, 244),
+        new Vec3(52, 64, 244),
+        new Vec3(-48, 64, 198),
         new Vec3(12, 64, 200),
     ];
+    bot._huntWpOffset = ((bot._huntWpOffset || 0) + 1) % basePatrol.length;
+    const patrolWaypoints = [...basePatrol.slice(bot._huntWpOffset), ...basePatrol.slice(0, bot._huntWpOffset)]
+        .filter((p) => (bot._huntBadWp.get(`${p.x},${p.z}`) || 0) < nowHunt);
 
     // v66.1: Produção concreta imediata de pão (bread) se já houver trigo na mochila!
     try {
@@ -4803,6 +4865,9 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
         if (wpIdx >= patrolWaypoints.length) break;
         const wp = patrolWaypoints[wpIdx++];
         await navSafeHunt(wp.x, wp.y, wp.z, 3, 9000);
+        if (bot.entity.position.distanceTo(wp) > 9) {
+            bot._huntBadWp.set(`${wp.x},${wp.z}`, Date.now() + 20 * 60 * 1000);
+        }
     }
 
     // Retorna para a Pérgola de Oficinas (-4, 64, 208), assa carnes cruas e abastece o Baú Duplo de Alimentos (-6, 64, 209) mantendo 6 rações consigo!
@@ -10026,6 +10091,36 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         return false;
     }
 
+    // v83.0 (Rodada 3): se a casa já está íntegra (piso, paredes e porta), não refaz a obra inteira toda hora.
+    {
+        const isAirLike = (b) => !b || b.name === 'air' || b.name === 'cave_air' || b.name === 'water';
+        let preFloor = 0;
+        let preWall = 0;
+        let unloaded = false;
+        for (let dx = 0; dx <= 6 && !unloaded; dx++) {
+            for (let dz = 0; dz <= 6; dz++) {
+                const fb = bot.blockAt(new Vec3(ox + dx, oy - 1, oz + dz));
+                if (!fb) { unloaded = true; break; }
+                if (isAirLike(fb)) preFloor++;
+                const isEdge = (dx === 0 || dx === 6 || dz === 0 || dz === 6);
+                if (!isEdge) continue;
+                const isDoor = (dz === 0 && dx === 3);
+                const isWindow = ((dz === 0 && (dx === 1 || dx === 5)) || (dz === 6 && dx === 3) || ((dx === 0 || dx === 6) && dz === 3));
+                for (let dy = 0; dy <= 2; dy++) {
+                    if (isDoor && dy <= 1) continue;
+                    if (isWindow && dy === 1) continue;
+                    if (isAirLike(bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz)))) preWall++;
+                }
+            }
+        }
+        const doorBlk = bot.blockAt(new Vec3(ox + 3, oy, oz));
+        const hasDoor = Boolean(doorBlk && doorBlk.name.endsWith('_door'));
+        if (!unloaded && preFloor === 0 && preWall === 0 && hasDoor) {
+            log(bot, `BuildVillageHouse (${ox},${oy},${oz}): casa já íntegra (piso, paredes e porta OK) — nada a refazer aqui. NÃO repita: siga para Praça Central, estradas ou outra pendência do Prefeito.`);
+            return true;
+        }
+    }
+
     const tcHouse = getTeamCoordinator(bot);
     if (tcHouse && ownerName) {
         const perm = tcHouse.canWorkOnPersonalHouse(ownerName, bot.entity?.position);
@@ -10731,14 +10826,30 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         { item: flower, pos: [ox + 3, oy, oz + 7], face: 'bottom' },
         { item: _pickInventoryBlock(bot, ['barrel']), pos: [ox + 2, oy, oz - 1], face: 'bottom' },
     ];
+    bot._vhFailSpots = bot._vhFailSpots || new Map();
     for (let fIdx = 0; fIdx < furniture.length; fIdx++) {
         const f = furniture[fIdx];
         const isDoorOrBed = fIdx === 0 || (f.pos[1] === oy && f.pos[2] === oz + 5 && f.pos[0] === ox + 5);
         const effCap = isDoorOrBed ? MAX_OPS + 2 : MAX_OPS;
+        // v83.0: item decorativo que já falhou 2x neste ponto (ex.: tocha sem parede de apoio) não é tentado de novo por 30 min.
+        const failKey = `${f.pos[0]},${f.pos[1]},${f.pos[2]}`;
+        const failInfo = bot._vhFailSpots.get(failKey);
+        if (!isDoorOrBed && failInfo && failInfo.count >= 2 && Date.now() < failInfo.until) continue;
         if (f.item && totalOps() < effCap && !timeUp()) {
-            if (await _architectPlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2], oy, f.face, {
+            const okPlace = await _architectPlaceAt(bot, f.item, f.pos[0], f.pos[1], f.pos[2], oy, f.face, {
                 acceptPred: f.accept || null, replacePred: f.replacePred || null, lookDir: f.lookDir || null,
-            })) placed++;
+            });
+            if (okPlace) {
+                placed++;
+                bot._vhFailSpots.delete(failKey);
+            } else {
+                const cur = bot.blockAt(new Vec3(f.pos[0], f.pos[1], f.pos[2]));
+                const alreadyThere = Boolean(cur && cur.name !== 'air' && cur.name !== 'cave_air');
+                if (!alreadyThere) {
+                    const prev = bot._vhFailSpots.get(failKey) || { count: 0, until: 0 };
+                    bot._vhFailSpots.set(failKey, { count: prev.count + 1, until: Date.now() + 30 * 60 * 1000 });
+                }
+            }
         }
     }
 
@@ -12275,8 +12386,22 @@ export async function cleanRoofAndHoles(bot) {
     const MAX_FIX = 24;
     for (const h of ordered) {
         if (totalFixed >= MAX_FIX || timeUp()) break;
-        await navSafeH(h.anchor[0], h.anchor[1], h.anchor[2], 3, 9500);
-        if (Math.hypot(bot.entity.position.x - h.anchor[0], bot.entity.position.z - h.anchor[2]) > 18) continue;
+        // v83.0 (Rodada 5): tenta os 4 lados da casa (a entrada norte da Casa Flora ficava inalcançável)
+        const midX = Math.floor((h.x1 + h.x2) / 2);
+        const midZ = Math.floor((h.z1 + h.z2) / 2);
+        const sideAnchors = [
+            h.anchor,
+            [midX, 64, h.z2 + 2],
+            [h.x1 - 2, 64, midZ],
+            [h.x2 + 2, 64, midZ],
+        ];
+        let nearHouse = false;
+        for (const an of sideAnchors) {
+            if (timeUp()) break;
+            await navSafeH(an[0], an[1], an[2], 3, 8500);
+            if (Math.hypot(bot.entity.position.x - midX, bot.entity.position.z - midZ) <= 9) { nearHouse = true; break; }
+        }
+        if (!nearHouse) continue;
 
         const mx = Math.floor((h.x1 + h.x2) / 2);
         const corners = [
@@ -13149,9 +13274,9 @@ export async function prepareBuildMaterials(bot, project = 'house') {
             : botAgentName === 'Flora' ? '!buildVillageHouse(58,64,210,"Flora")'
             : botAgentName === 'Iris' ? '!buildVillageHouse(58,64,228,"Iris")'
             : '!buildVillageHouse(-44,64,224,"Antigravity")',
-        windmill: '!buildLandmark("windmill")',
-        watchtower: '!buildLandmark("watchtower")',
-        port: '!buildLandmark("port")',
+        windmill: '!buildLandmark("windmill", 24, 64, 224)',
+        watchtower: '!buildLandmark("watchtower", -26, 67, 195)',
+        port: '!buildLandmark("port", 10, 64, 246)',
     };
     const totalPreparedBlocks = countMatching((n) =>
         n.endsWith('_planks') || n.endsWith('_stairs') || n.endsWith('_slab') || n.endsWith('_log') ||

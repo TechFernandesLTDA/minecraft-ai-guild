@@ -108,7 +108,7 @@ export const CAMERA_CATALOG = [
     { id: 'static_casas_oeste', group: 'static', badge: 'MIRANTE 06', label: 'Bairro Oeste & Portal da Mina', cam: [-30, 76, 214], target: [-52, 65, 222] },
     { id: 'static_ravina_espiral', group: 'static', badge: 'MIRANTE 07', label: 'Escadaria Espiral da Ravina Norte', cam: [1, 72, 193], target: [6, 48, 184] },
     { id: 'static_portinho_sul', group: 'static', badge: 'MIRANTE 08', label: 'Portinho Rio Sul & Panorâmica', cam: [10, 72, 262], target: [2, 65, 238] },
-    { id: 'freecam', group: 'interactive', badge: 'LIVRE 3D', label: 'Voo Livre Interativo (Mouse / Toque)', desc: 'Explore livremente em 3D pelo mapa no seu navegador sem interferir nos agentes' },
+    { id: 'freecam', group: 'interactive', badge: 'VOO CRIATIVO', label: 'Voo Livre Criativo (WASD / Setas / Mouse)', desc: 'Voe como no modo criativo: WASD ou setas movem, Espaço/E sobe, Shift/Q desce, Ctrl acelera, arrastar olha em volta e o mapa carrega conforme você voa' },
 ];
 
 function lookAtToYawPitch(camPos, targetPos) {
@@ -1288,6 +1288,14 @@ async function startHub() {
         res.sendFile(viewerSkinScriptPath);
     });
 
+    // v83.0: Voo Livre Criativo (WASD/setas, subir/descer, turbo, roda) — só ativa quando cam=freecam
+    const creativeFlightScriptPath = path.join(__dirname, 'mirantia_creative_flight.js');
+    app.get('/mirantia-creative-flight.js', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.sendFile(creativeFlightScriptPath);
+    });
+
     const customViewerHtml = `<!DOCTYPE html>
 <html lang="pt-BR">
   <head>
@@ -1300,6 +1308,7 @@ async function startHub() {
   </head>
   <body>
     <script src="/mirantia-viewer-skin.js?v=62"></script>
+    <script src="/mirantia-creative-flight.js?v=83"></script>
     <script src="index.js"></script>
   </body>
 </html>`;
@@ -1346,6 +1355,34 @@ async function startHub() {
         const camId = String(req.body?.camId || 'auto_director');
         slotCameraMap.set(slotKey, camId);
         res.json({ ok: true, slotKey, camId });
+    });
+
+    // v83.0: Voo Livre Criativo — recarrega os chunks ao redor da câmera livre do visitante.
+    // Somente leitura (move apenas a "janela" de chunks enviada ao navegador; nada muda no mundo).
+    app.post('/api/mirantia/freecam_pos', (req, res) => {
+        const slotKey = String(req.body?.slotKey || '');
+        const x = Number(req.body?.x);
+        const y = Number(req.body?.y);
+        const z = Number(req.body?.z);
+        if (!slotKey || ![x, y, z].every(Number.isFinite) || slotCameraMap.get(slotKey) !== 'freecam') {
+            res.status(400).json({ ok: false });
+            return;
+        }
+        const cx = 0;
+        const cz = 218;
+        const dist = Math.hypot(x - cx, z - cz);
+        const k = dist > 190 ? 190 / dist : 1;
+        const pos = new Vec3(cx + (x - cx) * k, Math.min(170, Math.max(40, y)), cz + (z - cz) * k);
+        const nowMs = Date.now();
+        let updated = 0;
+        for (const s of activeSockets) {
+            if (s._mirantiaSlotKey !== slotKey || !s._mirantiaWorldView) continue;
+            if (s._mirantiaLastFreecamUpdate && nowMs - s._mirantiaLastFreecamUpdate < 400) continue;
+            s._mirantiaLastFreecamUpdate = nowMs;
+            s._mirantiaWorldView.updatePosition(pos).catch(() => {});
+            updated++;
+        }
+        res.json({ ok: true, updated });
     });
 
     io.on('connection', (socket) => {

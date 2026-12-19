@@ -240,7 +240,7 @@ export const INITIAL_SPECTATOR_BACKLOG_22 = [
         priority: 2,
         x: -26, y: 67, z: 195, radius: 14,
         evidence_photos: 'photo_089, photo_104, photo_106',
-        action_cmd: '!buildLandmark("watchtower")',
+        action_cmd: '!buildLandmark("watchtower", -26, 67, 195)',
         target_ops: 2,
     },
     {
@@ -466,7 +466,7 @@ export const PROSPERITY_EXPANSION_TEMPLATES = [
         owner: 'Antigravity',
         priority: 3,
         x: 24, y: 64, z: 224, radius: 14,
-        action_cmd: '!buildLandmark("windmill")',
+        action_cmd: '!buildLandmark("windmill", 24, 64, 224)',
         target_ops: 2,
     },
     {
@@ -566,6 +566,17 @@ export class CityBacklogEngine {
                             existing.version = '78.0';
                             this._save(existing);
                         }
+                        // v83.0: normaliza comandos antigos salvos com aridade errada (!buildLandmark exige tipo + x, y, z)
+                        const lmCoords = { windmill: '24, 64, 224', watchtower: '-26, 67, 195', port: '10, 64, 246' };
+                        let normalized = 0;
+                        for (const it of existing.items) {
+                            const m = String(it.action_cmd || '').match(/^!buildLandmark\(\s*"(windmill|watchtower|port)"\s*\)$/);
+                            if (m) {
+                                it.action_cmd = `!buildLandmark("${m[1]}", ${lmCoords[m[1]]})`;
+                                normalized++;
+                            }
+                        }
+                        if (normalized > 0) this._save(existing);
                     }
                 } catch {}
             }

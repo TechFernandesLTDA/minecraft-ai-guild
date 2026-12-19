@@ -617,6 +617,13 @@ export class OpenRouter {
                     if (c === '!buildOrganizedMine(-32, 64, 206, 12)') c = '!buildOrganizedMine(-32, 64, 206)';
                     if (c === '!inspectAndRepairHouses()') c = '!cleanRoofAndHoles()';
                     if (/^!beautifyHouse\s*\(\s*\)$/i.test(c)) return '!beautifyHouse("oak_planks", -48, 64, 220, 8, 8)';
+                    // v83.0 (Rodada 4): !buildLandmark exige 4 argumentos (tipo, x, y, z)
+                    const lmMatch = c.match(/^!buildLandmark\s*\(\s*["']?(windmill|watchtower|port)["']?\s*\)$/i);
+                    if (lmMatch) {
+                        const lmCoords = { windmill: '24, 64, 224', watchtower: '-26, 67, 195', port: '10, 64, 246' };
+                        const lmKind = lmMatch[1].toLowerCase();
+                        return `!buildLandmark("${lmKind}", ${lmCoords[lmKind]})`;
+                    }
                     if (/^!executeCivicBacklog\s*\(\s*\)$/i.test(c)) return '!executeCivicBacklog("auto")';
                     return c;
                 };

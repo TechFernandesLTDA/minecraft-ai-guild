@@ -939,7 +939,7 @@ export class SocietyEngine {
                 } else if ((mkt?.score ?? 10) < 9.5) {
                     agFocus = `!prepareBuildMaterials("market") -> !buildCivicSpace("market",42,64,236)`;
                 } else {
-                    agFocus = `!buildLandmark("windmill")`;
+                    agFocus = `!buildLandmark("windmill", 24, 64, 224)`;
                 }
                 lines.push(`• FOCO AGORA: ${directBuild(agFocus)}`);
             } else if (this.name === 'Atlas' && ravine) {
@@ -1012,7 +1012,7 @@ export class SocietyEngine {
                                 ? `!prepareBuildMaterials("ravine_stairs") -> !buildRavineSpiralStaircase(6,64,185,8)`
                                 : (unfinishedRoad
                                     ? `!prepareBuildMaterials("road") -> !buildPavedRoad(42,210,42,238,64)`
-                                    : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill")`))));
+                                    : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill", 24, 64, 224)`))));
                 lines.push(`• FOCO AGORA: ${directBuild(irFocus)}`);
             }
             this._archCache = lines;
