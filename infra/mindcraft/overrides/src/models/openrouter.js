@@ -715,13 +715,19 @@ export class OpenRouter {
                 const sysPromptText = `${String(messages?.[0]?.content || '')}\n${dynamicTail || ''}`;
                 const recentTurnsText = Array.isArray(turns) ? turns.slice(-2).map((t) => String(t?.content || '')).join('\n') : '';
                 const vitalScanText = `${sysPromptText}\n${recentTurnsText}`;
-                const posYMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*-?\d+\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*-?\d+/i);
-                const currentY = posYMatch ? Number(posYMatch[1]) : null;
+                const posXYZMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*(-?\d+)\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*(-?\d+)/i);
+                const currentX = posXYZMatch ? Number(posXYZMatch[1]) : null;
+                const currentY = posXYZMatch ? Number(posXYZMatch[2]) : null;
+                const currentZ = posXYZMatch ? Number(posXYZMatch[3]) : null;
                 const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Vega'].includes(this.agentName);
+                // v96.2: QUALQUER cidadão (inclusive Atlas!) preso no subsolo protegido do Sítio/núcleo deve subir imediatamente!
+                const inProtectedCorePit = Number.isFinite(currentX) && Number.isFinite(currentY) && Number.isFinite(currentZ)
+                    && currentY <= 60 && currentX >= -72 && currentX <= 74 && currentZ >= 190 && currentZ <= 252;
                 const hpMatchQuick = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHpEarly = hpMatchQuick ? Number(hpMatchQuick[1]) : null;
                 const trappedDeepInDanger = Number.isFinite(currentY) && (
-                    (isSurfaceCitizen && currentY <= 55)
+                    inProtectedCorePit
+                    || (isSurfaceCitizen && currentY <= 55)
                     || (currentY <= 52 && Number.isFinite(ownHpEarly) && ownHpEarly <= 8)
                 );
                 const trappedUnderground = (isSurfaceCitizen && Number.isFinite(currentY) && currentY <= 61 && /Unable to reach/i.test(lastTurnText)) || trappedDeepInDanger;
@@ -739,9 +745,9 @@ export class OpenRouter {
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 const isInventoryFull = /Inventory full,\s*no place to deposit|mochila está CHEIA/i.test(lastTurnText);
                 const needsPickOrWood = !isInventoryFull && /sem picareta nem madeira|equipBestFromGuildChests/i.test(lastTurnText) && !/already carrying best available gear tier/i.test(lastTurnText);
-                // v95.0: Não confunde palavras de sonhos/memórias antigas ("Noite Estrelada", "recolhimento_e_protecao_noturna") com noite real de manhã (t=1078)!
+                // v95.0 / v96.2: Não confunde sonhos antigos nem crepúsculo (t=12000..12541) com noite real (>=12550)!
                 const bedBlockedAsDayEarly = /NÃO use !goToBed agora/i.test(lastTurnText);
-                const isNightBlocked = !bedBlockedAsDayEarly && /Time:\s*Night|currently nighttime|staying safely indoors|t=(?:1[2-9]\d{3}|2[0-3]\d{3})/i.test(`${sysPromptText}\n${lastTurnText}`);
+                const isNightBlocked = !bedBlockedAsDayEarly && /Time:\s*Night|currently nighttime|staying safely indoors|t=(?:125[5-9]\d|12[6-9]\d{2}|1[3-9]\d{3}|2[0-3]\d{3})/i.test(`${sysPromptText}\n${lastTurnText}`);
                 const huntCameUpEmpty = /hunted 0 animal\(s\)/i.test(recentTurnsText);
                 const hpMatch = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHp = hpMatch ? Number(hpMatch[1]) : null;

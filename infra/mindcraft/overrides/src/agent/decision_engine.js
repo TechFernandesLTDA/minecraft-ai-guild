@@ -1370,8 +1370,13 @@ export class DecisionEngine {
             const woodEquiv = Object.entries(bag).reduce((s, [k, v]) => s + (k.endsWith('_log') ? v * 4 : (k.endsWith('_planks') ? v : 0)), 0);
             if (haveRank === 0 && woodEquiv < 5) {
                 const bagFull = (this.bot.inventory.emptySlotCount?.() ?? 9) <= 1;
+                const depositFailedRecently = this._recentWindow.some(
+                    (w) => String(w.coarseSig || '').startsWith('!organizeAndDeposit') && w.failed && nowPre - w.ts < 180000
+                );
                 const subHint = bagFull
-                    ? 'Sua mochila está CHEIA! Execute !organizeAndDeposit() primeiro para liberar espaço antes de buscar picareta/madeira!'
+                    ? (depositFailedRecently
+                        ? 'Mochila cheia e baús cheios! Execute !goToSurface() (se estiver abaixo de Y=62) ou !clearVillageDebris("craters") para gastar blocos e liberar espaço!'
+                        : 'Sua mochila está CHEIA! Execute !organizeAndDeposit() primeiro para liberar espaço antes de buscar picareta/madeira!')
                     : (curBotY < 56
                         ? 'Execute !goToSurface() primeiro para subir à superfície e depois !equipBestFromGuildChests() ou !tendTreeFarm("auto")!'
                         : 'Execute !equipBestFromGuildChests() ou !tendTreeFarm("auto") primeiro!');

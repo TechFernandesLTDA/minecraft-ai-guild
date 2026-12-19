@@ -1155,7 +1155,7 @@ def run_full_audit() -> dict[str, Any]:
         audit_structure(r, "Casa Orion (-58,64,234)", -60, -50, 232, 242, 64, 72, "house"),
         audit_structure(r, "Casa Flora (58,64,210)", 56, 66, 208, 218, 64, 72, "house"),
         audit_structure(r, "Casa Iris (58,64,228)", 56, 66, 226, 236, 64, 72, "house"),
-        audit_structure(r, "Casa Vega (108,64,228)", CASA_VEGA_LOT["x1"], CASA_VEGA_LOT["x2"], CASA_VEGA_LOT["z1"], CASA_VEGA_LOT["z2"], 64, 72, "house"),
+        audit_structure(r, "Casa Vega (105,64,221)", 104, 112, 220, 228, 64, 72, "house"),
         audit_structure(r, "Grande Biblioteca Sítio (-6,64,240)", -13, 1, 235, 245, 64, 72, "grand_library"),
         audit_structure(r, "Mercado (42,64,236)", 37, 47, 233, 239, 64, 71, "market"),
         audit_structure(r, "Mina Externa Oeste-NO (-115,64,165)", -121, -109, 159, 171, 56, 70, "mine"),
