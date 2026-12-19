@@ -812,7 +812,7 @@ export class OpenRouter {
                     } else if (criticalHp && isNightBlocked && !bedBlockedAsDay && this._lastReflexCmd !== '!goToBed()') {
                         cmd = '!goToBed()';
                         title = `${vitalTag} à noite: recolher-se na cama para sobreviver e recuperar vida`;
-                    } else if (!chestEmptyOrTimeout && !this._recentReflexCmds.slice(-2).includes('!equipBestFromGuildChests()')) {
+                    } else if (!chestEmptyOrTimeout && !this._recentReflexCmds.slice(-2).includes('!equipBestFromGuildChests()') && !dgBlockedBaseCmds.has('!equipBestFromGuildChests')) {
                         cmd = '!equipBestFromGuildChests()';
                         title = `${vitalTag}: reabastecer comida, escudo e armadura nos baús do Sítio Grande`;
                     } else {
@@ -912,10 +912,14 @@ export class OpenRouter {
                     const nPick = nightSeq[(this._nightAltIdx - 1) % nightSeq.length];
                     cmd = nPick.cmd;
                     title = nPick.title;
+                } else if (huntCameUpEmpty && cmd.startsWith('!huntFoodDaytime') && !dgBlockedBaseCmds.has('!buildCommunityFarm')) {
+                    // v96.3: Após caça voltar com 0 animais, pivota imediatamente para horta/rebanho em vez de queimar turnos!
+                    cmd = '!buildCommunityFarm()';
+                    title = 'Sem animais próximos na caça: produzindo trigo e pão na horta comunitária';
                 } else if (!cmd || wasBlockedOrFailed || (cmd === this._lastReflexCmd && this._sameReflexCount >= 1)) {
                     const rot = ROLE_ROTATION[this.agentName] || ROLE_ROTATION.Antigravity;
-                    // v69.0 (EO-02): Ordena candidatos pela eficiência negentrópica observada (sem repetir o último comando!)
-                    const candidates = rot.filter((r) => r.cmd !== this._lastReflexCmd);
+                    // v69.0 / v96.3: Ordena candidatos pela eficiência negentrópica observada (sem repetir último comando nem comandos bloqueados pelo DG!)
+                    const candidates = rot.filter((r) => r.cmd !== this._lastReflexCmd && !dgBlockedBaseCmds.has(r.cmd.split('(')[0]));
                     const pool = candidates.length ? candidates : rot;
                     const ranked = [...pool].sort((a, b) => Number(this._cmdYield[b.cmd] || 0) - Number(this._cmdYield[a.cmd] || 0));
                     // 70% escolhe a ação de maior rendimento negentrópico, 30% explora a próxima da rotação para manter variedade
