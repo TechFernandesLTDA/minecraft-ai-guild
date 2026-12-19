@@ -898,7 +898,7 @@ export class CityBacklogEngine {
                     const owner = /mercado/i.test(name) ? 'Orion' : (/pra[cç]a/i.test(name) ? 'Flora' : 'Iris');
                     const cmd = /mercado/i.test(name)
                         ? '!buildCivicSpace("market", 42, 64, 236)'
-                        : (/pra[cç]a/i.test(name) ? '!buildCivicSpace("plaza", 21, 64, 217)' : '!cleanRoofAndHoles()');
+                        : (/pra[cç]a/i.test(name) ? '!buildCivicSpace("plaza", 42, 64, 216)' : '!cleanRoofAndHoles()');
                     data.items.push({
                         id: audId,
                         title: `[Auditoria 3D] Elevar padrão de ${name} (nota atual ${score}/10)`,
@@ -1034,10 +1034,18 @@ export class CityBacklogEngine {
         }
 
         // Monta o Sprint Executivo sem colisão: 1 tarefa principal por cidadão
+        // v97.7: Ignora cartões da Praça Central enquanto faltar ferro (<3) para o balde d'água da fonte.
+        const plazaIronBlocked = Boolean(hasTelemetry && Number(ledger.total_iron_ingot || 0) < 3);
+        const isSprintEligible = (it) =>
+            !usedIds.has(it.id) &&
+            !(plazaIronBlocked && /^!buildCivicSpace\(\s*"plaza"/i.test(String(it.action_cmd || '')));
         const sprintByCitizen = {};
         const usedIds = new Set();
         for (const citizen of MAYOR_CITIZENS_ORDER) {
-            let pick = openItems.find((it) => it.owner === citizen && !usedIds.has(it.id));
+            let pick = openItems.find((it) => it.owner === citizen && isSprintEligible(it));
+            if (!pick) {
+                pick = openItems.find((it) => isSprintEligible(it));
+            }
             if (!pick) {
                 pick = openItems.find((it) => !usedIds.has(it.id));
             }
@@ -1420,7 +1428,7 @@ const HUMAN_REQUEST_ROUTING_RULES_V39 = [
         key: 'praca',
         pattern: /\b(pra[cç]a|fonte|coreto|banco|jardim central)\b/i,
         owner: 'Flora', backup_owner: 'Iris', category: 'Pedido Humano · Praça Central',
-        action_cmd: '!buildCivicSpace("plaza", 21, 64, 217)', x: 21, y: 64, z: 217, radius: 16, priority: 0,
+        action_cmd: '!buildCivicSpace("plaza", 42, 64, 216)', x: 42, y: 64, z: 216, radius: 16, priority: 0,
     },
     {
         key: 'mercado',
