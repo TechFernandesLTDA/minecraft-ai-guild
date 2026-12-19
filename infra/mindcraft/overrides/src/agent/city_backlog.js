@@ -413,7 +413,7 @@ export const RENAN_ORDER_DECREE_V78 = [
         owner: 'Orion',
         priority: 0,
         x: -5, y: 64, z: 220, radius: 42,
-        action_cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 42)',
+        action_cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 32)',
         target_ops: 3,
     },
     {
@@ -573,6 +573,10 @@ export class CityBacklogEngine {
                             const m = String(it.action_cmd || '').match(/^!buildLandmark\(\s*"(windmill|watchtower|port)"\s*\)$/);
                             if (m) {
                                 it.action_cmd = `!buildLandmark("${m[1]}", ${lmCoords[m[1]]})`;
+                                normalized++;
+                            }
+                            if (String(it.action_cmd || '').includes('!pruneFloatingTreesAndBlocks(-5, 220, 42)')) {
+                                it.action_cmd = '!pruneFloatingTreesAndBlocks(-5, 220, 32)';
                                 normalized++;
                             }
                         }

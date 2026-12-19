@@ -631,6 +631,8 @@ export class OpenRouter {
                     }
                     if (/^!executeCivicBacklog\s*\(\s*\)$/i.test(c)) return '!executeCivicBacklog("auto")';
                     if (/^!huntFoodDaytime\s*\(\s*\)$/i.test(c)) return '!huntFoodDaytime(6)';
+                    const pfMatch = c.match(/^!pruneFloatingTreesAndBlocks\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*\)$/i);
+                    if (pfMatch && Number(pfMatch[3]) >= 36) return `!pruneFloatingTreesAndBlocks(${pfMatch[1]}, ${pfMatch[2]}, 32)`;
                     return c;
                 };
 
@@ -653,7 +655,7 @@ export class OpenRouter {
                     ],
                     Orion: [
                         { title: '[P0] Purgar excesso de tochas, crafting tables e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
-                        { title: '[P0] Remover folhas órfãs de árvores sem tronco', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 42)' },
+                        { title: '[P0] Remover folhas órfãs de árvores sem tronco', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 32)' },
                         { title: '[P0] Tapar buracos perto da Torre de Vigia, Ravina e Escadaria', cmd: '!clearVillageDebris("watchtower_ravine")' },
                         { title: '[P0] Tapar todos os buracos no chão da vila', cmd: '!clearVillageDebris("craters")' },
                         { title: 'Curar terreno e copas flutuantes', cmd: '!healTerrainAndCanopies()' },
