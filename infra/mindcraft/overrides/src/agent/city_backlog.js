@@ -666,6 +666,15 @@ export class CityBacklogEngine {
                                 it.x = 42; it.y = 64; it.z = 216;
                                 normalized++;
                             }
+                            if (String(it.id || '').startsWith('AUD-') && String(it.action_cmd || '').trim() === '!cleanRoofAndHoles()') {
+                                const spec = resolveAuditBuildingSpec(String(it.title || ''));
+                                if (spec && spec.cmd !== '!cleanRoofAndHoles()') {
+                                    it.action_cmd = spec.cmd;
+                                    it.owner = spec.owner;
+                                    it.x = spec.x; it.y = spec.y; it.z = spec.z;
+                                    normalized++;
+                                }
+                            }
                         }
                         if (normalized > 0) this._save(existing);
                     }
@@ -894,20 +903,25 @@ export class CityBacklogEngine {
                     existing.completed_at = nowSec;
                     data.completed_total = Number(data.completed_total || 0) + 1;
                     autoClosed++;
+                } else if (existing && existing.status !== 'done' && String(existing.action_cmd || '').trim() === '!cleanRoofAndHoles()') {
+                    const spec = resolveAuditBuildingSpec(name);
+                    if (spec && spec.cmd !== '!cleanRoofAndHoles()') {
+                        existing.action_cmd = spec.cmd;
+                        existing.owner = spec.owner;
+                        existing.x = spec.x; existing.y = spec.y; existing.z = spec.z;
+                        autoOpened++;
+                    }
                 } else if (score < 8.4 && !existing) {
-                    const owner = /mercado/i.test(name) ? 'Orion' : (/pra[cç]a/i.test(name) ? 'Flora' : 'Iris');
-                    const cmd = /mercado/i.test(name)
-                        ? '!buildCivicSpace("market", 42, 64, 236)'
-                        : (/pra[cç]a/i.test(name) ? '!buildCivicSpace("plaza", 42, 64, 216)' : '!cleanRoofAndHoles()');
+                    const spec = resolveAuditBuildingSpec(name, b);
                     data.items.push({
                         id: audId,
                         title: `[Auditoria 3D] Elevar padrão de ${name} (nota atual ${score}/10)`,
                         category: 'Auditoria 3D Automática',
-                        owner,
+                        owner: spec.owner,
                         priority: 1,
-                        x: Number(b.x || 0), y: 64, z: Number(b.z || 220), radius: 16,
+                        x: spec.x, y: spec.y, z: spec.z, radius: 16,
                         evidence_photos: `Raio-X 3D Anvil: nota ${score}/10`,
-                        action_cmd: cmd,
+                        action_cmd: spec.cmd,
                         target_ops: 2,
                         status: 'open',
                         progress_ops: 0,
@@ -1506,6 +1520,21 @@ const COMPATIBLE_BACKUP_OWNERS = {
     Atlas: ['Orion', 'Antigravity', 'Flora'],
     Vega: ['Orion', 'Iris', 'Flora', 'Antigravity'],
 };
+
+function resolveAuditBuildingSpec(name, b = {}) {
+    const s = String(name || '');
+    if (/mercado/i.test(s)) return { owner: 'Orion', cmd: '!buildCivicSpace("market", 42, 64, 236)', x: 42, y: 64, z: 236 };
+    if (/pra[cç]a/i.test(s)) return { owner: 'Flora', cmd: '!buildCivicSpace("plaza", 42, 64, 216)', x: 42, y: 64, z: 216 };
+    if (/mina externa/i.test(s)) return { owner: 'Atlas', cmd: '!buildOrganizedMine(-115, 64, 165)', x: -115, y: 64, z: 165 };
+    if (/escadaria.*ravina|ravina norte/i.test(s)) return { owner: 'Iris', cmd: '!buildRavineSpiralStaircase(6, 64, 185, 8)', x: 6, y: 64, z: 185 };
+    if (/casa\s+antigravity/i.test(s)) return { owner: 'Antigravity', cmd: '!buildVillageHouse(-44, 64, 224, "Antigravity")', x: -44, y: 64, z: 224 };
+    if (/casa\s+atlas/i.test(s)) return { owner: 'Atlas', cmd: '!buildVillageHouse(-58, 64, 210, "Atlas")', x: -58, y: 64, z: 210 };
+    if (/casa\s+orion/i.test(s)) return { owner: 'Orion', cmd: '!buildVillageHouse(-58, 64, 234, "Orion")', x: -58, y: 64, z: 234 };
+    if (/casa\s+flora/i.test(s)) return { owner: 'Flora', cmd: '!buildVillageHouse(58, 64, 210, "Flora")', x: 58, y: 64, z: 210 };
+    if (/casa\s+iris/i.test(s)) return { owner: 'Iris', cmd: '!buildVillageHouse(58, 64, 228, "Iris")', x: 58, y: 64, z: 228 };
+    if (/casa\s+vega/i.test(s)) return { owner: 'Vega', cmd: '!buildVillageHouse(105, 64, 221, "Vega")', x: 105, y: 64, z: 221 };
+    return { owner: 'Iris', cmd: '!cleanRoofAndHoles()', x: Number(b.x || 0), y: 64, z: Number(b.z || 220) };
+}
 
 let _sharedBacklogSingleton = null;
 export function getSharedCityBacklog(botsRootDir = null) {
