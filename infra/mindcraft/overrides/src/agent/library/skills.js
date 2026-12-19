@@ -11028,22 +11028,28 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 const bx = cx + ox;
                 const bz = cz + oz;
                 if (_isMainHouseProtected(bx, bz) || _isOfficialStructureFootprint(bx, bz)) continue;
-                // v78.0: Limpa COMPLETAMENTE terra, grama, pedra, folhas e mesas em cima do leito (py+3 -> py) para passagem 100% plana!
+                // v78.0 / v90.0: Limpa COMPLETAMENTE terra, grama, pedra, folhas e mesas em cima do leito (py+3 -> py) sem travar em colunas inacessíveis!
+                let colUnreachable = false;
                 for (const clrY of [py + 3, py + 2, py + 1, py]) {
+                    if (timeUp() || colUnreachable) break;
                     const ob = bot.blockAt(new Vec3(bx, clrY, bz));
                     if (isRoadObstruction(ob)) {
                         try {
                             if (bot.entity.position.distanceTo(ob.position) > 4.2) {
-                                await Promise.race([goToPosition(bot, bx, py, bz, 2), new Promise((r) => setTimeout(r, 3500))]);
+                                await Promise.race([goToPosition(bot, bx, py, bz, 2.4), new Promise((r) => setTimeout(r, 5500))]);
                             }
                             if (bot.entity.position.distanceTo(ob.position) <= 4.8) {
                                 await bot.tool.equipForBlock(ob);
                                 await bot.dig(ob, true);
                                 placed++;
+                            } else {
+                                sliceReachFails++;
+                                colUnreachable = true;
                             }
                         } catch {}
                     }
                 }
+                if (colUnreachable) continue;
                 let surfY = py - 1;
                 for (let ty = py; ty >= py - 3; ty--) {
                     const tb = bot.blockAt(new Vec3(bx, ty, bz));

@@ -660,11 +660,11 @@ export class OpenRouter {
                         { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
                     ],
                     Orion: [
-                        { title: '[P0] Purgar excesso de tochas, crafting tables e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
-                        { title: '[P0] Remover folhas órfãs de árvores sem tronco', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 32)' },
+                        { title: '[P0] Tapar todos os buracos no chão da vila (inclui arredores do Sítio)', cmd: '!clearVillageDebris("craters")' },
                         { title: '[P0] Tapar buracos perto da Torre de Vigia, Ravina e Escadaria', cmd: '!clearVillageDebris("watchtower_ravine")' },
-                        { title: '[P0] Tapar todos os buracos no chão da vila', cmd: '!clearVillageDebris("craters")' },
+                        { title: '[P0] Purgar excesso de tochas, crafting tables e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
                         { title: 'Curar terreno e copas flutuantes', cmd: '!healTerrainAndCanopies()' },
+                        { title: '[P0] Remover folhas órfãs de árvores sem tronco', cmd: '!pruneFloatingTreesAndBlocks(-5, 220, 32)' },
                     ],
                     Flora: [
                         { title: 'Colher, plantar e fazer pão na horta comunitária', cmd: '!buildCommunityFarm()' },
