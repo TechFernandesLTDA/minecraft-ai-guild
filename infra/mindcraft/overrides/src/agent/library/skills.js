@@ -70,9 +70,41 @@ async function _placeFromScaffoldNoMove(bot, blockName, x, y, z, facing = 'south
     }
 }
 
+const STATION_QUARANTINE_MS = 10 * 60 * 1000;
+
+function stationQuarantineKey(blockName, pos) {
+    return `${blockName}:${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`;
+}
+
+function markStationUnreachable(bot, blockName, pos, ttlMs = STATION_QUARANTINE_MS) {
+    if (!bot || !pos) return;
+    if (!bot._unreachableStations) bot._unreachableStations = new Map();
+    const now = Date.now();
+    if (bot._unreachableStations.size > 32) {
+        for (const [k, exp] of bot._unreachableStations.entries()) {
+            if (exp <= now) bot._unreachableStations.delete(k);
+        }
+    }
+    bot._unreachableStations.set(stationQuarantineKey(blockName, pos), now + ttlMs);
+}
+
+function isStationQuarantined(bot, blockName, pos) {
+    const map = bot?._unreachableStations;
+    if (!map || !pos) return false;
+    const key = stationQuarantineKey(blockName, pos);
+    const exp = map.get(key);
+    if (!exp) return false;
+    if (Date.now() >= exp) {
+        map.delete(key);
+        return false;
+    }
+    return true;
+}
+
 /**
  * Seleciona a estação (`crafting_table`, `furnace`, `chest`) com menor congestionamento
  * e menor necessidade de cruzar portas Indoor <-> Outdoor quando há múltiplas estações na vila!
+ * v97.5: ignora estações recém-marcadas como inacessíveis (quarentena de 10 min por agente).
  */
 export function selectSmartStation(bot, blockName, maxDistance = 28) {
     if (!isAdaptiveMoveEnabled()) {
@@ -83,7 +115,7 @@ export function selectSmartStation(bot, blockName, maxDistance = 28) {
         b => Boolean(b && b.name === blockName),
         maxDistance,
         8
-    ).filter(b => Boolean(b?.position));
+    ).filter(b => Boolean(b?.position) && !isStationQuarantined(bot, blockName, b.position));
     if (candidates.length === 0) return null;
     if (candidates.length === 1) return candidates[0];
 
@@ -222,6 +254,9 @@ export async function craftRecipe(bot, itemName, num=1) {
                             new Promise((r) => setTimeout(r, 8000)),
                         ]);
                     } catch {}
+                    if (bot.entity.position.distanceTo(nearTbl.position) > 5.2) {
+                        markStationUnreachable(bot, 'crafting_table', nearTbl.position);
+                    }
                 }
                 await autoResolveCraftPrerequisites(bot, itemName, num, world.getInventoryCounts, log);
             }
@@ -279,9 +314,15 @@ export async function craftRecipe(bot, itemName, num=1) {
         craftingTable = selectSmartStation(bot, 'crafting_table', maxSearchDist);
         if (!craftingTable && nav && !(hasPortableTable && (bot.entity?.position?.y ?? 64) < 58)) {
             const poi = nav.getPoi('crafting_table');
-            if (poi && bot.entity.position.distanceTo(new Vec3(poi.x, poi.y, poi.z)) <= 40) {
+            if (poi && !isStationQuarantined(bot, 'crafting_table', poi) && bot.entity.position.distanceTo(new Vec3(poi.x, poi.y, poi.z)) <= 40) {
                 await goToPosition(bot, poi.x, poi.y, poi.z, 3);
-                craftingTable = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
+                const nearAfterPoi = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
+                if (nearAfterPoi && !isStationQuarantined(bot, 'crafting_table', nearAfterPoi.position)) {
+                    craftingTable = nearAfterPoi;
+                } else if (bot.entity.position.distanceTo(new Vec3(poi.x, poi.y, poi.z)) > 5.2) {
+                    markStationUnreachable(bot, 'crafting_table', poi);
+                    nav?.removePoi('crafting_table');
+                }
             }
         }
         if (craftingTable === null){
@@ -338,6 +379,14 @@ export async function craftRecipe(bot, itemName, num=1) {
                 ]);
             } catch {}
             if (bot.entity.position.distanceTo(craftingTable.position) > 5.2) {
+                // v97.5: Coloca a bancada inacessível (ex.: 33,61,166) em quarentena por 10min neste agente
+                const unreachablePos = {
+                    x: craftingTable.position.x,
+                    y: craftingTable.position.y,
+                    z: craftingTable.position.z,
+                };
+                markStationUnreachable(bot, 'crafting_table', unreachablePos);
+                nav?.removePoi('crafting_table');
                 // V25.3: Se a bancada distante estiver inacessível atrás de parede, coloca a própria crafting_table da mochila no ato!
                 let rescued = false;
                 if (world.getInventoryCounts(bot)['crafting_table'] > 0) {
@@ -355,7 +404,7 @@ export async function craftRecipe(bot, itemName, num=1) {
                         try { await collectBlock(bot, 'crafting_table', 1); } catch {}
                         nav?.removePoi('crafting_table');
                     }
-                    log(bot, `Crafting table at (${craftingTable.position.x},${craftingTable.position.y},${craftingTable.position.z}) unreachable right now — aborting cleanly.`);
+                    log(bot, `Crafting table at (${unreachablePos.x},${unreachablePos.y},${unreachablePos.z}) unreachable right now (quarantined 10m) — aborting cleanly.`);
                     return false;
                 }
             }
