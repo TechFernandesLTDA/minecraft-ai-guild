@@ -745,11 +745,15 @@ export class OpenRouter {
                 }
 
                 // v74.0: Evita ping-pong com DecisionGuard quando a alternativa sugerida também está com rendimento negativo ou repetida nos últimos 2 turnos!
+                const dgBlockedBaseCmds = new Set(
+                    [...vitalScanText.matchAll(/DecisionGuard blocked oscillatory loop on (![A-Za-z0-9_]+)/gi)].map((m) => m[1])
+                );
                 const dgCandidate = dgSuggestMatch && dgSuggestMatch[1] ? sanitizeReflexCmd(dgSuggestMatch[1]) : '';
                 const dgAllowed = Boolean(
                     dgCandidate
                     && dgCandidate !== this._lastReflexCmd
                     && !this._recentReflexCmds.slice(-2).includes(dgCandidate)
+                    && !dgBlockedBaseCmds.has(dgCandidate.split('(')[0])
                     && Number(this._cmdYield[dgCandidate] || 0) > -2
                 );
 
@@ -780,17 +784,21 @@ export class OpenRouter {
                     } else {
                         // Rotação produtiva segura para gerar pão/comida assada mesmo durante o crepúsculo!
                         this._vitalAltIdx = Number(this._vitalAltIdx || 0) + 1;
-                        const vitalSeq = isNightBlocked
+                        const vitalPool = isNightBlocked
                             ? [
-                                { cmd: '!buildCommunityFarm()', title: `${vitalTag}: colher trigo e fazer pão na horta próxima` },
-                                { cmd: '!smartSmelt()', title: `${vitalTag}: assar alimentos disponíveis nas fornalhas internas` },
                                 { cmd: '!goToBed()', title: `${vitalTag}: recolher-se na cama para descanso seguro` },
+                                { cmd: '!smartSmelt()', title: `${vitalTag}: assar alimentos disponíveis nas fornalhas internas` },
+                                { cmd: '!buildCommunityFarm()', title: `${vitalTag}: colher trigo e fazer pão na horta próxima` },
+                                { cmd: '!organizeAndDeposit()', title: `${vitalTag}: esvaziar mochila e reorganizar suprimentos em segurança` },
                             ]
                             : [
                                 { cmd: '!buildCommunityFarm()', title: `${vitalTag}: colher trigo e fazer pão imediatamente` },
                                 { cmd: '!huntFoodDaytime(6)', title: `${vitalTag}: buscar comida fresca e assar pão/carne` },
                                 { cmd: '!smartSmelt()', title: `${vitalTag}: assar alimentos disponíveis nas fornalhas` },
+                                { cmd: '!husbandryAndBreed()', title: `${vitalTag}: cuidar do rebanho próximo para gerar alimento sustentável` },
                             ];
+                        const vitalFiltered = vitalPool.filter((v) => !dgBlockedBaseCmds.has(v.cmd.split('(')[0]));
+                        const vitalSeq = vitalFiltered.length > 0 ? vitalFiltered : vitalPool;
                         const vPick = vitalSeq[(this._vitalAltIdx - 1) % vitalSeq.length];
                         cmd = vPick.cmd;
                         title = vPick.title;
@@ -835,7 +843,8 @@ export class OpenRouter {
                     title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';
                 } else if (approachMatch && approachMatch[1] && this._lastReflexCmd !== approachMatch[1]) {
                     this._pendingBuildAfterApproach = { cmd: this._lastReflexCmd || cmd, title };
-                    cmd = approachMatch[1];
+                    // v93.0: Usa raio 4 ao se aproximar de obras distantes (evita 21x Unable to reach 42,64,212!)
+                    cmd = approachMatch[1].replace(/,\s*2\s*\)$/, ', 4)');
                     title = 'Aproximando-se do canteiro de obra para concluir construção';
                 } else if (this._pendingBuildAfterApproach && this._lastReflexCmd.startsWith('!goToCoordinates') && !isStuckPath) {
                     cmd = this._pendingBuildAfterApproach.cmd;

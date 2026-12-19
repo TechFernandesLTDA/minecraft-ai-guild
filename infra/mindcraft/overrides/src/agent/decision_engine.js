@@ -952,7 +952,14 @@ export class DecisionEngine {
                     : this.agent?.name === 'Antigravity'
                         ? ['!buildCivicSpace("plaza",42,64,216)', '!buildCivicSpace("market",42,64,236)', '!tendTreeFarm("auto")', '!buildPavedRoad(5,216,62,216,64)']
                         : ['!tendTreeFarm("auto")', '!mineResourcesExpedition(8)', '!husbandryAndBreed()', '!organizeAndDeposit()'];
-            const safeAlts = roleCandidates.filter(c => !c.startsWith(`${commandName}(`) && c !== commandName).slice(0, 3);
+            const recentFailedCmdNames = new Set(
+                this._recentWindow
+                    .filter(w => w.failed && nowPre - w.ts < 180000)
+                    .map(w => String(w.coarseSig || '').split('(')[0])
+            );
+            const safeAlts = roleCandidates
+                .filter(c => !c.startsWith(`${commandName}(`) && c !== commandName && !recentFailedCmdNames.has(c.split('(')[0]))
+                .slice(0, 3);
             const altWork = safeAlts.length > 0
                 ? `Execute ${safeAlts.join(', ')}!`
                 : 'Mude completamente de tarefa ou local agora!';
@@ -1002,7 +1009,9 @@ export class DecisionEngine {
         const activeOrder = !hasHumanDirective && this.bot?._activeWorkOrder && Number(this.bot._activeWorkOrder.expiresAt || 0) > nowPre
             ? this.bot._activeWorkOrder
             : null;
-        if (activeOrder && activeOrder.cmd && this.bot?.inventory) {
+        // v93.0: Sobrevivência SEMPRE prevalece sobre WorkOrderLock (evita bloquear Iris com HP=3/20 buscando comida/escudo!)
+        const inVitalNeed = (this.bot?.health ?? 20) <= 10 || (this.bot?.food ?? 20) <= 10;
+        if (activeOrder && activeOrder.cmd && this.bot?.inventory && !inVitalNeed) {
             const bagNow = this._getBagCounts();
             const allowDirtInCount = activeOrder.kind === 'plaza' || activeOrder.kind === 'road';
             const buildBlocks = Object.entries(bagNow).reduce((sum, [k, v]) => (
@@ -1037,8 +1046,8 @@ export class DecisionEngine {
                 const invFullNow = (this.bot.inventory.emptySlotCount?.() ?? 9) <= 1;
                 const plazaMissingBucket = activeOrder.kind === 'plaza' && !bagNow.water_bucket && !bagNow.bucket;
                 const isDistraction = (
-                    (!invFullNow && commandName === '!organizeAndDeposit') ||
-                    commandName === '!equipBestFromGuildChests' ||
+                    (!invFullNow && !plazaMissingBucket && commandName === '!organizeAndDeposit') ||
+                    (!plazaMissingBucket && commandName === '!equipBestFromGuildChests') ||
                     sharingBuildMat ||
                     redundantGoto ||
                     (!plazaMissingBucket && commandName === '!prepareBuildMaterials' && String(args?.[0] || '') === String(activeOrder.kind))
