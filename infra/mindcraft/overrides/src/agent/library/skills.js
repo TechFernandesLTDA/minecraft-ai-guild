@@ -4756,7 +4756,8 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
      *   3. Nunca ataca filhotes nem abelhas polinizadoras; assa as carnes ao voltar!
      **/
     const tod = bot.time?.timeOfDay ?? 0;
-    if (tod >= 11600 && tod <= 23450) {
+    // v91.0: Alinha corte noturno ao limite real de cama/noite (12542), eliminando deadlock de 850 ticks no crepúsculo!
+    if (tod >= 12450 && tod <= 23450) {
         log(bot, `It is currently nighttime (t=${tod}) — staying safely indoors instead of hunting outside.`);
         return false;
     }
@@ -9465,7 +9466,7 @@ export async function smartSmelt(bot) {
         let navTo = false;
         try {
             await Promise.race([
-                goToPosition(bot, -3, 64, 207, 3),
+                goToPosition(bot, -3, 64, 207, 4),
                 new Promise((r) => setTimeout(() => { navTo = true; r(); }, 8000)),
             ]);
         } catch {}
@@ -9493,7 +9494,11 @@ export async function smartSmelt(bot) {
                     }
                 }
                 if (countFuel(world.getInventoryCounts(bot)) <= 0) {
-                    for (const fnm of ['coal', 'charcoal', 'acacia_planks', 'oak_planks', 'spruce_planks', 'birch_planks']) {
+                    for (const fnm of [
+                        'coal', 'charcoal',
+                        'acacia_planks', 'oak_planks', 'spruce_planks', 'birch_planks', 'jungle_planks', 'dark_oak_planks', 'mangrove_planks', 'cherry_planks',
+                        'oak_log', 'acacia_log', 'birch_log', 'spruce_log', 'jungle_log', 'dark_oak_log', 'mangrove_log', 'cherry_log',
+                    ]) {
                         const fHit = cItems.find((it) => it.name === fnm && it.count > 0);
                         if (fHit) {
                             try { await cont.withdraw(fHit.type, null, Math.min(6, fHit.count)); break; } catch {}
@@ -9533,7 +9538,7 @@ export async function smartSmelt(bot) {
         return false;
     }
     if (hasFuel <= 0) {
-        log(bot, `SmartSmelt: tem ${picked.count}x ${picked.item}, mas falta combustível (carvão ou madeira).`);
+        log(bot, `SmartSmelt: tem ${picked.count}x ${picked.item}, mas falta combustível (carvão ou madeira) — use !tendTreeFarm("auto") ou !mineResourcesExpedition(6).`);
         return false;
     }
 
@@ -14962,14 +14967,18 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                 }
             }
 
-            // V11.1 OPERAÇÃO ZERO BURACOS (100% Survival): tapa buracos 1x1x1 aleatórios no gramado em TODOS os setores (inclusive global_sweep e craters)!
-            let dirtFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+            // V11.1 / v91.0 OPERAÇÃO ZERO BURACOS (100% Survival): tapa buracos no gramado usando terra/pedra natural e busca reforço nos baús!
+            const CRATER_FILL_MATS = ['dirt', 'grass_block', 'cobblestone', 'coarse_dirt', 'andesite', 'diorite', 'granite'];
+            let dirtFill = _pickInventoryBlock(bot, CRATER_FILL_MATS);
             if (!dirtFill && !timeUp() && (sec.cratersOnly || chosenKey === 'global_sweep')) {
                 try {
-                    await navSafe(-3, 64, 207, 3, 7500);
+                    await navSafe(-3, 64, 207, 4, 7500);
                     await takeFromChest(bot, 'dirt', 48);
+                    if (!_pickInventoryBlock(bot, CRATER_FILL_MATS)) {
+                        await takeFromChest(bot, 'cobblestone', 48);
+                    }
                 } catch {}
-                dirtFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+                dirtFill = _pickInventoryBlock(bot, CRATER_FILL_MATS);
             }
             if (dirtFill && !timeUp()) {
                 const scanCratersNow = () => {
@@ -15011,7 +15020,7 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                         if (sec.cratersOnly) remainingInSector++;
                         continue;
                     }
-                    const curFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone']);
+                    const curFill = _pickInventoryBlock(bot, ['dirt', 'grass_block', 'cobblestone', 'coarse_dirt', 'andesite', 'diorite', 'granite']);
                     if (!curFill) {
                         if (sec.cratersOnly) remainingInSector++;
                         break;

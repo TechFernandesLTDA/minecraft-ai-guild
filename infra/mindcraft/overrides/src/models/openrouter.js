@@ -645,19 +645,19 @@ export class OpenRouter {
                 const ROLE_ROTATION = {
                     Antigravity: [
                         { title: '[P0] Fechar buracos nas paredes e pilares das 5 casas', cmd: '!cleanRoofAndHoles()' },
+                        { title: '[P0] Tapar crateras e buracos ao redor do Sítio Grande', cmd: '!clearVillageDebris("craters")' },
                         { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
                         { title: '[P0] Limpar terra sobre Estrada Oeste e nivelar passagem', cmd: '!buildPavedRoad(-15, 216, -62, 216, 64)' },
-                        { title: '[P0] Purgar tochas extras, mesas e blocos flutuantes', cmd: '!clearVillageDebris("clutter_purge")' },
-                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
+                        { title: 'Fundir ferro e gerar carvão vegetal nas fornalhas', cmd: '!smartSmelt()' },
                         { title: 'Organizar depósitos da guilda', cmd: '!organizeAndDeposit()' },
                     ],
                     Iris: [
                         { title: '[P0] Fechar buracos nas paredes e portas das casas', cmd: '!cleanRoofAndHoles()' },
                         { title: '[P0] Limpar terra sobre Estrada Leste e nivelar passagem', cmd: '!buildPavedRoad(12, 216, 56, 216, 64)' },
-                        { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
                         { title: 'Preparar materiais e água da fonte da Praça', cmd: '!prepareBuildMaterials("plaza")' },
+                        { title: 'Fundir ferro e gerar carvão vegetal nas fornalhas', cmd: '!smartSmelt()' },
+                        { title: '[P0] Executar próxima pendência do Decreto Municipal', cmd: '!executeCivicBacklog("auto")' },
                         { title: 'Consolidar Mercado Leste', cmd: '!buildCivicSpace("market", 42, 64, 236)' },
-                        { title: 'Construir Praça Cívica, fonte e canteiros', cmd: '!buildCivicSpace("plaza", 42, 64, 216)' },
                     ],
                     Orion: [
                         { title: '[P0] Tapar todos os buracos no chão da vila (inclui arredores do Sítio)', cmd: '!clearVillageDebris("craters")' },
@@ -701,7 +701,9 @@ export class OpenRouter {
                 );
                 const trappedUnderground = (isSurfaceCitizen && Number.isFinite(currentY) && currentY <= 61 && /Unable to reach/i.test(lastTurnText)) || trappedDeepInDanger;
                 const needsSurface = /Execute !goToSurface|está no subsolo/i.test(lastTurnText) || trappedUnderground;
-                const needsPlazaWater = /water_bucket\s*\(fonte d'água/i.test(lastTurnText);
+                // v91.0: Detecta falta de water_bucket da Praça também nos 2 últimos turnos (evita loop cego após compactação de memória)!
+                const needsPlazaWater = /water_bucket\s*\(fonte d'água/i.test(recentTurnsText);
+                const bedBlockedAsDay = /NÃO use !goToBed agora/i.test(lastTurnText);
                 // v70.0: Quando o DecisionGuard sugere comandos alternativos explícitos (ex: "Execute !buildCivicSpace(...), ...!"), extrai o 1º comando sugerido!
                 const dgSuggestMatch = /DecisionGuard/i.test(lastTurnText)
                     ? lastTurnText.match(/Execute\s+(![A-Za-z0-9_]+\([^)]*\))/i)
@@ -764,7 +766,6 @@ export class OpenRouter {
                     const edibleQtyBefore = !edibleQtyAfter ? invText.match(new RegExp(`([1-9]\\d*)\\s*x?\\s+(${foodNames})\\b`, 'i')) : null;
                     const edibleItem = edibleQtyAfter ? edibleQtyAfter[1] : (edibleQtyBefore ? edibleQtyBefore[2] : '');
                     const vitalTag = criticalHp ? `HP crítico (${ownHp}/20)` : `Fome crítica (${ownFood}/20)`;
-                    const bedBlockedAsDay = /NÃO use !goToBed agora/i.test(lastTurnText);
                     const chestEmptyOrTimeout = /already carrying best available gear tier|ActionWatchdogTimeout/i.test(lastTurnText);
                     if (edibleItem && !consumeBlocked && this._lastReflexCmd !== `!consume("${edibleItem}")`) {
                         cmd = `!consume("${edibleItem}")`;
@@ -803,10 +804,27 @@ export class OpenRouter {
                     // v74.0: Autocatalisador de carvão vegetal — converte toras excedentes em charcoal na fornalha de superfície quando falta carvão!
                     cmd = '!smartSmelt()';
                     title = 'Produzindo carvão vegetal (charcoal) a partir de toras na fornalha da superfície';
-                } else if (needsPlazaWater && !this._recentReflexCmds.slice(-2).includes('!prepareBuildMaterials("plaza")')) {
-                    // v88.0: A Praça Central está quase 10/10 — só falta 1 water_bucket para a fonte!
-                    cmd = '!prepareBuildMaterials("plaza")';
-                    title = 'Buscando/enchendo balde de água no Rio Sul para concluir a Fonte da Praça Central';
+                } else if (bedBlockedAsDay) {
+                    // v91.0: Quando o DecisionGuard informa que ainda é dia (< 12542), pivota imediatamente para tarefa útil sem repetir !goToBed!
+                    this._dayBedPivotIdx = Number(this._dayBedPivotIdx || 0) + 1;
+                    const pivotSeq = [
+                        { cmd: '!smartSmelt()', title: 'Ainda é dia: fundindo minérios/alimentos e gerando carvão vegetal até o anoitecer' },
+                        { cmd: '!buildCommunityFarm()', title: 'Ainda é dia: colhendo trigo e produzindo pão na horta comunitária' },
+                        { cmd: '!organizeAndDeposit()', title: 'Ainda é dia: organizando depósitos da guilda antes da noite' },
+                    ];
+                    const pPick = pivotSeq[(this._dayBedPivotIdx - 1) % pivotSeq.length];
+                    cmd = pPick.cmd;
+                    title = pPick.title;
+                } else if (needsPlazaWater && !this._recentReflexCmds.slice(-4).includes('!prepareBuildMaterials("plaza")')) {
+                    // v88.0 / v91.0: A Praça Central está quase 10/10 — busca water_bucket/ferro antes de insistir em !buildCivicSpace!
+                    const noIronForBucket = /\biron_ingot\s*[:=]\s*0\b|ferro_insuficiente/i.test(sysPromptText);
+                    if (noIronForBucket && this.agentName !== 'Flora') {
+                        cmd = '!smartSmelt()';
+                        title = 'Fundindo ferro/carvão para forjar balde e concluir a Fonte da Praça Central';
+                    } else {
+                        cmd = '!prepareBuildMaterials("plaza")';
+                        title = 'Buscando/enchendo balde de água no Rio Sul para concluir a Fonte da Praça Central';
+                    }
                 } else if (dgAllowed) {
                     cmd = dgCandidate;
                     title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';
