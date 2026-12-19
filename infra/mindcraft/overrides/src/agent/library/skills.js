@@ -9382,46 +9382,63 @@ export async function organizeAndDeposit(bot) {
         return tossed > 0;
     }
 
-    const targetPos = chests[0];
-    try {
-        await goToPosition(bot, targetPos.x, targetPos.y, targetPos.z, 2);
-    } catch {}
-
-    const chestBlock = bot.blockAt(targetPos);
-    if (!chestBlock) return false;
-
     let depositedTypes = 0;
     let depositedTotal = 0;
-    let container = null;
-    try {
-        container = await openContainerSafe(bot, chestBlock, 4500);
-        if (!container) throw new Error('Chest busy or unreachable');
-        try { await _restockPersonalRationsAndTools(bot, container, 16); } catch {}
-        const curItems = bot.inventory.items();
-        for (const it of curItems) {
-            if (!it?.name || isEssential(it.name) || isActiveBuildMaterial(it.name)) continue;
-            if (JUNK_ITEMS.has(it.name) && it.name !== 'wheat_seeds') continue;
-            const keep = KEEP_MIN[it.name] || (EDIBLE_RATIONS_PRIORITY.includes(it.name) ? 8 : 0);
-            const toDeposit = it.count - keep;
-            if (toDeposit <= 0) continue;
-            try {
-                await container.deposit(it.type, null, toDeposit);
-                depositedTypes += 1;
-                depositedTotal += toDeposit;
-            } catch {
-                // Baú cheio — para de tentar neste baú
-                break;
+    // v94.0: Tenta até 4 baús próximos (não para no primeiro baú cheio!) e libera excessos quando a mochila está travada (<=1 slot livre)!
+    const chestQueue = chests.slice(0, 4);
+    for (const cPos of chestQueue) {
+        if (depositedTotal > 0 && (bot.inventory?.emptySlotCount?.() ?? 9) >= 4) break;
+        try {
+            if (bot.entity.position.distanceTo(cPos) > 4.2) {
+                await Promise.race([goToPosition(bot, cPos.x, cPos.y, cPos.z, 2.5), new Promise((r) => setTimeout(r, 6500))]);
             }
+        } catch {}
+        const chestBlock = bot.blockAt(cPos);
+        if (!chestBlock) continue;
+        let container = null;
+        let chestFull = false;
+        try {
+            container = await openContainerSafe(bot, chestBlock, 4500);
+            if (!container) throw new Error('Chest busy or unreachable');
+            if ((bot.inventory?.emptySlotCount?.() ?? 9) >= 3) {
+                try { await _restockPersonalRationsAndTools(bot, container, 16); } catch {}
+            }
+            const emergencyFull = (bot.inventory?.emptySlotCount?.() ?? 9) <= 1;
+            const curItems = bot.inventory.items();
+            for (const it of curItems) {
+                if (!it?.name || isEssential(it.name)) continue;
+                if (!emergencyFull && isActiveBuildMaterial(it.name)) continue;
+                if (JUNK_ITEMS.has(it.name) && it.name !== 'wheat_seeds') continue;
+                const keep = emergencyFull && isActiveBuildMaterial(it.name)
+                    ? 32
+                    : (KEEP_MIN[it.name] || (EDIBLE_RATIONS_PRIORITY.includes(it.name) ? 8 : 0));
+                const toDeposit = it.count - keep;
+                if (toDeposit <= 0) continue;
+                try {
+                    await container.deposit(it.type, null, toDeposit);
+                    depositedTypes += 1;
+                    depositedTotal += toDeposit;
+                } catch {
+                    chestFull = true;
+                    break;
+                }
+            }
+            try { getDecisionEngine(bot)?.recordChestSnapshot(container.containerItems(), cPos); } catch {}
+        } catch (err) {
+            log(bot, `OrganizeAndDeposit warning: ${err?.message || err}`);
+        } finally {
+            try { container?.close(); } catch {}
         }
-        try { getDecisionEngine(bot)?.recordChestSnapshot(container.containerItems(), targetPos); } catch {}
-    } catch (err) {
-        log(bot, `OrganizeAndDeposit warning: ${err?.message || err}`);
-    } finally {
-        try { container?.close(); } catch {}
+        if (!chestFull && (bot.inventory?.emptySlotCount?.() ?? 9) >= 3) break;
     }
 
-    log(bot, `OrganizeAndDeposit COMPLETE: deposited ${depositedTotal} items (${depositedTypes} types) cleanly into chest and purged ${tossed} junk.`);
-    return depositedTotal > 0 || tossed > 0;
+    const emptyLeft = bot.inventory?.emptySlotCount?.() ?? -1;
+    if (depositedTotal === 0 && tossed === 0) {
+        log(bot, `OrganizeAndDeposit ZERO_WORK_DONE: deposited 0 items (0 types), purged 0 junk (emptySlots=${emptyLeft}).`);
+        return false;
+    }
+    log(bot, `OrganizeAndDeposit COMPLETE: deposited ${depositedTotal} items (${depositedTypes} types) cleanly into chest and purged ${tossed} junk (emptySlots=${emptyLeft}).`);
+    return true;
 }
 
 /**

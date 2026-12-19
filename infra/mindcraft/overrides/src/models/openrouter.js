@@ -803,10 +803,17 @@ export class OpenRouter {
                         cmd = vPick.cmd;
                         title = vPick.title;
                     }
-                } else if (isInventoryFull && this._lastReflexCmd !== '!organizeAndDeposit()') {
-                    // v92.0: Quebra o deadlock de mochila cheia + sem picareta/madeira (Atlas 48x DG!) depositando excedentes antes de coletar!
-                    cmd = '!organizeAndDeposit()';
-                    title = 'Mochila cheia: esvaziando excedentes nos baús da guilda antes de coletar madeira/picareta';
+                } else if (isInventoryFull) {
+                    // v92.0 / v94.0: Se !organizeAndDeposit já tentou e depositou 0 itens, GASTA blocos tapando buracos/pavimentando em vez de loopar com mineração!
+                    const depositJustFailed = /deposited 0 items|ZERO_WORK_DONE/i.test(recentTurnsText);
+                    if (depositJustFailed || this._lastReflexCmd === '!organizeAndDeposit()') {
+                        cmd = (this._reflexIdx % 2 === 0) ? '!clearVillageDebris("craters")' : '!buildPavedRoad(12, 216, 56, 216, 64)';
+                        this._reflexIdx += 1;
+                        title = 'Baús sem espaço livre: usando blocos da mochila para tapar crateras/pavimentar estradas e abrir espaço';
+                    } else {
+                        cmd = '!organizeAndDeposit()';
+                        title = 'Mochila cheia: esvaziando excedentes nos baús da guilda antes de coletar madeira/picareta';
+                    }
                 } else if (needsPickOrWood) {
                     // v73.0: Prioridade sobre dgSuggestMatch para alternar baú -> viveiro -> oak_log sem ficar preso no baú!
                     this._equipRetryCount = Number(this._equipRetryCount || 0) + 1;
