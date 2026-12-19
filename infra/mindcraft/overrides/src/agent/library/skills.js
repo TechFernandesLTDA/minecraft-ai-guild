@@ -15047,16 +15047,24 @@ export async function clearVillageDebris(bot, sector = 'auto') {
         if (!s) return false;
         if (s.ratTunnels) return true; // Sempre deixa elegível para inspeção subterrânea cirúrgica
         const step = (k === 'global_sweep' || s.ravineRestore) ? 2 : 1;
+        const yMin = s.ravineRestore ? Math.max(s.y1, 44) : s.y1;
         const matSet = s.demolishAll ? OLD_RUIN_MATS : DEBRIS_MATS;
+        const cur = new Vec3(0, 0, 0);
+        const curBelow = new Vec3(0, 0, 0);
+        const RAVINE_DIRTY_EXTRA = new Set(['dirt', 'coarse_dirt', 'andesite', 'diorite', 'granite']);
+        let checks = 0;
         for (let x = s.x1; x <= s.x2; x += step) {
             for (let z = s.z1; z <= s.z2; z += step) {
-                for (let y = s.y1; y <= s.y2; y += (s.ravineRestore ? 2 : 1)) {
+                for (let y = yMin; y <= s.y2; y += (s.ravineRestore ? 2 : 1)) {
+                    if (++checks > 12000) return s.ravineRestore ? true : false;
                     if (!s.roof && !s.ravineRestore && isProtected(x, y, z)) continue;
-                    const b = bot.blockAt(new Vec3(x, y, z));
+                    cur.set(x, y, z);
+                    const b = bot.blockAt(cur);
                     if (!b) continue;
                     if (s.ravineRestore) {
-                        if (DEBRIS_MATS.has(b.name) || ['dirt', 'coarse_dirt', 'andesite', 'diorite', 'granite'].includes(b.name)) {
-                            const below = bot.blockAt(new Vec3(x, y - 1, z));
+                        if (DEBRIS_MATS.has(b.name) || RAVINE_DIRTY_EXTRA.has(b.name)) {
+                            curBelow.set(x, y - 1, z);
+                            const below = bot.blockAt(curBelow);
                             if (!below || below.name === 'air' || below.name === 'cave_air') return true;
                         }
                         continue;
@@ -15198,24 +15206,45 @@ export async function clearVillageDebris(bot, sector = 'auto') {
                     'oak_planks', 'birch_planks', 'spruce_planks',
                 ]);
                 const targets = [];
-                for (let y = sec.y2; y >= sec.y1; y--) {
-                    for (let x = sec.x1; x <= sec.x2; x++) {
-                        for (let z = sec.z1; z <= sec.z2; z++) {
-                            const b = bot.blockAt(new Vec3(x, y, z));
+                const botP = bot.entity.position;
+                const yStart = sec.y2;
+                const yEnd = Math.max(sec.y1, 40);
+                const xStart = Math.max(sec.x1, Math.floor(botP.x) - 20);
+                const xEnd = Math.min(sec.x2, Math.floor(botP.x) + 20);
+                const zStart = Math.max(sec.z1, Math.floor(botP.z) - 20);
+                const zEnd = Math.min(sec.z2, Math.floor(botP.z) + 20);
+                const curPos = new Vec3(0, 0, 0);
+                const curBelow = new Vec3(0, 0, 0);
+                const curAbove = new Vec3(0, 0, 0);
+                const TARGET_SCAN_CAP = 80;
+                // v97.9: Escaneia localmente com yields (setImmediate) para não travar o keepalive (45s Timed out / 100% CPU).
+                scanRavine: for (let y = yStart; y >= yEnd; y--) {
+                    if (timeUp()) break;
+                    for (let x = xStart; x <= xEnd; x++) {
+                        for (let z = zStart; z <= zEnd; z++) {
+                            curPos.set(x, y, z);
+                            const b = bot.blockAt(curPos);
                             if (!b || !RAVINE_JUNK_MATS.has(b.name)) continue;
                             if (tcDebris?.isBlockUnderLiveAlly(bot, b.position).protected || tcDebris?.isBlockProtectedByAllyScaffold(bot, b.position).protected) continue;
-                            const below = bot.blockAt(new Vec3(x, y - 1, z));
-                            const above = bot.blockAt(new Vec3(x, y + 1, z));
+                            curBelow.set(x, y - 1, z);
+                            const below = bot.blockAt(curBelow);
                             const isFloating = !below || below.name === 'air' || below.name === 'cave_air';
                             const isArtificialWall = (b.name === 'acacia_planks' || b.name === 'cobblestone_wall' || b.name === 'crafting_table' || b.name === 'furnace');
-                            const isExposedCobblePillar = (b.name === 'cobblestone' && y >= 50 && y <= 75 && (!above || above.name === 'air' || above.name === 'cave_air') && isFloating);
+                            let isExposedCobblePillar = false;
+                            if (b.name === 'cobblestone' && y >= 50 && y <= 75 && isFloating) {
+                                curAbove.set(x, y + 1, z);
+                                const above = bot.blockAt(curAbove);
+                                isExposedCobblePillar = !above || above.name === 'air' || above.name === 'cave_air';
+                            }
                             if (isFloating || isArtificialWall || isExposedCobblePillar) {
                                 targets.push({ pos: b.position.clone(), y });
+                                if (targets.length >= TARGET_SCAN_CAP) break scanRavine;
                             }
                         }
                     }
+                    // Yield ao event loop a cada camada Y para manter keepalive do Minecraft e reduzir pico de CPU
+                    await new Promise((r) => setImmediate(r));
                 }
-                const botP = bot.entity.position;
                 targets.sort((a, b) => a.pos.distanceTo(botP) - b.pos.distanceTo(botP));
                 for (const t of targets) {
                     if (cleared >= MAX_CLEAR || timeUp()) { remainingInSector++; continue; }

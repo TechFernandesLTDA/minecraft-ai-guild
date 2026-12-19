@@ -1631,8 +1631,9 @@ export class AdaptiveNavigator {
             }
         }
 
-        bot.pathfinder.thinkTimeout = 4500;
-        bot.pathfinder.tickTimeout = 30;
+        // v97.9: Reduz tickTimeout/thinkTimeout para evitar saturação de 2 OCPUs com 6 agentes simultâneos.
+        bot.pathfinder.thinkTimeout = 3200;
+        bot.pathfinder.tickTimeout = 18;
         bot.pathfinder.setMovements(chosenMovements);
 
         let floatInterval = null;
