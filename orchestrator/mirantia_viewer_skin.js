@@ -841,16 +841,18 @@
       skyDomeGroup.userData.isMirantiaAux = true;
 
       const sunMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(16, 16, 16),
-        new THREE.MeshBasicMaterial({ color: 0xfde047, fog: false })
+        new THREE.BoxGeometry(52, 52, 52),
+        new THREE.MeshBasicMaterial({ color: 0xfde047, fog: false, depthWrite: false })
       );
+      sunMesh.renderOrder = -10;
       sunMesh.frustumCulled = false;
       origAdd.call(skyDomeGroup, sunMesh);
 
       const moonMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(13, 13, 13),
-        new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false })
+        new THREE.BoxGeometry(44, 44, 44),
+        new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false, depthWrite: false })
       );
+      moonMesh.renderOrder = -10;
       moonMesh.frustumCulled = false;
       origAdd.call(skyDomeGroup, moonMesh);
 
@@ -1542,7 +1544,10 @@
             cx.fillStyle = h.color || '#38bdf8';
             cx.textAlign = 'center';
             cx.textBaseline = 'middle';
-            cx.fillText(`LAR DE ${String(h.owner).toUpperCase()} · ${Number(h.score || 9.5).toFixed(1)}/10`, 180, 44);
+            const scoreLabel = (h.score !== null && h.score !== undefined && Number.isFinite(Number(h.score)))
+              ? (Number(h.score) <= 0.01 ? 'EM OBRA' : `${Number(h.score).toFixed(1)}/10`)
+              : 'EM OBRA';
+            cx.fillText(`LAR DE ${String(h.owner).toUpperCase()} · ${scoreLabel}`, 180, 44);
             const tex = new THREE.Texture(c);
             tex.needsUpdate = true;
             const oldMap = hEntry.sprite.material.map;
@@ -1657,6 +1662,20 @@
     }
 
     function syncStairsOverlay(fx) {
+      // v97.0: Desativado — a BlockState Bridge 26.1 -> 1.21.4 (v82.0) já renderiza TODAS as *_stairs reais nativamente!
+      // Manter este overlay duplicava escadas marrons flutuando no ar acima do Sítio Grande.
+      if (fx?.stairsGroup) {
+        fx.stairsGroup.traverse((obj) => {
+          if (obj.geometry && obj.geometry.dispose) obj.geometry.dispose();
+          if (obj.material && obj.material.dispose) obj.material.dispose();
+        });
+        fx.group?.remove(fx.stairsGroup);
+        fx.stairsGroup = null;
+      }
+      return;
+    }
+
+    function _legacySyncStairsOverlayDisabled(fx) {
       // v44.3: Renderização 3D Real dos Telhados Inclinados (*_stairs) em 1 única BufferGeometry voxel com vertexColors
       // (100% compatível com WebGL1/WebGL2 e Three.js 0.128, sem depender de InstancedMesh nem de thermalOverlay!)
       if (!Array.isArray(stairsOverlayData) || stairsOverlayData.length === 0) return;
@@ -1823,20 +1842,34 @@
         }
       }
 
-      // Atualiza Overlay 3D Frostpunk + Telhados *_stairs + Domo Celeste (Sol/Lua/Estrelas) + Distritos
+      // Atualiza Overlay 3D + Telhados *_stairs + Domo Celeste (Sol/Lua/Estrelas) + Distritos
+      // v97.0: Oculta caixas magenta 0xff00ff (fallback do prismarine-viewer p/ entidades 26.1 desconhecidas)
       if (scene) {
+        const hideMagentaNow = !scene.userData.__lastMagentaSweep || (now - scene.userData.__lastMagentaSweep > 500);
+        if (hideMagentaNow) {
+          scene.userData.__lastMagentaSweep = now;
+          scene.traverse((obj) => {
+            if (obj && obj.isMesh && !obj.userData?.isMirantiaAux && obj.visible && obj.material && !Array.isArray(obj.material)) {
+              const m = obj.material;
+              if (m.isMeshBasicMaterial && m.color && m.color.getHex && m.color.getHex() === 0xff00ff) {
+                obj.visible = false;
+              }
+            }
+          });
+        }
         const fx = ensureWorldFx(scene);
         const camPos = camera?.position || { x: -4, y: 74, z: 222 };
         const todNorm = ((currentTod % 24000) + 24000) % 24000;
         const sunAngle = (todNorm / 24000) * Math.PI * 2;
-        const orbitR = 175;
+        // v97.0: orbitR=1150 mantém Sol e Lua muito além das montanhas (raio máx 560m) sem entrar no terreno!
+        const orbitR = 1150;
         fx.skyDomeGroup.position.set(camPos.x, camPos.y, camPos.z);
-        fx.sunMesh.position.set(Math.cos(sunAngle) * orbitR, Math.sin(sunAngle) * orbitR, -36);
+        fx.sunMesh.position.set(Math.cos(sunAngle) * orbitR, Math.sin(sunAngle) * orbitR, -180);
         if (camera?.position) fx.sunMesh.lookAt(camera.position);
         fx.sunMesh.visible = Math.sin(sunAngle) > -0.14;
 
         const moonAngle = sunAngle + Math.PI;
-        fx.moonMesh.position.set(Math.cos(moonAngle) * orbitR, Math.sin(moonAngle) * orbitR, -36);
+        fx.moonMesh.position.set(Math.cos(moonAngle) * orbitR, Math.sin(moonAngle) * orbitR, -180);
         if (camera?.position) fx.moonMesh.lookAt(camera.position);
         fx.moonMesh.visible = Math.sin(moonAngle) > -0.14;
 

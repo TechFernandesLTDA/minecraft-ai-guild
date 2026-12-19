@@ -11065,7 +11065,8 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
 
     const stoneRoadPalette = ['stone_bricks', 'cobblestone', 'andesite', 'stone', 'polished_andesite']
         .filter((nm) => (world.getInventoryCounts(bot)[nm] || 0) > 0);
-    const earthRoadPalette = ['coarse_dirt', 'gravel', 'cobblestone', 'andesite', 'dirt', 'oak_planks']
+    // v97.0: Paleta limpa e coesa (pedra/cascalho/terra) — sem tábuas de carvalho aleatórias no chão da estrada!
+    const earthRoadPalette = ['coarse_dirt', 'gravel', 'cobblestone', 'andesite', 'dirt']
         .filter((nm) => (world.getInventoryCounts(bot)[nm] || 0) > 0);
     const stairStepItem = _pickInventoryBlock(bot, ['stone_brick_stairs', 'cobblestone_stairs', 'oak_stairs', 'spruce_stairs', 'birch_stairs', '*_stairs']);
     const slabStepItem = _pickInventoryBlock(bot, ['stone_brick_slab', 'cobblestone_slab', 'oak_slab', 'spruce_slab', 'birch_slab', '*_slab']);
@@ -11231,8 +11232,8 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                     continue;
                 }
 
-                // Se a encosta subiu mais de 2 blocos abruptamente além do ±1 suave, NÃO achata a montanha — pula respeitando o relevo!
-                if (localSurf.y > colY + 2) {
+                // v97.0: NUNCA pavimenta nem põe tocha por baixo de morro/grama — pula sempre que o solo real subir >1 bloco!
+                if (localSurf.y > colY + 1) {
                     continue;
                 }
 
@@ -12698,10 +12699,11 @@ export async function buildRavineSpiralStaircase(bot, centerX = 6, topY = 64, ce
         try { await craftRecipe(bot, 'cobblestone_stairs', Math.min(4, Math.floor(cobCnt / 6))); } catch {}
     }
 
-    const pillarMat = _pickInventoryBlock(bot, ['oak_log', 'spruce_log', 'stone_bricks', 'cobblestone', '*_log']);
-    const stepBase = _pickInventoryBlock(bot, ['stone_bricks', 'cobblestone', 'polished_andesite', 'oak_planks', '*_planks']);
-    const stairMat = _pickInventoryBlock(bot, ['stone_brick_stairs', 'cobblestone_stairs', 'oak_stairs', 'spruce_stairs', '*_stairs']) || stepBase;
-    const railMat = _pickInventoryBlock(bot, ['oak_fence', 'spruce_fence', 'cobblestone_wall', 'acacia_fence', '*_fence']);
+    // v97.0: Estilo série Silo (Apple TV) — paleta monolítica limpa em pedra/tijolo de pedra + guarda-corpo de ferro/muro!
+    const pillarMat = _pickInventoryBlock(bot, ['stone_bricks', 'deepslate_bricks', 'cobblestone', 'polished_andesite', 'andesite']);
+    const stepBase = _pickInventoryBlock(bot, ['stone_bricks', 'deepslate_bricks', 'polished_andesite', 'cobblestone', 'andesite']);
+    const stairMat = _pickInventoryBlock(bot, ['stone_brick_stairs', 'deepslate_brick_stairs', 'cobblestone_stairs']) || stepBase;
+    const railMat = _pickInventoryBlock(bot, ['iron_bars', 'stone_brick_wall', 'cobblestone_wall']);
     const lightMat = _pickInventoryBlock(bot, ['lantern', 'torch']);
     const signMat = _pickInventoryBlock(bot, ['*_sign']);
 

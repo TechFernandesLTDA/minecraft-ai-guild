@@ -868,7 +868,7 @@ function buildLiveMirantiaState(bot) {
             owner,
             color: AGENT_VISUAL_PROFILES[owner]?.color || (owner === 'Vega' ? '#2dd4bf' : '#38bdf8'),
             coords: HOUSE_COORDS_BY_OWNER[owner],
-            score: Number(bHit?.score ?? 9.5),
+            score: (bHit && Number.isFinite(Number(bHit.score))) ? Number(bHit.score) : null,
             cam_id: owner === 'Vega'
                 ? 'static_casa_vega'
                 : (owner === 'Flora' || owner === 'Iris' ? 'static_casas_leste' : 'static_casas_oeste'),
