@@ -1144,7 +1144,27 @@ export class CityBacklogEngine {
             });
         }
 
-        // 3. M10-R01: Rebalanceamento Executivo de Carga pelo Prefeito Antigravity
+        // 3. M10-R01 / v100.2: Limpa cards CID-* de floresta selvagem fora do perímetro urbano & duplicata antiga Casa Vega (108,64,228)
+        for (const it of data.items) {
+            if (it.status === 'done' || it.is_pix_patron) continue;
+            const idStr = String(it.id || '');
+            const ix = Number(it.x ?? 0);
+            const iz = Number(it.z ?? 220);
+            const outOfUrbanCore = idStr.startsWith('CID-') && (ix < -90 || ix > 125 || iz < 165 || iz > 265);
+            const legacyVegaDup = idStr === 'AUD-CASA_VEGA_108_';
+            if (outOfUrbanCore || legacyVegaDup) {
+                it.status = 'done';
+                it.completed_by = 'Prefeito_Antigravity';
+                it.completed_at = nowSec;
+                it.audit_metric = legacyVegaDup
+                    ? 'Consolidado em AUD-CASA_VEGA_105_ (105,64,221)'
+                    : 'Fora do perímetro urbano (preserva floresta selvagem natural)';
+                data.completed_total = Number(data.completed_total || 0) + 1;
+                autoClosed++;
+            }
+        }
+
+        // Rebalanceamento Executivo de Carga pelo Prefeito Antigravity
         const openItems = data.items
             .filter((i) => i.status !== 'done')
             .sort((a, b) => (a.priority - b.priority) || ((a.created_at || 0) - (b.created_at || 0)));
@@ -1179,6 +1199,30 @@ export class CityBacklogEngine {
                     p0Counts[freePeer]++;
                     totalOpenCounts[owner]--;
                     totalOpenCounts[freePeer]++;
+                    rebalancedNow++;
+                }
+            }
+        }
+
+        // v100.2: Rebalanceamento de carga geral (P1/P2) — impede que Flora/Orion fiquem com 10+ tarefas enquanto Antigravity/Iris estão com 0!
+        for (const owner of MAYOR_CITIZENS_ORDER) {
+            if (totalOpenCounts[owner] < 4) continue;
+            const ownerLater = openItems.filter(
+                (it) => it.owner === owner && !it.is_pix_patron && Number(it.priority) >= 1 && String(it.source_type || '') !== 'vital_guard'
+            );
+            for (const task of ownerLater) {
+                if (totalOpenCounts[owner] <= 3) break;
+                const candidates = (COMPATIBLE_BACKUP_OWNERS[owner] || [])
+                    .filter((c) => MAYOR_CITIZENS_ORDER.includes(c) && c !== owner);
+                const bestPeer = candidates
+                    .slice()
+                    .sort((a, b) => totalOpenCounts[a] - totalOpenCounts[b])[0];
+                if (bestPeer && totalOpenCounts[bestPeer] + 1 < totalOpenCounts[owner]) {
+                    task.reassigned_from = task.reassigned_from || owner;
+                    task.reassigned_by = 'Prefeito Antigravity';
+                    task.owner = bestPeer;
+                    totalOpenCounts[owner]--;
+                    totalOpenCounts[bestPeer]++;
                     rebalancedNow++;
                 }
             }
@@ -1444,7 +1488,8 @@ export class CityBacklogEngine {
         if (openItems.length >= 42) return null; // Evita inflar fila além do saudável (comportando 22 MB + 13 REQ iniciais)
 
         const p = bot.entity.position.floored();
-        if (p.x < -275 || p.x > 265 || p.z < -52 || p.z > 488) return null;
+        // v100.2: Perímetro estritamente urbano & bairros (não transforma floresta selvagem/Mina Externa em spam CID-*)
+        if (p.x < -90 || p.x > 125 || p.z < 165 || p.z > 265) return null;
 
         let floatingLeaves = 0;
         let stoneOnLawn = 0;
