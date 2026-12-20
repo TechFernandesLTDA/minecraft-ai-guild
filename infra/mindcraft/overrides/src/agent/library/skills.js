@@ -2885,6 +2885,16 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                 bot._inSurfacePreClimb = false;
             }
         }
+        // v98.2: Se o cidadão estiver emparedado em bolso de pedra subterrâneo (ex.: Vega/Iris/Orion sob y=66..76 na borda da Ravina Norte),
+        // cava 1x2 em modo 100% Survival rumo ao céu aberto mais próximo (nunca quebra casas/baús/camas!).
+        if (!bot._inEmergencyUnbury && isEntombedInSolidRock(bot)) {
+            const nowUn = Date.now();
+            if (!bot._lastUnburyTry || nowUn - bot._lastUnburyTry > 15000) {
+                bot._lastUnburyTry = nowUn;
+                const rescued = await escapeEntombedPocket(bot);
+                if (rescued) return true;
+            }
+        }
         // v98.0: Contorno seguro pela borda sólida da Ravina Norte (x=-14..28, z=162..194)
         // Evita A* preso na borda (Vega/Iris/Orion em 23,64,166..175) e quedas mortais ao atravessar z=192.
         const rav = world.NORTH_RAVINE_RESERVE;
@@ -4412,6 +4422,124 @@ export async function digDown(bot, distance = 10) {
     return true;
 }
 
+const NATURAL_UNBURY_ROCKS = new Set([
+    'stone', 'cobblestone', 'granite', 'diorite', 'andesite', 'tuff', 'deepslate',
+    'dirt', 'coarse_dirt', 'rooted_dirt', 'grass_block', 'gravel', 'sand',
+    'copper_ore', 'iron_ore', 'coal_ore', 'deepslate_iron_ore', 'deepslate_copper_ore', 'deepslate_coal_ore',
+]);
+
+function _hasSolidRockCeiling(bot, pos) {
+    if (!bot || !pos) return false;
+    const p = pos.floored ? pos.floored() : new Vec3(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z));
+    for (let dy = 2; dy <= 7; dy++) {
+        const b = bot.blockAt(p.offset(0, dy, 0));
+        if (b && NATURAL_UNBURY_ROCKS.has(b.name)) return true;
+    }
+    return false;
+}
+
+function isEntombedInSolidRock(bot) {
+    const pos = bot?.entity?.position;
+    if (!pos) return false;
+    const p = pos.floored();
+    if (!_hasSolidRockCeiling(bot, p)) return false;
+    // Verifica se ao menos 3 dos 4 lados imediatos estão selados por rocha natural (ex.: cápsula 1x1x2 ou 2x1x2)
+    let blockedSides = 0;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const b0 = bot.blockAt(p.offset(dx, 0, dz));
+        const b1 = bot.blockAt(p.offset(dx, 1, dz));
+        const solid0 = Boolean(b0 && b0.boundingBox === 'block' && NATURAL_UNBURY_ROCKS.has(b0.name));
+        const solid1 = Boolean(b1 && b1.boundingBox === 'block' && NATURAL_UNBURY_ROCKS.has(b1.name));
+        if (solid0 || solid1) blockedSides++;
+    }
+    if (blockedSides < 3) return false;
+    // Nunca escava dentro de casas protegidas / Sítio Grande (apenas bolsos de rocha natural)
+    if (p.x >= -13 && p.x <= 3 && p.z >= 217 && p.z <= 229 && p.y >= 62) return false;
+    return true;
+}
+
+async function escapeEntombedPocket(bot) {
+    if (!bot?.entity?.position || bot._inEmergencyUnbury) return false;
+    bot._inEmergencyUnbury = true;
+    const t0 = Date.now();
+    try {
+        const start = bot.entity.position.floored();
+        // Escolhe a direção cardeal com abertura/céu mais próximo (prioriza +Z rumo ao vale aberto da Ravina Norte!)
+        const dirs = [[0, 1], [0, -1], [-1, 0], [1, 0]];
+        let bestDir = [0, 1];
+        let bestScore = 999;
+        for (const [dx, dz] of dirs) {
+            for (let dist = 1; dist <= 18; dist++) {
+                const tx = start.x + dx * dist;
+                const tz = start.z + dz * dist;
+                let hasCeiling = false;
+                for (let dy = 2; dy <= 7; dy++) {
+                    const cb = bot.blockAt(new Vec3(tx, start.y + dy, tz));
+                    if (cb && NATURAL_UNBURY_ROCKS.has(cb.name)) { hasCeiling = true; break; }
+                }
+                if (!hasCeiling) {
+                    if (dist < bestScore) { bestScore = dist; bestDir = [dx, dz]; }
+                    break;
+                }
+            }
+        }
+        const [dx, dz] = bestDir;
+        let dug = 0;
+        log(bot, `[SelfRescue] Bolso de rocha detectado em (${start.x},${start.y},${start.z}) — cavando túnel 1x2 rumo (${dx},${dz}) em modo Survival!`);
+        for (let step = 0; step < 8; step++) {
+            if (Date.now() - t0 > 24000 || bot.interrupt_code) break;
+            const cur = bot.entity.position.floored();
+            if (!_hasSolidRockCeiling(bot, cur)) {
+                log(bot, `[SelfRescue] Livre ao céu aberto em (${cur.x},${cur.y},${cur.z}) após cavar ${dug} bloco(s)!`);
+                return true;
+            }
+            const nextPos = cur.offset(dx, 0, dz);
+            const targetOffsets = [1, 0];
+            if (cur.y <= 63) targetOffsets.unshift(2); // Permite subir 1 degrau se estiver abaixo de y=64
+            let blockedByNonRock = false;
+            for (const oy of targetOffsets) {
+                const blk = bot.blockAt(nextPos.offset(0, oy, 0));
+                if (!blk || blk.name === 'air' || blk.name === 'cave_air' || blk.boundingBox !== 'block') continue;
+                if (!NATURAL_UNBURY_ROCKS.has(blk.name)) { blockedByNonRock = true; break; }
+                try {
+                    if (bot.tool?.equipForBlock) await bot.tool.equipForBlock(blk);
+                } catch {}
+                try {
+                    await Promise.race([
+                        bot.dig(blk, true),
+                        new Promise((r) => setTimeout(r, 9000)),
+                    ]);
+                    dug++;
+                } catch {}
+            }
+            if (blockedByNonRock) break;
+            // Segurança: nunca caminha para fora de um precipício sobre a Ravina (exige piso sólido até 2m abaixo!)
+            const floor1 = bot.blockAt(nextPos.offset(0, -1, 0));
+            const floor2 = bot.blockAt(nextPos.offset(0, -2, 0));
+            const hasSafeFloor = Boolean((floor1 && floor1.boundingBox === 'block') || (floor2 && floor2.boundingBox === 'block'));
+            if (!hasSafeFloor) {
+                log(bot, `[SelfRescue] Beira de abismo detectada em (${nextPos.x},${nextPos.y},${nextPos.z}) — parando com segurança!`);
+                break;
+            }
+            try {
+                await bot.lookAt(new Vec3(nextPos.x + 0.5, cur.y + 1.2, nextPos.z + 0.5), true);
+                bot.setControlState('forward', true);
+                bot.setControlState('jump', cur.y <= 63);
+                await new Promise((r) => setTimeout(r, 650));
+            } catch {} finally {
+                try { bot.setControlState('forward', false); bot.setControlState('jump', false); } catch {}
+            }
+        }
+        const end = bot.entity.position.floored();
+        const free = !_hasSolidRockCeiling(bot, end);
+        log(bot, `[SelfRescue] Progresso: (${start.x},${start.y},${start.z}) -> (${end.x},${end.y},${end.z}), cavados=${dug}, livre=${free}.`);
+        return free;
+    } finally {
+        bot._inEmergencyUnbury = false;
+        try { bot.clearControlStates?.(); } catch {}
+    }
+}
+
 export async function goToSurface(bot) {
     /**
      * Navigate to the surface (highest non-air block at current x,z).
@@ -4419,6 +4547,10 @@ export async function goToSurface(bot) {
     const nav = getAdaptiveNav(bot);
     if (nav) {
         if (bot._isStaleAction?.()) return false;
+        if (isEntombedInSolidRock(bot)) {
+            const unburied = await escapeEntombedPocket(bot);
+            if (unburied) return true;
+        }
         let ok = await nav.smartGoToSurface(bot);
         if (!ok && bot.entity?.position && bot.entity.position.y < 63) {
             const startY = Math.floor(bot.entity.position.y);
@@ -4479,6 +4611,10 @@ export async function goToSurface(bot) {
             }
             log(bot, `Reached the surface at y=${afterY}.`);
             return true;
+        }
+        if (curPos && _hasSolidRockCeiling(bot, curPos)) {
+            log(bot, `Still under solid rock ceiling at (${Math.floor(curPos.x)},${curYEnd},${Math.floor(curPos.z)}) — not truly on the surface yet.`);
+            return false;
         }
         log(bot, ok ? `Reached the surface at y=${curYEnd}.` : `Could not reach the surface directly.`);
         return ok;
