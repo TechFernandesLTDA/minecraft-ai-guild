@@ -4674,10 +4674,11 @@ export async function goToSurface(bot) {
         }
         const curPos = bot.entity?.position;
         const curYEnd = Math.floor(curPos?.y ?? 0);
-        // v97.4: Fundo da Ravina Norte a céu aberto (y=9) NÃO é a superfície da vila (y>=61)!
-        if (curYEnd < 61) {
-            const inRav = curPos && world.isNorthRavineReserve(Math.floor(curPos.x), Math.floor(curPos.z));
-            if (inRav) {
+        const inRavEnd = Boolean(curPos && world.isNorthRavineReserve(Math.floor(curPos.x), Math.floor(curPos.z)));
+        // v97.4 / v100.7: Só considera "preso em ravina/poço" se Y < 58 OU (Y < 61 dentro da Ravina Norte).
+        // Evita 540 loops seguidos de Antigravity em (-30, 60, 205) a céu aberto!
+        if (curYEnd < 58 || (curYEnd < 61 && inRavEnd)) {
+            if (inRavEnd) {
                 try {
                     await Promise.race([
                         goToPosition(bot, 6, 64, 191, 4),
@@ -4692,7 +4693,8 @@ export async function goToSurface(bot) {
                     afterY = Math.floor(bot.entity?.position?.y ?? afterY);
                 } catch {}
             }
-            if (afterY < 61) {
+            const afterInRav = Boolean(bot.entity?.position && world.isNorthRavineReserve(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.z)));
+            if (afterY < 58 || (afterY < 61 && afterInRav)) {
                 log(bot, `Still inside ravine/pit at y=${afterY} — route toward Escadaria Ravina Norte (6, 64, 191) or nearby exit instead of stopping at y=${afterY}.`);
                 return false;
             }

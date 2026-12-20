@@ -721,9 +721,9 @@ export class OpenRouter {
                 const currentY = posXYZMatch ? Number(posXYZMatch[2]) : (fallbackYMatch ? Number(fallbackYMatch[1]) : null);
                 const currentZ = posXYZMatch ? Number(posXYZMatch[3]) : null;
                 const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Vega'].includes(this.agentName);
-                // v96.2: QUALQUER cidadão (inclusive Atlas!) preso no subsolo protegido do Sítio/núcleo deve subir imediatamente!
+                // v96.2 / v100.7: Só força subida imediata em Y<=57 (evita 540 loops em Y=60 a céu aberto em -30,60,205!)
                 const inProtectedCorePit = Number.isFinite(currentX) && Number.isFinite(currentY) && Number.isFinite(currentZ)
-                    && currentY <= 60 && currentX >= -72 && currentX <= 74 && currentZ >= 190 && currentZ <= 252;
+                    && currentY <= 57 && currentX >= -72 && currentX <= 74 && currentZ >= 190 && currentZ <= 252;
                 const hpMatchQuick = vitalScanText.match(/\b(?:HP|Health)\s*[=:]\s*(\d+)\s*\/\s*20/i);
                 const ownHpEarly = hpMatchQuick ? Number(hpMatchQuick[1]) : null;
                 const trappedDeepInDanger = Number.isFinite(currentY) && (
@@ -806,8 +806,16 @@ export class OpenRouter {
                 const pixDirectiveCmd = pixDirectiveMatch && pixDirectiveMatch[2] ? sanitizeReflexCmd(pixDirectiveMatch[2]) : '';
 
                 if (needsSurface) {
-                    cmd = '!goToSurface()';
-                    title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                    const repeatedSurface = Array.isArray(this._recentReflexCmds)
+                        && this._recentReflexCmds.slice(-2).length === 2
+                        && this._recentReflexCmds.slice(-2).every((c) => c === '!goToSurface()');
+                    if (repeatedSurface) {
+                        cmd = '!goToCoordinates(-5, 64, 215, 4)';
+                        title = 'Evitando loop de !goToSurface — retornando pela porta segura do Sítio Grande';
+                    } else {
+                        cmd = '!goToSurface()';
+                        title = 'Subindo do subsolo para a superfície para retomar obras da vila';
+                    }
                 } else if (criticalHp || criticalFood) {
                     // v87.0 (EO-04 Protocolo Ético): Preservação da vida em HP/Fome críticos (<=8/20) sem deadlock no crepúsculo (t=11500..12542)!
                     // v89.0: Só tenta !consume se o item REALMENTE constar com quantidade >= 1 na linha de inventário (elimina 213 loops de "You do not have any bread"!).
