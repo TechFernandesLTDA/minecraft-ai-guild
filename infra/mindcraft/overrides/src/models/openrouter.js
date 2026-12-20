@@ -925,9 +925,17 @@ export class OpenRouter {
                     /\[AntiDestructionGuard\] BLOQUEADO !mineResourcesExpedition/i.test(lastTurnText)
                     || (cmd.startsWith('!mineResourcesExpedition') && Number.isFinite(currentX) && Number.isFinite(currentZ) && currentX >= -75 && currentX <= 75 && currentZ >= 188 && currentZ <= 255)
                 ) {
-                    // v100.4: Redireciona automaticamente mineração para o Distrito Minerador Off-Site (-115,64,165) — zero loops AntiDestructionGuard!
-                    cmd = '!goToCoordinates(-115, 64, 165, 4)';
-                    title = 'Redirecionando mineração para a Mina Externa Off-Site (-115, 64, 165)';
+                    // v100.6: Quebra ping-pong (-115,64,165 <-> !mineResourcesExpedition)!
+                    // Só envia para a Mina Externa se não estiver já em loop oscilatório nem recém-vindo de lá.
+                    const recentlyAtMine = this._recentReflexCmds.slice(-2).some((c) => c.includes('-115, 64, 165'));
+                    const mineOscillating = /DecisionGuard blocked oscillatory loop on !mineResourcesExpedition/i.test(lastTurnText);
+                    if (!recentlyAtMine && !mineOscillating) {
+                        cmd = '!goToCoordinates(-115, 64, 165, 4)';
+                        title = 'Redirecionando mineração para a Mina Externa Off-Site (-115, 64, 165)';
+                    } else {
+                        cmd = !dgBlockedBaseCmds.has('!smartSmelt') ? '!smartSmelt()' : '!buildCommunityFarm()';
+                        title = 'Mina sem alcance agora — fundindo batatas/minérios ou colhendo na horta';
+                    }
                 } else if (dgAllowed) {
                     cmd = dgCandidate;
                     title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';

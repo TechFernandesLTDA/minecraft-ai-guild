@@ -1028,7 +1028,13 @@ export class DecisionEngine {
                     : this.agent?.name === 'Vega'
                         ? ['!clearVillageDebris("ravine_restore")', '!clearVillageDebris("rat_tunnels")', '!buildVillageHouse(105,64,221,"Vega")', '!tendTreeFarm("east")']
                         : this.agent?.name === 'Atlas'
-                            ? [OFFSITE_MINE_GOTO, '!smartSmelt()', '!forgeTeamGear()', '!organizeAndDeposit()']
+                            ? (() => {
+                                const ap = this.bot?.entity?.position;
+                                const nearMine = ap && Math.hypot(ap.x - OFFSITE_MINE_ANCHOR.x, ap.z - OFFSITE_MINE_ANCHOR.z) <= 18;
+                                return nearMine
+                                    ? ['!smartSmelt()', '!tendTreeFarm("west")', '!forgeTeamGear()', '!buildCommunityFarm()']
+                                    : [OFFSITE_MINE_GOTO, '!smartSmelt()', '!forgeTeamGear()', '!organizeAndDeposit()'];
+                            })()
                             : this.agent?.name === 'Antigravity'
                                 ? ['!clearVillageDebris("ravine_restore")', '!buildPavedRoad(5,216,62,216,64)', '!tendTreeFarm("auto")', '!buildCivicSpace("market",42,64,236)']
                                 : ['!tendTreeFarm("auto")', '!husbandryAndBreed()', '!smartSmelt()', '!organizeAndDeposit()'];
