@@ -4476,6 +4476,26 @@ async function escapeEntombedPocket(bot) {
     const t0 = Date.now();
     try {
         const start = bot.entity.position.floored();
+        // v100.4: Se estiver submerso em profundidade (ex.: Iris em 4,1,196), nada para cima primeiro com jump + abre bloco natural acima se preciso!
+        const startBlk = bot.blockAt(start);
+        if (startBlk && (startBlk.name === 'water' || bot.entity.isInWater) && start.y < 60) {
+            log(bot, `[SelfRescue] Submerso em (${start.x},${start.y},${start.z}) — nadando para cima e abrindo passagem em modo Survival!`);
+            for (const oy of [1, 2, 3]) {
+                const ab = bot.blockAt(start.offset(0, oy, 0));
+                if (ab && NATURAL_UNBURY_ROCKS.has(ab.name)) {
+                    try {
+                        if (bot.tool?.equipForBlock) await bot.tool.equipForBlock(ab);
+                        await Promise.race([bot.dig(ab, true), new Promise((r) => setTimeout(r, 7000))]);
+                    } catch {}
+                }
+            }
+            try {
+                bot.setControlState('jump', true);
+                await new Promise((r) => setTimeout(r, 2800));
+            } catch {} finally {
+                try { bot.setControlState('jump', false); } catch {}
+            }
+        }
         // v100.3: Se for poço vertical 1x1x2 a céu aberto, tenta primeiro pillarUp 3 blocos em modo Survival!
         if (!_hasSolidRockCeiling(bot, start) && isEntombedInSolidRock(bot)) {
             log(bot, `[SelfRescue] Poço 1x1x2 a céu aberto detectado em (${start.x},${start.y},${start.z}) — tentando pillarUp de 3 blocos em modo Survival!`);

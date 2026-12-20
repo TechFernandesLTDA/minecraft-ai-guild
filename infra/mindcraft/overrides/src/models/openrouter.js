@@ -715,9 +715,10 @@ export class OpenRouter {
                 const sysPromptText = `${String(messages?.[0]?.content || '')}\n${dynamicTail || ''}`;
                 const recentTurnsText = Array.isArray(turns) ? turns.slice(-2).map((t) => String(t?.content || '')).join('\n') : '';
                 const vitalScanText = `${sysPromptText}\n${recentTurnsText}`;
-                const posXYZMatch = sysPromptText.match(/(?:POS|Position|Pos)[^0-9-]*(-?\d+)\s*,\s*(?:y\s*=\s*)?(-?\d+)\s*,\s*(-?\d+)/i);
+                const posXYZMatch = sysPromptText.match(/\b(?:POS|Position|Pos|Coords?)\s*[=:]?\s*\(?\s*(?:x\s*[=:]\s*)?(-?\d+)\s*,\s*(?:y\s*[=:]\s*)?(-?\d+)\s*,\s*(?:z\s*[=:]\s*)?(-?\d+)/i);
+                const fallbackYMatch = `${sysPromptText}\n${lastTurnText}`.match(/(?:at y=|subsolo \(Y=|pit at y=)\s*(-?\d+)/i);
                 const currentX = posXYZMatch ? Number(posXYZMatch[1]) : null;
-                const currentY = posXYZMatch ? Number(posXYZMatch[2]) : null;
+                const currentY = posXYZMatch ? Number(posXYZMatch[2]) : (fallbackYMatch ? Number(fallbackYMatch[1]) : null);
                 const currentZ = posXYZMatch ? Number(posXYZMatch[3]) : null;
                 const isSurfaceCitizen = ['Antigravity', 'Iris', 'Orion', 'Flora', 'Vega'].includes(this.agentName);
                 // v96.2: QUALQUER cidadão (inclusive Atlas!) preso no subsolo protegido do Sítio/núcleo deve subir imediatamente!
@@ -822,6 +823,10 @@ export class OpenRouter {
                     if (edibleItem && !consumeBlocked && this._lastReflexCmd !== `!consume("${edibleItem}")`) {
                         cmd = `!consume("${edibleItem}")`;
                         title = `${vitalTag}: consumindo ${edibleItem} do inventário para regenerar imediatamente`;
+                    } else if (Number.isFinite(currentY) && currentY <= 52) {
+                        // v100.4: Em Y<=52 (ex.: Iris em 4,1,196 dentro d'água!), subir à superfície SEMPRE vem antes de baú/cama/fornalha!
+                        cmd = '!goToSurface()';
+                        title = `${vitalTag}: preso em profundidade Y=${currentY} — subindo à superfície para comer/dormir com segurança`;
                     } else if ((isStuckPath || stuckSameSpot) && !this._recentReflexCmds.slice(-1).includes('!moveAway(10)')) {
                         // v96.4 / v97.2: Escapa em 4 direções (Oeste, Norte, Leste, moveAway) quando preso em bolsão — nunca insiste só para o Sul bloqueado!
                         this._escapeDirIdx = Number(this._escapeDirIdx || 0) + 1;
@@ -916,6 +921,13 @@ export class OpenRouter {
                         cmd = '!prepareBuildMaterials("plaza")';
                         title = 'Buscando/enchendo balde de água no Rio Sul para concluir a Fonte da Praça Central';
                     }
+                } else if (
+                    /\[AntiDestructionGuard\] BLOQUEADO !mineResourcesExpedition/i.test(lastTurnText)
+                    || (cmd.startsWith('!mineResourcesExpedition') && Number.isFinite(currentX) && Number.isFinite(currentZ) && currentX >= -75 && currentX <= 75 && currentZ >= 188 && currentZ <= 255)
+                ) {
+                    // v100.4: Redireciona automaticamente mineração para o Distrito Minerador Off-Site (-115,64,165) — zero loops AntiDestructionGuard!
+                    cmd = '!goToCoordinates(-115, 64, 165, 4)';
+                    title = 'Redirecionando mineração para a Mina Externa Off-Site (-115, 64, 165)';
                 } else if (dgAllowed) {
                     cmd = dgCandidate;
                     title = 'Seguindo alternativa concreta recomendada pelo DecisionGuard';
