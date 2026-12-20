@@ -1146,13 +1146,27 @@ export class DecisionEngine {
                     redundantGoto ||
                     (!plazaMissingBucket && commandName === '!prepareBuildMaterials' && String(args?.[0] || '') === String(activeOrder.kind))
                 );
-                if (isDistraction && buildBlocks >= 12) {
+                if (Number(activeOrder.executions || 0) >= 4) {
+                    // v100.1: Evita deadlock perpétuo quando o contrato tentou 4x sem conseguir gastar os blocos!
+                    this.bot._activeWorkOrder = null;
+                } else if (isDistraction && buildBlocks >= 12) {
+                    let suggestedCmd = activeOrder.cmd;
+                    const houseMatch = String(activeOrder.cmd || '').match(/^!buildVillageHouse\(\s*(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)/i);
+                    if (houseMatch && this.bot?.entity?.position) {
+                        const hx = Number(houseMatch[1]);
+                        const hy = Number(houseMatch[2]);
+                        const hz = Number(houseMatch[3]);
+                        const hDist = Math.hypot(this.bot.entity.position.x - hx, this.bot.entity.position.z - hz);
+                        if (hDist > 22) {
+                            suggestedCmd = `!goToCoordinates(${hx + 3}, ${hy}, ${hz - 2}, 4)`;
+                        }
+                    }
                     const why = redundantGoto
                         ? `você já está a <=16m do canteiro`
                         : (sharingBuildMat ? `não doe ${args?.[1]} da sua própria obra ativa` : `PROIBIDO chamar ${commandName} antes de construir`);
                     return {
                         blocked: true,
-                        reason: `[WorkOrderLock] Contrato de Obra ATIVO (${activeOrder.kind}) com ${buildBlocks} blocos na mochila (${why})! Execute AGORA ${activeOrder.cmd}!`,
+                        reason: `[WorkOrderLock] Contrato de Obra ATIVO (${activeOrder.kind}) com ${buildBlocks} blocos na mochila (${why})! Execute AGORA ${suggestedCmd}!`,
                         args,
                         notes,
                     };

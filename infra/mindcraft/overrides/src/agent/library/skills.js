@@ -4486,7 +4486,10 @@ async function escapeEntombedPocket(bot) {
         }
         const [dx, dz] = bestDir;
         let dug = 0;
-        log(bot, `[SelfRescue] Bolso de rocha detectado em (${start.x},${start.y},${start.z}) — cavando túnel 1x2 rumo (${dx},${dz}) em modo Survival!`);
+        let activeDx = dx;
+        let activeDz = dz;
+        log(bot, `[SelfRescue] Bolso de rocha detectado em (${start.x},${start.y},${start.z}) — cavando túnel 1x2 rumo (${activeDx},${activeDz}) em modo Survival!`);
+        let nonRockSwaps = 0;
         for (let step = 0; step < 8; step++) {
             if (Date.now() - t0 > 24000 || bot.interrupt_code) break;
             const cur = bot.entity.position.floored();
@@ -4494,7 +4497,7 @@ async function escapeEntombedPocket(bot) {
                 log(bot, `[SelfRescue] Livre ao céu aberto em (${cur.x},${cur.y},${cur.z}) após cavar ${dug} bloco(s)!`);
                 return true;
             }
-            const nextPos = cur.offset(dx, 0, dz);
+            const nextPos = cur.offset(activeDx, 0, activeDz);
             const targetOffsets = [1, 0];
             if (cur.y <= 63) targetOffsets.unshift(2); // Permite subir 1 degrau se estiver abaixo de y=64
             let blockedByNonRock = false;
@@ -4513,7 +4516,18 @@ async function escapeEntombedPocket(bot) {
                     dug++;
                 } catch {}
             }
-            if (blockedByNonRock) break;
+            if (blockedByNonRock) {
+                // v100.1: Em vez de abortar com cavados=0, gira para outra direção cardeal!
+                if (nonRockSwaps < 3) {
+                    const altDirs = dirs.filter(([cx, cz]) => !(cx === activeDx && cz === activeDz));
+                    const nextAlt = altDirs[nonRockSwaps % altDirs.length];
+                    activeDx = nextAlt[0];
+                    activeDz = nextAlt[1];
+                    nonRockSwaps++;
+                    continue;
+                }
+                break;
+            }
             // Segurança: nunca caminha para fora de um precipício sobre a Ravina (exige piso sólido até 2m abaixo!)
             const floor1 = bot.blockAt(nextPos.offset(0, -1, 0));
             const floor2 = bot.blockAt(nextPos.offset(0, -2, 0));
@@ -4531,8 +4545,31 @@ async function escapeEntombedPocket(bot) {
                 try { bot.setControlState('forward', false); bot.setControlState('jump', false); } catch {}
             }
         }
-        const end = bot.entity.position.floored();
-        const free = !_hasSolidRockCeiling(bot, end);
+        // v100.1: Se o túnel horizontal não libertou e o bot continua abaixo da superfície (y < 62),
+        // tenta abrir o teto natural acima e subir em modo 100% Survival (pillarUp)!
+        let end = bot.entity.position.floored();
+        let free = !_hasSolidRockCeiling(bot, end);
+        if (!free && end.y < 62 && !bot.interrupt_code && Date.now() - t0 < 28000) {
+            let dugUp = 0;
+            for (const oy of [2, 3, 4]) {
+                const topBlk = bot.blockAt(end.offset(0, oy, 0));
+                if (!topBlk || topBlk.name === 'air' || topBlk.name === 'cave_air' || topBlk.boundingBox !== 'block') continue;
+                if (!NATURAL_UNBURY_ROCKS.has(topBlk.name)) break;
+                try {
+                    if (bot.tool?.equipForBlock) await bot.tool.equipForBlock(topBlk);
+                    await Promise.race([bot.dig(topBlk, true), new Promise((r) => setTimeout(r, 8000))]);
+                    dug++;
+                    dugUp++;
+                } catch {}
+            }
+            if (dugUp > 0) {
+                try {
+                    await adaptivePillarUp(bot, Math.min(8, Math.max(2, 64 - end.y)));
+                } catch {}
+                end = bot.entity.position.floored();
+                free = !_hasSolidRockCeiling(bot, end) || end.y >= 63;
+            }
+        }
         log(bot, `[SelfRescue] Progresso: (${start.x},${start.y},${start.z}) -> (${end.x},${end.y},${end.z}), cavados=${dug}, livre=${free}.`);
         return free;
     } finally {
@@ -4600,12 +4637,18 @@ export async function goToSurface(bot) {
             if (inRav) {
                 try {
                     await Promise.race([
-                        goToPosition(bot, 6, 64, 191, 3),
-                        new Promise((r) => setTimeout(r, 9000)),
+                        goToPosition(bot, 6, 64, 191, 4),
+                        new Promise((r) => setTimeout(r, 12000)),
                     ]);
                 } catch {}
             }
-            const afterY = Math.floor(bot.entity?.position?.y ?? curYEnd);
+            let afterY = Math.floor(bot.entity?.position?.y ?? curYEnd);
+            if (afterY < 60 && !bot.interrupt_code) {
+                try {
+                    await adaptivePillarUp(bot, Math.min(12, Math.max(3, 64 - afterY)));
+                    afterY = Math.floor(bot.entity?.position?.y ?? afterY);
+                } catch {}
+            }
             if (afterY < 61) {
                 log(bot, `Still inside ravine/pit at y=${afterY} — route toward Escadaria Ravina Norte (6, 64, 191) or nearby exit instead of stopping at y=${afterY}.`);
                 return false;
@@ -5181,9 +5224,17 @@ export async function huntFoodDaytime(bot, targetMeat = 6, homeX = -4, homeY = 6
         }
     }
 
-    // Retorna para a Pérgola de Oficinas (-4, 64, 208), assa carnes cruas e abastece o Baú Duplo de Alimentos (-6, 64, 209) mantendo 6 rações consigo!
+    // Retorna para a Pérgola de Oficinas (-4, 64, 208) com raio tolerante 4 (fallback porta frontal -5,64,215), assa carnes cruas e abastece o Baú Duplo!
     if (!huntTimeUp()) {
-        await navSafeHunt(-4, 64, 208, 2, 9500);
+        if (!isStationQuarantined(bot, -4, 64, 208)) {
+            await navSafeHunt(-4, 64, 208, 4, 10000);
+            if (bot.entity.position.distanceTo(new Vec3(-4, 64, 208)) > 10) {
+                markStationUnreachable(bot, -4, 64, 208, 5 * 60 * 1000);
+                await navSafeHunt(-5, 64, 215, 4, 8000);
+            }
+        } else {
+            await navSafeHunt(-5, 64, 215, 4, 8000);
+        }
     }
     const invBack = world.getInventoryCounts(bot);
     const hasFuel = ((invBack.coal || 0) + (invBack.charcoal || 0)) > 0 || Object.keys(invBack).some(k => k.endsWith('_planks') && invBack[k] >= 2);
@@ -10567,8 +10618,8 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         let lotRetryTo = false;
         try {
             await Promise.race([
-                goToPosition(bot, ox + 3, oy, oz - 1, 3),
-                new Promise((r) => setTimeout(() => { lotRetryTo = true; r(); }, 7000)),
+                goToPosition(bot, ox + 3, oy, oz - 1, 4),
+                new Promise((r) => setTimeout(() => { lotRetryTo = true; r(); }, 14000)),
             ]);
         } catch {}
         if (lotRetryTo) {
@@ -10577,7 +10628,7 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         lotDist = bot.entity.position.distanceTo(new Vec3(ox + 3, oy, oz + 3));
     }
     if (lotDist > 20) {
-        log(bot, `BuildVillageHouse (${ownerName || bot.username}): ainda longe do lote (${lotDist.toFixed(0)}m de ${ox},${oy},${oz}) — aproxime-se primeiro com !goToCoordinates(${ox + 3}, ${oy}, ${oz - 2}, 2)!`);
+        log(bot, `BuildVillageHouse (${ownerName || bot.username}): ainda longe do lote (${lotDist.toFixed(0)}m de ${ox},${oy},${oz}) — aproxime-se primeiro com !goToCoordinates(${ox + 3}, ${oy}, ${oz - 2}, 4)!`);
         return false;
     }
 
