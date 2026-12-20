@@ -836,7 +836,7 @@ def audit_structure(
         for fx in range(hx1, hx2 + 1):
             for fz in range(hz1, hz2 + 1):
                 if fx in (hx1, hx2) or fz in (hz1, hz2):
-                    if reader.get_block(fx, y1 - 1, fz) in ("air", "cave_air", "void_air", "water"):
+                    if reader.get_block(fx, y_floor - 1, fz) in ("air", "cave_air", "void_air", "water"):
                         foundation_gaps += 1
     player_craft_metrics = {
         "foundation_sealed": foundation_gaps == 0,
