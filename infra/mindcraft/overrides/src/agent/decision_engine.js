@@ -1728,6 +1728,15 @@ export class DecisionEngine {
                     const bRes = backlog.recordActionOutcome(this.agent.name, commandName, args, output);
                     if (bRes?.finishedNow) {
                         this.agent?.mind?.recordMilestone?.(`Concluiu pendência municipal ${bRes.id}: ${bRes.title}`);
+                        if (bRes.isPixPatron) {
+                            const amtFmt = Number(bRes.patronAmountBrl || 3).toFixed(2).replace('.', ',');
+                            const cleanDone = String(bRes.completionSummary || output || 'atividade concluída').replace(/\s+/g, ' ').trim().slice(0, 105);
+                            const thanksMsg = `[${bRes.id} Concluída!] ${bRes.patronSupporter}, fizemos o que você pediu (${cleanDone}). Muito obrigado pelo PIX de R$ ${amtFmt}!`;
+                            this.agent?.openChat?.(thanksMsg)?.catch?.(() => {});
+                            if (this.bot?._pixPatronDirective?.missionId === bRes.id) {
+                                this.bot._pixPatronDirective = null;
+                            }
+                        }
                     }
                 }
                 if (this.bot && this.agent?.name) {

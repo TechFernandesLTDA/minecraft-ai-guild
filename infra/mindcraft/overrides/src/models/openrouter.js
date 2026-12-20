@@ -800,6 +800,10 @@ export class OpenRouter {
                     && Number(this._cmdYield[dgCandidate] || 0) > -2
                 );
 
+                // v100.0: Prioridade máxima para Missão PIX de Apoiador (após segurança vital)!
+                const pixDirectiveMatch = lastTurnText.match(/\[MISSÃO PIX APOIADOR\s+(PIX-\d+)[^\]]*\][^!]*?(![A-Za-z0-9_]+\([^)]*\))/i);
+                const pixDirectiveCmd = pixDirectiveMatch && pixDirectiveMatch[2] ? sanitizeReflexCmd(pixDirectiveMatch[2]) : '';
+
                 if (needsSurface) {
                     cmd = '!goToSurface()';
                     title = 'Subindo do subsolo para a superfície para retomar obras da vila';
@@ -865,6 +869,9 @@ export class OpenRouter {
                             title = `${vitalTag}: todas as rotas vitais bloqueadas — deslocando-se para destravar caminho`;
                         }
                     }
+                } else if (pixDirectiveCmd && !dgBlockedBaseCmds.has(pixDirectiveCmd.split('(')[0])) {
+                    cmd = pixDirectiveCmd;
+                    title = `Executando missão PIX prioritária ${pixDirectiveMatch[1]} do apoiador`;
                 } else if (isInventoryFull) {
                     // v92.0 / v94.0: Se !organizeAndDeposit já tentou e depositou 0 itens, GASTA blocos tapando buracos/pavimentando em vez de loopar com mineração!
                     const depositJustFailed = /deposited 0 items|ZERO_WORK_DONE/i.test(recentTurnsText);
@@ -1001,13 +1008,14 @@ export class OpenRouter {
             const spend = _readAnthropicSpend();
             const { model: anthModel, tier: anthTier, minIntervalMs } = _selectAnthropicModel(this.agentName);
             const nowMs = Date.now();
+            const isPatronOrHuman = /MISSÃO PIX APOIADOR|ORDEM DIRETA DO HUMANO/i.test(lastTxtCheck);
             const withinBudget = spend.day_usd < ANTHROPIC_DAILY_BUDGET_USD && spend.month_usd < ANTHROPIC_MONTHLY_BUDGET_USD;
             const cooldownOk = !this._anthropicCooldownUntil || nowMs >= this._anthropicCooldownUntil;
             const persistedLastMs = Number(spend.last_call_by_agent?.[this.agentName] || 0);
             const effectiveLastMs = Math.max(Number(this._lastAnthropicCallMs || 0), persistedLastMs);
             const pacingOk = !effectiveLastMs || (nowMs - effectiveLastMs) >= minIntervalMs;
 
-            if (withinBudget && cooldownOk && pacingOk) {
+            if (withinBudget && cooldownOk && (pacingOk || isPatronOrHuman)) {
                 try {
                     const t0Anth = Date.now();
                     console.log(`Awaiting anthropic api response (${anthModel} [${anthTier}] · day=$${spend.day_usd.toFixed(3)}/$${ANTHROPIC_DAILY_BUDGET_USD.toFixed(2)})...`);

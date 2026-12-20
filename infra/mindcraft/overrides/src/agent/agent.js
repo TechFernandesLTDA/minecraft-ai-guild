@@ -652,6 +652,10 @@ export class Agent {
                 for (const line of raw.split('\n')) {
                     if (!line.trim()) continue;
                     const item = JSON.parse(line);
+                    if (item && item.kind === 'pix_patron') {
+                        this._handlePixPatronInbox(item);
+                        continue;
+                    }
                     const sender = (item.from || process.env.MINDCRAFT_HUMAN_PLAYER || 'Jogador').trim();
                     const text = String(item.message || '').trim();
                     if (text && this.respondFunc) {
@@ -662,6 +666,63 @@ export class Agent {
                 // ignora arquivo em escrita parcial
             }
         }, 900);
+    }
+
+    _handlePixPatronInbox(item) {
+        try {
+            const missionId = String(item.mission_id || 'PIX-01').trim();
+            const supporter = String(item.supporter || 'Apoiador PIX').trim().slice(0, 32);
+            const amountBrl = Math.max(3, Number(item.amount_brl || 3));
+            const amtFmt = amountBrl.toFixed(2).replace('.', ',');
+            const message = String(item.message || '').trim().slice(0, 300);
+            const actionCmd = String(item.action_cmd || '!beautifyCivicDetail("auto")').trim();
+            const title = String(item.title || message).trim();
+            if (!message) return;
+
+            this.mind?.recordThought?.(
+                `Recebi missão PIX ${missionId} de ${supporter} (R$ ${amtFmt}): "${message}". Agradeci e vou executar ${actionCmd}!`,
+                'sociedade'
+            );
+            if (this.bot) {
+                this.bot._activeWorkOrder = null;
+                this.bot._pixPatronDirective = {
+                    missionId,
+                    supporter,
+                    amountBrl,
+                    message,
+                    actionCmd,
+                    title,
+                    announcedAck: true,
+                    executedTurn: false,
+                    ts: Date.now(),
+                    expiresAt: Date.now() + 10 * 60 * 1000,
+                };
+            }
+
+            const shortPreview = message.length > 90 ? `${message.slice(0, 90)}…` : message;
+            const ackText = `[PIX R$ ${amtFmt} · ${missionId}] Muito obrigado pelo apoio ao projeto, ${supporter}! Assumi sua missão ("${shortPreview}") — mãos à obra agora!`;
+            this.openChat(ackText).catch(() => {});
+
+            if (this.isIdle() && !this.decision_engine?._turnBusy && !this.bot?.currentWindow) {
+                this._dispatchPixPatronTurn();
+            }
+        } catch (err) {
+            console.warn(`[PIX] Falha ao processar missão de apoiador:`, err?.message || err);
+        }
+    }
+
+    _dispatchPixPatronTurn() {
+        const d = this.bot?._pixPatronDirective;
+        if (!d || d.executedTurn) return false;
+        if (Date.now() > Number(d.expiresAt || 0)) {
+            this.bot._pixPatronDirective = null;
+            return false;
+        }
+        d.executedTurn = true;
+        const amtFmt = Number(d.amountBrl || 3).toFixed(2).replace('.', ',');
+        const prompt = `[MISSÃO PIX APOIADOR ${d.missionId} — PRIORIDADE MÁXIMA DE ${d.supporter} (PIX R$ ${amtFmt})]: O apoiador enviou: "${d.message}". Assuma esta atividade imediatamente em modo 100% Survival e execute ${d.actionCmd} (ou a !skill Survival mais fiel ao pedido) até concluir!`;
+        this.handleMessage('system', prompt).catch(() => {});
+        return true;
     }
 
     startEvents() {
@@ -733,6 +794,10 @@ export class Agent {
             this.bot.modes.unPauseAll();
             setTimeout(() => {
                 if (this.isIdle()) {
+                    if (this.bot?._pixPatronDirective && !this.bot._pixPatronDirective.executedTurn && !this.decision_engine?._turnBusy) {
+                        this._dispatchPixPatronTurn();
+                        return;
+                    }
                     this.actions.resumeAction();
                 }
             }, 1000);

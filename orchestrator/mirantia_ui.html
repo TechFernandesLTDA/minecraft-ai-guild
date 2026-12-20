@@ -225,9 +225,234 @@
     .app-shell[data-zen="1"] .hud-corner-radar,
     .app-shell[data-zen="1"] .sidebar,
     .app-shell[data-zen="1"] .camera-dock,
-    .app-shell[data-zen="1"] .chyron-bar {
+    .app-shell[data-zen="1"] .chyron-bar,
+    .app-shell[data-zen="1"] .pix-support-card {
       opacity: 0 !important;
       pointer-events: none !important;
+    }
+
+    /* v100.0: Card PIX QR Code fixo na tela de visualização (mín. R$ 3,00 + missão <= 300 chars) */
+    .pix-support-card {
+      position: fixed;
+      left: 14px;
+      top: 98px;
+      z-index: 58;
+      width: 274px;
+      max-height: calc(100vh - 200px);
+      overflow-y: auto;
+      border-radius: 16px;
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      background: linear-gradient(165deg, rgba(15, 23, 42, 0.90), rgba(10, 15, 30, 0.94));
+      color: #f8fafc;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      padding: 10px 11px;
+      font-size: 11px;
+      transition: width 0.2s ease, padding 0.2s ease, opacity 0.2s ease;
+    }
+    .pix-support-card.collapsed {
+      width: auto;
+      padding: 7px 12px;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .pix-support-card.collapsed .pix-card-body { display: none; }
+    .pix-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pix-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 800;
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      color: #fde047;
+    }
+    .pix-min-badge {
+      background: rgba(34, 197, 94, 0.22);
+      border: 1px solid rgba(74, 222, 128, 0.45);
+      color: #86efac;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .pix-toggle-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      font-weight: 900;
+      cursor: pointer;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pix-toggle-btn:hover { background: rgba(250, 204, 21, 0.22); color: #fff; }
+    .pix-card-body { margin-top: 8px; display: flex; flex-direction: column; gap: 7px; }
+    .pix-sub {
+      color: #cbd5e1;
+      font-size: 10px;
+      line-height: 1.32;
+    }
+    .pix-qr-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .pix-qr-box {
+      width: 118px;
+      height: 118px;
+      flex-shrink: 0;
+      background: #ffffff;
+      border-radius: 10px;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .pix-qr-box svg { width: 100%; height: 100%; display: block; }
+    .pix-amount-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+    .pix-presets {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 4px;
+    }
+    .pix-preset-btn {
+      padding: 4px 2px;
+      border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(30, 41, 59, 0.78);
+      color: #e2e8f0;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pix-preset-btn.active,
+    .pix-preset-btn:hover {
+      border-color: rgba(250, 204, 21, 0.7);
+      background: rgba(250, 204, 21, 0.22);
+      color: #fef08a;
+    }
+    .pix-input,
+    .pix-textarea {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.34);
+      background: rgba(15, 23, 42, 0.88);
+      color: #f8fafc;
+      font-size: 11px;
+      padding: 5px 8px;
+      outline: none;
+      font-family: inherit;
+    }
+    .pix-input:focus,
+    .pix-textarea:focus {
+      border-color: #facc15;
+      box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.2);
+    }
+    .pix-textarea { resize: vertical; min-height: 54px; max-height: 110px; line-height: 1.3; }
+    .pix-key-line {
+      font-size: 9.5px;
+      color: #94a3b8;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 4px;
+    }
+    .pix-copy-btn {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(14, 165, 233, 0.2);
+      color: #bae6fd;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 6px 8px;
+      cursor: pointer;
+    }
+    .pix-copy-btn:hover { background: rgba(14, 165, 233, 0.34); color: #fff; }
+    .pix-send-btn {
+      width: 100%;
+      border-radius: 9px;
+      border: 1px solid rgba(250, 204, 21, 0.65);
+      background: linear-gradient(135deg, #16a34a, #059669);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 7px 9px;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.32);
+    }
+    .pix-send-btn:disabled { opacity: 0.6; cursor: wait; }
+    .pix-send-btn:hover:not(:disabled) { filter: brightness(1.08); }
+    .pix-char-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: #94a3b8;
+    }
+    .pix-feedback {
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 10px;
+      line-height: 1.32;
+      display: none;
+    }
+    .pix-feedback.ok { display: block; background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(52, 211, 153, 0.5); color: #d1fae5; }
+    .pix-feedback.err { display: block; background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(248, 113, 113, 0.5); color: #fee2e2; }
+    .pix-missions-list {
+      border-top: 1px solid rgba(148, 163, 184, 0.2);
+      padding-top: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .pix-mission-item {
+      border-radius: 7px;
+      background: rgba(30, 41, 59, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      padding: 4px 6px;
+      font-size: 9.5px;
+      line-height: 1.28;
+    }
+    .pix-mission-item.done { border-color: rgba(52, 211, 153, 0.45); background: rgba(6, 78, 59, 0.35); }
+    .pix-focus-link {
+      color: #fde047;
+      text-decoration: underline;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+      font-weight: 700;
+    }
+    @media (max-width: 900px) {
+      .pix-support-card {
+        left: 10px;
+        top: 84px;
+        width: 248px;
+        max-height: calc(100vh - 175px);
+      }
+      .pix-qr-box { width: 98px; height: 98px; }
     }
 
     .zen-restore-btn {
@@ -2151,6 +2376,49 @@
       </div>
       <canvas id="hudMiniRadarCanvas" width="240" height="120"></canvas>
     </div>
+
+    <!-- v100.0: Card PIX QR Code fixo na tela (CPF 06875277913 · mín. R$ 3,00 · missão até 300 chars) -->
+    <aside class="pix-support-card" id="pixSupportCard" aria-label="Apoiar o projeto via PIX e enviar missão aos agentes">
+      <div class="pix-card-head" id="pixCardHeader">
+        <div class="pix-title-wrap">
+          <span>PIX · APOIAR</span>
+          <span class="pix-min-badge">Mín. R$ 3,00</span>
+        </div>
+        <button type="button" class="pix-toggle-btn" id="btnPixToggle" title="Recolher ou expandir card PIX" aria-label="Alternar card PIX">–</button>
+      </div>
+      <div class="pix-card-body">
+        <div class="pix-sub">Contribua com o projeto e mande uma missão de até <strong>300 caracteres</strong>: os agentes agradecem e executam ao vivo!</div>
+        <div class="pix-qr-row">
+          <div class="pix-qr-box" id="pixQrMount" aria-live="polite">
+            <span style="color:#334155;font-size:10px;text-align:center;">Gerando QR…</span>
+          </div>
+          <div class="pix-amount-col">
+            <div class="pix-presets">
+              <button type="button" class="pix-preset-btn active" data-pix-amt="3">R$ 3</button>
+              <button type="button" class="pix-preset-btn" data-pix-amt="5">R$ 5</button>
+              <button type="button" class="pix-preset-btn" data-pix-amt="10">R$ 10</button>
+              <button type="button" class="pix-preset-btn" data-pix-amt="25">R$ 25</button>
+            </div>
+            <label for="pixAmountInput" style="font-size:9px;color:#94a3b8;font-weight:700;">Valor (R$)</label>
+            <input id="pixAmountInput" class="pix-input" type="number" min="3" max="10000" step="0.50" value="3.00" inputmode="decimal" />
+          </div>
+        </div>
+        <div class="pix-key-line">
+          <span>CPF: <strong>068.752.779-13</strong></span>
+          <span>TECHFERNANDES</span>
+        </div>
+        <button type="button" class="pix-copy-btn" id="btnPixCopyCode">Copiar PIX Copia e Cola</button>
+        <input id="pixSupporterInput" class="pix-input" type="text" maxlength="32" placeholder="Seu nome ou apelido (opcional)" autocomplete="nickname" />
+        <textarea id="pixMessageInput" class="pix-textarea" maxlength="300" placeholder="Missão p/ os agentes (ex.: façam um jardim perto da biblioteca e mandem um salve!)"></textarea>
+        <div class="pix-char-row">
+          <span>Execução 100% Survival</span>
+          <span id="pixCharCounter">0 / 300</span>
+        </div>
+        <button type="button" class="pix-send-btn" id="btnPixSubmitMission">Já fiz o PIX · Enviar Missão</button>
+        <div class="pix-feedback" id="pixFeedbackBox" role="status"></div>
+        <div class="pix-missions-list" id="pixMissionsList"></div>
+      </div>
+    </aside>
 
     <!-- NAVBAR INFERIOR FLUTUANTE ESTILO THE SIMS + SIMCITY + CITIES: SKYLINES I & II -->
     <nav class="sim-hud-navbar" id="simHudNavbar" aria-label="Barra de Controle da Cidade e Cidadãos">
@@ -4361,6 +4629,9 @@
           updateChyron();
           drawAllRadars();
           syncViewportsPostMessage();
+          if (typeof renderPixMissionsList === 'function' && data.pix_support) {
+            renderPixMissionsList(data.pix_support.missions || []);
+          }
         } catch {}
       }
 
@@ -4613,6 +4884,7 @@
         try { iframe?.contentWindow?.postMessage({ type: 'mirantia_fly_key', code, down }, '*'); } catch {}
       };
       window.addEventListener('keyup', (ev) => {
+        if (ev.target && ['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) return;
         if (FLY_KEY_CODES.has(ev.code) && isFlyCamActive()) postFlyKey(ev.code, false);
       });
       window.addEventListener('blur', () => {
@@ -4724,6 +4996,189 @@
           setTimeout(() => selectCamera(initialCam), 800);
         }
       } catch {}
+
+      // v100.0: Widget PIX QR Code Fixo (CPF 06875277913 · mín. R$ 3,00 · missão até 300 caracteres)
+      const pixCardEl = document.getElementById('pixSupportCard');
+      const btnPixToggle = document.getElementById('btnPixToggle');
+      const pixCardHeader = document.getElementById('pixCardHeader');
+      const pixQrMount = document.getElementById('pixQrMount');
+      const pixAmountInput = document.getElementById('pixAmountInput');
+      const btnPixCopyCode = document.getElementById('btnPixCopyCode');
+      const pixSupporterInput = document.getElementById('pixSupporterInput');
+      const pixMessageInput = document.getElementById('pixMessageInput');
+      const pixCharCounter = document.getElementById('pixCharCounter');
+      const btnPixSubmitMission = document.getElementById('btnPixSubmitMission');
+      const pixFeedbackBox = document.getElementById('pixFeedbackBox');
+      const pixMissionsList = document.getElementById('pixMissionsList');
+      const pixPresetBtns = Array.from(document.querySelectorAll('[data-pix-amt]'));
+      let currentPixBrCode = '';
+      let pixQrDebounce = 0;
+
+      if (window.innerWidth <= 900 && pixCardEl && btnPixToggle) {
+        pixCardEl.classList.add('collapsed');
+        btnPixToggle.textContent = '+';
+      }
+      function togglePixCard(ev) {
+        ev?.stopPropagation?.();
+        if (!pixCardEl || !btnPixToggle) return;
+        const willCollapse = !pixCardEl.classList.contains('collapsed');
+        pixCardEl.classList.toggle('collapsed', willCollapse);
+        btnPixToggle.textContent = willCollapse ? '+' : '–';
+      }
+      btnPixToggle?.addEventListener('click', togglePixCard);
+      pixCardHeader?.addEventListener('click', () => {
+        if (pixCardEl?.classList.contains('collapsed')) togglePixCard();
+      });
+
+      // Isola 100% os eventos de teclado dentro do card PIX (evita disparar WASD / Z / Espaço / 1..6)
+      pixCardEl?.addEventListener('keydown', (ev) => {
+        if (ev.target && ['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) ev.stopPropagation();
+      });
+      pixCardEl?.addEventListener('keyup', (ev) => {
+        if (ev.target && ['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) ev.stopPropagation();
+      });
+
+      function showPixFeedback(kind, htmlMsg) {
+        if (!pixFeedbackBox) return;
+        pixFeedbackBox.className = 'pix-feedback ' + kind;
+        pixFeedbackBox.innerHTML = htmlMsg;
+      }
+
+      async function loadPixQr(amountVal) {
+        const num = Number(String(amountVal).replace(',', '.'));
+        if (!Number.isFinite(num) || num < 3) {
+          currentPixBrCode = '';
+          if (pixQrMount) pixQrMount.innerHTML = '<span style="color:#b91c1c;font-size:10px;font-weight:700;text-align:center;">Mínimo R$ 3,00</span>';
+          return;
+        }
+        try {
+          const r = await fetch('/api/mirantia/pix_qr?amount=' + encodeURIComponent(num.toFixed(2)), { cache: 'no-store' });
+          const j = await r.json();
+          if (!r.ok || !j.ok) {
+            showPixFeedback('err', escapeHtml(j.error || 'Valor mínimo R$ 3,00.'));
+            return;
+          }
+          currentPixBrCode = j.brcode || '';
+          if (pixQrMount && j.qr_svg) pixQrMount.innerHTML = j.qr_svg;
+          pixPresetBtns.forEach((b) => {
+            b.classList.toggle('active', Math.abs(Number(b.dataset.pixAmt) - num) < 0.01);
+          });
+        } catch {
+          if (pixQrMount) pixQrMount.innerHTML = '<span style="color:#b91c1c;font-size:10px;text-align:center;">Erro ao gerar QR</span>';
+        }
+      }
+
+      pixPresetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = Number(btn.dataset.pixAmt || 3).toFixed(2);
+          if (pixAmountInput) pixAmountInput.value = val;
+          loadPixQr(val);
+        });
+      });
+
+      pixAmountInput?.addEventListener('input', () => {
+        clearTimeout(pixQrDebounce);
+        pixQrDebounce = setTimeout(() => loadPixQr(pixAmountInput.value), 220);
+      });
+
+      btnPixCopyCode?.addEventListener('click', async () => {
+        if (!currentPixBrCode) {
+          showPixFeedback('err', 'Informe um valor a partir de R$ 3,00 primeiro.');
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(currentPixBrCode);
+          btnPixCopyCode.textContent = 'Código PIX copiado!';
+          setTimeout(() => { btnPixCopyCode.textContent = 'Copiar PIX Copia e Cola'; }, 2000);
+        } catch {
+          window.prompt('Copie o código PIX abaixo:', currentPixBrCode);
+        }
+      });
+
+      function updatePixCharCounter() {
+        if (!pixMessageInput || !pixCharCounter) return;
+        const len = Array.from(pixMessageInput.value || '').length;
+        pixCharCounter.textContent = len + ' / 300';
+        pixCharCounter.style.color = len > 280 ? '#fde047' : '#94a3b8';
+      }
+      pixMessageInput?.addEventListener('input', updatePixCharCounter);
+
+      function renderPixMissionsList(missions) {
+        if (!pixMissionsList) return;
+        if (!Array.isArray(missions) || missions.length === 0) {
+          pixMissionsList.innerHTML = '<div style="font-size:9.5px;color:#94a3b8;text-align:center;">Envie a próxima missão PIX para os agentes!</div>';
+          return;
+        }
+        pixMissionsList.innerHTML = missions.slice(0, 4).map((m) => {
+          const amt = Number(m.amount_brl || 3).toFixed(2).replace('.', ',');
+          const done = m.status === 'done';
+          const badge = done ? '✓ Concluída' : '▶ ' + escapeHtml(m.owner || 'Guilda');
+          const summary = done && m.completion_summary ? '<div style="color:#86efac;margin-top:2px;">Feito: ' + escapeHtml(String(m.completion_summary).slice(0, 80)) + '</div>' : '';
+          return '<div class="pix-mission-item' + (done ? ' done' : '') + '">' +
+            '<div style="display:flex;justify-content:space-between;gap:4px;"><strong>' + escapeHtml(m.supporter || 'Apoiador') + ' · R$ ' + amt + '</strong>' +
+            '<button type="button" class="pix-focus-link" data-pix-focus="' + escapeHtml(m.owner || 'Antigravity') + '">' + badge + '</button></div>' +
+            '<div style="color:#cbd5e1;">' + escapeHtml(String(m.message || '').slice(0, 95)) + '</div>' +
+            summary +
+          '</div>';
+        }).join('');
+        pixMissionsList.querySelectorAll('[data-pix-focus]').forEach((el) => {
+          el.addEventListener('click', () => {
+            const agent = el.getAttribute('data-pix-focus');
+            if (agent) selectCamera('agent_3p_' + agent);
+          });
+        });
+      }
+
+      btnPixSubmitMission?.addEventListener('click', async () => {
+        const amount = Number(String(pixAmountInput?.value || '0').replace(',', '.'));
+        const supporter = String(pixSupporterInput?.value || '').trim();
+        const message = String(pixMessageInput?.value || '').trim();
+        if (!Number.isFinite(amount) || amount < 3) {
+          showPixFeedback('err', 'O valor mínimo de apoio via PIX é <strong>R$ 3,00</strong>.');
+          return;
+        }
+        if (!message) {
+          showPixFeedback('err', 'Escreva sua mensagem ou missão (até 300 caracteres).');
+          return;
+        }
+        if (Array.from(message).length > 300) {
+          showPixFeedback('err', 'Sua mensagem passou de 300 caracteres.');
+          return;
+        }
+        btnPixSubmitMission.disabled = true;
+        btnPixSubmitMission.textContent = 'Enviando aos agentes…';
+        try {
+          const r = await fetch('/api/mirantia/pix_support', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ amount, supporter, message }),
+          });
+          const j = await r.json();
+          if (!r.ok || !j.ok) {
+            showPixFeedback('err', escapeHtml(j.error || 'Não foi possível enviar a missão.'));
+          } else {
+            const m = j.mission || {};
+            if (pixMessageInput) pixMessageInput.value = '';
+            updatePixCharCounter();
+            showPixFeedback(
+              'ok',
+              'Obrigado, <strong>' + escapeHtml(m.supporter || 'Apoiador') + '</strong>! Missão <strong>' + escapeHtml(m.id || '') + '</strong> assumida por <button type="button" class="pix-focus-link" id="pixGoAgentNow">' + escapeHtml(m.assigned_agent || 'Antigravity') + '</button>!'
+            );
+            document.getElementById('pixGoAgentNow')?.addEventListener('click', () => {
+              if (m.assigned_agent) selectCamera('agent_3p_' + m.assigned_agent);
+            });
+            pollState();
+          }
+        } catch {
+          showPixFeedback('err', 'Falha de conexão com o servidor Mirantia.');
+        } finally {
+          btnPixSubmitMission.disabled = false;
+          btnPixSubmitMission.textContent = 'Já fiz o PIX · Enviar Missão';
+        }
+      });
+
+      loadPixQr('3.00');
+      updatePixCharCounter();
 
       pollState();
       setInterval(pollState, 2200);

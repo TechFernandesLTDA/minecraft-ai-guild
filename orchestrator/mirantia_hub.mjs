@@ -24,6 +24,15 @@ import { COUNCIL_FACTIONS_BY_AGENT, getSharedFrostpunkStewardship, computeWeathe
 import { TEN_COMMANDMENTS, THIRTY_GOOD_PRACTICES, computeEntropyOriginState } from '../infra/mindcraft/overrides/src/agent/society_engine.js';
 import { getSharedCityBacklog, TEN_EVALUATION_IMPROVEMENT_ROUNDS_V39 } from '../infra/mindcraft/overrides/src/agent/city_backlog.js';
 import { ROOF_MASTERY_50_EVIDENCES_V47 } from '../infra/mindcraft/overrides/src/agent/roof_architecture_codex.js';
+import {
+    PIX_CPF_KEY,
+    PIX_CPF_FORMATTED,
+    MIN_PIX_AMOUNT_BRL,
+    MAX_PATRON_MESSAGE_CHARS,
+    buildPixBrCode,
+    renderPixQrSvg,
+    sanitizePatronSubmission,
+} from './pix_brcode.mjs';
 
 const VISUAL_MOTION_30_ROUNDS_V56 = [
     { id: 'VM-R01', pillar: 'Movimento', title: 'Caminhada senoidal de pernas e braços', focus: 'Sincronização de passo com velocidade horizontal real (walkPhase)' },
@@ -1220,6 +1229,28 @@ function buildLiveMirantiaState(bot) {
             },
         },
         master_plan_zones: MASTER_PLAN_ZONES,
+        pix_support: {
+            cpf_formatted: PIX_CPF_FORMATTED,
+            min_amount_brl: MIN_PIX_AMOUNT_BRL,
+            max_message_chars: MAX_PATRON_MESSAGE_CHARS,
+            merchant: 'TECHFERNANDES',
+            missions: (Array.isArray(backlog.items) ? backlog.items : [])
+                .filter((i) => i && i.is_pix_patron)
+                .sort((a, b) => Number(b.created_at_real || b.completed_at || 0) - Number(a.created_at_real || a.completed_at || 0))
+                .slice(0, 8)
+                .map((i) => ({
+                    id: i.id,
+                    supporter: i.patron_supporter || 'Apoiador PIX',
+                    amount_brl: Number(i.patron_amount_brl || MIN_PIX_AMOUNT_BRL),
+                    message: i.patron_message || i.human_note || i.title,
+                    owner: i.owner || 'Antigravity',
+                    action_cmd: i.action_cmd || '!beautifyCivicDetail("auto")',
+                    status: i.status || 'open',
+                    completed_by: i.completed_by || null,
+                    completion_summary: i.completion_summary || null,
+                    created_at: Number(i.created_at_real || 0),
+                })),
+        },
         view_distance: {
             default: 14,
             min: 4,
@@ -1457,6 +1488,126 @@ async function startHub() {
         const camId = String(req.body?.camId || 'auto_director');
         slotCameraMap.set(slotKey, camId);
         res.json({ ok: true, slotKey, camId });
+    });
+
+    // v100.0: PIX QR Code fixo (CPF 06875277913, mín. R$ 3,00) + Missão de apoiador até 300 chars
+    const pixRateLimitByIp = new Map();
+    app.get('/api/mirantia/pix_qr', (req, res) => {
+        try {
+            const rawAmount = req.query?.amount !== undefined ? req.query.amount : MIN_PIX_AMOUNT_BRL;
+            const amount = Number(String(rawAmount).replace(',', '.'));
+            if (!Number.isFinite(amount) || amount < MIN_PIX_AMOUNT_BRL) {
+                res.status(400).json({
+                    ok: false,
+                    error: `Valor mínimo do PIX é R$ ${MIN_PIX_AMOUNT_BRL.toFixed(2).replace('.', ',')}.`,
+                    min_amount_brl: MIN_PIX_AMOUNT_BRL,
+                });
+                return;
+            }
+            const amountRounded = Math.round(amount * 100) / 100;
+            const brcode = buildPixBrCode({ amountBrl: amountRounded });
+            const qrSvg = renderPixQrSvg(brcode, { sizePx: 168, margin: 4 });
+            res.setHeader('Cache-Control', 'no-store');
+            res.json({
+                ok: true,
+                cpf_key: PIX_CPF_KEY,
+                cpf_formatted: PIX_CPF_FORMATTED,
+                amount_brl: amountRounded,
+                min_amount_brl: MIN_PIX_AMOUNT_BRL,
+                max_message_chars: MAX_PATRON_MESSAGE_CHARS,
+                merchant: 'TECHFERNANDES',
+                brcode,
+                qr_svg: qrSvg,
+            });
+        } catch (err) {
+            res.status(400).json({
+                ok: false,
+                error: err?.message || 'Erro ao gerar QR Code PIX.',
+                min_amount_brl: MIN_PIX_AMOUNT_BRL,
+            });
+        }
+    });
+
+    app.post('/api/mirantia/pix_support', (req, res) => {
+        const clientIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+        const nowMs = Date.now();
+        const lastMs = Number(pixRateLimitByIp.get(clientIp) || 0);
+        if (lastMs && nowMs - lastMs < 10000) {
+            const waitSec = Math.ceil((10000 - (nowMs - lastMs)) / 1000);
+            res.status(429).json({
+                ok: false,
+                error: `Aguarde ${waitSec}s antes de enviar outra missão PIX.`,
+            });
+            return;
+        }
+        try {
+            const clean = sanitizePatronSubmission({
+                supporter: req.body?.supporter,
+                amountBrl: req.body?.amount,
+                message: req.body?.message,
+            });
+            const backlogEngine = getSharedCityBacklog(BOTS_DIR);
+            const queued = backlogEngine.queuePatronPixRequest(clean);
+            const amtFmt = clean.amountBrl.toFixed(2).replace('.', ',');
+
+            const portalDir = path.join(LIVE_DIR, 'portal');
+            fs.mkdirSync(portalDir, { recursive: true });
+            const inboxPath = path.join(portalDir, `inbox_${queued.owner}.jsonl`);
+            fs.appendFileSync(inboxPath, JSON.stringify({
+                ts: nowMs,
+                kind: 'pix_patron',
+                mission_id: queued.id,
+                supporter: clean.supporter,
+                amount_brl: clean.amountBrl,
+                message: clean.message,
+                assigned_agent: queued.owner,
+                action_cmd: queued.action_cmd,
+                title: queued.title,
+            }) + '\n', 'utf8');
+
+            const auditLogPath = path.join(LIVE_DIR, 'pix_contributions.jsonl');
+            fs.appendFileSync(auditLogPath, JSON.stringify({
+                ts: nowMs,
+                iso: new Date(nowMs).toISOString(),
+                mission_id: queued.id,
+                supporter: clean.supporter,
+                amount_brl: clean.amountBrl,
+                message: clean.message,
+                assigned_agent: queued.owner,
+                action_cmd: queued.action_cmd,
+                ip_tag: clientIp.slice(0, 45),
+            }) + '\n', 'utf8');
+
+            liveChatFeed.unshift({
+                ts: nowMs,
+                speaker: clean.supporter,
+                role: `Apoiador PIX R$ ${amtFmt}`,
+                color: '#facc15',
+                text: `[${queued.id} -> ${queued.owner}] ${clean.message.slice(0, 180)}`,
+            });
+            if (liveChatFeed.length > 25) liveChatFeed.length = 25;
+            cachedStateTs = 0;
+            pixRateLimitByIp.set(clientIp, nowMs);
+
+            res.json({
+                ok: true,
+                mission: {
+                    id: queued.id,
+                    supporter: clean.supporter,
+                    amount_brl: clean.amountBrl,
+                    message: clean.message,
+                    assigned_agent: queued.owner,
+                    action_cmd: queued.action_cmd,
+                    status: 'open',
+                },
+            });
+        } catch (err) {
+            res.status(400).json({
+                ok: false,
+                error: err?.message || 'Não foi possível registrar sua missão PIX.',
+                min_amount_brl: MIN_PIX_AMOUNT_BRL,
+            });
+        }
     });
 
     // Raio de visão ajustável POR USUÁRIO (4..35 chunks = até 5× o antigo raio de 7 chunks!)

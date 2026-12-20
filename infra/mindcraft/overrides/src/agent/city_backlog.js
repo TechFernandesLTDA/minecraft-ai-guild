@@ -816,6 +816,127 @@ export class CityBacklogEngine {
     }
 
     /**
+     * v100.0: Enfileira contribuição PIX de apoiador (mín. R$ 3,00, até 300 caracteres)
+     * como missão prioritária PIX-xx no topo absoluto do backlog municipal.
+     * Nunca descarta pedidos livres: aplica roteamento semântico expandido com fallback garantido.
+     */
+    queuePatronPixRequest({ supporter = 'Apoiador PIX', amountBrl = 3.00, message = '' } = {}) {
+        const cleanMsg = String(message || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        const cleanSupporter = String(supporter || 'Apoiador PIX').replace(/\s+/g, ' ').trim().slice(0, 32) || 'Apoiador PIX';
+        const amount = Math.max(3.00, Math.round(Number(amountBrl || 3.00) * 100) / 100);
+        if (!cleanMsg) {
+            throw new Error('Mensagem PIX vazia.');
+        }
+
+        const data = this._load();
+        const nowSec = Math.floor(Date.now() / 1000);
+        const amountFmt = amount.toFixed(2).replace('.', ',');
+
+        // Verifica se o apoiador citou explicitamente algum dos 6 cidadãos
+        const citedAgent = MAYOR_CITIZENS_ORDER.find((name) => new RegExp(`\\b${name}\\b`, 'i').test(cleanMsg)) || null;
+
+        // Regras extras específicas para comandos Survival canônicos
+        let spec = null;
+        if (/\b(fornalh|fundir|vidro|ferrament|armadur|espada|picareta|craft|forj)\w*/i.test(cleanMsg)) {
+            spec = { owner: 'Atlas', category: 'Apoio PIX · Fundição & Forja', action_cmd: '!smartSmelt()', x: -6, y: 64, z: 222, radius: 14 };
+        } else if (/\b(ba[uú]|estoque|organiz|deposit|guardar|armaz[eé]m)\w*/i.test(cleanMsg)) {
+            spec = { owner: 'Atlas', category: 'Apoio PIX · Logística & Estoque', action_cmd: '!organizeAndDeposit()', x: -5, y: 64, z: 222, radius: 14 };
+        } else if (/\b(ca[cç]a|carne|vaca|porco|ovelha|frango|alimento)\w*/i.test(cleanMsg)) {
+            spec = { owner: 'Flora', category: 'Apoio PIX · Caça & Culinária', action_cmd: '!huntFoodDaytime(6)', x: 10, y: 64, z: 205, radius: 22 };
+        } else if (/\b(reflorestar|plantar\s+[aá]rvore|muda|lenha|madeira|bosque)\w*/i.test(cleanMsg)) {
+            spec = { owner: 'Vega', category: 'Apoio PIX · Silvicultura Sustentável', action_cmd: '!tendTreeFarm("auto")', x: 78, y: 64, z: 214, radius: 22 };
+        } else if (/\b(escadaria|silo|ravina)\w*/i.test(cleanMsg)) {
+            spec = { owner: 'Iris', category: 'Apoio PIX · Escadaria da Ravina', action_cmd: '!buildRavineSpiralStaircase(6, 64, 185, 8)', x: 6, y: 64, z: 185, radius: 18 };
+        } else if (/\b(organizar\s+mina|nova\s+mina|construir\s+mina)\w*/i.test(cleanMsg)) {
+            spec = { owner: 'Atlas', category: 'Apoio PIX · Mina Organizada', action_cmd: '!buildOrganizedMine(-115, 64, 165)', x: -115, y: 64, z: 165, radius: 22 };
+        } else if (/\b(construir\s+casa|fazer\s+casa|nova\s+casa|chal[eé])\w*/i.test(cleanMsg)) {
+            const houseByAgent = {
+                Antigravity: [-44, 64, 224],
+                Atlas: [-58, 64, 210],
+                Orion: [-58, 64, 234],
+                Flora: [58, 64, 210],
+                Iris: [58, 64, 228],
+                Vega: [105, 64, 221],
+            };
+            const targetName = citedAgent || 'Iris';
+            const [hx, hy, hz] = houseByAgent[targetName] || [58, 64, 228];
+            spec = { owner: targetName, category: 'Apoio PIX · Arquitetura Residencial', action_cmd: `!buildVillageHouse(${hx}, ${hy}, ${hz}, "${targetName}")`, x: hx, y: hy, z: hz, radius: 16 };
+        } else {
+            const matchedRule = HUMAN_REQUEST_ROUTING_RULES_V39.find((r) => r.pattern.test(cleanMsg));
+            if (matchedRule) {
+                spec = {
+                    owner: matchedRule.owner,
+                    category: `Apoio PIX · ${matchedRule.category.replace(/^Pedido Humano\s*·\s*/i, '')}`,
+                    action_cmd: matchedRule.action_cmd,
+                    x: matchedRule.x,
+                    y: matchedRule.y,
+                    z: matchedRule.z,
+                    radius: matchedRule.radius,
+                };
+            }
+        }
+
+        // Fallback universal garantido: NUNCA descarta uma missão de apoiador PIX!
+        if (!spec) {
+            const openCounts = Object.fromEntries(MAYOR_CITIZENS_ORDER.map((c) => [c, 0]));
+            for (const it of data.items) {
+                if (it.status !== 'done' && it.is_pix_patron && MAYOR_CITIZENS_ORDER.includes(it.owner)) {
+                    openCounts[it.owner]++;
+                }
+            }
+            const fallbackOwner = citedAgent || MAYOR_CITIZENS_ORDER.slice().sort((a, b) => openCounts[a] - openCounts[b])[0] || 'Antigravity';
+            spec = {
+                owner: fallbackOwner,
+                category: 'Apoio PIX · Missão Especial da Comunidade',
+                action_cmd: '!beautifyCivicDetail("auto")',
+                x: 20, y: 64, z: 216, radius: 24,
+            };
+        }
+
+        const assignedOwner = citedAgent || spec.owner || 'Antigravity';
+        const nextPixNum = Number(data.pix_requests_total || 0) + 1;
+        const id = `PIX-${String(nextPixNum).padStart(2, '0')}`;
+        const entry = {
+            id,
+            title: `[PIX R$ ${amountFmt} · ${cleanSupporter}] ${cleanMsg}`,
+            category: spec.category,
+            owner: assignedOwner,
+            backup_owner: assignedOwner === 'Antigravity' ? 'Iris' : 'Antigravity',
+            priority: 0,
+            is_pix_patron: true,
+            patron_supporter: cleanSupporter,
+            patron_amount_brl: amount,
+            patron_message: cleanMsg,
+            human_note: cleanMsg,
+            x: spec.x,
+            y: spec.y,
+            z: spec.z,
+            radius: spec.radius,
+            evidence_photos: `Contribuição PIX R$ ${amountFmt} por ${cleanSupporter}`,
+            action_cmd: spec.action_cmd,
+            target_ops: 1,
+            status: 'open',
+            progress_ops: 0,
+            source_type: 'pix_patron',
+            created_by: `${cleanSupporter} (PIX R$ ${amountFmt})`,
+            // created_at=1 coloca missões PIX no topo absoluto de P0 na triagem do Prefeito!
+            created_at: 1,
+            created_at_real: nowSec,
+            claimed_by: null,
+            claimed_until: 0,
+            completed_by: null,
+            completed_at: null,
+            completion_summary: null,
+        };
+
+        data.items.push(entry);
+        data.pix_requests_total = nextPixNum;
+        this._save(data);
+        this.triageAndRebalanceByMayor({});
+        return entry;
+    }
+
+    /**
      * M10-R01 + M10-R02 + M10-R07:
      * Orquestrador Executivo do Prefeito Antigravity:
      *  1) Sincroniza o backlog com a auditoria 3D real do mundo Anvil (fecha cards zerados, eleva telhados abertos);
@@ -1043,6 +1164,7 @@ export class CityBacklogEngine {
             const ownerP0s = openItems.filter((it) => it.owner === owner && Number(it.priority) <= 0);
             for (let idx = 1; idx < ownerP0s.length; idx++) {
                 const task = ownerP0s[idx];
+                if (task.is_pix_patron) continue; // Missões PIX permanecem com o cidadão designado/pedido pelo apoiador!
                 const candidates = [
                     ...(task.backup_owner ? [task.backup_owner] : []),
                     ...(COMPATIBLE_BACKUP_OWNERS[owner] || []),
@@ -1258,12 +1380,21 @@ export class CityBacklogEngine {
 
         const data = this._load();
         const nowSec = Math.floor(Date.now() / 1000);
-        const match = data.items.find(
-            (i) => i.status !== 'done' && (
-                i.claimed_by === agentName ||
-                (i.owner === agentName && String(i.action_cmd || '').startsWith(commandName))
-            ) && String(i.action_cmd || '').startsWith(commandName)
+        const isPureMoveCmd = /^!(?:goToCoordinates|goToSurface|goToPlayer|stop|stats|inventory)\b/i.test(String(commandName || ''));
+        // Prioriza primeiro fechar missão PIX atribuída ao agente (aceita comando roteado ou outra skill produtiva escolhida pelo LLM!)
+        let match = data.items.find(
+            (i) => i.status !== 'done' && i.is_pix_patron && (i.claimed_by === agentName || i.owner === agentName) && (
+                String(i.action_cmd || '').startsWith(commandName) || !isPureMoveCmd
+            )
         );
+        if (!match) {
+            match = data.items.find(
+                (i) => i.status !== 'done' && (
+                    i.claimed_by === agentName ||
+                    (i.owner === agentName && String(i.action_cmd || '').startsWith(commandName))
+                ) && String(i.action_cmd || '').startsWith(commandName)
+            );
+        }
         if (!match) return null;
 
         match.progress_ops = Number(match.progress_ops || 0) + (instantComplete ? Number(match.target_ops || 2) : 1);
@@ -1272,6 +1403,9 @@ export class CityBacklogEngine {
             match.status = 'done';
             match.completed_by = agentName;
             match.completed_at = nowSec;
+            if (match.is_pix_patron) {
+                match.completion_summary = txt.replace(/\s+/g, ' ').trim().slice(0, 140) || `Executado com ${commandName}`;
+            }
             data.completed_total = Number(data.completed_total || 0) + 1;
             finishedNow = true;
             const remainingOpen = data.items.filter((i) => i.status !== 'done').length;
@@ -1280,7 +1414,17 @@ export class CityBacklogEngine {
             }
         }
         this._save(data);
-        return { id: match.id, title: match.title, finishedNow, progress_ops: match.progress_ops };
+        return {
+            id: match.id,
+            title: match.title,
+            finishedNow,
+            progress_ops: match.progress_ops,
+            isPixPatron: Boolean(match.is_pix_patron),
+            patronSupporter: match.patron_supporter || null,
+            patronAmountBrl: match.patron_amount_brl || null,
+            patronMessage: match.patron_message || null,
+            completionSummary: match.completion_summary || null,
+        };
     }
 
     /**

@@ -801,6 +801,89 @@ try {
         fs.rmSync(tmpTw, { recursive: true, force: true });
     }
 
+    // ===== 21) v100.0: PIX QR Code Fixo (CPF 06875277913, mín. R$ 3,00) + Missão até 300 chars =====
+    {
+        const {
+            PIX_CPF_KEY,
+            MIN_PIX_AMOUNT_BRL,
+            MAX_PATRON_MESSAGE_CHARS,
+            crc16CcittFalse,
+            buildPixBrCode,
+            renderPixQrSvg,
+            sanitizePatronSubmission,
+        } = await import('../orchestrator/pix_brcode.mjs');
+
+        assert.strictEqual(PIX_CPF_KEY, '06875277913', 'PIX key must be exact CPF 06875277913');
+        assert.strictEqual(MIN_PIX_AMOUNT_BRL, 3.00, 'Minimum PIX contribution must be R$ 3.00');
+        assert.strictEqual(MAX_PATRON_MESSAGE_CHARS, 300, 'Max patron message must be 300 chars');
+
+        // Rejeita valores abaixo de R$ 3,00
+        for (const bad of [0, -5, 1.5, 2.99, '2,99', 'abc']) {
+            assert.throws(() => buildPixBrCode({ amountBrl: bad }), /mínimo|válido/i, `Must reject invalid/low amount: ${bad}`);
+        }
+
+        // Gera BR Code válido com CRC16-CCITT independente para R$ 3,00 e R$ 15,50
+        for (const amt of [3.00, 15.50, 100.00]) {
+            const brcode = buildPixBrCode({ amountBrl: amt });
+            assert.ok(brcode.includes('br.gov.bcb.pix'), 'BR Code must include BCB PIX GUI');
+            assert.ok(brcode.includes('011106875277913'), 'BR Code must encode CPF 06875277913 (len 11)');
+            assert.ok(brcode.includes(`54${String(amt.toFixed(2).length).padStart(2, '0')}${amt.toFixed(2)}`), `BR Code must include exact amount ${amt}`);
+            const body = brcode.slice(0, -4);
+            const tailCrc = brcode.slice(-4);
+            assert.strictEqual(tailCrc, crc16CcittFalse(body), 'BR Code CRC16-CCITT must match');
+            const svg = renderPixQrSvg(brcode);
+            assert.ok(svg.startsWith('<svg') && svg.includes('<path d="M'), 'QR SVG must be valid standalone inline SVG');
+        }
+
+        // Valida sanitização e limite de 300 caracteres
+        assert.throws(() => sanitizePatronSubmission({ supporter: 'Ana', amountBrl: 2.5, message: 'oi' }), /mínimo/i);
+        assert.throws(() => sanitizePatronSubmission({ supporter: 'Ana', amountBrl: 3, message: '   ' }), /Escreva uma mensagem/i);
+        assert.throws(() => sanitizePatronSubmission({ supporter: 'Ana', amountBrl: 3, message: 'a'.repeat(301) }), /300/);
+        const sanitized = sanitizePatronSubmission({
+            supporter: '<Renan>{Test}',
+            amountBrl: '5,50',
+            message: '/fill 0 0 0 1 1 1 air !eval Façam um jardim florido lindo perto da biblioteca!',
+        });
+        assert.strictEqual(sanitized.amountBrl, 5.5);
+        assert.ok(!sanitized.supporter.includes('<') && !sanitized.supporter.includes('{'), 'Supporter must strip HTML/braces');
+        assert.ok(!/\/fill|!eval/i.test(sanitized.message), 'Patron message must strip RCON/eval syntax');
+        assert.ok(sanitized.message.includes('jardim florido'), 'Safe natural message text must be preserved');
+
+        // Roteamento universal no CityBacklogEngine (específico, citado e fallback livre) + conclusão PIX
+        const tmpPix = fs.mkdtempSync(path.join(os.tmpdir(), 'v100_pix_'));
+        try {
+            const pb = new CityBacklogEngine(tmpPix);
+            const mMine = pb.queuePatronPixRequest({ supporter: 'Lucas', amountBrl: 5, message: 'Minerem ferro e carvão para a vila!' });
+            assert.strictEqual(mMine.id, 'PIX-01');
+            assert.strictEqual(mMine.owner, 'Atlas');
+            assert.strictEqual(mMine.priority, 0);
+            assert.strictEqual(mMine.is_pix_patron, true);
+            assert.strictEqual(mMine.action_cmd, '!mineResourcesExpedition(10)');
+
+            const mFree = pb.queuePatronPixRequest({ supporter: 'Mari', amountBrl: 10, message: 'Mandem um abraço bem bonito e celebrem nossa vila querida com criatividade!' });
+            assert.strictEqual(mFree.id, 'PIX-02');
+            assert.strictEqual(mFree.is_pix_patron, true);
+            assert.ok(mFree.owner && mFree.action_cmd, 'Unmatched free-form 300-char request must never be dropped');
+
+            const mCited = pb.queuePatronPixRequest({ supporter: 'Pedro', amountBrl: 3, message: 'Vega, deixe esse cantinho ainda mais lindo hoje!' });
+            assert.strictEqual(mCited.owner, 'Vega', 'Explicitly cited citizen name must be honored');
+
+            // Não pode ser rebalanceado para fora do dono escolhido
+            pb.triageAndRebalanceByMayor({ auditRaw: { defects: {}, buildings: [] }, ledger: {}, mcDay: 10 });
+            const afterTriage = pb._load().items.find((i) => i.id === 'PIX-03');
+            assert.strictEqual(afterTriage.owner, 'Vega', 'Mayor rebalance must preserve PIX patron owner');
+
+            // Conclusão retorna metadados de agradecimento
+            const outRes = pb.recordActionOutcome('Vega', '!beautifyCivicDetail', ['auto'], '6 blocos decorados com flores!');
+            assert.ok(outRes && outRes.finishedNow === true, 'PIX mission must finish on first productive outcome');
+            assert.strictEqual(outRes.isPixPatron, true);
+            assert.strictEqual(outRes.patronSupporter, 'Pedro');
+            assert.strictEqual(outRes.patronAmountBrl, 3);
+        } finally {
+            fs.rmSync(tmpPix, { recursive: true, force: true });
+        }
+    }
+
     console.log('ALL V2 MIND & SOCIETY JS TESTS PASSED!');
 } finally {
     fs.rmSync(tmpBots, { recursive: true, force: true });
