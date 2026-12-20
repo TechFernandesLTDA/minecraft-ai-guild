@@ -316,6 +316,22 @@ def main() -> int:
 
     last_boot_ts = time.time()
     last_health_check_ts = time.time()
+    stale_strikes: dict[str, int] = {}
+    single_heals: dict[str, int] = {}
+
+    def _restart_single_agent_pid(agent_name: str) -> bool:
+        try:
+            out = subprocess.check_output(
+                ["pgrep", "-f", f"init_agent.js {agent_name} "],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            pids = [int(p) for p in out.splitlines() if p.strip().isdigit()]
+            for pid in pids:
+                os.kill(pid, signal.SIGTERM)
+            return bool(pids)
+        except Exception:
+            return False
 
     try:
         while not stop_requested:
@@ -356,25 +372,49 @@ def main() -> int:
                 time.sleep(4.0)
                 if not stop_requested:
                     mirantia_proc = _spawn_mirantia()
-            elif (now_ts - last_boot_ts) > 180 and (now_ts - last_health_check_ts) > 60:
+            elif (now_ts - last_boot_ts) > 300 and (now_ts - last_health_check_ts) > 60:
                 last_health_check_ts = now_ts
                 bots_dir = ROOT / "mindcraft" / "bots"
                 stale = []
+                stale_names = []
                 for bname in GUILD_ORDER:
                     fp = bots_dir / f"guild_member_{bname}.json"
                     try:
                         d = json.loads(fp.read_text(encoding="utf-8"))
                         age = now_ts - float(d.get("updated_ts") or d.get("ts") or 0)
-                        if age > 160:
-                            stale.append(f"{bname}({int(age)}s)")
+                        if age > 240:
+                            stale_strikes[bname] = stale_strikes.get(bname, 0) + 1
+                            if stale_strikes[bname] >= 2:
+                                stale.append(f"{bname}({int(age)}s)")
+                                stale_names.append(bname)
+                        else:
+                            stale_strikes[bname] = 0
+                            single_heals.pop(bname, None)
                     except Exception:
-                        stale.append(f"{bname}(missing)")
+                        stale_strikes[bname] = stale_strikes.get(bname, 0) + 1
+                        if stale_strikes[bname] >= 2:
+                            stale.append(f"{bname}(missing)")
+                            stale_names.append(bname)
                 if stale:
-                    _log(f"Auto-healer detectou agentes offline {stale} — reiniciando MindCraft para reconectar {len(GUILD_ORDER)}/{len(GUILD_ORDER)}...")
+                    # v98.1: Cura cirúrgica por agente — NÃO derruba os outros 5 cidadãos por causa de 1 timeout!
+                    need_full_restart = len(stale_names) >= 3 or any(single_heals.get(n, 0) >= 2 for n in stale_names)
+                    if not need_full_restart:
+                        healed = []
+                        for n in stale_names:
+                            if _restart_single_agent_pid(n):
+                                single_heals[n] = single_heals.get(n, 0) + 1
+                                stale_strikes[n] = 0
+                                healed.append(n)
+                        if healed:
+                            _log(f"Auto-healer cirúrgico reiniciou apenas {healed} (demais {len(GUILD_ORDER) - len(healed)} cidadãos seguem operando sem queda!).")
+                            continue
+                    _log(f"Auto-healer detectou falha ampla {stale} — reiniciando MindCraft para reconectar {len(GUILD_ORDER)}/{len(GUILD_ORDER)}...")
                     terminate_process_tree(mc_proc)
                     time.sleep(2.5)
                     mc_proc = _spawn_mindcraft()
                     last_boot_ts = time.time()
+                    stale_strikes.clear()
+                    single_heals.clear()
     finally:
         if mirantia_proc is not None:
             terminate_process_tree(mirantia_proc)
