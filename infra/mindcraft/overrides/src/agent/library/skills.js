@@ -2876,6 +2876,12 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
     const nav = getAdaptiveNav(bot);
     if (nav) {
         if (bot._isStaleAction?.()) return false;
+        // v100.3: Escape automático de bolso de rocha ou poço vertical 1x1x2 (ex.: Flora em 39,63,177)
+        const nowUnbury = Date.now();
+        if (!bot._inEmergencyUnbury && (!bot._lastGoToUnburyMs || nowUnbury - bot._lastGoToUnburyMs > 25000) && isEntombedInSolidRock(bot)) {
+            bot._lastGoToUnburyMs = nowUnbury;
+            try { await escapeEntombedPocket(bot); } catch {}
+        }
         // V25.2: Se o agente está preso em caverna profunda (Y<54) e o destino é na superfície (Y>=58),
         // executa automaticamente smartGoToSurface primeiro antes do deslocamento horizontal!
         if (bot.entity?.position && bot.entity.position.y < 54 && Number(y) >= 58 && !bot._inSurfacePreClimb) {
@@ -4443,18 +4449,23 @@ function isEntombedInSolidRock(bot) {
     const pos = bot?.entity?.position;
     if (!pos) return false;
     const p = pos.floored();
-    if (!_hasSolidRockCeiling(bot, p)) return false;
-    // Verifica se ao menos 3 dos 4 lados imediatos estão selados por rocha natural (ex.: cápsula 1x1x2 ou 2x1x2)
+    const hasCeiling = _hasSolidRockCeiling(bot, p);
+    // Verifica se ao menos 3 dos 4 lados estão selados por rocha natural (bolso coberto)
+    // OU se todos os 4 lados têm rocha natural em Y e Y+1 (poço vertical 1x1x2 a céu aberto, ex.: Flora 39,63,177!)
     let blockedSides = 0;
+    let deepPitSides = 0;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const b0 = bot.blockAt(p.offset(dx, 0, dz));
         const b1 = bot.blockAt(p.offset(dx, 1, dz));
         const solid0 = Boolean(b0 && b0.boundingBox === 'block' && NATURAL_UNBURY_ROCKS.has(b0.name));
         const solid1 = Boolean(b1 && b1.boundingBox === 'block' && NATURAL_UNBURY_ROCKS.has(b1.name));
         if (solid0 || solid1) blockedSides++;
+        if (solid0 && solid1) deepPitSides++;
     }
-    if (blockedSides < 3) return false;
-    // Nunca escava dentro de casas protegidas / Sítio Grande (apenas bolsos de rocha natural)
+    const sealedPocket = hasCeiling && blockedSides >= 3;
+    const openDeepPit = !hasCeiling && deepPitSides >= 4 && p.y <= 74;
+    if (!sealedPocket && !openDeepPit) return false;
+    // Nunca escava dentro de casas protegidas / Sítio Grande (apenas bolsos/poços de rocha natural)
     if (p.x >= -13 && p.x <= 3 && p.z >= 217 && p.z <= 229 && p.y >= 62) return false;
     return true;
 }
@@ -4465,6 +4476,18 @@ async function escapeEntombedPocket(bot) {
     const t0 = Date.now();
     try {
         const start = bot.entity.position.floored();
+        // v100.3: Se for poço vertical 1x1x2 a céu aberto, tenta primeiro pillarUp 3 blocos em modo Survival!
+        if (!_hasSolidRockCeiling(bot, start) && isEntombedInSolidRock(bot)) {
+            log(bot, `[SelfRescue] Poço 1x1x2 a céu aberto detectado em (${start.x},${start.y},${start.z}) — tentando pillarUp de 3 blocos em modo Survival!`);
+            try {
+                await adaptivePillarUp(bot, 3);
+            } catch {}
+            const afterPit = bot.entity.position.floored();
+            if (!isEntombedInSolidRock(bot)) {
+                log(bot, `[SelfRescue] Saiu do poço 1x1x2 via pillarUp em (${afterPit.x},${afterPit.y},${afterPit.z})!`);
+                return true;
+            }
+        }
         // Escolhe a direção cardeal com abertura/céu mais próximo (prioriza +Z rumo ao vale aberto da Ravina Norte!)
         const dirs = [[0, 1], [0, -1], [-1, 0], [1, 0]];
         let bestDir = [0, 1];
@@ -4493,7 +4516,7 @@ async function escapeEntombedPocket(bot) {
         for (let step = 0; step < 8; step++) {
             if (Date.now() - t0 > 24000 || bot.interrupt_code) break;
             const cur = bot.entity.position.floored();
-            if (!_hasSolidRockCeiling(bot, cur)) {
+            if (!_hasSolidRockCeiling(bot, cur) && !isEntombedInSolidRock(bot)) {
                 log(bot, `[SelfRescue] Livre ao céu aberto em (${cur.x},${cur.y},${cur.z}) após cavar ${dug} bloco(s)!`);
                 return true;
             }

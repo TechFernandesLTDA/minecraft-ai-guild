@@ -740,7 +740,7 @@ export class OpenRouter {
                     ? lastTurnText.match(/Execute\s+(![A-Za-z0-9_]+\([^)]*\))/i)
                     : null;
                 // v68.0: Quando uma obra pede explicitamente aproximação (!goToCoordinates), aproxima e guarda a obra para executar logo ao chegar!
-                const approachMatch = lastTurnText.match(/aproxime-se[^!]*(!goToCoordinates\([^)]+\))/i);
+                const approachMatch = lastTurnText.match(/(?:aproxime-se|Off-Site|Redirecione)[^!]*(!goToCoordinates\([^)]+\))/i);
                 // v66.1: Só aciona escape de rota se NÃO houve progresso concreto E teve 4+ falhas reais de alcance (elimina spam de !moveAway!)
                 const isStuckPath = !hadConcreteWork && ((lastTurnText.match(/Unable to reach/gi) || []).length >= 4 || /Chest busy or unreachable/i.test(lastTurnText));
                 // v97.1: Detecta cidadão preso na MESMA coordenada (ex.: Vega em 39,64,178) por >=3 turnos seguidos — mesmo sob DG ou HP crítico!
