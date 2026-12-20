@@ -432,6 +432,19 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
                     if len(ravine_sample) < 6:
                         ravine_sample.append((x, y, z, b))
 
+    # MR-10 (VD-53): Conta clusters de spam de tochas (tochas de chão <=3m entre si fora de interiores).
+    torch_positions: list[tuple[int, int]] = []
+    for x in range(-64, 65, 1):
+        for z in range(190, 246, 1):
+            b64 = reader.get_block(x, 64, z)
+            b65 = reader.get_block(x, 65, z)
+            if b64 == "torch" or b65 == "torch":
+                torch_positions.append((x, z))
+    torch_spam_clusters = 0
+    for i, (tx, tz) in enumerate(torch_positions):
+        if any(abs(tx - ox) + abs(tz - oz) <= 3 for j, (ox, oz) in enumerate(torch_positions) if j < i):
+            torch_spam_clusters += 1
+
     return {
         "acacia_box_in_sitio": acacia_in_sitio,
         "acacia_sample": acacia_coords,
@@ -453,6 +466,7 @@ def scan_landscape_defects(reader: WorldBlockReader) -> dict[str, Any]:
         "ravine_reserve_artificial_blocks": ravine_artificial_blocks,
         "ravine_reserve_floating_blocks": ravine_floating_blocks,
         "ravine_reserve_sample": ravine_sample,
+        "torch_spam_clusters": torch_spam_clusters,
     }
 
 
@@ -815,6 +829,21 @@ def audit_structure(
         if signs == 0:
             issues.append("sem placa identificando a Mina")
 
+    # MR-10 (VD-51 / VD-52): Fundação selada e métricas DaviGamer/Viniccius13 por casa
+    foundation_gaps = 0
+    if kind == "house":
+        hx1, hx2, hz1, hz2 = x1 + 1, x2 - 1, z1 + 1, z2 - 1
+        for fx in range(hx1, hx2 + 1):
+            for fz in range(hz1, hz2 + 1):
+                if fx in (hx1, hx2) or fz in (hz1, hz2):
+                    if reader.get_block(fx, y1 - 1, fz) in ("air", "cave_air", "void_air", "water"):
+                        foundation_gaps += 1
+    player_craft_metrics = {
+        "foundation_sealed": foundation_gaps == 0,
+        "has_3d_pillars": log_pillars >= 8,
+        "palette_clean": not any("caixa cinza" in i for i in issues),
+    }
+
     return {
         "name": name,
         "score": round(min(10.0, score), 1),
@@ -839,6 +868,8 @@ def audit_structure(
         "lot_floor_holes": locals().get("lot_floor_holes", 0),
         "floating_old_roof": locals().get("floating_old_roof", 0),
         "room_partition": locals().get("room_partition", 0),
+        "foundation_gaps": foundation_gaps,
+        "player_craft_metrics": player_craft_metrics,
         "issues": issues,
     }
 
@@ -1195,6 +1226,29 @@ def run_full_audit() -> dict[str, Any]:
         "road_avg_pct": road_avg,
         "priority_districts": priority_districts,
     }
+    house_blds = [b for b in buildings if str(b.get("name", "")).startswith("Casa ")]
+    houses_sealed = sum(1 for b in house_blds if (b.get("player_craft_metrics") or {}).get("foundation_sealed"))
+    houses_3d = sum(1 for b in house_blds if (b.get("player_craft_metrics") or {}).get("has_3d_pillars"))
+    houses_clean_pal = sum(1 for b in house_blds if (b.get("player_craft_metrics") or {}).get("palette_clean"))
+    davigamer_aesthetics = round(
+        ((houses_sealed + houses_3d + houses_clean_pal) / max(1, len(house_blds) * 3)) * 10.0,
+        2,
+    )
+    viniccius13_engineering = round(
+        max(0.0, min(10.0, (road_avg / 10.0) * 0.5 + (5.0 if offsite_mine.get("status") == "operacional" else 2.5) - min(3.0, float(defects.get("torch_spam_clusters", 0)) * 0.05))),
+        2,
+    )
+    viniccius_davi_standard = {
+        "version": "v99.0",
+        "refactorings": 10,
+        "practices": 55,
+        "houses_with_sealed_foundation": houses_sealed,
+        "houses_with_3d_pillars": houses_3d,
+        "houses_with_clean_palette": houses_clean_pal,
+        "torch_spam_clusters": int(defects.get("torch_spam_clusters", 0)),
+        "viniccius13_engineering_score": viniccius13_engineering,
+        "davigamer_aesthetics_score": davigamer_aesthetics,
+    }
     report = {
         "ts": int(time.time()),
         "landscape_defects": defects,
@@ -1207,6 +1261,7 @@ def run_full_audit() -> dict[str, Any]:
         "landmarks": landmarks,
         "buildings": buildings,
         "roads": roads,
+        "viniccius_davi_standard": viniccius_davi_standard,
     }
     AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
     with AUDIT_LOG.open("a", encoding="utf-8") as fh:
@@ -1238,8 +1293,17 @@ def main() -> int:
         f"ravina_reserva_artificiais={d.get('ravine_reserve_artificial_blocks', 0)} ({d.get('ravine_reserve_floating_blocks', 0)} flutuando!) | "
         f"ruina_antiga={d.get('old_library_ruin_blocks', 0)} | entulho_fora_lotes={d.get('unauthorized_debris', 0)} blocos ({d.get('floating_debris', 0)} flutuando!) | "
         f"lixo_telhado_sitio={d.get('sitio_roof_debris', d['roof_junk'])} | buracos_entorno_sitio={d.get('sitio_perimeter_holes', 0)} | "
-        f"folhas_flutuantes={d['floating_leaves_samples']} | crateras_vila={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']}"
+        f"folhas_flutuantes={d['floating_leaves_samples']} | crateras_vila={d['surface_craters']} | tuneis_rato_1x2={d['rat_tunnels']} | "
+        f"spam_tochas={d.get('torch_spam_clusters', 0)}"
     )
+    vd = rep.get("viniccius_davi_standard") or {}
+    if vd:
+        print(
+            f"PADRÃO VINICCIUS13 & DAVIGAMER ({vd.get('version')}): "
+            f"EngV13={vd.get('viniccius13_engineering_score', 0)}/10 | EstDG={vd.get('davigamer_aesthetics_score', 0)}/10 | "
+            f"FundaçõesSeladas={vd.get('houses_with_sealed_foundation', 0)}/6 | Pilares3D={vd.get('houses_with_3d_pillars', 0)}/6 | "
+            f"PaletaLimpa={vd.get('houses_with_clean_palette', 0)}/6 | SpamTochas={vd.get('torch_spam_clusters', 0)}"
+        )
     om = rep.get("offsite_mining_district") or {}
     if om:
         print(

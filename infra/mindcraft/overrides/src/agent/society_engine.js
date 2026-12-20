@@ -31,6 +31,7 @@ import { computeCivicIndices, evaluateCitizenHonors, formatMayorProclamation } f
 import { evaluateGrandCivilizationGoals, SOCIETY_ROUNDS_V25 } from './civilization_architecture_v25.js';
 import { getSharedCityBacklog } from './city_backlog.js';
 import { getSharedFrostpunkStewardship } from './frostpunk_stewardship.js';
+import { TEN_GIANT_REFACTORINGS_V99, getPlayerMindsetDirective } from './viniccius_davi_codex.js';
 
 export const TEN_COMMANDMENTS = [
     '1. Honra a tua vida e o teu descanso (come antes de enfraquecer e dorme na tua cama ao anoitecer).',
@@ -112,7 +113,18 @@ export const ENGINEERING_BEST_PRACTICES = [
     'BP-04 (Macro-Skills > Micro-Passos): prefira skills compostos (!tendTreeFarm, !smartSmelt, !buildCivicSpace, !mineResourcesExpedition) em vez de micro-ações soltas.',
     'BP-05 (Independência Responsável): resolva ferramentas básicas, pão e combustível por conta própria antes de pedir socorro no rádio.',
     'BP-06 (Colaboração por Excedente): compartilhe sobras reais nos Baús Duplos ou com aliados próximos em risco sem abandonar obras ativas.',
+    'BP-07 (DaviGamer — Zero Caixote Cinza): paredes superiores residenciais nunca ficam em cobble, terra ou acácia — troca atômica por tábua nobre.',
+    'BP-08 (DaviGamer — Profundidade 3D & Pilotis): 4 pilares de tora, contrafortes, venezianas e pilotis de apoio em encostas (zero canto flutuando).',
+    'BP-09 (Viniccius13 — Sala de Baús Categorizada): rotear excedentes para a estação canônica da categoria dominante.',
+    'BP-10 (Viniccius13 — Zero Viagem Vazia): com Kit Padrão limpo e >=4 slots livres, não volte ao baú — avance na obra.',
+    'BP-11 (Viniccius13 — Fornalhas em Lote & Vidro): priorizar ferro > comida > areia->vidro > toras->carvão vegetal.',
+    'BP-12 (Viniccius13 — Irrigação Coberta): cobrir o bloco central de água da horta com laje/alçapão anti-queda.',
+    'BP-13 (DaviGamer — Estradas Texturizadas & Postes): leito selado em curva de nível ±1, guarda-corpo em quedas e postes a cada 9..10m.',
+    'BP-14 (DaviGamer — Gramado Puro): crateras recebem fundo estrutural e sempre dirt no topo; zero spam de tochas <=5m.',
+    'BP-15 (Viniccius13 — LIFO Estrito & Zero Bancadas Órfãs): desmontar andaimes de cima para baixo e recolher bancadas/fornalhas soltas.',
+    'BP-16 (Dupla EBCA — Córtex Mente de Player): validar madeira/ferro/comida antes de construir e unir técnica com beleza.',
 ];
+export { TEN_GIANT_REFACTORINGS_V99 };
 
 export const SOCIETY_EFFICIENCY_CHARTER = [
     'E-01 (Regra da Ferramenta à Frente): SEMPRE observar o bloco/alvo à frente e equipar picareta (pedra/minérios), machado (madeira), pá (terra/areia/cascalho), foice/enxada (folhas/feno/lavoura) ou espada (hostis).',
@@ -777,7 +789,8 @@ export class SocietyEngine {
      */
     getRecommendedWorkOrder(inventoryFill = 0) {
         const pool = ROLE_WORK_ORDERS[this.name] || ROLE_WORK_ORDERS.Antigravity;
-        if (inventoryFill >= 0.72) {
+        const depositCooling = Boolean(this.agent?.bot?._noDepositNeededUntil && this.agent.bot._noDepositNeededUntil > Date.now());
+        if (inventoryFill >= 0.72 && (!depositCooling || inventoryFill >= 0.9)) {
             const org = pool.find((o) => o.cmd === '!organizeAndDeposit()');
             if (org) return org;
         }
@@ -1050,20 +1063,32 @@ export class SocietyEngine {
                                     : `!prepareBuildMaterials("windmill") -> !buildLandmark("windmill", 24, 64, 224)`))));
                 lines.push(`• FOCO AGORA: ${directBuild(irFocus)}`);
             } else if (this.name === 'Vega') {
-                const ravineArtificial = Number(d.ravine_artificial_blocks || d.ravine_floating_blocks || 0);
-                const sitioUgCavities = Number(d.sitio_underground_cavities || d.rat_tunnels_under_sitio || 0);
-                lines.push(`[PAISAGISTA] RavinaArtif=${ravineArtificial} | TúneisSítio=${sitioUgCavities} | CasaVega=${myHouse ? `${myHouse.score}/10` : 'construir(108,64,228)'}`);
-                const vgFocus = ravineArtificial > 0
-                    ? `!clearVillageDebris("ravine_restore")`
-                    : (sitioUgCavities > 0
-                        ? `!clearVillageDebris("rat_tunnels")`
-                        : (!myHouse || Number(myHouse.score || 0) < 9.5
-                            ? `!prepareBuildMaterials("house") -> !buildVillageHouse(105,64,221,"Vega")`
-                            : (unfinishedRoad
-                                ? `!prepareBuildMaterials("road") -> !buildPavedRoad(62,216,108,220,64)`
-                                : `!tendTreeFarm("east")`)));
+                // MR-08 (VD-44): Lê chaves reais de auditoria e equilibra construção da Casa Vega (>=8.5) com curadoria da Ravina/Sítio!
+                const ravineArtificial = Number(d.ravine_reserve_artificial_blocks ?? d.ravine_artificial_blocks ?? 0)
+                    + Number(d.ravine_reserve_floating_blocks ?? d.ravine_floating_blocks ?? 0);
+                const sitioRatTunnels = Number(d.sitio_underground_rat_tunnels ?? d.rat_tunnels ?? 0);
+                const vegaHouseLow = !myHouse || Number(myHouse.score || 0) < 8.5;
+                const logsReady = Number(led.total_logs || 0) >= 8 || bagBuildBlocks >= 10;
+                const vegaBuildSlot = (Number(this.state?.day || 0) % 2 === 0);
+                lines.push(`[PAISAGISTA] RavinaArtif=${ravineArtificial} | TuneisSitio=${sitioRatTunnels} | CasaVega=${myHouse ? `${myHouse.score}/10` : 'construir(108,64,228)'}`);
+                const vgFocus = (vegaHouseLow && (logsReady || vegaBuildSlot || ravineArtificial === 0))
+                    ? (logsReady ? `!prepareBuildMaterials("house") -> !buildVillageHouse(105,64,221,"Vega")` : `!tendTreeFarm("east")`)
+                    : (ravineArtificial > 0
+                        ? `!clearVillageDebris("ravine_restore")`
+                        : (sitioRatTunnels > 0
+                            ? `!clearVillageDebris("rat_tunnels")`
+                            : (vegaHouseLow
+                                ? `!tendTreeFarm("east")`
+                                : (unfinishedRoad
+                                    ? `!prepareBuildMaterials("road") -> !buildPavedRoad(62,216,108,220,64)`
+                                    : `!tendTreeFarm("east")`))));
                 lines.push(`• FOCO AGORA: ${directBuild(vgFocus)}`);
             }
+            // MR-08 (VD-43): Alerta de matéria-prima crítica (madeira_baixa) no brief dos construtores!
+            if (Number(led.total_logs || 0) < 8 && bagBuildBlocks < 12 && ['Orion', 'Antigravity', 'Vega', 'Iris'].includes(this.name)) {
+                lines.push(`• [V13 MADEIRA BAIXA (${led.total_logs || 0} toras)]: reponha no Bosque antes de erguer paredes -> ${this.name === 'Orion' ? '!tendTreeFarm("west")' : '!tendTreeFarm("east")'}`);
+            }
+            lines.push(`• ${getPlayerMindsetDirective(this.name, 'urbanismo', Number(this.state?.day || 0))}`);
             this._archCache = lines;
             return lines;
         } catch {

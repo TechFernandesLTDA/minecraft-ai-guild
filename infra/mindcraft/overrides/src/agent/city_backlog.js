@@ -16,6 +16,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
+import { TEN_GIANT_REFACTORINGS_V99 } from './viniccius_davi_codex.js';
+export { TEN_GIANT_REFACTORINGS_V99 };
 
 export const CITIZEN_SOUL_CHARTERS_V26 = {
     Antigravity: {
@@ -1005,6 +1007,19 @@ export class CityBacklogEngine {
                 x: -115, y: 64, z: 165, radius: 22,
                 evidence_photos: `Estoque atual: ${totalFuel} carvão+troncos`,
                 action_cmd: '!mineResourcesExpedition(10)',
+            });
+
+            // MR-09 (VD-43 / VD-55): Guarda vital de madeira nobre para nunca travar obras em 0 toras!
+            const totalLogs = Number(ledger.total_logs || 0);
+            upsertVitalCard('SYS-TIMBER', totalLogs < 8, totalLogs >= 18, {
+                title: 'Guarda Vital: Estoque de madeira nobre baixo (<8 toras) — colher e replantar nos Bosques Sustentáveis',
+                category: 'Guarda Vital · Silvicultura Sustentável',
+                owner: 'Orion',
+                backup_owner: 'Vega',
+                priority: 0,
+                x: 78, y: 64, z: 214, radius: 22,
+                evidence_photos: `Estoque atual: ${totalLogs} toras`,
+                action_cmd: '!tendTreeFarm("auto")',
             });
         }
 

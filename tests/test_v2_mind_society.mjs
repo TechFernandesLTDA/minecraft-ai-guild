@@ -723,6 +723,78 @@ try {
         const southSlope = bp.steps.filter((s) => s.role === 'slope' && s.z > 240);
         assert.ok(northSlope.every((s) => s.facing === 'south'), 'North slope stairs must all face south');
         assert.ok(southSlope.every((s) => s.facing === 'north'), 'South slope stairs must all face north');
+
+        // 20. v99.0: 55 Práticas Viniccius13 & DaviGamer + 10 Refatoramentos Gigantes (MR-01..MR-10)
+        const {
+            VINICCIUS13_DAVIGAMER_55_PRACTICES,
+            TEN_GIANT_REFACTORINGS_V99,
+            DAVIGAMER_HOUSE_PALETTES,
+            computeInventorySurplusSummary,
+            getPlayerMindsetDirective,
+        } = await import('../mindcraft/src/agent/viniccius_davi_codex.js');
+        const { classifyStorageCategory } = await import('../mindcraft/src/agent/library/skills.js');
+        const { planLotGradingAndFoundation, evaluateTorchGridSpacing } = await import('../mindcraft/src/agent/library/world.js');
+
+        assert.strictEqual(TEN_GIANT_REFACTORINGS_V99.length, 10, 'Must expose all 10 giant refactorings (MR-01..MR-10)');
+        assert.strictEqual(VINICCIUS13_DAVIGAMER_55_PRACTICES.length, 55, 'Must expose 55 practices (VD-01..VD-55)');
+        const v13Count = VINICCIUS13_DAVIGAMER_55_PRACTICES.filter((p) => p.school === 'Viniccius13').length;
+        const dgCount = VINICCIUS13_DAVIGAMER_55_PRACTICES.filter((p) => p.school === 'DaviGamer').length;
+        assert.ok(v13Count >= 20, `Expected >=20 Viniccius13 practices, got ${v13Count}`);
+        assert.ok(dgCount >= 20, `Expected >=20 DaviGamer practices, got ${dgCount}`);
+        assert.strictEqual(new Set(VINICCIUS13_DAVIGAMER_55_PRACTICES.map((p) => p.refactoringId)).size, 10, 'All 10 refactorings must be covered');
+        assert.strictEqual(Object.keys(DAVIGAMER_HOUSE_PALETTES).length, 6, 'All 6 citizens must have DaviGamer palettes');
+        assert.ok(getPlayerMindsetDirective('Iris', 'arquitetura', 10).length <= 160);
+
+        const cleanKit = computeInventorySurplusSummary([
+            { name: 'iron_pickaxe', count: 1 },
+            { name: 'cooked_beef', count: 8 },
+            { name: 'torch', count: 16 },
+            { name: 'oak_planks', count: 12 },
+            { name: 'cobblestone', count: 20 },
+        ], false);
+        assert.strictEqual(cleanKit.shouldVisitChest, false, 'Clean starter kit must NOT trigger redundant chest trip');
+
+        const dirtyKit = computeInventorySurplusSummary([
+            { name: 'rotten_flesh', count: 4 },
+            { name: 'cobblestone', count: 56 },
+        ], false);
+        assert.strictEqual(dirtyKit.shouldVisitChest, true, 'Junk/surplus inventory must trigger chest trip');
+
+        assert.strictEqual(classifyStorageCategory('hopper'), 'ORES_AND_STONE');
+        assert.strictEqual(classifyStorageCategory('composter'), 'FOOD_AND_FARM');
+
+        const mockBot = {
+            blockAt: (pos) => {
+                if (pos.y <= 62) return { name: 'stone', boundingBox: 'block' };
+                if (pos.y === 63) return { name: (pos.x === 10 && pos.z === 10) ? 'air' : 'grass_block', boundingBox: (pos.x === 10 && pos.z === 10) ? 'empty' : 'block' };
+                if (pos.y === 64 && pos.x === 10 && pos.z === 12) return { name: 'torch', boundingBox: 'empty' };
+                if (pos.y === 64 && pos.x === 12 && pos.z === 12) return { name: 'torch', boundingBox: 'empty' };
+                return { name: 'air', boundingBox: 'empty' };
+            },
+        };
+        const lotPlan = planLotGradingAndFoundation(mockBot, 10, 10, 16, 16, 64);
+        assert.strictEqual(lotPlan.needsFoundationSkirt, true, 'Lot with missing corner must require foundation skirt');
+        const torchGrid = evaluateTorchGridSpacing(mockBot, 12, 12, 8, 64);
+        assert.ok(torchGrid.spamTorches.length >= 1, 'Close torches (2m) must be flagged as spam');
+
+        const tmpTimber = fs.mkdtempSync(path.join(os.tmpdir(), 'v99_timber_'));
+        try {
+            const tb = new CityBacklogEngine(tmpTimber);
+            tb.triageAndRebalanceByMayor({
+                auditRaw: { defects: {}, buildings: [] },
+                ledger: { active_agents: 6, total_cooked_food: 20, total_coal: 30, total_logs: 2 },
+                mcDay: 1,
+            });
+            assert.ok(tb._load().items.some((i) => i.id === 'SYS-TIMBER' && i.status !== 'done'), 'SYS-TIMBER must open when total_logs < 8');
+            tb.triageAndRebalanceByMayor({
+                auditRaw: { defects: {}, buildings: [] },
+                ledger: { active_agents: 6, total_cooked_food: 20, total_coal: 30, total_logs: 24 },
+                mcDay: 2,
+            });
+            assert.ok(tb._load().items.some((i) => i.id === 'SYS-TIMBER' && i.status === 'done'), 'SYS-TIMBER must auto-close when total_logs >= 18');
+        } finally {
+            fs.rmSync(tmpTimber, { recursive: true, force: true });
+        }
     } finally {
         if (prevAdaptive === undefined) delete process.env.MINDCRAFT_ADAPTIVE_MOVE;
         else process.env.MINDCRAFT_ADAPTIVE_MOVE = prevAdaptive;

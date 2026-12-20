@@ -779,6 +779,10 @@ export function analyzeLocalTerrain(bot, cx, cz, radius = 4, refY = 64) {
     if (nearbyTrees > 0) hints.push(`preservar ${nearbyTrees} árvore(s) próxima(s)`);
     if (nearbyWater > 0) hints.push('água próxima: construir passarela/ponte respeitando a margem');
 
+    const gradingStrategy = variance >= 6 || airGaps >= 3
+        ? 'stilted_log_piers'
+        : (variance >= 3 ? 'stepped_retaining_wall' : 'sealed_flat_skirt');
+
     return {
         centerX: bx,
         centerZ: bz,
@@ -792,6 +796,7 @@ export function analyzeLocalTerrain(bot, cx, cz, radius = 4, refY = 64) {
         slopeDir,
         isHilly: variance >= 3,
         isSteep: variance >= 6 || airGaps >= 3,
+        gradingStrategy,
         nearbyTrees,
         nearbyWater,
         airGaps,
@@ -800,5 +805,135 @@ export function analyzeLocalTerrain(bot, cx, cz, radius = 4, refY = 64) {
         inOffsiteMine,
         inOperationalRadius,
         recommendation: hints.length > 0 ? hints.join('; ') : 'terreno estável: construção harmônica liberada',
+    };
+}
+
+/**
+ * MR-02 (VD-07 / VD-08 / VD-14): Planeja terraplanagem, muro de arrimo e saia de fundação
+ * antes de erguer uma casa ou prédio, evitando cantos flutuando em encostas.
+ */
+export function planLotGradingAndFoundation(bot, x1, z1, x2, z2, targetY = 64) {
+    const minX = Math.floor(Math.min(Number(x1), Number(x2)));
+    const maxX = Math.floor(Math.max(Number(x1), Number(x2)));
+    const minZ = Math.floor(Math.min(Number(z1), Number(z2)));
+    const maxZ = Math.floor(Math.max(Number(z1), Number(z2)));
+    const ty = Math.floor(Number(targetY) || 64);
+
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let samples = 0;
+    const floatingPerimeterCols = [];
+    let cutBlocksNeeded = 0;
+
+    for (let x = minX; x <= maxX; x++) {
+        for (let z = minZ; z <= maxZ; z++) {
+            const info = getSurfaceElevationAt(bot, x, z, ty, 14);
+            if (!info) continue;
+            samples++;
+            if (!info.isAirGap) {
+                if (info.y < minY) minY = info.y;
+                if (info.y > maxY) maxY = info.y;
+            }
+            const isPerim = (x === minX || x === maxX || z === minZ || z === maxZ);
+            if (isPerim && (info.isAirGap || info.y < ty - 1)) {
+                floatingPerimeterCols.push({ x, z, surfaceY: info.isAirGap ? null : info.y, gap: info.isAirGap ? 4 : Math.max(1, (ty - 1) - info.y) });
+            }
+            if (!info.isAirGap && !info.isWater && info.y >= ty) {
+                cutBlocksNeeded += (info.y - (ty - 1));
+            }
+        }
+    }
+
+    if (minY === Infinity) { minY = ty - 1; maxY = ty - 1; }
+    const variance = Math.max(0, maxY - minY);
+    const strategy = variance >= 6
+        ? 'stilted_log_piers'
+        : (variance >= 3 ? 'stepped_retaining_wall' : 'sealed_flat_skirt');
+
+    return {
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        targetY: ty,
+        minY,
+        maxY,
+        variance,
+        samples,
+        strategy,
+        floatingPerimeterCols,
+        cutBlocksNeeded,
+        needsFoundationSkirt: floatingPerimeterCols.length > 0,
+    };
+}
+
+const LIGHT_BLOCK_NAMES = new Set([
+    'lantern', 'soul_lantern', 'torch', 'wall_torch', 'soul_torch',
+    'glowstone', 'sea_lantern', 'shroomlight', 'campfire', 'soul_campfire', 'jack_o_lantern',
+]);
+
+/**
+ * MR-02 (VD-11 / VD-22 / VD-36): Avalia a malha matemática Manhattan de iluminação
+ * (ideal 8..11m: sem spam de tochas <=5m nem pontos escuros >11m).
+ */
+export function evaluateTorchGridSpacing(bot, cx, cz, radius = 16, refY = 64) {
+    const bx = Math.floor(Number(cx));
+    const bz = Math.floor(Number(cz));
+    const r = Math.max(4, Math.min(28, Math.floor(Number(radius) || 16)));
+    const ry = Math.floor(Number(refY) || 64);
+
+    if (!bot?.blockAt) {
+        return { totalLights: 0, lanternCount: 0, spamTorches: [], darkSpots: [], isCleanAndSafe: true };
+    }
+
+    const lights = [];
+    let lanternCount = 0;
+    const probe = new Vec3(0, 0, 0);
+    for (let x = bx - r; x <= bx + r; x++) {
+        for (let z = bz - r; z <= bz + r; z++) {
+            for (let y = ry - 1; y <= ry + 3; y++) {
+                probe.set(x, y, z);
+                const blk = bot.blockAt(probe);
+                if (!blk || !LIGHT_BLOCK_NAMES.has(blk.name)) continue;
+                lights.push({ x, y, z, name: blk.name });
+                if (blk.name === 'lantern' || blk.name === 'soul_lantern') lanternCount++;
+            }
+        }
+    }
+
+    const spamTorches = [];
+    const kept = [];
+    // Prioriza lanternas e luzes estruturais antes de tochas comuns
+    const ordered = [...lights].sort((a, b) => (a.name.includes('torch') ? 1 : 0) - (b.name.includes('torch') ? 1 : 0));
+    for (const l of ordered) {
+        if (l.name === 'torch') {
+            const tooClose = kept.some((k) => Math.abs(k.x - l.x) + Math.abs(k.z - l.z) <= 5);
+            if (tooClose) {
+                spamTorches.push(l);
+                continue;
+            }
+        }
+        kept.push(l);
+    }
+
+    const darkSpots = [];
+    for (let x = bx - r + 2; x <= bx + r - 2; x += 4) {
+        for (let z = bz - r + 2; z <= bz + r - 2; z += 4) {
+            const surf = getSurfaceElevationAt(bot, x, z, ry, 6);
+            if (!surf || surf.isWater || surf.isAirGap) continue;
+            const nearest = lights.reduce(
+                (best, l) => Math.min(best, Math.abs(l.x - x) + Math.abs(l.z - z)),
+                Infinity
+            );
+            if (nearest > 11) darkSpots.push({ x, y: surf.y + 1, z, nearestLightDist: Number.isFinite(nearest) ? nearest : null });
+        }
+    }
+
+    return {
+        totalLights: lights.length,
+        lanternCount,
+        spamTorches,
+        darkSpots,
+        isCleanAndSafe: spamTorches.length === 0 && darkSpots.length === 0,
     };
 }

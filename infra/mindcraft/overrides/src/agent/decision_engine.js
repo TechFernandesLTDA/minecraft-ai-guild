@@ -47,6 +47,7 @@ import {
     isNorthRavineReserve,
     isMayor,
 } from './urban_master_plan.js';
+import { UGLY_UPPER_WALL_BLOCKS } from './viniccius_davi_codex.js';
 
 const OFFSITE_MINE_ANCHOR = OFFSITE_MINING_DISTRICT.anchor;
 const OFFSITE_MINE_GOTO = `!goToCoordinates(${OFFSITE_MINE_ANCHOR.x}, ${OFFSITE_MINE_ANCHOR.y}, ${OFFSITE_MINE_ANCHOR.z}, 4)`;
@@ -974,6 +975,30 @@ export class DecisionEngine {
             (commandName === '!moveAway' && curBotY < 58)
         );
 
+        // MR-09 (VD-48 Viniccius13): Bloqueia viagem redundante a baús durante _noDepositNeededUntil (Kit Padrão limpo!)
+        if (
+            commandName === '!organizeAndDeposit' &&
+            this.bot?._noDepositNeededUntil &&
+            Date.now() < this.bot._noDepositNeededUntil &&
+            (this.bot?.inventory?.emptySlotCount?.() ?? 9) >= 4
+        ) {
+            const altByRole = {
+                Atlas: '!mineResourcesExpedition(10)',
+                Flora: '!buildCommunityFarm(14, 64, 218)',
+                Vega: '!tendTreeFarm("east")',
+                Orion: '!tendTreeFarm("west")',
+                Iris: '!tendTreeFarm("east")',
+                Antigravity: '!tendTreeFarm("auto")',
+            };
+            const redirCmd = altByRole[this.agent?.name] || '!tendTreeFarm("auto")';
+            return {
+                blocked: true,
+                reason: `[Viniccius13StorageGuard] Mochila já está no Kit Padrão limpo (>=4 slots livres) — sem viagem perdida aos baús! Execute agora ${redirCmd}.`,
+                args,
+                notes,
+            };
+        }
+
         // 1a. LoopBreaker exato: 2 falhas consecutivas com exatamente a mesma assinatura
         if (!exemptRecoveryCmd && this._recentWindow.length >= 2) {
             const a = this._recentWindow[this._recentWindow.length - 1];
@@ -1306,6 +1331,28 @@ export class DecisionEngine {
                         args,
                         notes,
                     };
+                }
+                // MR-09 (VD-47 DaviGamer): Veta paredes superiores (y=65..67) de cobble/terra/acácia nas 6 casas!
+                if (
+                    Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz) &&
+                    ty >= 65 && ty <= 67 &&
+                    UGLY_UPPER_WALL_BLOCKS.has(blk)
+                ) {
+                    const SIX_HOUSES = [
+                        [-44, 224], [-58, 210], [-58, 234], [58, 210], [58, 228], [105, 221],
+                    ];
+                    const inHouseUpper = SIX_HOUSES.some(([hx, hz]) => {
+                        const isChimney = blk === 'cobblestone' && tx === hx + 5 && tz === hz + 5;
+                        return !isChimney && tx >= hx && tx <= hx + 6 && tz >= hz && tz <= hz + 6;
+                    });
+                    if (inHouseUpper) {
+                        return {
+                            blocked: true,
+                            reason: `[DaviGamerPaletteGuard] BLOQUEADO !placeBlockAt("${blk}", ${tx}, ${ty}, ${tz}): proibido construir parede superior residencial em ${blk}! Use !buildVillageHouse com madeira nobre (oak/spruce/birch).`,
+                            args,
+                            notes,
+                        };
+                    }
                 }
             }
 

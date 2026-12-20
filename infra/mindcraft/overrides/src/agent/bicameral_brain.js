@@ -14,6 +14,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import path from 'path';
+import { getPlayerMindsetDirective } from './viniccius_davi_codex.js';
 
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo));
 
@@ -279,6 +280,8 @@ export class BicameralBrain {
                 ? `Harmonia Criativa (${Math.round(cre * 100)}% Criativo / ${Math.round(rat * 100)}% Racional): una beleza, iniciativa própria e técnica sólida.`
                 : `Equilíbrio Bicameral (${Math.round(rat * 100)}% Racional / ${Math.round(cre * 100)}% Criativo): planeje com lógica e construa com alma.`);
 
+        const playerMindsetDirective = getPlayerMindsetDirective(this.name, context.domain || 'arquitetura', Number(context.mcDay || 0));
+
         this.state.hemispheres = {
             rational_weight: Number(rat.toFixed(2)),
             creative_weight: Number(cre.toFixed(2)),
@@ -287,6 +290,7 @@ export class BicameralBrain {
             last_rational_insight: rationalInsight,
             last_creative_impulse: creativeImpulse,
             corpus_callosum_synthesis: synthesis,
+            player_mindset_directive: playerMindsetDirective,
         };
         return this.state.hemispheres;
     }

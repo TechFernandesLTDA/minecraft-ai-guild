@@ -798,13 +798,17 @@ export function computeMasterPlanReport(auditData = {}, ledger = {}, activeMembe
                     : ((ravine && Number(ravine.score || 0) < 9.5)
                         ? { cmd: '!buildRavineSpiralStaircase(6,64,185,8)', mission: 'Escadaria Cênica Ravina (sem blocos feios)', district: 'mirante_ravina_norte' }
                         : { cmd: '!buildCivicSpace("market",42,64,236)', mission: 'Mercado Comunitário & Lanternas', district: 'distrito_civico_leste' }))),
-        Vega: (ravineArtificial > 0)
-            ? { cmd: '!clearVillageDebris("ravine_restore")', mission: 'Restaurar Reserva Natural da Ravina Norte', district: 'mirante_ravina_norte' }
-            : (sitioUgCavities > 0
-                ? { cmd: '!clearVillageDebris("rat_tunnels")', mission: 'Selar túneis de rato sob o Sítio Grande', district: 'residencial_casa' }
-                : (!vegaHouse || Number(vegaHouse.score || 0) < 9.5
-                    ? { cmd: '!buildVillageHouse(105,64,221,"Vega")', mission: 'Erguer Casa Vega no Mirante Leste (105..111, z=221..227)', district: 'casa_vega_lote' }
-                    : { cmd: '!buildPavedRoad(62,216,108,220,64)', mission: 'Trilha orgânica em curvas de nível até Casa Vega', district: 'bairro_jardim_leste_2' })),
+        Vega: ((!vegaHouse || Number(vegaHouse.score || 0) < 8.0) && (ledger?.total_logs || 0) >= 6)
+            ? { cmd: '!buildVillageHouse(105,64,221,"Vega")', mission: 'Erguer Casa Vega padrão DaviGamer (105..111, z=221..227)', district: 'casa_vega_lote' }
+            : ((!vegaHouse || Number(vegaHouse.score || 0) < 8.0) && (ledger?.total_logs || 0) < 6)
+                ? { cmd: '!tendTreeFarm("east")', mission: 'Repor madeira nobre no Bosque Leste para Casa Vega', district: 'bosque_leste' }
+                : (ravineArtificial > 0
+                    ? { cmd: '!clearVillageDebris("ravine_restore")', mission: 'Restaurar Reserva Natural da Ravina Norte', district: 'mirante_ravina_norte' }
+                    : (sitioUgCavities > 0
+                        ? { cmd: '!clearVillageDebris("rat_tunnels")', mission: 'Selar túneis de rato sob o Sítio Grande', district: 'residencial_casa' }
+                        : (!vegaHouse || Number(vegaHouse.score || 0) < 9.5
+                            ? { cmd: '!buildVillageHouse(105,64,221,"Vega")', mission: 'Acabamento Casa Vega no Mirante Leste (105..111, z=221..227)', district: 'casa_vega_lote' }
+                            : { cmd: '!buildPavedRoad(62,216,108,220,64)', mission: 'Trilha orgânica em curvas de nível até Casa Vega', district: 'bairro_jardim_leste_2' }))),
     };
 
     const district_status = {

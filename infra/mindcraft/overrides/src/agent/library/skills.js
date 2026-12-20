@@ -12,6 +12,7 @@ import { MAYOR_AGENT_NAME, computeMasterPlanReport, isMayor, queryMasterPlan, va
 import { CIVIC_SIGN_INSCRIPTIONS, inspireCreativeSpark } from "../civic_faith_creativity.js";
 import { getSharedCityBacklog } from "../city_backlog.js";
 import { getYawForStairFacing } from "../roof_architecture_codex.js";
+import { UGLY_UPPER_WALL_BLOCKS, computeInventorySurplusSummary } from "../viniccius_davi_codex.js";
 
 /**
  * v47.0 (RF-09..RF-15): Coloca escada (*_stairs) ou laje orientando o olhar (bot.look)
@@ -7110,6 +7111,18 @@ export async function buildCommunityFarm(bot, fx = 14, fy = 64, fz = 218) {
         }
     }
 
+    // 3b. MR-06 (VD-31 Viniccius13): Cobre a fonte central de irrigação com laje/alçapão para evitar quedas e perda de sementes!
+    if (irrigated) {
+        const waterTop = centerPos.offset(0, 1, 0);
+        const topBlk = bot.blockAt(waterTop);
+        if (topBlk && topBlk.name === 'air') {
+            const coverMat = _pickInventoryBlock(bot, ['oak_slab', 'spruce_slab', 'birch_slab', 'oak_trapdoor', 'spruce_trapdoor', 'birch_trapdoor', '*_slab']);
+            if (coverMat) {
+                try { await _safePlaceAt(bot, coverMat, waterTop.x, waterTop.y, waterTop.z, baseSoilY + 1, 'bottom'); } catch {}
+            }
+        }
+    }
+
     // 4. Limpa vegetação, ara 24 células em farmland e planta sementes!
     let tilled = 0;
     let planted = 0;
@@ -7897,6 +7910,10 @@ const ORES_AND_STONE_SET = new Set([
     'cobblestone', 'stone', 'stone_bricks', 'smooth_stone', 'cobbled_deepslate',
     'andesite', 'diorite', 'granite', 'sand', 'sandstone', 'glass', 'glass_pane',
     'clay_ball', 'clay', 'brick', 'bricks', 'flint', 'gravel', 'obsidian',
+    'deepslate_bricks', 'cracked_stone_bricks', 'mossy_cobblestone', 'mossy_stone_bricks',
+    'redstone_torch', 'repeater', 'comparator', 'hopper', 'piston', 'sticky_piston',
+    'observer', 'dropper', 'dispenser', 'lever', 'daylight_detector',
+    'rail', 'powered_rail', 'detector_rail', 'minecart', 'chest_minecart', 'hopper_minecart',
 ]);
 
 const GEAR_EXACT_SET = new Set([
@@ -7914,6 +7931,7 @@ const FOOD_AND_FARM_SET = new Set([
     'dandelion', 'poppy', 'azure_bluet', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley',
     'allium', 'blue_orchid', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip',
     'lilac', 'rose_bush', 'peony', 'sunflower', 'pink_petals',
+    'composter', 'flower_pot', 'hay_block', 'melon', 'glow_berries',
 ]);
 
 export function classifyStorageCategory(itemName) {
@@ -9666,6 +9684,15 @@ export async function organizeAndDeposit(bot) {
         try { await ensureFullArsenalAndUpgrade(bot); } catch {}
     }
 
+    // MR-05 (VD-25 Viniccius13): Zero viagem perdida à Sala de Baús quando o Kit Padrão já está enxuto!
+    const preEmptySlots = bot.inventory?.emptySlotCount?.() ?? 9;
+    const preSurplus = computeInventorySurplusSummary(bot.inventory?.items?.() || [], Boolean(activeOrder));
+    if (!preSurplus.shouldVisitChest && preEmptySlots >= 4) {
+        bot._noDepositNeededUntil = Date.now() + 180000;
+        log(bot, `OrganizeAndDeposit SKIP_CLEAN_KIT: mochila já está enxuta no padrão Viniccius13 (${preSurplus.summary}, emptySlots=${preEmptySlots}) — siga direto para a obra!`);
+        return true;
+    }
+
     // 1. Limpeza de lixo óbvio (mantém até 8 wheat_seeds p/ Flora)
     const itemsNow = bot.inventory?.items?.() || [];
     let tossed = 0;
@@ -9699,6 +9726,30 @@ export async function organizeAndDeposit(bot) {
     if (!chests || chests.length === 0) {
         log(bot, `OrganizeAndDeposit: ${tossed} junk discarded, no reachable chest on current level (Y=${pos ? pos.y : '?'}).`);
         return tossed > 0;
+    }
+
+    // MR-05 (VD-24 Viniccius13): Descobre categoria dominante dos excedentes para rotear ao Baú Duplo canônico!
+    const catTotals = {};
+    for (const it of (bot.inventory?.items?.() || [])) {
+        if (!it?.name || isEssential(it.name) || JUNK_ITEMS.has(it.name)) continue;
+        if (isActiveBuildMaterial(it.name)) continue;
+        const keep = KEEP_MIN[it.name] || (EDIBLE_RATIONS_PRIORITY.includes(it.name) ? 8 : 0);
+        const ex = it.count - keep;
+        if (ex > 0) {
+            const cat = classifyStorageCategory(it.name);
+            if (cat !== 'JUNK') catTotals[cat] = (catTotals[cat] || 0) + ex;
+        }
+    }
+    const dominantCat = Object.entries(catTotals).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    if (dominantCat && pos) {
+        chests.sort((a, b) => {
+            const ca = getCanonicalStationCategoryForPos(a);
+            const cb = getCanonicalStationCategoryForPos(b);
+            const ra = ca === dominantCat ? 0 : (ca ? 1 : 2);
+            const rb = cb === dominantCat ? 0 : (cb ? 1 : 2);
+            if (ra !== rb) return ra - rb;
+            return a.distanceTo(pos) - b.distanceTo(pos);
+        });
     }
 
     let depositedTypes = 0;
@@ -9753,9 +9804,11 @@ export async function organizeAndDeposit(bot) {
 
     const emptyLeft = bot.inventory?.emptySlotCount?.() ?? -1;
     if (depositedTotal === 0 && tossed === 0) {
+        if (emptyLeft >= 4) bot._noDepositNeededUntil = Date.now() + 180000;
         log(bot, `OrganizeAndDeposit ZERO_WORK_DONE: deposited 0 items (0 types), purged 0 junk (emptySlots=${emptyLeft}).`);
         return false;
     }
+    if (emptyLeft >= 4) bot._noDepositNeededUntil = Date.now() + 120000;
     log(bot, `OrganizeAndDeposit COMPLETE: deposited ${depositedTotal} items (${depositedTypes} types) cleanly into chest and purged ${tossed} junk (emptySlots=${emptyLeft}).`);
     return true;
 }
@@ -9819,9 +9872,10 @@ export async function smartSmelt(bot) {
                 const needMoreCharcoal = ((world.getInventoryCounts(bot).coal || 0) + (world.getInventoryCounts(bot).charcoal || 0)) < 4;
                 const hasLogsInBag = LOG_FUEL_CANDIDATES.some((lk) => (world.getInventoryCounts(bot)[lk] || 0) >= 3);
                 if (!picked || (needMoreCharcoal && !hasLogsInBag)) {
+                    const needGlass = (world.getInventoryCounts(bot).glass || 0) < 12;
                     const orderList = needMoreCharcoal
                         ? ['acacia_log', 'oak_log', 'birch_log', 'spruce_log', 'raw_iron', 'potato', 'porkchop', 'beef', 'mutton', 'chicken', 'raw_copper', 'sand']
-                        : SMELT_PRIORITY;
+                        : (needGlass ? ['raw_iron', 'raw_copper', 'porkchop', 'beef', 'mutton', 'chicken', 'potato', 'sand', ...SMELT_PRIORITY] : SMELT_PRIORITY);
                     for (const cand of orderList) {
                         const hit = cItems.find((it) => it.name === cand && it.count > 0);
                         if (hit) {
@@ -10450,11 +10504,13 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
         log(bot, `[TerrainAware] Lote (${ox},${oy},${oz}): minY=${houseTerrain.minY} maxY=${houseTerrain.maxY} var=${houseTerrain.variance} slope=${houseTerrain.slopeDir} trees=${houseTerrain.nearbyTrees} | ${houseTerrain.recommendation}`);
     }
 
-    // v83.0 (Rodada 3): se a casa já está íntegra (piso, paredes e porta), não refaz a obra inteira toda hora.
+    // v83.0 / MR-03 (VD-12/VD-13): Só pula a casa se piso, paredes, porta E estética (pilares + zero caixa cinza/terra) estiverem íntegros!
     {
         const isAirLike = (b) => !b || b.name === 'air' || b.name === 'cave_air' || b.name === 'water';
         let preFloor = 0;
         let preWall = 0;
+        let preUglyUpper = 0;
+        let preLogPillars = 0;
         let unloaded = false;
         for (let dx = 0; dx <= 6 && !unloaded; dx++) {
             for (let dz = 0; dz <= 6; dz++) {
@@ -10463,19 +10519,23 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                 if (isAirLike(fb)) preFloor++;
                 const isEdge = (dx === 0 || dx === 6 || dz === 0 || dz === 6);
                 if (!isEdge) continue;
+                const isCorner = (dx === 0 || dx === 6) && (dz === 0 || dz === 6);
                 const isDoor = (dz === 0 && dx === 3);
                 const isWindow = ((dz === 0 && (dx === 1 || dx === 5)) || (dz === 6 && dx === 3) || ((dx === 0 || dx === 6) && dz === 3));
                 for (let dy = 0; dy <= 2; dy++) {
                     if (isDoor && dy <= 1) continue;
                     if (isWindow && dy === 1) continue;
-                    if (isAirLike(bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz)))) preWall++;
+                    const wb = bot.blockAt(new Vec3(ox + dx, oy + dy, oz + dz));
+                    if (isAirLike(wb)) preWall++;
+                    if (isCorner && wb && wb.name.endsWith('_log') && wb.name !== 'acacia_log') preLogPillars++;
+                    if (!isCorner && dy >= 1 && wb && UGLY_UPPER_WALL_BLOCKS.has(wb.name)) preUglyUpper++;
                 }
             }
         }
         const doorBlk = bot.blockAt(new Vec3(ox + 3, oy, oz));
         const hasDoor = Boolean(doorBlk && doorBlk.name.endsWith('_door'));
-        if (!unloaded && preFloor === 0 && preWall === 0 && hasDoor) {
-            log(bot, `BuildVillageHouse (${ox},${oy},${oz}): casa já íntegra (piso, paredes e porta OK) — nada a refazer aqui. NÃO repita: siga para Praça Central, estradas ou outra pendência do Prefeito.`);
+        if (!unloaded && preFloor === 0 && preWall === 0 && hasDoor && preUglyUpper < 4 && preLogPillars >= 8) {
+            log(bot, `BuildVillageHouse (${ox},${oy},${oz}): casa já íntegra e no padrão DaviGamer (piso, paredes nobres, ${preLogPillars}/12 pilares e porta OK) — nada a refazer aqui.`);
             return true;
         }
     }
@@ -10727,6 +10787,21 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
     }
     const baseWallFiller = stone || _pickInventoryBlock(bot, ['andesite', 'diorite', 'granite']) || plank;
 
+    // MR-02/MR-03 (VD-07/VD-14): Terraplanagem e pilotis/saia de fundação contínua até solo firme (ZERO canto flutuando em encosta!)
+    const lotPlan = world.planLotGradingAndFoundation(bot, ox, oz, ox + 6, oz + 6, oy);
+    if (lotPlan.needsFoundationSkirt && totalOps() < MAX_OPS && !timeUp()) {
+        const pierMat = (lotPlan.strategy === 'stilted_log_piers' ? (logPillar || stone || skirtFillMat) : (stone || skirtFillMat));
+        if (pierMat) {
+            for (const [pdx, pdz] of [[0, 0], [6, 0], [0, 6], [6, 6], [3, 0], [3, 6], [0, 3], [6, 3]]) {
+                for (let dy = -2; dy >= -4 && totalOps() < MAX_OPS && !timeUp(); dy--) {
+                    const sb = bot.blockAt(new Vec3(ox + pdx, oy + dy, oz + pdz));
+                    if (!sb || (sb.name !== 'air' && sb.name !== 'cave_air' && sb.name !== 'water')) break;
+                    if (await _safePlaceAt(bot, pierMat, ox + pdx, oy + dy, oz + pdz, oy)) placed++;
+                }
+            }
+        }
+    }
+
     // =========================================================================
     // FASE 0 CIRÚRGICA (V7.0 — NUNCA ABRE BURACO EM PAREDE SEM TER MADEIRA PARA REPOR!):
     // 1) Sempre limpa entulho dentro dos cômodos e blocos flutuantes/portas soltas fora da casa;
@@ -10838,15 +10913,24 @@ export async function buildVillageHouse(bot, originX, originY, originZ, ownerNam
                         acceptPred: (n) => isStoneTrim(n) || isGoodPlank(n), replaceUgly: Boolean(stone), replacePred: (n) => n === 'acacia_planks',
                     })) placed++;
                 } else if (plank) {
-                    // V10.1 Proteção Anti-Demolição de Paredes Nobres: JAMAIS quebra parede pronta de carvalho/bétula/abeto!
-                    // Só substitui `acacia_planks` (ou preenche buracos vazios) e apenas se tiver >= 4 tábuas na mochila!
-                    const canSwapAcacia = countByName(plank) >= 4;
+                    // MR-03 (VD-12 DaviGamer): Troca atômica 1-por-1 de parede feia (cobble/terra/acácia) por tábua nobre quando há >=4 tábuas!
+                    const canSwapUglyWall = countByName(plank) >= 4;
                     if (await _architectPlaceAt(bot, plank, ox + dx, oy + dy, oz + dz, oy, 'bottom', {
                         acceptPred: (n) => isGoodPlank(n),
-                        replaceUgly: canSwapAcacia,
-                        replacePred: canSwapAcacia ? ((n) => n === 'acacia_planks') : null,
+                        replaceUgly: canSwapUglyWall,
+                        replacePred: canSwapUglyWall ? ((n) => UGLY_UPPER_WALL_BLOCKS.has(n)) : null,
                     })) placed++;
                 }
+            }
+        }
+    }
+
+    // MR-03 (VD-16 DaviGamer): Venezianas frontais de madeira (*_trapdoor) ao lado das janelas para profundidade 3D!
+    if (trapdoor && totalOps() < MAX_OPS - 1 && !timeUp()) {
+        for (const tdx of [0, 6]) {
+            const tb = bot.blockAt(new Vec3(ox + tdx, oy + 1, oz - 1));
+            if (tb && tb.name === 'air') {
+                if (await _safePlaceAt(bot, trapdoor, ox + tdx, oy + 1, oz - 1, oy, 'side')) placed++;
             }
         }
     }
@@ -11489,6 +11573,30 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
                 const cur = bot.blockAt(new Vec3(bx, surfY, bz));
                 if (!cur || cur.name === 'water') continue;
 
+                // MR-04 (VD-20 Viniccius13): Sela subleito oco imediatamente abaixo da pista (surfY - 1) para zero rua flutuante!
+                if (!inRavine) {
+                    const subRoad = bot.blockAt(new Vec3(bx, surfY - 1, bz));
+                    if (subRoad && (subRoad.name === 'air' || subRoad.name === 'cave_air')) {
+                        const subMat = _pickInventoryBlock(bot, ['cobblestone', 'dirt', 'andesite', 'stone']);
+                        if (subMat) {
+                            await _safePlaceAt(bot, subMat, bx, surfY - 1, bz, surfY + 1, 'bottom');
+                        }
+                    }
+                }
+
+                // MR-04 (VD-21 DaviGamer): Guarda-corpo automático no meio-fio quando houver desnível lateral >= 3 blocos!
+                if (band === 'curb' && railItem && placed < MAX_PER_TURN && !timeUp()) {
+                    const outX = bx + (alongX ? 0 : Math.sign(ox || 1));
+                    const outZ = bz + (alongX ? Math.sign(oz || 1) : 0);
+                    const outerSurf = world.getSurfaceElevationAt(bot, outX, outZ, surfY + 1, 10);
+                    if (outerSurf && (outerSurf.isAirGap || (surfY - outerSurf.y) >= 3)) {
+                        const curAbove = bot.blockAt(new Vec3(bx, surfY + 1, bz));
+                        if (curAbove && curAbove.name === 'air') {
+                            if (await _safePlaceAt(bot, railItem, bx, surfY + 1, bz, surfY + 1, 'bottom')) placed++;
+                        }
+                    }
+                }
+
                 // Transição de declive ±1 suave usando escada orientada ou laje!
                 if (stepDelta !== 0 && band !== 'curb' && (stairStepItem || slabStepItem)) {
                     const placedStep = stairStepItem
@@ -11545,15 +11653,19 @@ export async function buildPavedRoad(bot, x1, z1, x2, z2, y = 64) {
             if (!_isMainHouseProtected(lx, lz) && !_isOfficialStructureFootprint(lx, lz)) {
                 const lSurf = world.getSurfaceElevationAt(bot, lx, lz, colY + 2, 8);
                 const lBaseY = (lSurf && !lSurf.isWater && !lSurf.isAirGap) ? (lSurf.y + 1) : walkY;
-                if (post) {
-                    await _safePlaceAt(bot, post, lx, lBaseY, lz, lBaseY);
-                    await _safePlaceAt(bot, post, lx, lBaseY + 1, lz, lBaseY);
+                // MR-04 (VD-22 DaviGamer): Evita spam de postes se já existir luz em raio Manhattan 7!
+                const lightCheck = world.evaluateTorchGridSpacing(bot, lx, lz, 7, lBaseY);
+                if (lightCheck.totalLights === 0) {
+                    if (post) {
+                        await _safePlaceAt(bot, post, lx, lBaseY, lz, lBaseY);
+                        await _safePlaceAt(bot, post, lx, lBaseY + 1, lz, lBaseY);
+                    }
+                    const lightY = post ? lBaseY + 2 : lBaseY;
+                    if (light && await _architectPlaceAt(bot, light, lx, lightY, lz, lBaseY, 'bottom', {
+                        acceptPred: (n) => n === 'lantern' || n === 'torch',
+                        replacePred: light === 'lantern' ? ((n) => n === 'torch') : null,
+                    })) placed++;
                 }
-                const lightY = post ? lBaseY + 2 : lBaseY;
-                if (light && await _architectPlaceAt(bot, light, lx, lightY, lz, lBaseY, 'bottom', {
-                    acceptPred: (n) => n === 'lantern' || n === 'torch',
-                    replacePred: light === 'lantern' ? ((n) => n === 'torch') : null,
-                })) placed++;
             }
             const fx = cx + (alongX ? 0 : flowerSide);
             const fz = cz + (alongX ? flowerSide : 0);
@@ -16539,8 +16651,8 @@ export async function healLawnAndTorchClutter(bot, cx = null, cz = null, radius 
 
             if (isOfficialPavedOrBuilding(x, z)) continue;
 
-            // 2. Bancadas ou abóboras órfãs abandonadas no gramado externo
-            if (b64 && (b64.name === 'crafting_table' || b64.name === 'pumpkin' || b64.name === 'carved_pumpkin')) {
+            // 2. MR-07 (VD-37 Viniccius13): Bancadas, fornalhas ou abóboras órfãs abandonadas no gramado externo
+            if (b64 && (b64.name === 'crafting_table' || b64.name === 'furnace' || b64.name === 'pumpkin' || b64.name === 'carved_pumpkin')) {
                 actions.push({ kind: 'orphan_util', pos: b64.position.clone() });
                 continue;
             }
@@ -16611,10 +16723,14 @@ export async function healLawnAndTorchClutter(bot, cx = null, cz = null, radius 
                     }
                 }
             } else if (act.kind === 'fill_hole') {
+                // MR-07 (VD-35 DaviGamer): Fundo (y=62) estrutural (pedra/terra) e topo (y=63) SEMPRE dirt para grama verde!
                 if ((world.getInventoryCounts(bot).dirt || 0) < 1) continue;
                 const bBelow = bot.blockAt(act.pos.offset(0, -1, 0));
-                if (bBelow && (bBelow.name === 'air' || bBelow.name === 'cave_air') && (world.getInventoryCounts(bot).dirt || 0) >= 2) {
-                    await _safePlaceAt(bot, 'dirt', act.pos.x, act.pos.y - 1, act.pos.z, 64, 'bottom');
+                if (bBelow && (bBelow.name === 'air' || bBelow.name === 'cave_air')) {
+                    const subFill = _pickInventoryBlock(bot, ['cobblestone', 'andesite', 'dirt']);
+                    if (subFill) {
+                        await _safePlaceAt(bot, subFill, act.pos.x, act.pos.y - 1, act.pos.z, 64, 'bottom');
+                    }
                 }
                 if (await _safePlaceAt(bot, 'dirt', act.pos.x, act.pos.y, act.pos.z, 64, 'bottom')) {
                     ops++;
