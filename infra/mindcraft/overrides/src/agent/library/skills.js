@@ -11886,7 +11886,7 @@ export async function buildCivicSpace(bot, kind = 'plaza', cx = 42, cy = 64, cz 
     }
     const civicDist = bot.entity.position.distanceTo(new Vec3(x0, y0, z0));
     if (civicDist > 18) {
-        log(bot, `BuildCivicSpace(${kind}): ainda longe do terreno (${civicDist.toFixed(0)}m de ${x0},${y0},${z0}) — aproxime-se primeiro com !goToCoordinates(${x0}, ${y0}, ${z0 - 4}, 2)!`);
+        log(bot, `BuildCivicSpace(${kind}): ainda longe do terreno (${civicDist.toFixed(0)}m de ${x0},${y0},${z0}) — aproxime-se primeiro com !goToCoordinates(${x0}, ${y0}, ${z0 - 4}, 4)!`);
         return false;
     }
 
@@ -14037,8 +14037,8 @@ export async function tendTreeFarm(bot, side = 'auto') {
     const NOBLE_SAPLINGS = ['oak_sapling', 'birch_sapling', 'spruce_sapling', 'cherry_sapling'];
     const ALL_SAPLINGS = [...NOBLE_SAPLINGS, 'acacia_sapling', 'jungle_sapling', 'dark_oak_sapling'];
 
-    // 1. Se tiver poucas mudas na mochila (< 4), passa nos Baús Duplos da Pérgola (-3,64,207) com timeout curto!
-    if (countMatching((n) => ALL_SAPLINGS.includes(n)) < 4 && !timeUp()) {
+    // 1. v100.5: Só desvia para os Baús Duplos da Pérgola (-3,64,207) buscar mudas se estiver a <= 28m dela (evita desperdiçar 18s de caminhada!)
+    if (countMatching((n) => ALL_SAPLINGS.includes(n)) < 4 && !timeUp() && bot.entity.position.distanceTo(new Vec3(-3, 64, 207)) <= 28) {
         try {
             await Promise.race([
                 goToPosition(bot, -3, 64, 207, 3),

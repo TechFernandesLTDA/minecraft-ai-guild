@@ -479,7 +479,9 @@ export class TeamCoordinator {
             if (leases['treefarm:west'] && nowSec <= (leases['treefarm:west'].expires_ts || 0)) inWest.push(ally.name);
             else if (ally.pos && ally.pos.x <= -70 && ally.pos.x >= -92 && ally.pos.z >= 202 && ally.pos.z <= 228) inWest.push(ally.name);
         }
-        let side = req === 'east' || req === 'west' ? req : (inEast.length <= inWest.length ? 'east' : 'west');
+        // v100.5: Em modo 'auto', prefere Bosque Oeste (-78,64,214, onde há 48 toras maduras!) quando livre/empatado,
+        // eliminando 45 bloqueios DG em !tendTreeFarm(["auto"]) no Bosque Leste sem toras maduras!
+        let side = req === 'east' || req === 'west' ? req : (inWest.length <= inEast.length ? 'west' : 'east');
         let redirected = false;
         if (side === 'east' && inEast.length > 0 && inWest.length === 0) {
             side = 'west';
