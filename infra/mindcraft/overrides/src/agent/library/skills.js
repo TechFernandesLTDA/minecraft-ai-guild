@@ -2885,6 +2885,48 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
                 bot._inSurfacePreClimb = false;
             }
         }
+        // v98.0: Contorno seguro pela borda sólida da Ravina Norte (x=-14..28, z=162..194)
+        // Evita A* preso na borda (Vega/Iris/Orion em 23,64,166..175) e quedas mortais ao atravessar z=192.
+        const rav = world.NORTH_RAVINE_RESERVE;
+        if (rav && bot.entity?.position && !bot._inRavineDetour && Number(y) >= 58 && bot.entity.position.y >= 58) {
+            const p = bot.entity.position;
+            const dz = Number(z);
+            const dx = Number(x);
+            const crossesSouthward = p.z <= rav.z2 && dz >= rav.z2 + 2;
+            const crossesNorthward = p.z >= rav.z2 - 1 && dz <= rav.z1 - 1;
+            const nearRavineX = (p.x >= rav.x1 - 2 && p.x <= rav.x2 + 2) || (dx >= rav.x1 - 2 && dx <= rav.x2 + 2);
+            const destOutsideRavine = dz >= rav.z2 + 2 || dz <= rav.z1 - 1 || dx < rav.x1 - 2 || dx > rav.x2 + 2;
+            if ((crossesSouthward || crossesNorthward) && nearRavineX && destOutsideRavine) {
+                bot._inRavineDetour = true;
+                try {
+                    const bypassX = p.x >= 6 ? rav.x2 + 6 : rav.x1 - 5;
+                    if (crossesSouthward && p.z < rav.z2) {
+                        const midZ = Math.max(rav.z1, Math.min(rav.z2 + 4, Math.floor(p.z)));
+                        if (Math.abs(p.x - bypassX) > 3) {
+                            await Promise.race([
+                                nav.navigateWaypoints(bot, bypassX, 64, midZ, 3),
+                                new Promise((r) => setTimeout(r, 7000)),
+                            ]);
+                        }
+                        if (bot.entity.position.z < rav.z2 + 2) {
+                            await Promise.race([
+                                nav.navigateWaypoints(bot, bypassX, 64, rav.z2 + 4, 3),
+                                new Promise((r) => setTimeout(r, 8000)),
+                            ]);
+                        }
+                    } else if (crossesNorthward && p.z > rav.z1) {
+                        if (Math.abs(p.x - bypassX) > 3) {
+                            await Promise.race([
+                                nav.navigateWaypoints(bot, bypassX, 64, rav.z2 + 4, 3),
+                                new Promise((r) => setTimeout(r, 7000)),
+                            ]);
+                        }
+                    }
+                } catch {} finally {
+                    bot._inRavineDetour = false;
+                }
+            }
+        }
         // Travessia Indoor <-> Outdoor: impede que GoalNear(baú/fornalha/cama, 2..4) pare do lado de fora da parede!
         const botPos = bot.entity?.position;
         const destVec = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
