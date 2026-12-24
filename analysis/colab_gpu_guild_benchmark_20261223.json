@@ -1,0 +1,160 @@
+{
+  "date": "2026-12-23",
+  "gpu": "NVIDIA L4",
+  "scenarios": 60,
+  "synth_pairs": 600,
+  "results": [
+    {
+      "label": "Qwen/Qwen2.5-3B-Instruct",
+      "model_id": "Qwen/Qwen2.5-3B-Instruct",
+      "passed": 21,
+      "total": 60,
+      "pass_rate": 0.35,
+      "syntax_rate": 1.0,
+      "forbidden_hits": 0,
+      "avg_latency_ms": 198.8,
+      "peak_vram_mb": 2442.9,
+      "elapsed_s": 12.0,
+      "by_pillar": {
+        "nav_3d_anti_pillar": {
+          "pass": 0,
+          "total": 10
+        },
+        "tree_chopping_full": {
+          "pass": 6,
+          "total": 10
+        },
+        "chest_54slot_org": {
+          "pass": 6,
+          "total": 10
+        },
+        "five_bed_night_sync": {
+          "pass": 2,
+          "total": 10
+        },
+        "mayor_delegation": {
+          "pass": 3,
+          "total": 10
+        },
+        "survival_safety": {
+          "pass": 4,
+          "total": 10
+        }
+      }
+    },
+    {
+      "label": "Qwen/Qwen2.5-7B-Instruct",
+      "model_id": "Qwen/Qwen2.5-7B-Instruct",
+      "passed": 26,
+      "total": 60,
+      "pass_rate": 0.4333,
+      "syntax_rate": 1.0,
+      "forbidden_hits": 0,
+      "avg_latency_ms": 226.0,
+      "peak_vram_mb": 6091.2,
+      "elapsed_s": 13.6,
+      "by_pillar": {
+        "nav_3d_anti_pillar": {
+          "pass": 0,
+          "total": 10
+        },
+        "tree_chopping_full": {
+          "pass": 2,
+          "total": 10
+        },
+        "chest_54slot_org": {
+          "pass": 8,
+          "total": 10
+        },
+        "five_bed_night_sync": {
+          "pass": 7,
+          "total": 10
+        },
+        "mayor_delegation": {
+          "pass": 4,
+          "total": 10
+        },
+        "survival_safety": {
+          "pass": 5,
+          "total": 10
+        }
+      }
+    },
+    {
+      "label": "Qwen/Qwen2.5-14B-Instruct",
+      "model_id": "Qwen/Qwen2.5-14B-Instruct",
+      "passed": 32,
+      "total": 60,
+      "pass_rate": 0.5333,
+      "syntax_rate": 1.0,
+      "forbidden_hits": 0,
+      "avg_latency_ms": 414.6,
+      "peak_vram_mb": 10791.0,
+      "elapsed_s": 24.9,
+      "by_pillar": {
+        "nav_3d_anti_pillar": {
+          "pass": 0,
+          "total": 10
+        },
+        "tree_chopping_full": {
+          "pass": 7,
+          "total": 10
+        },
+        "chest_54slot_org": {
+          "pass": 8,
+          "total": 10
+        },
+        "five_bed_night_sync": {
+          "pass": 8,
+          "total": 10
+        },
+        "mayor_delegation": {
+          "pass": 4,
+          "total": 10
+        },
+        "survival_safety": {
+          "pass": 5,
+          "total": 10
+        }
+      }
+    },
+    {
+      "label": "Qwen2.5-3B-GuildCraft-LoRA",
+      "model_id": "Qwen/Qwen2.5-3B-Instruct",
+      "passed": 27,
+      "total": 60,
+      "pass_rate": 0.45,
+      "syntax_rate": 1.0,
+      "forbidden_hits": 0,
+      "avg_latency_ms": 247.3,
+      "peak_vram_mb": 7427.3,
+      "elapsed_s": 14.9,
+      "by_pillar": {
+        "nav_3d_anti_pillar": {
+          "pass": 2,
+          "total": 10
+        },
+        "tree_chopping_full": {
+          "pass": 2,
+          "total": 10
+        },
+        "chest_54slot_org": {
+          "pass": 8,
+          "total": 10
+        },
+        "five_bed_night_sync": {
+          "pass": 5,
+          "total": 10
+        },
+        "mayor_delegation": {
+          "pass": 4,
+          "total": 10
+        },
+        "survival_safety": {
+          "pass": 6,
+          "total": 10
+        }
+      }
+    }
+  ]
+}
